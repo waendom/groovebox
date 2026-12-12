@@ -4,6 +4,7 @@
 import { SynthVoice } from './voice.js';
 import { playDrum } from './drums.js';
 import { synthPreset, kitPreset } from '../state/presets.js';
+import { idb } from '../state/idb.js';
 
 const META_KEY = 'groovebox.samples.v1';
 const MAX_SECONDS = 30;
@@ -60,30 +61,8 @@ function synthLine(ctx, preset, bpm, notes, slides) {
   return notes.length * sd;
 }
 
-/* ---------- IndexedDB ---------- */
-let dbp = null;
-function db() {
-  if (!dbp) {
-    dbp = new Promise((res, rej) => {
-      try {
-        const r = indexedDB.open('groovebox', 1);
-        r.onupgradeneeded = () => r.result.createObjectStore('samples', { keyPath: 'id' });
-        r.onsuccess = () => res(r.result);
-        r.onerror = () => rej(r.error);
-      } catch (e) { rej(e); }
-    });
-  }
-  return dbp;
-}
-async function idb(mode, fn) {
-  const d = await db();
-  return new Promise((res, rej) => {
-    const tx = d.transaction('samples', mode);
-    const req = fn(tx.objectStore('samples'));
-    tx.oncomplete = () => res(req?.result);
-    tx.onerror = () => rej(tx.error);
-  });
-}
+/* ---------- IndexedDB (shared with the saved projects, see state/idb.js) ---------- */
+const idbSamples = (mode, fn) => idb('samples', mode, fn);
 
 function readMeta() { try { return JSON.parse(localStorage.getItem(META_KEY) ?? '[]'); } catch { return []; } }
 function writeMeta(list) { try { localStorage.setItem(META_KEY, JSON.stringify(list)); return true; } catch { return false; } }
@@ -147,7 +126,7 @@ export class SampleLibrary {
   }
 
   async loadUser(id) {
-    const rec = await idb('readonly', (s) => s.get(id));
+    const rec = await idbSamples('readonly', (s) => s.get(id));
     if (!rec) throw new Error('missing');
     const e = this.entries.get(id);
     Object.assign(e, { sr: rec.sr, ch: rec.ch, peaks: peaksOf(rec.ch) });
@@ -178,7 +157,7 @@ export class SampleLibrary {
     const max = Math.floor(sr * MAX_SECONDS);
     const cut = ch.slice(0, 2).map((d) => d.slice(0, max));
     const e = { id, name: name.toUpperCase().replace(/[^A-Z0-9 _.#-]/g, '').slice(0, 12) || id, src: 'U', root, sr, ch: cut, peaks: peaksOf(cut) };
-    await idb('readwrite', (s) => s.put({ id, sr, ch: cut }));
+    await idbSamples('readwrite', (s) => s.put({ id, sr, ch: cut }));
     this.entries.set(id, e);
     writeMeta(this.user().map(({ id: i, name: n, root: r, sr: s }) => ({ id: i, name: n, root: r, sr: s })));
     this.onChange(id);
@@ -197,7 +176,7 @@ export class SampleLibrary {
   async remove(id) {
     const e = this.entries.get(id);
     if (!e || e.src !== 'U') return false;
-    await idb('readwrite', (s) => s.delete(id)).catch(() => {});
+    await idbSamples('readwrite', (s) => s.delete(id)).catch(() => {});
     this.entries.delete(id);
     for (const k of [...this.buffers.keys()]) if (k.startsWith(`${id}:`)) this.buffers.delete(k);
     writeMeta(this.user().map(({ id: i, name: n, root: r, sr: s }) => ({ id: i, name: n, root: r, sr: s })));

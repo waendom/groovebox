@@ -9,10 +9,11 @@ import { hex, clamp, noteName, NOTE_OFF } from './state/notes.js';
 import { FX_DEFS, slotValues } from './state/fxdefs.js';
 import { writeMotion, phraseOfChannel } from './state/motion.js';
 import { storage, setStorageReadonly } from './state/storage.js';
+import { usedUserSamples, makeProjectFile, readProjectFile, remapSamples, freeName, fileNameFor } from './state/transfer.js';
 import { Engine, PREVIEW_TRACK } from './audio/engine.js';
 import { Player } from './sequencer/player.js';
 import { createInput } from './input/buttons.js';
-import { renderDeck, setNoteDown, HOME } from './ui/deck.js';
+import { renderDeck, deckNeedsLayout, setNoteDown, HOME } from './ui/deck.js';
 import { Scope } from './ui/scope.js';
 import { MASTER_CH, INPUT_CH } from './state/fxdefs.js';
 import { startRoll, stopRoll, padKitId } from './screens/drums.js';
@@ -69,7 +70,11 @@ function fitWindow() {
   if (need > room) windowEl.style.zoom = String(Math.max(0.5, room / need));
 }
 fitWindow();
-window.addEventListener('resize', fitWindow);
+window.addEventListener('resize', () => {
+  fitWindow();
+  // the deck takes a lower drawing on short screens; redraw it only when that height changes
+  if (deckNeedsLayout(deckEl)) renderDeck(deckEl, ui.kbdBase, ui.rec);
+});
 const deckEl = document.getElementById('deck');
 const menuBtn = document.querySelector('[data-menu]');
 const scope = new Scope(document.getElementById('scope'));
@@ -99,10 +104,11 @@ const app = {
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', bg);
   },
   /** 'demo', 'new' or the name of a saved project */
-  loadProject(which) {
+  /** which: 'demo' | 'new' | the name of a saved project | a project object (from a file) */
+  async loadProject(which) {
     player.stop();
-    const fresh = which === 'demo' ? createDemo() : which === 'new' ? emptyProject() : storage.loadProject(which);
-    if (!fresh) { app.msg('PROJECT NOT FOUND'); return; }
+    const fresh = typeof which === 'object' ? which : which === 'demo' ? createDemo() : which === 'new' ? emptyProject() : await storage.loadProject(which);
+    if (!fresh) { app.msg('PROJECT NOT FOUND'); return false; }
     migrateProject(fresh);
     clearTypeCache();
     fresh.skin = project.skin;
@@ -117,6 +123,49 @@ const app = {
     preloadSamples();
     app.applySkin();
     scheduleAutosave();
+    needsDraw = true;
+    return true;
+  },
+  /** Download the current project with the user samples it plays, as one file. */
+  async exportProject() {
+    try {
+      const ids = usedUserSamples(project);
+      const entries = await Promise.all(ids.map((id) => engine.samples.ensure(id)));
+      const samples = entries.filter((e) => e?.ch).map((e) => ({ id: e.id, name: e.name, root: e.root, sr: e.sr, ch: e.ch }));
+      const text = makeProjectFile(project, samples);
+      const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+      const a = document.createElement('a');
+      a.href = url; a.download = fileNameFor(project);
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      const mb = (text.length / 1048576).toFixed(text.length < 104858 ? 2 : 1);
+      const lost = ids.length - samples.length;
+      app.msg(lost ? `EXPORTED, ${lost} SAMPLE(S) MISSING` : `EXPORTED ${samples.length} SAMPLE(S), ${mb} MB`);
+      storage.persist();
+    } catch (e) {
+      app.msg(`EXPORT FAILED: ${String(e.message || e).toUpperCase().slice(0, 24)}`);
+    }
+  },
+  /** Open the file picker for a project file (touch grants it only after the finger lifts). */
+  requestProjectFile() {
+    const ua = navigator.userActivation;
+    if (!ua || ua.isActive) projectInput.click(); else pendingProjectFile = true;
+  },
+  /** A project file: its samples become user samples, the project is saved and opened. */
+  async importProject(text) {
+    const { project: data, samples } = readProjectFile(text);
+    const map = {};
+    for (const smp of samples) {
+      const r = await engine.samples.add(smp.name, smp.ch, smp.sr, smp.root);
+      map[smp.id] = r.id;
+    }
+    remapSamples(data, map);
+    migrateProject(data);
+    data.name = freeName(data.name, (n) => storage.hasProject(n));
+    await storage.saveProject(data);
+    await app.loadProject(JSON.parse(JSON.stringify(data)));
+    storage.persist();
+    return { name: data.name, samples: samples.length };
   },
   /** Play a pad; vel defaults to the last volume (64 = normal, above = accent). */
   hitPad(kitId, i, vel = null, fromPads = false) {
@@ -341,7 +390,18 @@ engine.motionHold = (c, s, i) => !!touch && touch.c === c && touch.s === s && to
 
 function scheduleAutosave() {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => { if (storage.autosave(project)) ui.savedAt = Date.now(); }, 1500);
+  saveTimer = setTimeout(() => {
+    const ok = storage.autosave(project);
+    if (ok) {
+      ui.savedAt = Date.now();
+      if (ui.saveError) { ui.saveError = false; needsDraw = true; }
+    } else if (ok === false) {
+      // storage full or blocked: say so once, and keep NOT SAVED in the panel until it works again
+      if (!ui.saveError) app.msg('AUTOSAVE FAILED. EXPORT THE SONG (PROJECT)');
+      ui.saveError = true;
+      needsDraw = true;
+    }
+  }, 1500);
 }
 
 /* ---------- drawing ---------- */
@@ -460,6 +520,8 @@ function onInput(ev) {
 }
 
 renderDeck(deckEl, ui.kbdBase, ui.rec);
+// the first drawing may come before the layout is final: check again once it is
+requestAnimationFrame(() => { if (deckNeedsLayout(deckEl)) renderDeck(deckEl, ui.kbdBase, ui.rec); });
 const input = createInput(deckEl, onInput, () => engine.unlock());
 
 menuBtn.addEventListener('click', () => {
@@ -491,6 +553,29 @@ fileInput.addEventListener('change', async () => {
   scheduleAutosave();
 });
 document.addEventListener('pointerup', () => { if (pendingImport) { pendingImport = false; fileInput.click(); } }, true);
+
+/* ---------- project files (export / import) ---------- */
+let pendingProjectFile = false;
+const projectInput = document.createElement('input');
+projectInput.type = 'file';
+projectInput.accept = '.json,application/json';
+projectInput.hidden = true;
+document.body.append(projectInput);
+projectInput.addEventListener('change', async () => {
+  const f = projectInput.files?.[0];
+  projectInput.value = '';
+  if (!f) return;
+  app.msg(`READING ${f.name.toUpperCase().slice(0, 30)}`);
+  try {
+    const r = await app.importProject(await f.text());
+    app.msg(`IMPORTED "${r.name}"${r.samples ? ` WITH ${r.samples} SAMPLE(S)` : ''}`);
+    app.go('song');
+  } catch (e) {
+    app.msg(String(e.message || e).toUpperCase().slice(0, 42));
+  }
+  needsDraw = true;
+});
+document.addEventListener('pointerup', () => { if (pendingProjectFile) { pendingProjectFile = false; projectInput.click(); } }, true);
 
 /* ---------- mini piano ---------- */
 const pianoHeld = [];
@@ -683,5 +768,7 @@ fromHash();
 app.applySkin();
 preloadSamples();
 if (restored) app.msg('LAST SESSION RESTORED');
+// saved projects live in IndexedDB: the list arrives a moment after the start
+storage.init().catch(() => null).then(() => { needsDraw = true; root.dataset.storage = 'ready'; });
 document.fonts.ready.then(() => { needsDraw = true; root.dataset.ready = 'true'; });
 requestAnimationFrame(frame);

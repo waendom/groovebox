@@ -195,13 +195,101 @@ def app_checks(browser, base):
         if L['left'] < -0.5 or L['right'] > w + 0.5: cut.append(f"Display {L['left']:.0f}…{L['right']:.0f} px")
         if L['sw'] > w + 1: cut.append(f'Seite {L["sw"]} px breit')
         if L['sh'] > h + 1 or L['deckBottom'] > h + 1: cut.append(f'Seite {L["sh"]} px hoch')
-        detail = (', '.join(cut) + '; ' if cut else '') + f"Bedienfeld {L['deckH']:.0f} px hoch"
+        opt = page.evaluate("() => { const r = document.querySelector('[data-key=b] .k-hit').getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; }")
+        if w >= 360 and min(opt) < 64: cut.append(f'OPTION nur {opt[0]}×{opt[1]} px')
+        detail = (', '.join(cut) + '; ' if cut else '') + f"Bedienfeld {L['deckH']:.0f} px hoch, OPTION {opt[0]}×{opt[1]} px"
         if cut and w == KNOWN_NARROW:
             add(res, 'Layout', f'{w}×{h}', False, detail + ' (Skalierung unter 360 px kommt in Phase 1)', status='known')
         else:
             add(res, 'Layout', f'{w}×{h}', not cut, detail)
 
     add(res, 'App', 'Konsole ohne Fehler', not errors, '; '.join(errors[:5]) if errors else 'keine Fehlermeldungen')
+    ctx.close()
+    res += roundtrip(browser, base)
+    return res
+
+
+def roundtrip(browser, base):
+    """Acceptance of phase 2: export, clear the browser's data, import gives the same project and samples.
+    Runs in a fresh browser profile without ?test, so storage is real but belongs to this test alone."""
+    res = []
+    ctx = browser.new_context(viewport={'width': 390, 'height': 844}, is_mobile=True, has_touch=True, accept_downloads=True)
+    page = ctx.new_page()
+    errors = []
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    def boot(url):
+        page.goto(url)
+        page.wait_for_selector("html[data-ready='true'][data-storage='ready']", timeout=20000)
+    def tap(sel):
+        b = page.locator(sel).first.bounding_box(); page.touchscreen.tap(b['x'] + b['width'] / 2, b['y'] + b['height'] / 2); time.sleep(0.2)
+    def project_row(name):
+        page.evaluate("""(name) => { const a = groovebox; a.go('project'); a.ui.project.row = ['NAME','TEMPO','SWING','CLICK','COUNT-IN','QUANTIZE','DISPLAY','SAVE','LOAD','EXPORT','IMPORT','NEW','DEMO','STORAGE','AUDIO','SELF TEST'].indexOf(name); a.dirty(); }""", name)
+        time.sleep(0.15)
+    FP = """async () => { const a = groovebox, p = a.project; const id = p.instruments[6].sample; const e = await a.engine.samples.ensure(id);
+      let h = 0; if (e?.ch) for (const c of e.ch) for (let i = 0; i < c.length; i += 1) h = (h * 31 + Math.round(c[i] * 1e7)) % 2147483647;
+      const copy = JSON.parse(JSON.stringify(p)); copy.instruments[6].sample = 'X'; delete copy.skin; return { json: JSON.stringify(copy), hash: h, len: e?.ch?.[0].length ?? 0, id, name: p.name }; }"""
+    steps = []
+    try:
+        # projects saved before 12/2026 sat in one localStorage key: they must move into IndexedDB
+        page.goto(f'{base}/README.md')
+        page.evaluate("""async () => { const { createDemo } = await import('./js/state/demo.js');
+          const a = createDemo(); a.name = 'OLD SONG A'; const b = createDemo(); b.name = 'OLD SONG B'; b.bpm = 99;
+          localStorage.setItem('groovebox.projects.v1', JSON.stringify({ 'OLD SONG A': { saved: 1, data: a }, 'OLD SONG B': { saved: 2, data: b } })); }""")
+        boot(f'{base}/index.html?demo')
+        mig = page.evaluate("""async () => { const { storage } = await import('./js/state/storage.js'); const b = await storage.loadProject('OLD SONG B');
+          return { names: storage.projects().map((x) => x.name), bpm: b?.bpm, oldKey: localStorage.getItem('groovebox.projects.v1') !== null }; }""")
+        steps.append(('Alte Projekte ziehen in IndexedDB um', mig['names'] == ['OLD SONG B', 'OLD SONG A'] and mig['bpm'] == 99 and not mig['oldKey'],
+                      f"Liste {', '.join(mig['names'])}, alter Schlüssel {'noch da' if mig['oldKey'] else 'entfernt'}"))
+        # a full storage: the autosave fails, the panel says NOT SAVED until it works again
+        page.evaluate("""() => { window.__setItem = Storage.prototype.setItem; Storage.prototype.setItem = function () { throw new DOMException('full', 'QuotaExceededError'); };
+          groovebox.go('song'); }""")
+        tap('[data-key=a]')
+        time.sleep(1.9)
+        full = page.evaluate("() => ({ err: !!groovebox.ui.saveError, text: document.querySelector('#screen').innerText })")
+        page.evaluate("() => { Storage.prototype.setItem = window.__setItem; }")
+        tap('[data-key=a]')
+        time.sleep(1.9)
+        fixed = page.evaluate("() => !groovebox.ui.saveError && !document.querySelector('#screen').innerText.includes('NOT SAVED')")
+        steps.append(('Warnung bei gescheitertem Autosave', full['err'] and 'NOT SAVED' in full['text'] and fixed, 'NOT SAVED erscheint und verschwindet wieder' if full['err'] and fixed else 'nicht wie erwartet'))
+        page.evaluate("""async () => { const a = groovebox; let s = 7; const r = () => { s = (s * 16807) % 2147483647; return s / 2147483647 * 2 - 1; };
+          const ch = [0, 1].map(() => Float32Array.from({ length: 44100 }, r));
+          const x = await a.engine.samples.add('ROUND', ch, 44100, 50);
+          a.project.instruments[6].sample = x.id; a.project.name = 'ROUNDTRIP'; a.project.bpm = 133; a.project.phrases[0][3].n = 61; a.dirty(); }""")
+        before = page.evaluate(FP)
+        project_row('EXPORT')
+        with page.expect_download(timeout=15000) as dl:
+            tap('[data-key=a]')
+        path = dl.value.path()
+        size = os.path.getsize(path)
+        steps.append(('Export lädt eine Datei', size > 300000, f'{dl.value.suggested_filename}, {size // 1024} KB'))
+        # clear everything this site stored, from a page of the same site that does not open the database
+        page.goto(f'{base}/README.md')
+        left = page.evaluate("""async () => { localStorage.clear();
+          await new Promise((res) => { const r = indexedDB.deleteDatabase('groovebox'); r.onsuccess = r.onerror = r.onblocked = res; });
+          return (await indexedDB.databases()).length + localStorage.length; }""")
+        boot(f'{base}/index.html')
+        empty = page.evaluate("() => ({ user: groovebox.engine.samples.user().length, name: groovebox.project.name })")
+        steps.append(('Browserdaten gelöscht', left == 0 and empty['user'] == 0 and empty['name'] != 'ROUNDTRIP', f"Reste {left}, eigene Samples {empty['user']}, Projekt {empty['name']}"))
+        project_row('IMPORT')
+        with page.expect_file_chooser(timeout=10000) as fc:
+            tap('[data-key=a]')
+        fc.value.set_files(path)
+        page.wait_for_function("() => groovebox.project.name === 'ROUNDTRIP'", timeout=20000)
+        time.sleep(0.5)
+        after = page.evaluate(FP)
+        same = after['json'] == before['json'] and after['hash'] == before['hash'] and after['len'] == before['len']
+        steps.append(('Import ergibt dasselbe Projekt samt Sample', same, f"Projekt gleich: {after['json'] == before['json']}, Sample gleich: {after['hash'] == before['hash']} ({after['len']} Werte, jetzt {after['id']})"))
+        saved = page.evaluate("async () => { const { storage } = await import('./js/state/storage.js'); return storage.projects().map((x) => x.name); }")
+        steps.append(('Importiertes Projekt steht in der Liste', 'ROUNDTRIP' in saved, ', '.join(saved)))
+        time.sleep(2)  # autosave runs 1.5 s after a change
+        boot(f'{base}/index.html')
+        again = page.evaluate(FP)
+        steps.append(('Nach Neuladen noch da (Autosave, Sample aus IndexedDB)', again['json'] == before['json'] and again['hash'] == before['hash'], again['name']))
+    except Exception as e:
+        steps.append(('Ablauf', False, f'{type(e).__name__}: {str(e)[:160]}'))
+    for name, ok, detail in steps:
+        add(res, 'Datensicherheit', name, ok, detail)
+    add(res, 'Datensicherheit', 'Konsole ohne Fehler', not errors, '; '.join(errors[:3]) if errors else 'keine Fehlermeldungen')
     ctx.close()
     return res
 

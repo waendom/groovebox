@@ -6,6 +6,7 @@
 import { Engine, softClip } from '../js/audio/engine.js';
 import { neighbour } from '../js/screens/map.js';
 import { GLOBAL } from '../js/screens/menu.js';
+import { makeProjectFile, readProjectFile, remapSamples, usedUserSamples, freeName } from '../js/state/transfer.js';
 import { noiseBuffer } from '../js/audio/drums.js';
 import { Player } from '../js/sequencer/player.js';
 import { createDemo } from '../js/state/demo.js';
@@ -391,6 +392,33 @@ function mapTest() {
   add(G, `SELECT-Wege (${paths.length})`, bad.length ? 'fail' : 'ok', bad.length ? bad.join('; ') : 'alle Wege wie im Plan');
 }
 
+function transferTest() {
+  const G = 'Export und Import';
+  seed(9);
+  const p = createDemo();
+  migrateProject(p);
+  p.name = 'ROUNDTRIP';
+  p.instruments[6].sample = 'U07';
+  const ch = [0, 1].map(() => Float32Array.from({ length: 30011 }, () => Math.random() * 2 - 1));
+  ch[0][5] = -0; ch[1][7] = 1e-38; // signed zero and a denormal must survive too
+  const text = makeProjectFile(p, [{ id: 'U07', name: 'TEST', root: 48, sr: 44100, ch }]);
+  const back = readProjectFile(text);
+  const same = (a, b) => a.length === b.length && a.every((x, i) => Object.is(x, b[i]));
+  const okAudio = back.samples.length === 1 && back.samples[0].ch.every((c, i) => same(c, ch[i])) && back.samples[0].root === 48 && back.samples[0].sr === 44100;
+  const okProject = JSON.stringify(back.project) === JSON.stringify(p) && usedUserSamples(p).join() === 'U07';
+  remapSamples(back.project, { U07: 'U01' });
+  const okMap = back.project.instruments[6].sample === 'U01';
+  const taken = new Set(['ROUNDTRIP', 'ROUNDTRIP-2']);
+  const okName = freeName('ROUNDTRIP', (n) => taken.has(n)) === 'ROUNDTRIP-3' && freeName('LONGNAME1234', (n) => n === 'LONGNAME1234') === 'LONGNAME12-2';
+  let rejects = 0;
+  for (const bad of ['no json', '{"format":"other"}', JSON.stringify({ format: 'groovebox-project', version: 99, project: { song: [] } })]) {
+    try { readProjectFile(bad); } catch { rejects++; }
+  }
+  const ok = okAudio && okProject && okMap && okName && rejects === 3;
+  add(G, 'Projektdatei hin und zurück', ok ? 'ok' : 'fail',
+    `Audio bitgenau: ${okAudio}, Projekt gleich: ${okProject}, Sample-Umschreibung: ${okMap}, freie Namen: ${okName}, fremde Dateien abgelehnt: ${rejects}/3, Datei ${(text.length / 1024).toFixed(0)} KB`);
+}
+
 /* ---------- 7. scheduler with a real audio clock (needs a tap) ---------- */
 
 /**
@@ -450,7 +478,7 @@ export async function runOffline() {
     const res = await fetch(new URL('./baseline.json', import.meta.url), { cache: 'no-store' });
     if (res.ok) baseline = await res.json();
   } catch { /* no baseline */ }
-  const steps = [clickTests, () => instrumentRender(baseline), songTest, migrationTests, hintTests, clipperTest, mapTest, loadTest];
+  const steps = [clickTests, () => instrumentRender(baseline), songTest, migrationTests, hintTests, clipperTest, mapTest, transferTest, loadTest];
   for (const step of steps) {
     try { await step(); } catch (err) { add('Testlauf', step.name || 'Schritt', 'fail', `Abbruch: ${err.message}`); }
   }

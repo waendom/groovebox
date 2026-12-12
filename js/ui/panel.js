@@ -46,8 +46,9 @@ export function rightPanel(g, app, screenId) {
     const counting = player.playing && player.countInEnd && engine.now < player.countInEnd;
     g.put(X, 2, counting ? 'COUNT-IN' : 'REC', 'i r').put(X + (counting ? 9 : 4), 2, `T${ui.track + 1}`, 'r');
   }
-  // menu hint, or CLIP while the mix goes over 0 dBFS
+  // menu hint, or CLIP while the mix goes over 0 dBFS, or NOT SAVED when the autosave failed
   if (ui.clipUntil > performance.now()) g.put(X, 12, 'CLIP >0 DB', 'i r');
+  else if (ui.saveError) g.put(X, 12, 'NOT SAVED!', 'i r');
   else g.put(X, 12, 'MENU: TAP ↗', 'd');
 
   // mini-map: single letters like the M8 (rows -1..2, columns 0..4); the view you are in is inverse

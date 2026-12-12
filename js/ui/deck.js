@@ -6,7 +6,31 @@
 // left and the octave shift (+ above, - below) on the right.
 
 const P = 2;           // pixel size of the control graphics
-const W = 390, H = 330; // drawing size of the whole deck
+const W = 390;         // drawing width of the whole deck
+const H_FULL = 330, H_MIN = 240; // drawing height: full on tall screens, compact on short ones
+
+/**
+ * Vertical layout for a drawing height H. On short screens (375x667) the deck box is wide and
+ * low; a lower drawing then scales up instead of shrinking the whole deck to fit the height.
+ */
+function layout(H) {
+  const t = (H - H_MIN) / (H_FULL - H_MIN);
+  const L = (a, b) => Math.round(a + (b - a) * t);
+  return {
+    H,
+    dpad: { cy: L(80, 96), r: L(70, 74) },
+    row1: { y: L(8, 30), h: L(66, 74) },
+    row2: { y: L(86, 132), h: L(62, 70) },
+    pianoY: H - 82,
+  };
+}
+
+/** The drawing height that fills the deck box at full width (between compact and full). */
+function deckHeight(el) {
+  const w = el.clientWidth, h = el.clientHeight;
+  if (!w || !h) return H_FULL;
+  return Math.max(H_MIN, Math.min(H_FULL, Math.round((W * h) / w)));
+}
 
 function rect(x, y, w, h, cls) {
   return `<rect class="${cls}" x="${x}" y="${y}" width="${w}" height="${h}"/>`;
@@ -147,15 +171,23 @@ function piano(y0, base, rec) {
 }
 
 export function renderDeck(el, base = HOME, rec = false) {
-  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" preserveAspectRatio="xMidYMid meet" style="max-width:100%;max-height:100%;margin:auto">
-    ${dpad(80, 96, 26, 74)}
-    ${blockKey('b', 222, 30, 76, 74, 'OPTION')}
-    ${blockKey('a', 306, 30, 78, 74, 'EDIT')}
-    ${chordBridge(294, 50, 16, 34)}
-    ${blockKey('select', 190, 132, 90, 70, 'SELECT')}
-    ${blockKey('start', 288, 132, 96, 70, 'START')}
-    ${piano(H - 82, base, rec)}
+  const L = layout(deckHeight(el));
+  const { row1: r1, row2: r2 } = L;
+  el.dataset.h = L.H;
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${L.H}" width="${W}" height="${L.H}" preserveAspectRatio="xMidYMid meet" style="max-width:100%;max-height:100%;margin:auto">
+    ${dpad(80, L.dpad.cy, 26, L.dpad.r)}
+    ${blockKey('b', 222, r1.y, 76, r1.h, 'OPTION')}
+    ${blockKey('a', 306, r1.y, 78, r1.h, 'EDIT')}
+    ${chordBridge(294, r1.y + Math.round((r1.h - 34) / 2), 16, 34)}
+    ${blockKey('select', 190, r2.y, 90, r2.h, 'SELECT')}
+    ${blockKey('start', 288, r2.y, 96, r2.h, 'START')}
+    ${piano(L.pianoY, base, rec)}
   </svg>`;
+}
+
+/** True when the deck box now wants another drawing height (after a resize). */
+export function deckNeedsLayout(el) {
+  return String(deckHeight(el)) !== el.dataset.h;
 }
 
 export function setKeyDown(el, key, down) {
