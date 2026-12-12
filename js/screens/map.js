@@ -1,9 +1,9 @@
-// View map, laid out like the M8: the main row is PERFORM - SONG - CHAIN - PHRASE - INSTRUMENT.
+// View map, laid out like the M8: the main row is SONG - CHAIN - PHRASE - INSTRUMENT.
 // PROJECT sits above SONG, MIXER and the track FX below it. The instrument has a column of its
 // own: MODS above it, the LIVE PADS below it (they play the instrument you just saw) and the
-// DRUM SYNTH below the pads. PERFORM (left of SONG) is reserved for the performance mode.
+// DRUM SYNTH below the pads. The performance mode is not a view of its own: SELECT+LEFT on SONG
+// switches the song view into it (column 0 stays free).
 export const VIEWS = {
-  perform: { r: 0, c: 0, code: 'F', name: 'PERFORM', soon: true },
   song: { r: 0, c: 1, code: 'S', name: 'SONG' },
   chain: { r: 0, c: 2, code: 'C', name: 'CHAIN' },
   phrase: { r: 0, c: 3, code: 'P', name: 'PHRASE' },

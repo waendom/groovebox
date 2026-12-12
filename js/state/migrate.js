@@ -43,7 +43,7 @@ export function migrateProject(p) {
   for (const ch of p.fx) for (const s of ch.slots) if (!s.params) Object.assign(s, fxSlot(s.type, s.on));
   delete p.bus;
   for (const inst of Object.values(p.instruments ?? {})) migrateInst(inst);
-  p.rec = { click: 1, countIn: 1, quant: 0, motion: 1, ...(p.rec ?? {}) };
+  p.rec = { click: 1, countIn: 1, quant: 0, motion: 1, launch: 0, ...(p.rec ?? {}) };
   p.input ??= { monitor: 1 };
   p.motion ??= {};
   p.v = VERSION;

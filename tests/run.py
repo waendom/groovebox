@@ -135,9 +135,10 @@ def app_checks(browser, base):
     chord('[data-key=select]', '[data-key=down]'); nsteps.append(('PADS + SEL+↓ → DRUM SYNTH', st()['screen'] == 'voice'))
     chord('[data-key=select]', '[data-key=up]'); nsteps.append(('DRUM SYNTH + SEL+↑ → PADS', st()['screen'] == 'pads'))
     page.evaluate("() => { groovebox.go('song'); groovebox.dirty(); }")
-    chord('[data-key=select]', '[data-key=left]'); nsteps.append(('SONG + SEL+← meldet PERFORM', st()['screen'] == 'song' and 'PERFORM' in page.inner_text('#screen')))
+    chord('[data-key=select]', '[data-key=left]'); nsteps.append(('SONG + SEL+← schaltet PERFORM ein', st()['screen'] == 'song' and page.evaluate("() => groovebox.ui.perf") and 'PERFORM' in page.inner_text('#screen').split('\n')[0]))
+    chord('[data-key=select]', '[data-key=left]'); nsteps.append(('nochmal SEL+← schaltet es aus', not page.evaluate("() => groovebox.ui.perf")))
     page.locator('[data-menu]').click(); time.sleep(0.2)
-    txt = page.inner_text('#screen'); nsteps.append(('Menü zeigt die Karte', all(w in txt for w in ['PERFORM', 'DRUMSYN', 'ALL KEYS']) and '[SONG]' in txt))
+    txt = page.inner_text('#screen'); nsteps.append(('Menü zeigt die Karte, ohne PERFORM', all(w in txt for w in ['DRUMSYN', 'ALL KEYS']) and '[SONG]' in txt and 'PERFORM' not in txt))
     for k in ['right', 'right', 'right', 'down']: press(f'[data-key={k}]')
     nsteps.append(('Cursor wandert zu PADS', '[PADS]' in page.inner_text('#screen')))
     press('[data-key=a]'); nsteps.append(('EDIT öffnet PADS', st()['screen'] == 'pads' and not page.evaluate("() => groovebox.ui.menu.open")))
@@ -147,6 +148,29 @@ def app_checks(browser, base):
     press('[data-key=b]'); press('[data-key=b]'); nsteps.append(('OPT, OPT schließt', not page.evaluate("() => groovebox.ui.menu.open")))
     failed = [n for n, ok in nsteps if not ok]
     add(res, 'App', f'Navigationskarte und Menü ({len(nsteps)} Schritte)', not failed, ('fehlgeschlagen: ' + ', '.join(failed)) if failed else 'alle Wege wie im Plan')
+
+    # performance mode with real touches: cue a cell, START plays only that track, another joins, SEL+START rejoins
+    psteps = []
+    page.evaluate("() => { const a = groovebox; a.player.stop(); a.go('song'); a.ui.perf = false; a.ui.song.row = 2; a.ui.song.col = 3; a.dirty(); }")
+    chord('[data-key=select]', '[data-key=left]')
+    press('[data-key=a]')
+    press('[data-key=start]'); time.sleep(0.4)
+    s1 = page.evaluate("() => groovebox.player.live.map((x) => (x ? (x.stop ? 'stop' : x.cid) : 'song'))")
+    psteps.append(('START spielt nur die vorgemerkte Spur', s1[3] == page.evaluate("() => groovebox.project.song[2][3]") and all(v == 'stop' for i, v in enumerate(s1) if i != 3), ' '.join(map(str, s1))))
+    page.evaluate("() => { groovebox.ui.song.col = 4; groovebox.dirty(); }")
+    press('[data-key=a]')
+    head = page.inner_text('#screen').split('\n')[2]
+    psteps.append(('Kopfzeile zeigt ▶ und »', '▶' in head and '»' in head, head.strip()))
+    page.wait_for_function("() => groovebox.player.live[4] && !groovebox.player.live[4].stop", timeout=4000)
+    psteps.append(('zweite Spur steigt am Takt ein', True, ''))
+    chord('[data-key=select]', '[data-key=start]')
+    page.wait_for_function("() => groovebox.player.live.every((x) => x === null)", timeout=4000)
+    psteps.append(('SEL+START: alle Spuren zurück im Song', page.evaluate("() => groovebox.player.playing"), 'Wiedergabe läuft weiter'))
+    page.evaluate("() => { groovebox.go('chain'); }"); time.sleep(0.2)
+    psteps.append(('Ansichtswechsel stoppt nichts', page.evaluate("() => groovebox.player.playing"), ''))
+    page.evaluate("() => { groovebox.player.stop(); groovebox.go('song'); groovebox.ui.perf = false; groovebox.dirty(); }")
+    failed = [n for n, ok, _ in psteps if not ok]
+    add(res, 'App', f'Performance-Modus per Touch ({len(psteps)} Schritte)', not failed, ('fehlgeschlagen: ' + ', '.join(failed) + ' / ' + ' | '.join(d for _, _, d in psteps)) if failed else 'alles wie geplant')
 
     # REC twice: count-in from stop and while playing; pads show where the playback is
     rsteps = []
@@ -223,7 +247,7 @@ def roundtrip(browser, base):
     def tap(sel):
         b = page.locator(sel).first.bounding_box(); page.touchscreen.tap(b['x'] + b['width'] / 2, b['y'] + b['height'] / 2); time.sleep(0.2)
     def project_row(name):
-        page.evaluate("""(name) => { const a = groovebox; a.go('project'); a.ui.project.row = ['NAME','TEMPO','SWING','CLICK','COUNT-IN','QUANTIZE','DISPLAY','SAVE','LOAD','EXPORT','IMPORT','NEW','DEMO','STORAGE','AUDIO','SELF TEST'].indexOf(name); a.dirty(); }""", name)
+        page.evaluate("""(name) => { const a = groovebox; a.go('project'); a.ui.project.row = ['NAME','TEMPO','SWING','CLICK','COUNT-IN','QUANTIZE','LAUNCH','DISPLAY','SAVE','LOAD','EXPORT','IMPORT','NEW','DEMO','STORAGE','AUDIO','SELF TEST'].indexOf(name); a.dirty(); }""", name)
         time.sleep(0.15)
     FP = """async () => { const a = groovebox, p = a.project; const id = p.instruments[6].sample; const e = await a.engine.samples.ensure(id);
       let h = 0; if (e?.ch) for (const c of e.ch) for (let i = 0; i < c.length; i += 1) h = (h * 31 + Math.round(c[i] * 1e7)) % 2147483647;

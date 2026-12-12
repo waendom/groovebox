@@ -52,7 +52,7 @@ function initialUi() {
     // first input of a session: note C-4, volume 64 (of 7F), instrument 01, chain and phrase 00
     last: { note: 60, vol: 0x64, inst: 0x01, fx: { c: 'F', a: 0x40 }, chain: 0x00, phrase: 0x00, cable: null },
     kbdBase: HOME, mon: Array(8).fill(null), flash: {}, msg: null, play: null, sel: null, clip: null, clipInst: null, clipFx: null,
-    rolling: null, menu: { open: false, level: 'map', cur: 'song', mapCur: 'song' }, savedAt: null, resampling: false,
+    rolling: null, perf: false, menu: { open: false, level: 'map', cur: 'song', mapCur: 'song' }, savedAt: null, resampling: false,
   };
 }
 const ui = initialUi();
@@ -192,6 +192,22 @@ const app = {
     SCREENS[id].enter?.(app, from);
   },
   closeMenu() { ui.menu.open = false; needsDraw = true; },
+  /** Performance mode of the song view: tracks play chains of their own instead of the row. */
+  togglePerf() {
+    ui.perf = !ui.perf;
+    const free = player.playing && player.liveActive;
+    if (!ui.perf) { if (free) player.cueSong(null); else if (!player.playing) player.liveCue.fill(null); }
+    app.msg(ui.perf ? 'PERFORM: EDIT STARTS A CHAIN ON ITS TRACK' : free ? 'SONG: ALL TRACKS TOGETHER FROM NEXT BAR' : 'SONG MODE: ALL TRACKS TOGETHER');
+    needsDraw = true;
+  },
+  /** START in performance mode: the cued chains start, the other tracks stay silent. Nothing cued: the song row. */
+  startPerf() {
+    const cues = player.liveCue.map((c) => (c && c.cid !== undefined ? c : null));
+    const first = cues.find(Boolean);
+    if (!first) { startPlayback({ mode: 'song', row: ui.song.row }, `PLAYING SONG FROM ROW ${hex(ui.song.row)}`); return; }
+    const live = cues.map((c) => (c ? { cid: c.cid, row: c.row, crow: 0 } : { stop: true }));
+    startPlayback({ mode: 'song', row: first.row, live }, `PERFORM: ${cues.filter(Boolean).length} TRACK(S) PLAY`);
+  },
   toggleRec() {
     ui.rec = !ui.rec;
     recTake = false;
@@ -468,15 +484,28 @@ function playKey(type) {
   switch (type) {
     case 'play':
       if (player.playing) { player.stop(); ui.mon.fill(null); app.msg('STOPPED'); return; }
+      if (v === 'song' && ui.perf) { app.startPerf(); return; }
       if (v === 'chain' && ui.chainId !== null && ui.chainId !== undefined) startPlayback({ mode: 'chain', track: ui.track, chainId: ui.chainId }, `LOOPING CHAIN ${hex(ui.chainId)}`);
       else if (v === 'phrase' || v === 'inst' || v === 'mods') startPlayback({ mode: 'phrase', track: ui.track, phraseId: ui.phraseId }, `LOOPING PHRASE ${hex(ui.phraseId)}`);
       else startPlayback({ mode: 'song', row: ui.song.row }, `PLAYING SONG FROM ROW ${hex(ui.song.row)}`);
       return;
     case 'playSong':
+      if (ui.perf && player.playing && player.mode.mode === 'song') {
+        player.cueSong(ui.song.row);
+        app.msg(`BACK TO THE SONG AT ROW ${hex(ui.song.row)}, NEXT BAR`);
+        return;
+      }
       if (player.playing && player.mode.mode === 'song') { player.stop(); app.msg('STOPPED'); return; }
       startPlayback({ mode: 'song', row: ui.song.row }, `PLAYING SONG FROM ROW ${hex(ui.song.row)}`);
       return;
     case 'cue':
+      if (v === 'song' && ui.perf) {
+        // performance: every track of the row starts its chain (an empty cell stops the track)
+        const row = ui.song.row;
+        project.song[row].forEach((cid, tr) => { if (cid !== null) player.cueChain(tr, cid, row); else player.cueStop(tr); });
+        if (player.playing) app.msg(`ROW ${hex(row)} FROM THE NEXT BAR`); else app.startPerf();
+        return;
+      }
       if (player.playing && player.mode.mode === 'song') { player.cue = ui.song.row; app.msg(`ROW ${hex(ui.song.row)} QUEUED`); }
       else startPlayback({ mode: 'song', row: ui.song.row }, `PLAYING SONG FROM ROW ${hex(ui.song.row)}`);
       return;
@@ -498,6 +527,8 @@ const PLAY_KEYS = ['play', 'playSong', 'cue', 'solo', 'mute', 'clearMS', 'previe
 function onInput(ev) {
   if (ui.menu.open) { menuInput(app, ev); needsDraw = true; return; }
   if (ev.type === 'nav') {
+    // SELECT+LEFT on SONG: performance mode on or off (it has no view of its own)
+    if (ui.screen === 'song' && ev.dir === 'left') { app.togglePerf(); return; }
     const target = neighbour(ui.screen, ev.dir);
     if (target) app.goView(target);
     return;
@@ -506,6 +537,7 @@ function onInput(ev) {
   if (ev.type === 'erase') {
     // OPTION+EDIT held, then arrows: in the tracker every cell you move onto is deleted; the
     // chord already took the undo snapshot, so one undo brings the whole sweep back
+    if (ui.screen === 'song' && ui.perf) { screen.input?.(app, { type: 'move', dir: ev.dir, repeat: ev.repeat }); needsDraw = true; return; }
     if (ERASE_VIEWS.includes(ui.screen) && !ui.sel) {
       screen.input?.(app, { type: 'move', dir: ev.dir, repeat: ev.repeat });
       screen.input?.(app, { type: 'del' });

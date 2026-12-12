@@ -385,11 +385,79 @@ async function loadTest() {
 
 function mapTest() {
   const G = 'Navigation';
-  const paths = [['song', 'left', 'perform'], ['perform', 'right', 'song'], ['song', 'up', 'project'], ['song', 'down', 'mixer'], ['mixer', 'down', 'fx'],
+  const paths = [['song', 'left', null], ['song', 'up', 'project'], ['song', 'down', 'mixer'], ['mixer', 'down', 'fx'],
     ['song', 'right', 'chain'], ['phrase', 'right', 'inst'], ['inst', 'up', 'mods'], ['inst', 'down', 'pads'], ['pads', 'down', 'voice'],
     ['voice', 'up', 'pads'], ['pads', 'up', 'inst'], ['chain', 'up', null], ['module', 'down', 'pads']];
   const bad = paths.filter(([a, d, b]) => neighbour(a, d) !== b).map(([a, d, b]) => `${a}+${d} → ${neighbour(a, d)} statt ${b}`);
   add(G, `SELECT-Wege (${paths.length})`, bad.length ? 'fail' : 'ok', bad.length ? bad.join('; ') : 'alle Wege wie im Plan');
+}
+
+/* ---------- performance: tracks leave the song lockstep at bar lines ---------- */
+
+/** An engine without sound: it only logs what the player asks for. */
+function stubEngine(p, log) {
+  let now = 0;
+  const voices = new Map();
+  const voice = (tr) => ({ noteOn() {}, noteOff: (t) => log.push({ off: tr, t }), setCutoff() {}, pan() {}, vibrato() {}, slide() {} });
+  return {
+    get now() { return now; }, set now(v) { now = v; },
+    stepDur: () => 60 / p.bpm / 4, grid: null, unlock() {}, resyncFx() {}, click() {}, drum() {}, hit() {},
+    voice: (tr, id) => { const k = `${tr}:${id}`; if (!voices.has(k)) voices.set(k, voice(tr)); return voices.get(k); },
+    motionValue() {}, fxCommand() {}, allNotesOff() {},
+  };
+}
+
+function perfRun(launch, script) {
+  const p = createDemo();
+  migrateProject(p);
+  p.rec.launch = launch;
+  const log = [], steps = [];
+  const e = stubEngine(p, log);
+  const pl = new Player(p, e);
+  pl.start({ mode: 'song', row: 2 });
+  pl.stopClock();
+  const orig = pl.playStep.bind(pl);
+  pl.playStep = (t, sd) => { const r = orig(t, sd); const ev = pl.events[pl.events.length - 1]; steps.push({ t: ev.time, step: ev.step, row: ev.row, crow: ev.crow, ch: [...ev.chains], cr: [...ev.crows] }); return r; };
+  const bar = 16 * e.stepDur();
+  const runTo = (b) => { while (e.now < b * bar) { pl.schedule(); e.now += 0.05; } };
+  script(pl, runTo, () => steps[steps.length - 1].t);
+  pl.worker?.terminate();
+  return { p, steps, log, bar };
+}
+
+function perfTest() {
+  const G = 'Performance';
+  // LAUNCH = NEXT BAR: track 4 takes chain 05 mid bar 2, track 5 stops in bar 4, all rejoin row 02 in bar 6
+  let cueAt = 0, stopAt = 0, songAt = 0;
+  const { p, steps, log, bar } = perfRun(0, (pl, runTo, last) => {
+    runTo(1.5); cueAt = last(); pl.cueChain(3, 5, 0);
+    runTo(3.5); stopAt = last(); pl.cueStop(4);
+    runTo(5.5); songAt = last(); pl.cueSong(2);
+    runTo(8);
+  });
+  const errs = [];
+  for (let i = 1; i < steps.length; i++) if (steps[i].step !== (steps[i - 1].step + 1) % 16) { errs.push(`Step-Lücke bei ${i}`); break; }
+  const firstBarAfter = (t) => steps.find((x) => x.step === 0 && x.t > t);
+  const b1 = firstBarAfter(cueAt), first5 = steps.find((x) => x.ch[3] === 5);
+  if (!first5 || first5 !== b1) errs.push('Chain 05 beginnt nicht mit dem nächsten Takt');
+  const during = steps.filter((x) => x.t >= b1.t && x.t < firstBarAfter(songAt).t);
+  if (during.some((x) => x.ch[3] !== 5)) errs.push('Spur 4 verlässt Chain 05 zu früh');
+  const crows = during.filter((x) => x.step === 0).map((x) => x.cr[3]);
+  if (crows.some((c, i) => c !== i % 2)) errs.push(`Chain 05 läuft nicht in Schleife (${crows.join('')})`);
+  const b2 = firstBarAfter(stopAt);
+  if (steps.some((x) => x.t < b2.t && x.t > cueAt && x.ch[4] === undefined)) errs.push('Spur 5 stoppt zu früh');
+  if (steps.some((x) => x.t >= b2.t && x.t < firstBarAfter(songAt).t && x.ch[4] !== undefined)) errs.push('Spur 5 spielt nach dem Stopp weiter');
+  if (!log.some((l) => l.off === 4 && Math.abs(l.t - b2.t) < 1e-9)) errs.push('kein Note-Off für Spur 5 am Takt');
+  const b3 = firstBarAfter(songAt);
+  if (b3.row !== 2 || b3.crow !== 0 || b3.ch[3] !== p.song[2][3] || b3.ch[4] !== p.song[2][4]) errs.push('Rückkehr in den Song nicht auf Zeile 02 am Takt');
+  add(G, 'Chain starten, Spur stoppen, zurück in den Song (nächster Takt)', errs.length ? 'fail' : 'ok',
+    errs.length ? errs.join('; ') : `${steps.length} Steps ohne Lücke; Chain 05 ab Takt ${Math.round(b1.t / bar)}, Stopp ab Takt ${Math.round(b2.t / bar)}, Song ab Takt ${Math.round(b3.t / bar)}`);
+
+  // LAUNCH = CHAIN END: the cue waits until the running chain (2 phrases) starts over
+  const r2 = perfRun(1, (pl, runTo) => { runTo(0.5); pl.cueChain(3, 5, 0); runTo(4); });
+  const firstOwn = r2.steps.find((x) => x.ch[3] === 5);
+  const ok2 = firstOwn && firstOwn.step === 0 && Math.round(firstOwn.t / r2.bar) === 2;
+  add(G, 'LAUNCH = CHAIN END wartet auf das Ende der laufenden Chain', ok2 ? 'ok' : 'fail', firstOwn ? `Chain 05 ab Takt ${Math.round(firstOwn.t / r2.bar)} (erwartet 2)` : 'Chain 05 startet nie');
 }
 
 function transferTest() {
@@ -478,7 +546,7 @@ export async function runOffline() {
     const res = await fetch(new URL('./baseline.json', import.meta.url), { cache: 'no-store' });
     if (res.ok) baseline = await res.json();
   } catch { /* no baseline */ }
-  const steps = [clickTests, () => instrumentRender(baseline), songTest, migrationTests, hintTests, clipperTest, mapTest, transferTest, loadTest];
+  const steps = [clickTests, () => instrumentRender(baseline), songTest, migrationTests, hintTests, clipperTest, mapTest, perfTest, transferTest, loadTest];
   for (const step of steps) {
     try { await step(); } catch (err) { add('Testlauf', step.name || 'Schritt', 'fail', `Abbruch: ${err.message}`); }
   }

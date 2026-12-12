@@ -125,7 +125,7 @@ export function emptyProject() {
     instruments: { 0x01: kitPreset('808 KIT'), 0x02: synthPreset('INIT') },
     fx: defaultFx(),
     motion: {},
-    rec: { click: 1, countIn: 1, quant: 0, motion: 1 },
+    rec: { click: 1, countIn: 1, quant: 0, motion: 1, launch: 0 },
     input: { monitor: 1 },
     master: defaults(MASTER_PARAMS),
     v: VERSION,

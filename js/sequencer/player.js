@@ -2,7 +2,10 @@
 //   song   - all tracks from a song row; an empty row returns to the start of the block
 //   chain  - one chain looping on its track
 //   phrase - one phrase looping on its track
-// All tracks run in lockstep: a song row lasts as long as its longest chain.
+// In song mode all tracks run in lockstep: a song row lasts as long as its longest chain.
+// Performance (a mode of the song view): each track can leave the lockstep and loop a chain of
+// its own, or stop, and join the song again. Every such change waits for the next bar (the start
+// of the next phrase), or for the end of the track's chain, and lands on the same clock as notes.
 import { NOTE_OFF } from '../state/notes.js';
 
 const LOOKAHEAD = 0.12;
@@ -25,6 +28,11 @@ export class Player {
     this.cue = null;
     this.lastInst = Array(8).fill(null);
     this.curVoice = Array(8).fill(null);
+    // per track: null = follows the song, { cid, row, crow } = loops its own chain, { stop: true } = silent
+    this.live = Array(8).fill(null);
+    // per track, waiting for the next bar: { cid, row } = start that chain, { stop: true }, { song: true }
+    this.liveCue = Array(8).fill(null);
+    this.jump = null; // song row the lockstep moves to at the next bar (back into the song)
     try {
       this.worker = new Worker(new URL('./clock.js', import.meta.url));
       this.worker.onmessage = () => this.schedule();
@@ -57,6 +65,7 @@ export class Player {
   /**
    * opts: { mode: 'song', row } | { mode: 'chain', track, chainId } | { mode: 'phrase', track, phraseId }
    * countIn: bars of metronome before the first step.
+   * opts.live (song mode): the tracks' performance state from the first step on.
    */
   start(opts, countIn = 0) {
     this.e.unlock();
@@ -80,6 +89,9 @@ export class Player {
     this.e.grid = { time: this.next, step: 0 };
     this.e.resyncFx();
     this.cue = null;
+    this.live = o.mode === 'song' && o.live ? o.live.map((x) => (x ? { ...x } : null)) : Array(8).fill(null);
+    this.liveCue.fill(null);
+    this.jump = null;
     this.lastInst.fill(null);
     this.curVoice.fill(null);
     this.events = [];
@@ -94,8 +106,14 @@ export class Player {
     this.playing = false;
     this.events = [];
     this.cue = null;
+    this.live.fill(null);
+    this.liveCue.fill(null);
+    this.jump = null;
     this.e.allNotesOff();
   }
+
+  /** Is any track outside the song lockstep, or waiting to change? */
+  get liveActive() { return this.live.some((x) => x) || this.liveCue.some((x) => x) || this.jump !== null; }
 
   schedule() {
     if (!this.playing) return;
@@ -109,7 +127,7 @@ export class Player {
       const swing = this.stepIndex % 2 ? sd * (2 * this.p.swing / 100 - 1) : 0;
       this.e.grid = { time: this.next, step: this.stepIndex };
       this.playStep(this.next + swing, sd);
-      this.advance();
+      this.advance(this.next + sd);
       this.next += sd;
       this.stepIndex++;
     }
@@ -123,7 +141,7 @@ export class Player {
   skipTo(now) {
     const sd = this.e.stepDur();
     const missed = Math.ceil((now + 0.03 - this.next) / sd);
-    for (let i = 0; i < Math.min(missed, 4096); i++) this.advance();
+    for (let i = 0; i < Math.min(missed, 4096); i++) this.advance(now);
     this.stepIndex += missed;
     this.next += missed * sd;
     this.events = [];
@@ -134,7 +152,8 @@ export class Player {
     this.skipped = (this.skipped ?? 0) + 1;
   }
 
-  advance() {
+  /** One step on; tNext is the time of the step that comes next (a new bar starts there at step 0). */
+  advance(tNext) {
     const pos = this.pos;
     pos.step++;
     if (pos.step < 16) return;
@@ -143,10 +162,58 @@ export class Player {
     if (m.mode === 'phrase') return;
     pos.crow++;
     if (m.mode === 'chain') { if (pos.crow >= chainLength(this.p.chains[m.chainId])) pos.crow = 0; return; }
+    this.advanceRow();
+    if (this.jump !== null) {
+      if (this.rowHasChains(this.jump)) { pos.row = this.jump; pos.crow = 0; }
+      this.jump = null;
+    }
+    this.advanceLive(tNext);
+  }
+
+  advanceRow() {
+    const pos = this.pos;
     if (pos.crow < this.rowLength(pos.row)) return;
     pos.crow = 0;
     if (this.cue !== null && this.rowHasChains(this.cue)) { pos.row = this.cue; this.cue = null; return; }
     pos.row = this.rowHasChains(pos.row + 1) ? pos.row + 1 : this.blockStart(pos.row);
+  }
+
+  /** New bar in song mode: tracks with their own chain move on, waiting changes take effect. */
+  advanceLive(tBar) {
+    for (let tr = 0; tr < 8; tr++) {
+      const L = this.live[tr];
+      if (L && !L.stop) L.crow = (L.crow + 1) % Math.max(1, chainLength(this.p.chains[L.cid]));
+      const cue = this.liveCue[tr];
+      if (!cue || (this.p.rec?.launch === 1 && !this.atChainStart(tr))) continue;
+      this.liveCue[tr] = null;
+      if (cue.song) this.live[tr] = null;
+      else if (cue.stop) { this.live[tr] = { stop: true }; this.curVoice[tr]?.noteOff(tBar); }
+      else this.live[tr] = { cid: cue.cid, row: cue.row, crow: 0 };
+    }
+  }
+
+  /** LAUNCH = CHAIN: does the track's chain start over at this bar (or is it silent anyway)? */
+  atChainStart(tr) {
+    const L = this.live[tr];
+    if (L) return L.stop || L.crow === 0;
+    const cid = this.p.song[this.pos.row]?.[tr];
+    if (cid === null || cid === undefined) return true;
+    return this.pos.crow % Math.max(1, chainLength(this.p.chains[cid])) === 0;
+  }
+
+  /* ---------- performance: what the song view asks for ---------- */
+  /** Track tr plays chain cid (from song row `row`) from the next bar on. */
+  cueChain(tr, cid, row) { this.liveCue[tr] = { cid, row }; }
+  cueStop(tr) { this.liveCue[tr] = this.live[tr]?.stop ? null : { stop: true }; }
+  /** Every track back into the song lockstep at the next bar; row: where the song goes on, or null. */
+  cueSong(row = null) {
+    for (let tr = 0; tr < 8; tr++) this.liveCue[tr] = this.live[tr] ? { song: true } : null;
+    if (row !== null) this.jump = row;
+  }
+  /** What a track does now, for the screen: 'song' | 'chain' | 'stop', and its waiting change. */
+  trackState(tr) {
+    const L = this.live[tr];
+    return { now: !L ? 'song' : L.stop ? 'stop' : 'chain', live: L, cue: this.liveCue[tr] };
   }
 
   /** Which phrase does track tr play at the current position? */
@@ -154,6 +221,17 @@ export class Player {
     const m = this.mode;
     const { row, crow } = this.pos;
     if (m.mode === 'phrase') return tr === m.track ? { p: m.phraseId, t: 0 } : null;
+    const L = m.mode === 'song' ? this.live[tr] : null;
+    if (L) {
+      // performance: this track loops a chain of its own, or is silent
+      if (L.stop) return null;
+      const chain = this.p.chains[L.cid];
+      const len = chainLength(chain);
+      if (!len) return null;
+      const r = L.crow % len;
+      const cr = chain[r];
+      return cr && cr.p !== null ? { p: cr.p, t: cr.t, cid: L.cid, crow: r, live: true } : null;
+    }
     const cid = m.mode === 'chain' ? (tr === m.track ? m.chainId : null) : this.p.song[row][tr];
     if (cid === null || cid === undefined) return null;
     // a chain shorter than the longest one in its song row starts over instead of falling silent

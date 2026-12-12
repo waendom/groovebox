@@ -11,7 +11,7 @@ export const GLOBAL = [
   ['SEL+B', 'SELECT'], ['SEL+A', 'PASTE'], ['A+B', 'DELETE'],
   ['A+B HOLD+ARROW', 'DELETE ALONG THE WAY'], ['REC', 'ARM LIVE RECORDING'], ['REC REC', 'RECORD AFTER COUNT-IN'],
 ];
-const LABEL = { perform: 'PERFORM', song: 'SONG', chain: 'CHAIN', phrase: 'PHRASE', inst: 'INST', project: 'PROJECT', mixer: 'MIXER', fx: 'FX', mods: 'MODS', pads: 'PADS', voice: 'DRUMSYN' };
+const LABEL = { song: 'SONG', chain: 'CHAIN', phrase: 'PHRASE', inst: 'INST', project: 'PROJECT', mixer: 'MIXER', fx: 'FX', mods: 'MODS', pads: 'PADS', voice: 'DRUMSYN' };
 const COLX = [1, 10, 18, 26, 34];
 const yOf = (r) => 4 + r * 2;
 const LIST = ['help', 'keys', 'undo'];
@@ -50,7 +50,7 @@ export function renderMenu(app, screen, screenId) {
 
   if (m.level === 'map') {
     // one line per SELECT+arrow step
-    g.put(8, yOf(0), '─').put(14, yOf(0), '────').put(23, yOf(0), '───').put(32, yOf(0), '─');
+    g.put(14, yOf(0), '────').put(23, yOf(0), '───').put(32, yOf(0), '─');
     for (const c of [1, 4]) for (const r of [-1, 0, 1]) g.put(COLX[c] + 1, yOf(r) + 1, '│', 'd');
     for (const [id, v] of Object.entries(VIEWS)) {
       const x = COLX[v.c], y = yOf(v.r), l = LABEL[id];
