@@ -82,25 +82,30 @@ export function createDemo() {
     },
     fx: demoFx(),
     // recorded knob move: the pad's cloud delay opens up over phrase 08
-    motion: { 0x08: { B2: [60, null, 75, null, 90, null, 105, null, 120, null, 135, null, 150, null, 165, null] } },
+    motion: { 0x08: { B2: [40, null, 50, null, 60, null, 70, null, 80, null, 90, null, 100, null, 110, null] } },
     rec: base.rec,
     input: { monitor: 1 },
-    master: base.master,
+    // a drier mix than the defaults: the demo should show the effects, not drown in them
+    master: { ...base.master, verb: 28 },
     v: VERSION,
   };
 }
 
-/** Demo effects: snare room, panning hats, pad ducked by the kick into a cloud, dusty chops, ping-pong riser. */
+/**
+ * Demo effects: snare room, panning hats, pad ducked by the kick into a cloud, dusty chops, ping-pong riser.
+ * Kept moderate (12/2026): no vinyl crackle (it runs all the time and its random pops sounded like
+ * glitches at the loop), and the feedback of cloud, delay and ping-pong well below self-oscillation.
+ */
 function demoFx() {
   const fx = defaultFx();
   const set = (ch, i, type, on, values) => { fx[ch].slots[i] = fxSlot(type, on, values); };
-  set(1, 1, 'reverb', true, [90, 170, 60]);
+  set(1, 1, 'reverb', true, [90, 170, 40]);
   set(2, 0, 'tremolo', true, [1, LFO_DIVS.indexOf('1/2'), 150]);
   set(5, 0, 'sidechain', true, [0, 170, 80]);
-  set(5, 1, 'cloud', true, [170, 160, 110]);
-  set(6, 0, 'vinyl', true, [150, 90, 60]);
-  set(6, 1, 'syncdelay', true, [3, 90, 70]);
-  set(7, 1, 'pingpong', true, [4, 120, 100]);
+  set(5, 1, 'cloud', true, [150, 95, 80]);
+  set(6, 0, 'vinyl', true, [150, 0, 60]);
+  set(6, 1, 'syncdelay', true, [3, 60, 55]);
+  set(7, 1, 'pingpong', true, [4, 75, 70]);
   set(MASTER_CH, 0, 'isolator', false);
   set(MASTER_CH, 1, 'tapestop', false);
   return fx;
