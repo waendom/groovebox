@@ -1,0 +1,79 @@
+/* The device: tabs, screen window and controls are all drawn on the same display. */
+.device {
+  position: relative;
+  width: 100%;
+  max-width: 430px;
+  height: 100dvh;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  padding: var(--safe-top) 0 var(--safe-bottom);
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: none;
+}
+/* display texture and lighting over the whole surface */
+.device::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 10;
+  background: var(--texture), var(--light);
+}
+
+/* screenshot simulation of a phone status bar (?sim) */
+.statusbar { display: none; }
+.sim { --safe-top: 47px; --safe-bottom: 34px; }
+.sim .statusbar {
+  position: absolute; top: 0; left: 0; right: 0; height: 47px;
+  display: flex; align-items: flex-end; justify-content: space-between;
+  padding: 0 30px 8px 34px; font: 600 16px/1 system-ui, sans-serif; color: var(--fg); opacity: .8;
+}
+
+/* ---------- top bar: oscilloscope of the selected channel, and the menu key ---------- */
+.topbar { flex: none; display: flex; gap: 6px; padding: 8px 21px 8px; height: 50px; box-sizing: border-box; }
+.scopebox {
+  position: relative; flex: 1 1 auto; min-width: 0;
+  border: 2px solid var(--fg); background: var(--ghost);
+  clip-path: polygon(2px 0, calc(100% - 2px) 0, 100% 2px, 100% calc(100% - 2px), calc(100% - 2px) 100%, 2px 100%, 0 calc(100% - 2px), 0 2px);
+}
+#scope { display: block; width: 100%; height: 100%; image-rendering: pixelated; image-rendering: crisp-edges; }
+.scope-label { position: absolute; left: 4px; top: 0; font: 16px/17px var(--font-pixel); color: var(--dim); pointer-events: none; }
+.tab {
+  flex: 1 1 auto; height: 34px; padding: 0 4px; display: grid; place-items: center;
+  color: var(--fg); background: var(--ghost);
+  border: 2px solid var(--fg);
+  clip-path: polygon(2px 0, calc(100% - 2px) 0, 100% 2px, 100% calc(100% - 2px), calc(100% - 2px) 100%, 2px 100%, 0 calc(100% - 2px), 0 2px);
+  text-shadow: var(--txt-shadow);
+}
+.tab[aria-current="true"] { background: var(--fg); color: var(--bg); text-shadow: none; }
+.tab--menu { flex: 0 0 auto; padding: 0 7px; border-style: dashed; }
+
+/* ---------- screen window ---------- */
+.window {
+  flex: none; align-self: center;
+  padding: 5px; border: 2px solid var(--fg);
+  clip-path: polygon(4px 0, calc(100% - 4px) 0, 100% 4px, 100% calc(100% - 4px), calc(100% - 4px) 100%, 4px 100%, 0 calc(100% - 4px), 0 4px);
+  filter: var(--ink-shadow);
+}
+
+/* ---------- controls ---------- */
+.deck { position: relative; flex: 1; min-height: 0; display: flex; }
+.deck svg { width: 100%; height: 100%; display: block; overflow: visible; filter: var(--ink-shadow); }
+.deck text { font-family: var(--font-pixel); fill: var(--fg); }
+.k-line { fill: var(--fg); }
+.k-fill { fill: var(--ghost); }
+.k-hit { fill: transparent; }
+[data-key] { cursor: pointer; }
+.is-down .k-fill { fill: var(--fg); }
+.is-down .k-glyph, .is-down text { fill: var(--bg); }
+.k-label { fill: var(--fg); }
+.k-dim { fill: var(--dim); }
+.k-black { fill: var(--fg); }
+.bk.is-down .k-black { fill: var(--dim); }
+[data-note], [data-oct] { cursor: pointer; }
+.is-down > .k-fill { fill: var(--fg); }
+.k-shade { fill: #000; pointer-events: none; }
+.deck text.k-inv { fill: var(--bg); }
+[data-rec] { cursor: pointer; }
+[data-rec].is-down .k-fill { fill: var(--alert); }
+[data-rec].is-down text { fill: var(--bg); }
+[data-skin="vfd"] .deck text.k-inv, [data-skin="crt"] .deck text.k-inv { fill: var(--fg); }

@@ -1,0 +1,803 @@
+// Instrument views, reached from PHRASE with SELECT+RIGHT (like the M8). The first row is the
+// TYPE (synth, drums, sampler), changed with A+LEFT/RIGHT.
+//   inst     - type, name, presets, then the synth's modules, the kit's 16 voices or the sampler
+//   cables   - synth modulation / patching (SELECT+UP from inst)
+//   module   - parameters of one synth module (A on a module, B back)
+//   voice    - parameters of one drum voice (A on a voice, B back)
+//   presets  - factory and user presets (A on LOAD, B back)
+//   samples  - sample library, file import and resampling (A on SAMPLE, B back)
+import { Grid } from '../ui/grid.js';
+import { rightPanel, info, hints, title } from '../ui/panel.js';
+import { paramRows, editParam, PARAM_HINTS } from '../ui/params.js';
+import { filterGraph, envGraph, waveGraph, sampleGraph } from '../ui/graphs.js';
+import { hex, clamp } from '../state/notes.js';
+import {
+  MODULES, WAVES, FILTER_MODES, ROUTES, DRUM_MODELS, DRUM_PARAMS, DRUM_LAYOUT, DRUM_ROW_NAMES, SAMPLER_PARAMS, SLICE_COUNTS, portType,
+} from '../state/schema.js';
+import { encoder } from '../ui/knob.js';
+import {
+  SYNTH_PRESETS, KIT_PRESETS, VOICE_PRESETS, SAMPLER_PRESETS, clone, synthPreset, kitPreset, samplerPreset,
+} from '../state/presets.js';
+import { migrateInst, migratePad } from '../state/migrate.js';
+import { storage } from '../state/storage.js';
+import { wrap, STEP } from './common.js';
+
+const TYPE_CLS = { audio: '', mod: 'a', gate: 'r' };
+const CHARS = ' ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.#';
+const ROUTE_SHORT = ['FX', 'DR'];
+export const TYPES = ['synth', 'kit', 'sampler'];
+export const TYPE_NAMES = { synth: 'SYNTH', kit: 'DRUMS', sampler: 'SAMPLER' };
+const VISIBLE = 14;
+const SMP_VISIBLE = 10;
+
+export const currentInst = (app) => app.project.instruments[app.ui.instId];
+const instIds = (p) => Object.keys(p.instruments).map(Number).filter((x) => x > 0 && x < 256).sort((a, b) => a - b);
+
+function cycleInst(app, d) {
+  const ids = instIds(app.project);
+  if (!ids.length) return;
+  const i = ids.indexOf(app.ui.instId);
+  app.ui.instId = ids[wrap((i < 0 ? 0 : i) + d, ids.length)];
+  app.ui.last.inst = app.ui.instId;
+}
+
+/* ---------- type switching keeps what you had, so cycling through types loses nothing ---------- */
+const typeCache = new Map(); // instId -> { synth, kit, sampler }
+/** A loaded project starts without the previous project's cached types. */
+export function clearTypeCache() { typeCache.clear(); }
+export function defaultOf(type) {
+  return type === 'kit' ? kitPreset('808 KIT') : type === 'sampler' ? samplerPreset('CHOPS') : synthPreset('INIT');
+}
+export function setInstType(app, id, type) {
+  const p = app.project;
+  const old = p.instruments[id];
+  const cache = typeCache.get(id) ?? {};
+  if (old) cache[old.type] = old;
+  typeCache.set(id, cache);
+  p.instruments[id] = cache[type] ?? defaultOf(type);
+  app.engine.instrumentReplaced(id);
+  if (type === 'sampler') app.engine.samples.ensure(p.instruments[id].sample);
+}
+
+/* ---------- labels ---------- */
+function shortName(m) { return MODULES[m.type].short + ((m.name.match(/\d+/) ?? [''])[0]); }
+export function portLabel(inst, ref) {
+  if (!ref) return '---';
+  const [id, port] = ref.split('.');
+  const m = inst.modules.find((x) => x.id === id);
+  return m ? `${shortName(m)} ${port}` : '?';
+}
+function portCls(inst, ref) {
+  const [id, port] = ref.split('.');
+  const m = inst.modules.find((x) => x.id === id);
+  return m ? TYPE_CLS[portType(m.type, port)] : 'd';
+}
+const ports = (inst, kind) => inst.modules.flatMap((m) => MODULES[m.type][kind].map((x) => `${m.id}.${x}`));
+
+function summary(m) {
+  const p = m.p;
+  const f = (k) => MODULES[m.type].params.find((x) => x.k === k).fmt(p[k]);
+  switch (m.type) {
+    case 'note': return `${f('mode')} GL ${f('glide')}`;
+    case 'osc': return `${WAVES[p.wave]} ${f('oct')} ${f('fine')}${p.uni ? ` x${[1, 3, 5, 7][p.uni]}` : ''}`;
+    case 'noise': return `COLOUR ${f('color')}`;
+    case 'mixer': return '3 IN';
+    case 'filter': return `${FILTER_MODES[p.mode]} ${f('cutoff')}`;
+    case 'amp': return f('level');
+    case 'lfo': return `${WAVES[p.wave]} ${MODULES.lfo.params[2].fmtCtx(p.rate, p) ?? f('rate')}`;
+    case 'env': return `A${f('a')} R${f('r')}`;
+    case 'chorus': return `MIX ${f('mix')}`;
+    case 'output': return `${ROUTES[p.route ?? 0]} ${f('vol')}`;
+    default: return '';
+  }
+}
+
+function typeRow(g, y, obj, active) {
+  g.put(0, y, 'TYPE', active ? 'h' : 'd');
+  if (!obj) { g.put(9, y, '-------', active ? 'i' : 'd'); return; }
+  g.put(9, y, TYPE_NAMES[obj.type], active ? 'i' : 'h');
+  if (active) g.put(9 + TYPE_NAMES[obj.type].length + 1, y, '◀▶', 'a');
+}
+function nameRow(g, y, name, cursorChar, active) {
+  g.put(0, y, 'NAME', active ? 'h' : 'd');
+  const s = name.padEnd(8).slice(0, 8);
+  [...s].forEach((ch, i) => g.put(9 + i, y, ch === ' ' ? '·' : ch, active && i === cursorChar ? 'i' : ch === ' ' ? 'd' : 'h'));
+}
+function editName(obj, ui, dir) {
+  const s = obj.name.padEnd(8).slice(0, 8).split('');
+  const i = ui.inst.char;
+  const k = CHARS.indexOf(s[i]);
+  s[i] = CHARS[wrap((k < 0 ? 0 : k) + ({ left: -1, right: 1, up: 10, down: -10 }[dir]), CHARS.length)];
+  obj.name = s.join('').trimEnd() || 'NONAME';
+}
+function presetRow(g, y, active, col, label = 'PRESET', cables = false) {
+  g.put(0, y, label, active ? 'h' : 'd');
+  g.put(9, y, ' LOAD ', active && col === 0 ? 'i' : '').put(16, y, ' SAVE ', active && col === 1 ? 'i' : '');
+  if (cables) g.put(22, y, ' PATCH', active && col === 2 ? 'i' : 'a');
+}
+
+/* ---------- preset browser ---------- */
+const FACTORY = { synth: SYNTH_PRESETS, kit: KIT_PRESETS, voice: VOICE_PRESETS, sampler: SAMPLER_PRESETS };
+function presetList(cat) {
+  return [
+    ...FACTORY[cat].map((f) => { const x = f(); return { src: 'F', name: x.label ?? x.name, make: () => clone(x) }; }),
+    ...storage.presets(cat).map((x) => ({ src: 'U', name: x.name, make: () => (cat === 'voice' ? migrateVoice(clone(x.data)) : migrateInst(clone(x.data))) })),
+  ];
+}
+function migrateVoice(v) { return migratePad(v); }
+function openPresets(app, cat) {
+  app.ui.presets = { cat, row: 0, top: 0, back: app.ui.screen };
+  app.go('presets');
+}
+function savePreset(app, cat, obj) {
+  const ok = storage.savePreset(cat, { name: obj.name, data: clone(obj) });
+  app.msg(ok ? `SAVED ${obj.name} TO USER PRESETS` : 'SAVING NOT POSSIBLE IN THIS BROWSER');
+}
+
+/* ---------- sampler helpers ---------- */
+export function sampleLabel(app, id) {
+  const e = app.engine.samples.info(id);
+  if (!e) return `${id ?? '--'} MISSING`;
+  return `${e.id} ${e.name}`;
+}
+function sampleState(app, id) {
+  const lib = app.engine.samples;
+  const e = lib.info(id);
+  if (!e) return 'MISSING';
+  if (e.failed) return 'NOT FOUND';
+  if (!e.ch) { lib.ensure(id); return e.src === 'F' ? 'RENDERING' : 'LOADING'; }
+  return `${lib.seconds(id).toFixed(1)}S`;
+}
+
+/* ================= INSTRUMENT ================= */
+export const inst = {
+  help: {
+    about: 'THE INSTRUMENT UNDER THE PHRASE CURSOR. TYPE ON TOP: SYNTH, DRUMS OR SAMPLER.',
+    keys: [['A+LEFT/RIGHT ON TYPE', 'CHANGE TYPE'], ['A ON LOAD/SAVE', 'PRESETS'], ['A ON SAMPLE', 'SAMPLES, IMPORT, RESAMPLE'],
+      ['A ON MODULE/PAD', 'ITS KNOBS / PARAMETERS'], ['A ON PATCH', 'SYNTH CABLES'], ['B+LEFT/RIGHT', 'PREV/NEXT INSTRUMENT'],
+      ['SEL+UP', 'MODS (LFOS, ENVELOPES)'], ['SEL+DOWN', 'LIVE PADS'], ['SEL+B / SEL+A', 'COPY / PASTE INSTRUMENT']],
+  },
+  render(app) {
+    const { ui } = app;
+    const obj = currentInst(app);
+    const c = ui.inst;
+    const g = new Grid();
+    if (!obj) {
+      c.row = 0;
+      title(g, 'INST', `${hex(ui.instId)} EMPTY`);
+      typeRow(g, 1, null, true);
+      g.put(0, 3, 'EMPTY SLOT. EDIT+←→ PICKS A TYPE:', 'd');
+      g.put(0, 4, 'SYNTH, DRUMS OR SAMPLER.', 'd');
+      rightPanel(g, app, 'inst');
+      info(g, app, [['EDIT+←→ OR EDIT CREATES ONE HERE', 'd']]);
+      hints(g, [['A+←→', 'TYPE'], ['A', 'SYNTH'], ['B+←→', 'INST']]);
+      return g;
+    }
+    title(g, 'INST', `${hex(ui.instId)} ${TYPE_NAMES[obj.type]}`);
+    typeRow(g, 1, obj, c.row === 0);
+    nameRow(g, 2, obj.name, c.char, c.row === 1);
+    presetRow(g, 3, c.row === 2, c.col, 'PRESET', obj.type === 'synth');
+    if (obj.type === 'sampler') return renderSampler(app, g, obj);
+    const isKit = obj.type === 'kit';
+    const items = isKit ? obj.pads : obj.modules;
+    const sel = c.row - 3;
+    if (sel >= 0) { if (sel < c.top) c.top = sel; if (sel >= c.top + VISIBLE) c.top = sel - VISIBLE + 1; } else c.top = 0;
+    if (isKit) g.put(3, 4, 'VOICE', 'd').put(9, 4, 'MODEL', 'd').put(15, 4, 'LEVEL', 'd').put(24, 4, 'RT', 'd').put(27, 4, 'CH', 'd');
+    else g.put(3, 4, 'MODULE', 'd').put(12, 4, 'SETTING', 'd');
+    for (let i = 0; i < VISIBLE; i++) {
+      const idx = c.top + i;
+      const y = 5 + i;
+      const it = items[idx];
+      if (!it) break;
+      const cur = idx === sel;
+      if (isKit) {
+        const s = (col) => cur && c.col === col;
+        g.put(0, y, hex(idx + 1), 'd').put(3, y, it.name.padEnd(6).slice(0, 6), s(0) ? 'i' : cur ? 'h' : '');
+        g.put(10, y, DRUM_MODELS[it.model].slice(0, 5), s(1) ? 'i' : '');
+        g.put(16, y, hex(it.p.level), s(2) ? 'i' : '');
+        const on = Math.round((it.p.level / 255) * 4);
+        g.put(19, y, '■'.repeat(on), 'a').put(19 + on, y, '·'.repeat(4 - on), 'd');
+        g.put(24, y, ROUTE_SHORT[it.route ?? 0], s(3) ? 'i' : it.route ? 'h' : 'd').put(27, y, it.choke ? String(it.choke) : '-', s(4) ? 'i' : 'd');
+      } else {
+        g.put(0, y, hex(idx), 'd').put(3, y, it.name.padEnd(8), cur ? 'i' : it.off ? 'd' : 'h');
+        g.put(12, y, it.off ? 'BYPASSED' : summary(it).slice(0, 16), it.off ? 'd' : '');
+      }
+    }
+    if (c.top + VISIBLE < items.length) g.put(29, 18, '▼', 'd');
+    if (c.top > 0) g.put(29, 5, '▲', 'd');
+    rightPanel(g, app, 'inst');
+    if (c.row < 3) headerInfo(app, g, obj);
+    else if (isKit) {
+      const pad = obj.pads[sel];
+      if (c.col === 3) info(g, app, [['ROUTE: FX = THROUGH THE TRACK FX, DR = DRY', 'd']]);
+      else info(g, app, [[`PAD ${sel + 1} ${pad.name}`, 'h'], [`  ${DRUM_MODELS[pad.model]}  NOTE ${['C-', 'C#', 'D-', 'D#', 'E-', 'F-', 'F#', 'G-', 'G#', 'A-', 'A#', 'B-'][sel % 12]}${4 + Math.floor(sel / 12)}`, 'd']]);
+      hints(g, c.col === 0 ? [['A', 'SYNTH'], ['A+START', 'PLAY'], ['→', 'COLUMNS']] : [['A+←→', 'CHANGE'], ['A', 'PLAY'], ['←', 'NAME']]);
+    } else {
+      const m = obj.modules[sel];
+      const ins = obj.cables.filter((x) => x && x.to.startsWith(`${m.id}.`)).map((x) => `${x.to.split('.')[1]}←${portLabel(obj, x.from).split(' ')[0]}`);
+      info(g, app, [[m.name, 'h'], ['  ' + (ins.join(' ') || 'NO INPUTS').slice(0, 32), ins.length ? '' : 'd']]);
+      hints(g, [['A', 'OPEN'], ...(m.type === 'note' || m.type === 'output' ? [] : [['A+B', m.off ? 'ON' : 'BYPASS']]), ['SEL+↑', 'MODS']]);
+    }
+    return g;
+  },
+  input(app, ev) {
+    const { ui, project: p, engine } = app;
+    const c = ui.inst;
+    const obj = currentInst(app);
+    if (ev.type === 'opt' && (ev.dir === 'left' || ev.dir === 'right')) { cycleInst(app, ev.dir === 'left' ? -1 : 1); c.row = Math.min(c.row, 2); return true; }
+    if (ev.type === 'opt') { ui.instId = clamp(ui.instId + (ev.dir === 'up' ? -16 : 16), 1, 255); c.row = Math.min(c.row, 2); return true; }
+    if (!obj) {
+      if (ev.type === 'edit' && (ev.dir === 'left' || ev.dir === 'right')) {
+        const type = ev.dir === 'right' ? 'synth' : 'sampler';
+        setInstType(app, ui.instId, type);
+        app.msg(`${TYPE_NAMES[type]} CREATED. EDIT+←→ CHANGES THE TYPE`);
+        return true;
+      }
+      if (ev.type === 'a') { setInstType(app, ui.instId, 'synth'); app.msg('SYNTH CREATED. EDIT+←→ CHANGES THE TYPE'); return true; }
+      return false;
+    }
+    switch (ev.type) {
+      case 'selToggle': ui.clipInst = clone(obj); app.msg(`INSTRUMENT ${hex(ui.instId)} COPIED`); return true;
+      case 'paste':
+        if (!ui.clipInst) { app.msg('NOTHING TO PASTE'); return true; }
+        p.instruments[ui.instId] = clone(ui.clipInst);
+        engine.instrumentReplaced(ui.instId);
+        app.msg('INSTRUMENT PASTED');
+        return true;
+      default:
+    }
+    if (c.row === 0) {
+      if (ev.type === 'move' && (ev.dir === 'up' || ev.dir === 'down')) { c.row = ev.dir === 'down' ? 1 : rowCount(obj) - 1; return true; }
+      if (ev.type === 'edit' && (ev.dir === 'left' || ev.dir === 'right')) {
+        const type = TYPES[wrap(TYPES.indexOf(obj.type) + (ev.dir === 'left' ? -1 : 1), TYPES.length)];
+        setInstType(app, ui.instId, type);
+        return true;
+      }
+      return ev.type === 'move' || ev.type === 'edit' || ev.type === 'a';
+    }
+    if (obj.type === 'sampler') return samplerInput(app, ev, obj);
+    const isKit = obj.type === 'kit';
+    const count = isKit ? 16 : obj.modules.length;
+    const rows = 3 + count;
+    const sel = c.row - 3;
+    switch (ev.type) {
+      case 'move':
+        if (ev.dir === 'up' || ev.dir === 'down') { c.row = wrap(c.row + (ev.dir === 'up' ? -1 : 1), rows); return true; }
+        if (c.row === 1) c.char = clamp(c.char + (ev.dir === 'left' ? -1 : 1), 0, 7);
+        else if (c.row === 2) c.col = clamp(c.col + (ev.dir === 'left' ? -1 : 1), 0, isKit ? 1 : 2);
+        else if (isKit) c.col = clamp(c.col + (ev.dir === 'left' ? -1 : 1), 0, 4);
+        return true;
+      case 'a':
+        if (c.row === 2) {
+          const cat = isKit ? 'kit' : 'synth';
+          if (c.col === 2 && !isKit) { app.goView('cables'); return true; }
+          if (c.col === 0) openPresets(app, cat); else savePreset(app, cat, obj);
+          return true;
+        }
+        if (c.row >= 3 && isKit) {
+          if (c.col === 0) { ui.pad = sel; ui.voiceKit = ui.instId; app.goView('voice'); } else app.hitPad(ui.instId, sel);
+          return true;
+        }
+        if (c.row >= 3) { ui.moduleId = obj.modules[sel].id; ui.module.row = 0; app.go('module'); return true; }
+        return true;
+      case 'edit':
+        if (c.row === 1) { editName(obj, ui, ev.dir); return true; }
+        if (c.row >= 3 && isKit) {
+          const pad = obj.pads[sel];
+          const s = Math.sign(STEP[ev.dir]);
+          if (c.col === 1) pad.model = wrap(pad.model + s, DRUM_MODELS.length);
+          if (c.col === 2) pad.p.level = clamp(pad.p.level + STEP[ev.dir], 0, 255);
+          if (c.col === 3) pad.route = (pad.route ?? 0) ? 0 : 1;
+          if (c.col === 4) pad.choke = wrap(pad.choke + s, 4);
+          if (c.col >= 1 && c.col <= 3) app.hitPad(ui.instId, sel);
+        }
+        return true;
+      case 'del':
+        if (c.row >= 3 && !isKit) {
+          const m = obj.modules[sel];
+          if (m.type === 'note' || m.type === 'output') return true;
+          m.off = !m.off;
+          engine.patchChanged(ui.instId);
+          app.msg(`${m.name} ${m.off ? 'BYPASSED' : 'ON'}`);
+        }
+        return true;
+      default: return false;
+    }
+  },
+};
+
+function rowCount(obj) {
+  if (obj.type === 'sampler') return 4 + SAMPLER_PARAMS.length;
+  return 3 + (obj.type === 'kit' ? 16 : obj.modules.length);
+}
+
+function headerInfo(app, g, obj) {
+  const c = app.ui.inst;
+  const cat = obj.type;
+  if (c.row === 0) {
+    info(g, app, [[TYPE_NAMES[obj.type], 'h'], ['. EDIT+←→ SWITCHES, KEEPS EDITS', 'd']]);
+    hints(g, [['A+←→', 'TYPE'], ['B+←→', 'INST'], ['SEL+←', 'PHRASE']]);
+  } else if (c.row === 1) {
+    info(g, app, [['NAME: ←→ MOVES, EDIT+ARROWS CHANGES', 'd']]);
+    hints(g, [['A+←→', 'LETTER'], ['B+←→', 'INSTRUMENT']]);
+  } else {
+    info(g, app, [[[`LOAD A ${TYPE_NAMES[cat]} PRESET (FACTORY OR YOURS)`, `SAVE AS USER PRESET "${obj.name}"`, 'THE CABLES BETWEEN THE SYNTH MODULES'][c.col] ?? '', 'd']]);
+    hints(g, [['A', ['OPEN LIST', 'SAVE', 'PATCH'][c.col] ?? ''], ['←→', 'CHOOSE'], ['SEL+↑', 'MODS']]);
+  }
+}
+
+/* ---------- sampler part of the instrument view ---------- */
+function renderSampler(app, g, obj) {
+  const c = app.ui.inst;
+  const lib = app.engine.samples;
+  const e = lib.info(obj.sample);
+  g.put(0, 4, 'SAMPLE', c.row === 3 ? 'h' : 'd').put(9, 4, sampleLabel(app, obj.sample).slice(0, 14), c.row === 3 ? 'i' : 'h');
+  const st = sampleState(app, obj.sample);
+  g.put(28 - st.length, 4, st, 'd');
+  const slices = SLICE_COUNTS[obj.p.slice];
+  if (e?.peaks) g.gfx(0, 5, 28, 3, sampleGraph(e.peaks, obj.p, slices, 28 * 8, 3 * 17));
+  else g.put(0, 6, e?.failed ? 'SAMPLE NOT FOUND IN THIS BROWSER' : '· · ·', 'd');
+  const sel = c.row - 4;
+  if (sel >= 0) { if (sel < c.top) c.top = sel; if (sel >= c.top + SMP_VISIBLE) c.top = sel - SMP_VISIBLE + 1; } else c.top = 0;
+  const defs = SAMPLER_PARAMS.slice(c.top, c.top + SMP_VISIBLE);
+  paramRows(g, 8, defs, obj.p, sel - c.top);
+  if (c.top + SMP_VISIBLE < SAMPLER_PARAMS.length) g.put(29, 17, '▼', 'd');
+  if (c.top > 0) g.put(29, 8, '▲', 'd');
+  rightPanel(g, app, 'inst');
+  if (c.row < 3) headerInfo(app, g, obj);
+  else if (c.row === 3) {
+    info(g, app, [['EDIT: SAMPLES, FILE IMPORT, RESAMPLING', 'd']]);
+    hints(g, [['A', 'SAMPLES'], ['A+START', 'PLAY'], ['B+←→', 'INST']]);
+  } else {
+    const pd = SAMPLER_PARAMS[sel];
+    const extra = pd.k === 'slice' ? (slices ? `  SLICES ON C-4 UPWARDS` : '  PLAYED ACROSS THE KEYS') : pd.k === 'route' ? '  FX=TRACK FX, DR=DRY' : '';
+    info(g, app, [[pd.label, 'd'], [' ', ''], [String(pd.fmt(obj.p[pd.k])), 'h'], [extra, 'd']]);
+    hints(g, [...PARAM_HINTS, ['B+←→', 'INST'], ['A+START', 'PLAY']]);
+  }
+  return g;
+}
+
+function samplerInput(app, ev, obj) {
+  const { ui, engine } = app;
+  const c = ui.inst;
+  const rows = 4 + SAMPLER_PARAMS.length;
+  switch (ev.type) {
+    case 'move':
+      if (ev.dir === 'up' || ev.dir === 'down') { c.row = wrap(c.row + (ev.dir === 'up' ? -1 : 1), rows); return true; }
+      if (c.row === 1) c.char = clamp(c.char + (ev.dir === 'left' ? -1 : 1), 0, 7);
+      else if (c.row === 2) c.col = c.col ? 0 : 1;
+      return true;
+    case 'a':
+      if (c.row === 2) { if (c.col === 0) openPresets(app, 'sampler'); else savePreset(app, 'sampler', obj); return true; }
+      if (c.row === 3) { openSamples(app); return true; }
+      if (c.row >= 4) engine.preview(ui.instId, SLICE_COUNTS[obj.p.slice] ? 60 : 60);
+      return true;
+    case 'edit': {
+      if (c.row === 1) { editName(obj, ui, ev.dir); return true; }
+      if (c.row === 3) { cycleSample(app, obj, ev.dir === 'left' || ev.dir === 'down' ? -1 : 1); return true; }
+      if (c.row < 4) return true;
+      const pd = SAMPLER_PARAMS[c.row - 4];
+      if (!editParam(pd, obj.p, ev.dir)) return true;
+      if (pd.k === 'route') engine.patchChanged(ui.instId); else engine.paramChanged(ui.instId);
+      return true;
+    }
+    default: return false;
+  }
+}
+
+function cycleSample(app, obj, d) {
+  const list = app.engine.samples.list();
+  const i = list.findIndex((x) => x.id === obj.sample);
+  obj.sample = list[wrap((i < 0 ? 0 : i) + d, list.length)].id;
+  app.engine.samples.ensure(obj.sample);
+}
+
+/* ================= SAMPLES (sub-view of a sampler) ================= */
+const RESAMPLE_BARS = [1, 2, 4, 8];
+const SOURCES = ['MASTER', 'TRACK', 'INPUT'];
+const HEAD = 3; // rows before the list: import, from, length
+function openSamples(app) {
+  const obj = currentInst(app);
+  const list = app.engine.samples.list();
+  const i = list.findIndex((x) => x.id === obj?.sample);
+  const prev = app.ui.samples ?? {};
+  app.ui.samples = { row: i < 0 ? HEAD : i + HEAD, top: 0, bars: prev.bars ?? 1, src: prev.src ?? 0 };
+  app.go('samples');
+}
+export const sourceLabel = (app, src) => (src === 1 ? `TRACK ${app.ui.track + 1} + FX` : src === 2 ? 'INPUT + FX' : 'MASTER');
+export const samples = {
+  help: {
+    about: 'FACTORY SAMPLES (F) AND YOURS (U). SAMPLE THE MASTER, A TRACK OR THE INPUT.',
+    keys: [['UP/DOWN', 'CHOOSE'], ['START', 'LISTEN'], ['A', 'USE IN THE SAMPLER'], ['A ON IMPORT', 'LOAD AN AUDIO FILE'],
+      ['A+←→ ON FROM', 'MASTER / TRACK / INPUT'], ['A ON LENGTH', 'RECORD, IN TIME'], ['A+B', 'DELETE YOUR SAMPLE'], ['B', 'BACK']],
+  },
+  render(app) {
+    const s = app.ui.samples;
+    s.src ??= 0;
+    const lib = app.engine.samples;
+    const list = lib.list();
+    const total = HEAD + list.length;
+    s.row = clamp(s.row, 0, total - 1);
+    const g = new Grid();
+    title(g, 'INST/SAMPLES', `INTO INST ${hex(app.ui.instId)}`);
+    g.put(0, 1, ' IMPORT FILE... ', s.row === 0 ? 'i' : 'h');
+    g.zone(0, 1, 16, 1, 'Import an audio file', 'data-import="1"');
+    const busy = app.ui.resampling;
+    g.put(0, 2, 'FROM', 'd').put(7, 2, ` ${sourceLabel(app, s.src)} `, s.row === 1 ? 'i' : 'h');
+    g.put(0, 3, 'LENGTH', 'd').put(7, 3, busy ? ' RECORDING... ' : ` ${RESAMPLE_BARS[s.bars]} BAR${RESAMPLE_BARS[s.bars] > 1 ? 'S' : ''} `, busy ? 'i r' : s.row === 2 ? 'i' : 'h');
+    if (!busy) g.put(17, 3, 'EDIT: REC', s.row === 2 ? 'a' : 'd');
+    const li = s.row - HEAD;
+    if (li >= 0) { if (li < s.top) s.top = li; if (li >= s.top + 13) s.top = li - 12; }
+    const cur = currentInst(app);
+    list.slice(s.top, s.top + 13).forEach((e, i) => {
+      const r = s.top + i;
+      const y = 5 + i;
+      const sel = r === li;
+      g.put(0, y, e.src, e.src === 'U' ? 'a' : 'd').put(2, y, e.id, 'd').put(6, y, e.name.padEnd(12).slice(0, 12), sel ? 'i' : 'h');
+      const st = e.ch ? `${(e.ch[0].length / e.sr).toFixed(1)}S` : '';
+      g.put(28 - st.length, y, st, 'd');
+      if (cur?.sample === e.id) g.put(19, y, '◀', 'a');
+    });
+    rightPanel(g, app, 'samples');
+    if (s.row === 0) info(g, app, [['AUDIO FILE, UP TO 30 S, KEPT IN BROWSER', 'd']]);
+    else if (s.row === 1) info(g, app, [[['THE WHOLE MIX, AFTER THE MASTER FX', 'THE CURRENT TRACK, AFTER ITS FX', 'MIC / LINE IN, AFTER THE INPUT FX'][s.src], 'd']]);
+    else if (s.row === 2) info(g, app, [['STARTS ON THE NEXT BAR, OR STARTS THE SONG', 'd']]);
+    else { const e = list[li]; info(g, app, [[`${e.id} ${e.name}`, 'h'], [e.src === 'F' ? '  RENDERED FROM PRESETS' : '  YOURS', 'd']]); }
+    hints(g, s.row === 1 ? [['A+←→', 'SOURCE'], ['B', 'BACK']] : s.row === 2 ? [['A', 'RECORD'], ['A+←→', 'BARS'], ['B', 'BACK']]
+      : [['START', 'LISTEN'], ['A', s.row ? 'USE' : 'IMPORT'], ['A+B', 'DEL'], ['B', 'BACK']]);
+    return g;
+  },
+  input(app, ev) {
+    const { ui, engine } = app;
+    const s = ui.samples;
+    const lib = engine.samples;
+    const list = lib.list();
+    const total = HEAD + list.length;
+    const e = list[s.row - HEAD];
+    switch (ev.type) {
+      case 'move': if (ev.dir === 'up' || ev.dir === 'down') s.row = wrap(s.row + (ev.dir === 'up' ? -1 : 1), total); return true;
+      case 'opt': if (ev.dir === 'up' || ev.dir === 'down') s.row = clamp(s.row + (ev.dir === 'up' ? -13 : 13), 0, total - 1); return true;
+      case 'edit':
+        if (s.row === 1 && (ev.dir === 'left' || ev.dir === 'right')) s.src = wrap(s.src + (ev.dir === 'left' ? -1 : 1), SOURCES.length);
+        if (s.row === 2 && (ev.dir === 'left' || ev.dir === 'right')) s.bars = clamp(s.bars + (ev.dir === 'left' ? -1 : 1), 0, RESAMPLE_BARS.length - 1);
+        return true;
+      case 'play': case 'preview':
+        if (e) { engine.auditionSample(e.id); return true; }
+        return false;
+      case 'a':
+        if (s.row === 0) { app.requestImport(); return true; }
+        if (e) useSample(app, e.id);
+        return true;
+      case 'aUp':
+        // starts on release, so A+LEFT/RIGHT can set the length first
+        if (ev.tap && s.row === 2) { app.resample(RESAMPLE_BARS[s.bars], [ 'master', ui.track, 'input'][s.src]); return true; }
+        return false;
+      case 'del':
+        if (e?.src === 'U') { lib.remove(e.id).then(() => app.dirty()); app.msg(`DELETED ${e.id} ${e.name}`); }
+        else app.msg('FACTORY SAMPLES CANNOT BE DELETED');
+        return true;
+      case 'b': engine.stopAudition(); app.go('inst'); return true;
+      default: return false;
+    }
+  },
+};
+export function useSample(app, id) {
+  const obj = currentInst(app);
+  if (!obj || obj.type !== 'sampler') { app.msg('THE INSTRUMENT IS NOT A SAMPLER'); return; }
+  obj.sample = id;
+  app.engine.samples.ensure(id);
+  app.engine.stopAudition();
+  app.msg(`SAMPLER USES ${sampleLabel(app, id)}`);
+  app.go('inst');
+}
+
+/* ================= CABLES (modulation view) ================= */
+export const cables = {
+  help: {
+    about: 'THE PATCH: EACH CABLE GOES FROM AN OUTPUT TO AN INPUT. THE SOUND FOLLOWS THIS LIST.',
+    keys: [['A', 'ADD A CABLE ON AN EMPTY ROW'], ['A+ARROWS', 'SOURCE / TARGET / AMOUNT'], ['A+B', 'UNPLUG'],
+      ['B+LEFT/RIGHT', 'PREV/NEXT INSTRUMENT'], ['B', 'BACK TO INSTRUMENT']],
+  },
+  render(app) {
+    const obj = currentInst(app);
+    const g = new Grid();
+    if (!obj || obj.type !== 'synth') {
+      title(g, 'INST/CABLES');
+      g.put(0, 2, 'ONLY SYNTHS HAVE CABLES.', 'd');
+      rightPanel(g, app, 'cables');
+      hints(g, [['B', 'BACK']]);
+      return g;
+    }
+    const c = app.ui.cables;
+    while (obj.cables.length < 32) obj.cables.push(null);
+    if (c.row < c.top) c.top = c.row;
+    if (c.row > c.top + 15) c.top = c.row - 15;
+    title(g, 'INST/CABLES', `${obj.cables.filter(Boolean).length} OF 32`);
+    g.put(0, 1, 'INS', 'd').put(4, 1, `${hex(app.ui.instId)} ${obj.name}`.slice(0, 13));
+    g.put(18, 1, 'AU').put(21, 1, 'MOD', 'a').put(25, 1, 'GT', 'r');
+    g.put(3, 2, 'FROM', 'd').put(14, 2, 'TO', 'd').put(25, 2, 'AMT', 'd');
+    for (let i = 0; i < 16; i++) {
+      const r = c.top + i;
+      const y = 3 + i;
+      const cb = obj.cables[r];
+      g.put(0, y, hex(r), 'd');
+      if (!cb) { g.put(3, y, '---', r === c.row ? 'i' : 'd'); continue; }
+      const cls = portCls(obj, cb.from);
+      const s = (col) => r === c.row && c.col === col;
+      g.put(3, y, portLabel(obj, cb.from), s(0) ? 'i' : cls).put(13, y, '→', 'd').put(14, y, portLabel(obj, cb.to), s(1) ? 'i' : cls);
+      g.put(25, y, cb.to.endsWith('.GATE') ? 'ON' : hex(cb.amt), s(2) ? 'i' : '');
+    }
+    rightPanel(g, app, 'cables');
+    const cb = obj.cables[c.row];
+    info(g, app, cb ? [[`${portLabel(obj, cb.from)} → ${portLabel(obj, cb.to)}`, 'h'], [cb.to.endsWith('.GATE') ? '' : `  ${Math.round((cb.amt / 127) * 100)}%`, '']]
+      : [['EMPTY. EDIT ADDS A CABLE', 'd']]);
+    hints(g, c.col === 2 ? [['A+←→', '±1'], ['A+↑↓', '±10'], ['A+B', 'UNPLUG']] : [['A+←→', c.col ? 'TARGET' : 'SOURCE'], ['A+B', 'UNPLUG'], ['B', 'BACK']]);
+    return g;
+  },
+  input(app, ev) {
+    const obj = currentInst(app);
+    if (ev.type === 'opt' && (ev.dir === 'left' || ev.dir === 'right')) { cycleInst(app, ev.dir === 'left' ? -1 : 1); return true; }
+    if (!obj || obj.type !== 'synth') return false;
+    const c = app.ui.cables;
+    const cb = obj.cables[c.row];
+    const changed = () => { app.engine.patchChanged(app.ui.instId); return true; };
+    switch (ev.type) {
+      case 'b': app.go('inst'); return true;
+      case 'move':
+        if (ev.dir === 'up' || ev.dir === 'down') c.row = wrap(c.row + (ev.dir === 'up' ? -1 : 1), 32);
+        else c.col = clamp(c.col + (ev.dir === 'left' ? -1 : 1), 0, 2);
+        return true;
+      case 'a':
+        if (!cb) { obj.cables[c.row] = app.ui.last.cable ? { ...app.ui.last.cable } : { from: obj.modules[0].id + '.PITCH', to: ports(obj, 'ins')[0], amt: 0x40 }; return changed(); }
+        app.ui.last.cable = { ...cb };
+        return true;
+      case 'del': if (cb) { app.ui.last.cable = { ...cb }; obj.cables[c.row] = null; return changed(); } return true;
+      case 'edit':
+        if (!cb) return true;
+        if (c.col === 2) cb.amt = clamp(cb.amt + STEP[ev.dir], 0, 0x7f);
+        else {
+          const list = ports(obj, c.col === 0 ? 'outs' : 'ins');
+          const key = c.col === 0 ? 'from' : 'to';
+          cb[key] = list[wrap(list.indexOf(cb[key]) + (ev.dir === 'right' || ev.dir === 'up' ? 1 : -1), list.length)];
+        }
+        app.ui.last.cable = { ...cb };
+        return changed();
+      default: return false;
+    }
+  },
+};
+
+/* ================= MODULE (sub-view) ================= */
+export const module = {
+  help: {
+    about: 'ALL PARAMETERS OF ONE SYNTH MODULE, WITH ITS CABLES BELOW.',
+    keys: [['UP/DOWN', 'CHOOSE PARAMETER'], ['A+LEFT/RIGHT', 'FINE (±1)'], ['A+UP/DOWN', 'COARSE (±10)'],
+      ['B+LEFT/RIGHT', 'PREV/NEXT MODULE'], ['A+START', 'PREVIEW'], ['B', 'BACK TO INSTRUMENT']],
+  },
+  render(app) {
+    const obj = currentInst(app);
+    if (!obj || obj.type !== 'synth') { app.ui.screen = 'inst'; return inst.render(app); }
+    let idx = obj.modules.findIndex((m) => m.id === app.ui.moduleId);
+    if (idx < 0) { idx = 0; app.ui.moduleId = obj.modules[0].id; }
+    const m = obj.modules[idx];
+    const def = MODULES[m.type];
+    const c = app.ui.module;
+    c.row = clamp(c.row, 0, def.params.length - 1);
+    const g = new Grid();
+    title(g, `INST/${m.name}`, m.off ? '(BYPASSED)' : '');
+    g.put(0, 1, 'INS', 'd').put(4, 1, `${hex(app.ui.instId)} ${obj.name}`.slice(0, 12)).put(17, 1, 'MOD', 'd').put(21, 1, `${hex(idx)}/${hex(obj.modules.length - 1)}`);
+    let y0 = 3;
+    const W = 28 * 8, H = 6 * 17;
+    if (m.type === 'filter') {
+      g.gfx(0, 2, 28, 6, filterGraph(m.p.mode, m.p.cutoff, m.p.reso, W, H));
+      g.put(0, 8, '20', 'd').put(6, 8, '100', 'd').put(15, 8, '1K', 'd').put(25, 8, '10K', 'd');
+      y0 = 9;
+    } else if (m.type === 'env') { g.gfx(0, 2, 28, 6, envGraph(m.p, W, H)); y0 = 9; }
+    else if (m.type === 'osc' || m.type === 'lfo') { g.gfx(0, 2, 28, 6, waveGraph(m.p.wave, W, H)); y0 = 9; }
+    paramRows(g, y0, def.params, m.p, c.row);
+    const links = [
+      ...obj.cables.filter((x) => x && x.to.startsWith(`${m.id}.`)).map((x) => [x.to.split('.')[1], '←', portLabel(obj, x.from)]),
+      ...obj.cables.filter((x) => x && x.from.startsWith(`${m.id}.`)).map((x) => [x.from.split('.')[1], '→', portLabel(obj, x.to)]),
+    ];
+    const start = y0 + def.params.length + 1;
+    links.slice(0, Math.max(0, 19 - start)).forEach(([port, arrow, txt], i) => g.put(0, start + i, port.slice(0, 5), 'd').put(6, start + i, arrow, 'a').put(8, start + i, txt));
+    rightPanel(g, app, 'module');
+    const pd = def.params[c.row];
+    const shown = (pd.fmtCtx && pd.fmtCtx(m.p[pd.k], m.p)) || pd.fmt(m.p[pd.k]);
+    info(g, app, [[pd.label, 'd'], [' ', ''], [String(shown), 'h'],
+      m.type === 'filter' && pd.k === 'cutoff' ? ['  PHRASE FX F.. SETS IT TOO', 'd'] : m.type === 'output' && pd.k === 'route' ? ['  FX=TRACK FX, DRY=BYPASS', 'd'] : ['', '']]);
+    hints(g, [...PARAM_HINTS, ['B+←→', 'MODULE'], ['B', 'BACK']]);
+    return g;
+  },
+  input(app, ev) {
+    const obj = currentInst(app);
+    if (!obj || obj.type !== 'synth') return false;
+    const idx = obj.modules.findIndex((m) => m.id === app.ui.moduleId);
+    const m = obj.modules[idx];
+    const def = MODULES[m.type];
+    const c = app.ui.module;
+    if (ev.type === 'b') { app.go('inst'); return true; }
+    if (ev.type === 'move' && (ev.dir === 'up' || ev.dir === 'down')) { c.row = wrap(c.row + (ev.dir === 'up' ? -1 : 1), def.params.length); return true; }
+    if (ev.type === 'opt' && (ev.dir === 'left' || ev.dir === 'right')) { app.ui.moduleId = obj.modules[wrap(idx + (ev.dir === 'left' ? -1 : 1), obj.modules.length)].id; c.row = 0; return true; }
+    if (ev.type === 'edit') {
+      const pd = def.params[c.row];
+      if (!editParam(pd, m.p, ev.dir)) return true;
+      const structural = (m.type === 'filter' && pd.k === 'mode') || (m.type === 'output' && pd.k === 'route') || (m.type === 'osc' && pd.k === 'uni');
+      if (structural) app.engine.patchChanged(app.ui.instId); else app.engine.paramChanged(app.ui.instId, m.id);
+      return true;
+    }
+    return false;
+  },
+};
+
+/* ================= DRUM SYNTH (below PADS, or A on a voice of a kit) ================= */
+// One drum voice on knobs, laid out like a bass-line synth's panel: oscillator, then the
+// resonant filter with env mod, decay and accent, then amp and noise.
+let lastAudition = 0;
+const CHOKES = ['OFF', '1', '2', '3'];
+export function voiceKitId(app) {
+  const p = app.project;
+  if (p.instruments[app.ui.voiceKit]?.type === 'kit') return app.ui.voiceKit;
+  if (p.instruments[app.ui.instId]?.type === 'kit') return app.ui.instId;
+  return Number(Object.keys(p.instruments).find((k) => p.instruments[k].type === 'kit') ?? 1);
+}
+function audition(app, kitId) {
+  if (performance.now() - lastAudition < 140) return;
+  lastAudition = performance.now();
+  app.hitPad(kitId, app.ui.pad);
+}
+function drumEncoder(app, kitId, pad, key, active, focus) {
+  if (key === 'choke') {
+    return { label: 'CHOKE', max: 3, fmt: (v) => CHOKES[v], active, get: () => pad.choke, set: (v) => { pad.choke = clamp(Math.round(v), 0, 3); }, focus };
+  }
+  const pd = DRUM_PARAMS.find((x) => x.k === key);
+  return {
+    label: pd.label, max: pd.max, fmt: pd.fmt, active, bipolar: key === 'pan',
+    get: () => pad.p[key],
+    set: (v) => { const nv = clamp(Math.round(v), 0, pd.max); if (nv !== pad.p[key]) { pad.p[key] = nv; audition(app, kitId); } },
+    focus,
+  };
+}
+export const voice = {
+  help: {
+    about: 'ONE DRUM VOICE ON KNOBS: OSCILLATOR, RESONANT FILTER WITH ENV MOD, ACCENT.',
+    keys: [['ARROWS', 'CHOOSE A KNOB'], ['A+LEFT/RIGHT', 'TURN (FINE)'], ['A+UP/DOWN', 'TURN x16'], ['DRAG KNOB', 'TURN BY TOUCH'],
+      ['B+LEFT/RIGHT', 'PREV/NEXT PAD'], ['A ON LOAD', 'CLASSIC DRUM SOUNDS'], ['ACCENT', 'ON NOTES LOUDER THAN 64'], ['B / SEL+UP', 'BACK / PADS']],
+  },
+  enter(app, from) {
+    if (from === 'pads' || from !== 'inst') { app.ui.voiceKit = voiceKitId(app); if (from === 'pads') app.ui.pad = app.ui.pads.i; }
+    app.ui.voiceBack = from === 'inst' ? 'inst' : 'pads';
+  },
+  render(app) {
+    const { ui, project: p } = app;
+    const kitId = voiceKitId(app);
+    const kit = p.instruments[kitId];
+    const g = new Grid();
+    if (!kit) { title(g, 'DRUM SYNTH'); g.put(0, 2, 'NO DRUM KIT IN THIS PROJECT.', 'd'); rightPanel(g, app, 'voice'); return g; }
+    ui.voiceKit = kitId;
+    const pad = kit.pads[ui.pad];
+    const c = ui.voice;
+    c.row = clamp(c.row, 0, 5);
+    title(g, 'DRUM SYNTH', `${hex(kitId)} ${kit.name}`);
+    const sel = (r, k) => c.row === r && c.col === k;
+    g.put(0, 1, 'PAD', 'd').put(4, 1, hex(ui.pad + 1), sel(0, 0) ? 'i' : 'h').put(7, 1, pad.name.padEnd(6).slice(0, 6), 'h');
+    g.put(14, 1, DRUM_MODELS[pad.model], sel(0, 1) ? 'i' : '').put(21, 1, ROUTES[pad.route ?? 0], sel(0, 2) ? 'i' : pad.route ? 'h' : 'd');
+    g.zone(0, 1, 13, 1, 'Next pad', 'data-voice="pad"');
+    g.put(0, 2, 'PRESET', 'd').put(7, 2, ' LOAD ', sel(1, 0) ? 'i' : '').put(14, 2, ' SAVE ', sel(1, 1) ? 'i' : '');
+    g.zone(7, 2, 6, 1, 'Load a drum sound', 'data-voice="load"');
+    DRUM_LAYOUT.forEach((row, r) => row.forEach((key, k) => {
+      encoder(g, k * 7, 3 + r * 4, 7, drumEncoder(app, kitId, pad, key, c.row === r + 2 && c.col === k, () => { c.row = r + 2; c.col = k; }));
+    }));
+    rightPanel(g, app, 'voice');
+    if (c.row === 0) info(g, app, [[['PAD: EDIT+←→ OR OPT+←→', `MODEL: ${DRUM_MODELS.join(' ')}`.slice(0, 42), 'FX: THROUGH THE TRACK FX. DRY: PAST THEM'][c.col], 'd']]);
+    else if (c.row === 1) info(g, app, [[c.col ? `SAVE "${pad.name}" AS USER SOUND` : 'LOAD: WELL-KNOWN DRUM SOUNDS AND KIT PADS', 'd']]);
+    else {
+      const key = DRUM_LAYOUT[c.row - 2][c.col];
+      const row = DRUM_ROW_NAMES[c.row - 2];
+      const pd = DRUM_PARAMS.find((x) => x.k === key);
+      info(g, app, [[`${row} `, 'd'], [key === 'choke' ? 'CHOKE ' : `${pd.label} `, ''], [key === 'choke' ? CHOKES[pad.choke] : String(pd.fmt(pad.p[key])), 'h'],
+        key === 'accent' ? ['  ON VOLUME > 64', 'd'] : key === 'envmod' ? ['  FILTER SWEEP', 'd'] : ['', '']]);
+    }
+    hints(g, c.row < 2 ? [['A+←→', 'CHANGE'], ['B+←→', 'PAD'], ['B', 'BACK']] : [['A+←→', 'TURN'], ['A+↑↓', 'x16'], ['B+←→', 'PAD'], ['A', 'PLAY']]);
+    return g;
+  },
+  input(app, ev) {
+    const { ui, project: p } = app;
+    const kitId = voiceKitId(app);
+    const kit = p.instruments[kitId];
+    if (!kit) return false;
+    const pad = kit.pads[ui.pad];
+    const c = ui.voice;
+    const cols = c.row === 0 ? 3 : c.row === 1 ? 2 : 4;
+    switch (ev.type) {
+      case 'b': app.go(ui.voiceBack ?? 'pads'); return true;
+      case 'move':
+        if (ev.dir === 'up' || ev.dir === 'down') { c.row = wrap(c.row + (ev.dir === 'up' ? -1 : 1), 6); c.col = Math.min(c.col, (c.row === 0 ? 3 : c.row === 1 ? 2 : 4) - 1); }
+        else c.col = clamp(c.col + (ev.dir === 'left' ? -1 : 1), 0, cols - 1);
+        return true;
+      case 'opt': if (ev.dir === 'left' || ev.dir === 'right') { ui.pad = wrap(ui.pad + (ev.dir === 'left' ? -1 : 1), 16); ui.pads.i = ui.pad; } return true;
+      case 'a':
+        if (c.row === 1) { if (c.col === 0) openPresets(app, 'voice'); else savePreset(app, 'voice', pad); return true; }
+        app.hitPad(kitId, ui.pad);
+        return true;
+      case 'edit': {
+        const s = Math.sign(STEP[ev.dir]);
+        if (c.row === 0) {
+          if (c.col === 0) { ui.pad = wrap(ui.pad + (ev.dir === 'up' || ev.dir === 'down' ? s * 4 : s), 16); ui.pads.i = ui.pad; }
+          if (c.col === 1) pad.model = wrap(pad.model + s, DRUM_MODELS.length);
+          if (c.col === 2) pad.route = pad.route ? 0 : 1;
+          audition(app, kitId);
+          return true;
+        }
+        if (c.row >= 2) {
+          const key = DRUM_LAYOUT[c.row - 2][c.col];
+          const def = drumEncoder(app, kitId, pad, key, true);
+          def.set(def.get() + (def.max < 16 ? s : STEP[ev.dir]));
+        }
+        return true;
+      }
+      default: return false;
+    }
+  },
+};
+
+/* ================= PRESETS (sub-view) ================= */
+export const presets = {
+  help: {
+    about: 'FACTORY PRESETS (F) AND YOUR OWN (U). USER PRESETS ARE KEPT IN THIS BROWSER.',
+    keys: [['UP/DOWN', 'CHOOSE'], ['START', 'LISTEN'], ['A', 'LOAD INTO INSTRUMENT'], ['A+B', 'DELETE USER PRESET'], ['B', 'BACK']],
+  },
+  render(app) {
+    const s = app.ui.presets;
+    const list = presetList(s.cat);
+    s.row = clamp(s.row, 0, list.length - 1);
+    if (s.row < s.top) s.top = s.row;
+    if (s.row > s.top + 15) s.top = s.row - 15;
+    const g = new Grid();
+    title(g, `${s.back === 'voice' ? 'DRUM SYNTH' : 'INST'}/PRESETS`, { synth: 'SYNTH', kit: 'DRUM KIT', voice: 'DRUM VOICE', sampler: 'SAMPLER' }[s.cat]);
+    g.put(0, 1, s.cat === 'voice' ? `INTO PAD ${app.ui.pad + 1} OF KIT ${hex(voiceKitId(app))}` : `INTO INST ${hex(app.ui.instId)}`, 'd');
+    list.slice(s.top, s.top + 16).forEach((x, i) => {
+      const r = s.top + i;
+      g.put(0, 3 + i, x.src, x.src === 'U' ? 'a' : 'd').put(2, 3 + i, x.name.slice(0, 24), r === s.row ? 'i' : 'h');
+    });
+    if (!list.some((x) => x.src === 'U') && list.length < 16) g.put(0, 3 + list.length, 'NO USER PRESETS YET', 'd');
+    rightPanel(g, app, 'presets');
+    info(g, app, [[`${list.length} PRESETS. `, 'd'], ['START LISTENS, EDIT LOADS', '']]);
+    hints(g, [['START', 'LISTEN'], ['A', 'LOAD'], ['A+B', 'DEL USER'], ['B', 'BACK']]);
+    return g;
+  },
+  input(app, ev) {
+    const { ui, project: p, engine } = app;
+    const s = ui.presets;
+    const list = presetList(s.cat);
+    const it = list[s.row];
+    switch (ev.type) {
+      case 'move': if (ev.dir === 'up' || ev.dir === 'down') s.row = wrap(s.row + (ev.dir === 'up' ? -1 : 1), list.length); return true;
+      case 'opt': if (ev.dir === 'up' || ev.dir === 'down') s.row = clamp(s.row + (ev.dir === 'up' ? -16 : 16), 0, list.length - 1); return true;
+      case 'play': case 'preview': engine.audition(it.make(), s.cat); return true;
+      case 'a':
+        if (s.cat === 'voice') {
+          const kitId = voiceKitId(app);
+          const v = migratePad(it.make());
+          p.instruments[kitId].pads[ui.pad] = { name: v.name.slice(0, 6), model: v.model, route: v.route ?? 0, choke: v.choke ?? 0, p: v.p };
+          app.hitPad(kitId, ui.pad);
+        } else {
+          p.instruments[ui.instId] = it.make();
+          delete p.instruments[ui.instId].label;
+          delete p.instruments[ui.instId].tag;
+          engine.instrumentReplaced(ui.instId);
+          if (s.cat === 'sampler') engine.samples.ensure(p.instruments[ui.instId].sample);
+          if (s.cat === 'synth') engine.preview(ui.instId, 45);
+        }
+        app.msg(`LOADED ${it.name}`);
+        app.go(s.back ?? 'inst');
+        return true;
+      case 'del':
+        if (it?.src === 'U') { storage.deletePreset(s.cat, it.name); app.msg(`DELETED ${it.name}`); }
+        else app.msg('FACTORY PRESETS CANNOT BE DELETED');
+        return true;
+      case 'b': app.go(s.back ?? 'inst'); return true;
+      default: return false;
+    }
+  },
+};

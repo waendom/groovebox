@@ -1,0 +1,240 @@
+#!/usr/bin/env python3
+"""Headless test run for the groovebox (Playwright + Chrome).
+
+  python3 tests/run.py                    run everything, exit code 1 on any failure
+  python3 tests/run.py --update-baseline  also store the render fingerprints in tests/baseline.json
+  python3 tests/run.py --json out.json    also write all results as JSON
+
+Runs tests/index.html (offline renders, migration, screen texts, scheduler) and then checks the
+app itself: every screen renders, the deck reacts to touch, the layout fits from 320 to 430 px,
+and the scheduler keeps its lookahead with the screen redrawing under 4x CPU throttling.
+The app is opened with ?demo&test, so it neither loads nor overwrites saved projects.
+"""
+import argparse, functools, http.server, json, os, socketserver, sys, threading, time
+from playwright.sync_api import sync_playwright
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CHROME = os.environ.get('CHROME', '/usr/bin/google-chrome')
+VIEWPORTS = [(320, 568), (360, 740), (375, 667), (390, 844), (412, 915), (430, 932)]
+KNOWN_NARROW = None  # since phase 1 the screen zooms down below 350 px
+
+
+def serve():
+    class Quiet(http.server.SimpleHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+    handler = functools.partial(Quiet, directory=ROOT)
+    httpd = socketserver.ThreadingTCPServer(('127.0.0.1', 0), handler)
+    httpd.daemon_threads = True
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    return httpd, f'http://127.0.0.1:{httpd.server_address[1]}'
+
+
+def add(results, group, name, ok, detail, status=None):
+    results.append({'group': group, 'name': name, 'status': status or ('ok' if ok else 'fail'), 'detail': detail})
+
+
+def suite(browser, base):
+    page = browser.new_page()
+    errors = []
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    page.goto(f'{base}/tests/index.html?auto')
+    page.wait_for_selector("html[data-done='true']", timeout=240000)
+    res = page.evaluate('window.__results')
+    fp = page.evaluate('window.__fingerprints')
+    page.close()
+    for e in errors:
+        res.append({'group': 'Testlauf', 'name': 'Fehler auf der Testseite', 'status': 'fail', 'detail': e})
+    return res, fp
+
+
+def app_checks(browser, base):
+    res = []
+    ctx = browser.new_context(viewport={'width': 390, 'height': 844}, is_mobile=True, has_touch=True, device_scale_factor=3)
+    page = ctx.new_page()
+    errors = []
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    page.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
+    page.goto(f'{base}/index.html?demo&test#song')
+    page.wait_for_selector("html[data-ready='true']", timeout=15000)
+
+    # every screen, with and without the menu, renders 21 lines without an error
+    ids = page.evaluate("async () => Object.keys((await import('/js/screens/index.js')).SCREENS)")
+    bad = []
+    for sid in ids:
+        for menu in (False, True):
+            before = len(errors)
+            n = page.evaluate("""([sid, menu]) => { const a = window.groovebox;
+              if (sid === 'presets') a.ui.presets = { cat: 'synth', row: 0, top: 0, back: 'inst' };
+              if (sid === 'fxlist') a.ui.fxlist = { slot: 0, row: 0, top: 0, back: 'fx' };
+              if (sid === 'cables' || sid === 'module') a.ui.instId = 2;
+              a.go(sid); a.ui.menu.open = menu; a.dirty();
+              return new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(document.querySelectorAll('#screen .ln').length)))); }""", [sid, menu])
+            if n != 21 or len(errors) > before:
+                bad.append(f"{sid}{' +MENU' if menu else ''}: {n} Zeilen {errors[before:][:1]}")
+    page.evaluate("() => { groovebox.ui.menu.open = false; groovebox.go('song'); groovebox.dirty(); }")
+    add(res, 'App', f'Alle {len(ids)} Ansichten mit und ohne Menü', not bad, '; '.join(bad) if bad else 'je 21 Zeilen, keine Fehler')
+
+    # the deck with real touch events
+    cdp = ctx.new_cdp_session(page)
+    def centre(sel):
+        b = page.locator(sel).first.bounding_box()
+        return b['x'] + b['width'] / 2, b['y'] + b['height'] / 2
+    def press(sel):
+        x, y = centre(sel); page.touchscreen.tap(x, y); time.sleep(0.15)
+    def chord(sel1, sel2):
+        (x1, y1), (x2, y2) = centre(sel1), centre(sel2)
+        tp = lambda pts: [{'x': x, 'y': y, 'id': i} for i, (x, y) in pts]
+        cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': tp([(0, (x1, y1))])}); time.sleep(0.08)
+        cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': tp([(0, (x1, y1)), (1, (x2, y2))])}); time.sleep(0.08)
+        cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': tp([(0, (x1, y1))])}); time.sleep(0.05)
+        cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []}); time.sleep(0.15)
+    st = lambda: page.evaluate("() => ({ screen: groovebox.ui.screen, playing: groovebox.player.playing, row: groovebox.ui.song.row, base: groovebox.ui.kbdBase, rec: !!groovebox.ui.rec, cell: groovebox.project.song[groovebox.ui.song.row][groovebox.ui.song.col] })")
+    page.evaluate("() => { groovebox.ui.song.row = 0; groovebox.ui.song.col = 0; groovebox.dirty(); }")
+    steps = []
+    s0 = st(); press('[data-key=down]'); s = st(); steps.append(('↓', s['row'] == s0['row'] + 1))
+    chord('[data-key=select]', '[data-key=right]'); steps.append(('SEL+→ öffnet CHAIN', st()['screen'] == 'chain'))
+    chord('[data-key=select]', '[data-key=left]'); steps.append(('SEL+← zurück zu SONG', st()['screen'] == 'song'))
+    press('[data-key=up]'); steps.append(('↑', st()['row'] == s0['row']))
+    page.evaluate("() => { groovebox.ui.song.row = 4; groovebox.ui.song.col = 0; groovebox.project.song[4][0] = null; groovebox.dirty(); }")
+    press('[data-key=a]'); steps.append(('EDIT setzt Chain', st()['cell'] is not None))
+    chord('[data-key=b]', '[data-key=a]'); steps.append(('OPT+EDIT löscht', st()['cell'] is None))
+    press('[data-key=start]'); steps.append(('START spielt', st()['playing']))
+    press('[data-key=start]'); steps.append(('START stoppt', not st()['playing']))
+    b0 = st()['base']; press('[data-oct=up]'); steps.append(('Oktave +', st()['base'] > b0))
+    b1 = st()['base']; press('[data-oct=down]'); steps.append(('Oktave -', st()['base'] < b1))
+    r0 = st()['rec']; press('[data-rec]'); steps.append(('REC schaltet', st()['rec'] != r0)); press('[data-rec]')
+    failed = [n for n, ok in steps if not ok]
+    add(res, 'App', f'Bedienfeld per Touch ({len(steps)} Aktionen)', not failed, ('fehlgeschlagen: ' + ', '.join(failed)) if failed else 'alle Aktionen wirken')
+
+    # chord bridge: a tap deletes, held with arrows it deletes along the way, one undo restores all
+    def hold_bridge_with(arrows):
+        # pointer events sent directly: finger 1 holds the bridge, finger 2 taps the arrow
+        page.evaluate("""(n) => { const deck = document.querySelector('#deck');
+          const fire = (sel, type, id) => (sel ? deck.querySelector(sel) : deck).dispatchEvent(new PointerEvent(type, { pointerId: id, bubbles: true, cancelable: true, pointerType: 'touch', isPrimary: id === 11 }));
+          fire('[data-chord] rect.k-fill', 'pointerdown', 11);
+          for (let i = 0; i < n; i++) { fire('[data-key=down] rect.k-fill', 'pointerdown', 12 + i); fire(null, 'pointerup', 12 + i); }
+          fire(null, 'pointerup', 11); }""", arrows)
+        time.sleep(0.15)
+    page.evaluate("() => { const a = groovebox; a.go('song'); a.ui.song.col = 1; a.ui.song.row = 10; for (let r = 10; r < 14; r++) a.project.song[r][1] = r; a.dirty(); }")
+    cells = lambda: page.evaluate("() => [10, 11, 12, 13].map(r => groovebox.project.song[r][1])")
+    bsteps = []
+    press('[data-chord]'); bsteps.append(('Tipp auf die Brücke löscht', cells() == [None, 11, 12, 13]))
+    hold_bridge_with(2); bsteps.append(('Halten + 2× ↓ löscht 2 weitere', cells() == [None, None, None, 13]))
+    page.evaluate("() => groovebox.undo()"); bsteps.append(('ein Undo stellt den Wisch wieder her', cells() == [None, 11, 12, 13]))
+    t0 = page.evaluate("() => { groovebox.setTrack(2); return groovebox.project.tracks[2].solo; }")
+    chord('[data-key=b]', '[data-key=start]'); bsteps.append(('OPT+START schaltet Solo', page.evaluate("() => groovebox.project.tracks[2].solo") != t0))
+    chord('[data-key=b]', '[data-key=start]'); bsteps.append(('OPT+START schaltet Solo zurück', page.evaluate("() => groovebox.project.tracks[2].solo") == t0))
+    failed = [n for n, ok in bsteps if not ok]
+    add(res, 'App', f'Chord-Brücke und Solo ({len(bsteps)} Aktionen)', not failed, ('fehlgeschlagen: ' + ', '.join(failed)) if failed else 'alle Aktionen wirken')
+
+    # navigation: SELECT paths on the deck and the menu map
+    nsteps = []
+    page.evaluate("() => { groovebox.go('inst'); groovebox.dirty(); }")
+    chord('[data-key=select]', '[data-key=down]'); nsteps.append(('INST + SEL+↓ → PADS', st()['screen'] == 'pads'))
+    chord('[data-key=select]', '[data-key=down]'); nsteps.append(('PADS + SEL+↓ → DRUM SYNTH', st()['screen'] == 'voice'))
+    chord('[data-key=select]', '[data-key=up]'); nsteps.append(('DRUM SYNTH + SEL+↑ → PADS', st()['screen'] == 'pads'))
+    page.evaluate("() => { groovebox.go('song'); groovebox.dirty(); }")
+    chord('[data-key=select]', '[data-key=left]'); nsteps.append(('SONG + SEL+← meldet PERFORM', st()['screen'] == 'song' and 'PERFORM' in page.inner_text('#screen')))
+    page.locator('[data-menu]').click(); time.sleep(0.2)
+    txt = page.inner_text('#screen'); nsteps.append(('Menü zeigt die Karte', all(w in txt for w in ['PERFORM', 'DRUMSYN', 'ALL KEYS']) and '[SONG]' in txt))
+    for k in ['right', 'right', 'right', 'down']: press(f'[data-key={k}]')
+    nsteps.append(('Cursor wandert zu PADS', '[PADS]' in page.inner_text('#screen')))
+    press('[data-key=a]'); nsteps.append(('EDIT öffnet PADS', st()['screen'] == 'pads' and not page.evaluate("() => groovebox.ui.menu.open")))
+    page.locator('[data-menu]').click(); time.sleep(0.2)
+    for k in ['down', 'down']: press(f'[data-key={k}]')
+    press('[data-key=a]'); nsteps.append(('HELP öffnet Ebene 2', 'HELP' in page.inner_text('#screen').split('\n')[1]))
+    press('[data-key=b]'); press('[data-key=b]'); nsteps.append(('OPT, OPT schließt', not page.evaluate("() => groovebox.ui.menu.open")))
+    failed = [n for n, ok in nsteps if not ok]
+    add(res, 'App', f'Navigationskarte und Menü ({len(nsteps)} Schritte)', not failed, ('fehlgeschlagen: ' + ', '.join(failed)) if failed else 'alle Wege wie im Plan')
+
+    # REC twice: count-in from stop and while playing; pads show where the playback is
+    rsteps = []
+    page.evaluate("() => { groovebox.player.stop(); groovebox.go('song'); groovebox.ui.song.row = 0; if (groovebox.ui.rec) groovebox.toggleRec(); groovebox.dirty(); }")
+    press('[data-rec]'); press('[data-rec]')
+    r = page.evaluate("() => ({ playing: groovebox.player.playing, ci: groovebox.player.countInEnd - groovebox.engine.now, rec: groovebox.ui.rec })")
+    rsteps.append(('REC×2 im Stand startet mit Count-in', r['playing'] and r['rec'] and r['ci'] > 0.5))
+    time.sleep(2.2)
+    page.evaluate("() => { groovebox.go('pads'); groovebox.dirty(); }"); time.sleep(0.3)
+    line1 = page.inner_text('#screen').split('\n')[1]
+    rsteps.append(('Pads zeigen BAR', 'BAR' in line1))
+    press('[data-rec]'); press('[data-rec]'); press('[data-rec]')
+    r = page.evaluate("() => ({ ci: groovebox.player.countInEnd - groovebox.engine.now, rec: groovebox.ui.rec })")
+    rsteps.append(('REC×2 beim Spielen: Aufnahme ab nächstem Takt', r['rec'] and r['ci'] > 0.25))
+    page.evaluate("() => { groovebox.player.stop(); if (groovebox.ui.rec) groovebox.toggleRec(); }")
+    failed = [n for n, ok in rsteps if not ok]
+    add(res, 'App', f'Count-in und Pads-Position ({len(rsteps)} Schritte)', not failed, ('fehlgeschlagen: ' + ', '.join(failed)) if failed else 'alles wie geplant')
+
+    # CLIP shows when the mix goes over 0 dBFS
+    page.evaluate("() => { const e = groovebox.engine, o = e.ctx.createOscillator(), g = e.ctx.createGain(); g.gain.value = 3; o.connect(g).connect(e.masterG); o.start(); o.stop(e.ctx.currentTime + 0.3); groovebox.go('song'); groovebox.dirty(); }")
+    time.sleep(0.25)
+    clip = 'CLIP' in page.inner_text('#screen')
+    add(res, 'App', 'CLIP-Anzeige bei Übersteuerung', clip, 'erscheint im rechten Feld' if clip else 'nicht erschienen')
+
+    # scheduler inside the app, screen redrawing, CPU throttled 4x
+    page.evaluate("""() => { window.__head = []; const p = groovebox.player; const orig = p.schedule.bind(p);
+      p.schedule = function () { orig(); if (p.playing) window.__head.push(p.next - p.e.now); };
+      groovebox.engine.unlock(); }""")
+    time.sleep(0.4)
+    cdp.send('Emulation.setCPUThrottlingRate', {'rate': 4})
+    page.evaluate("() => { groovebox.player.skipped = 0; groovebox.player.start({ mode: 'song', row: 0 }); }")
+    time.sleep(6)
+    r = page.evaluate("() => { const h = window.__head; return { n: h.length, min: Math.min(...h), skipped: groovebox.player.skipped ?? 0, state: groovebox.engine.ctx.state }; }")
+    page.evaluate("() => groovebox.player.stop()")
+    cdp.send('Emulation.setCPUThrottlingRate', {'rate': 1})
+    ok = r['state'] == 'running' and r['n'] > 100 and r['min'] > 0 and r['skipped'] == 0
+    add(res, 'Scheduler', 'Vorlauf in der App, 4× CPU-Drosselung (6 s)', ok, f"{r['n']} Ticks, kleinster Vorlauf {r['min'] * 1000:.0f} ms, {r['skipped']} Sprünge, Audio {r['state']}")
+
+    # layout from 320 to 430 px
+    for w, h in VIEWPORTS:
+        page.set_viewport_size({'width': w, 'height': h}); time.sleep(0.35)
+        L = page.evaluate("""() => { const W = document.querySelector('.window').getBoundingClientRect();
+          const D = document.querySelector('#deck svg').getBoundingClientRect(); const de = document.documentElement;
+          return { left: W.left, right: W.right, deckH: D.height, deckBottom: D.bottom, sw: de.scrollWidth, sh: de.scrollHeight }; }""")
+        cut = []
+        if L['left'] < -0.5 or L['right'] > w + 0.5: cut.append(f"Display {L['left']:.0f}…{L['right']:.0f} px")
+        if L['sw'] > w + 1: cut.append(f'Seite {L["sw"]} px breit')
+        if L['sh'] > h + 1 or L['deckBottom'] > h + 1: cut.append(f'Seite {L["sh"]} px hoch')
+        detail = (', '.join(cut) + '; ' if cut else '') + f"Bedienfeld {L['deckH']:.0f} px hoch"
+        if cut and w == KNOWN_NARROW:
+            add(res, 'Layout', f'{w}×{h}', False, detail + ' (Skalierung unter 360 px kommt in Phase 1)', status='known')
+        else:
+            add(res, 'Layout', f'{w}×{h}', not cut, detail)
+
+    add(res, 'App', 'Konsole ohne Fehler', not errors, '; '.join(errors[:5]) if errors else 'keine Fehlermeldungen')
+    ctx.close()
+    return res
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--update-baseline', action='store_true')
+    ap.add_argument('--json')
+    args = ap.parse_args()
+    httpd, base = serve()
+    t0 = time.time()
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=CHROME, args=['--autoplay-policy=no-user-gesture-required'])
+        res, fp = suite(browser, base)
+        res += app_checks(browser, base)
+        browser.close()
+    httpd.shutdown()
+    if args.update_baseline:
+        with open(os.path.join(ROOT, 'tests', 'baseline.json'), 'w') as f:
+            json.dump(fp, f, separators=(',', ':'))
+    if args.json:
+        with open(args.json, 'w') as f:
+            json.dump(res, f, ensure_ascii=False, indent=1)
+    label = {'ok': 'OK     ', 'fail': 'FEHLER ', 'warn': 'WARNUNG', 'known': 'BEKANNT'}
+    group = None
+    for r in res:
+        if r['group'] != group:
+            group = r['group']; print(f'\n{group}')
+        print(f"  {label[r['status']]} {r['name']}: {r['detail']}")
+    n = lambda s: sum(1 for r in res if r['status'] == s)
+    print(f"\n{len(res)} Tests in {time.time() - t0:.0f} s: {n('ok')} OK, {n('fail')} Fehler, {n('warn')} Warnungen, {n('known')} bekannt")
+    sys.exit(1 if n('fail') else 0)
+
+
+if __name__ == '__main__':
+    main()

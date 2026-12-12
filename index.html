@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en" data-skin="lcd">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <title>groovebox</title>
+  <meta name="claude:search" content="A pocket groovebox for phones in portrait, mixing a Dirtywave M8 style tracker with a Roland SP-404 style sampler workflow, played with a D-pad, an M8 style block of four keys (OPTION, EDIT, SELECT, START) and a one-octave piano. Song, chain and phrase views, a modular synth, a sampler and a knob-driven drum synth with classic drum sounds. M8 style modulators per instrument: envelopes, LFOs, trigger envelopes for sidechain. 37 effects on encoder knobs with motion recording, and an oscilloscope of the selected track, on one 1980s pixel LCD.">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="theme-color" content="#A3AC8F">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="data:,">
+  <link rel="preload" href="assets/fonts/unifont-subset.woff" as="font" type="font/woff" crossorigin>
+  <link rel="stylesheet" href="css/tokens.css">
+  <link rel="stylesheet" href="css/base.css">
+  <link rel="stylesheet" href="css/device.css">
+  <link rel="stylesheet" href="css/screen.css">
+</head>
+<body>
+<div class="device" id="device">
+  <div class="statusbar" aria-hidden="true"><span>15:38</span><span>▮▮▮</span></div>
+
+  <div class="topbar">
+    <div class="scopebox" aria-hidden="true">
+      <canvas id="scope"></canvas>
+      <span class="scope-label" id="scopeLabel"></span>
+    </div>
+    <button class="tab tab--menu" data-menu="1" aria-label="Menu: help and all views">MENU</button>
+  </div>
+
+  <div class="window">
+    <div class="screen" id="screen" role="application" aria-label="Screen" aria-live="off"></div>
+  </div>
+
+  <div class="deck" id="deck"></div>
+</div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

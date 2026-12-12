@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Groovebox Selbsttest</title>
+<style>
+  :root { color-scheme: dark; --bg: #10140f; --fg: #c8e6a0; --dim: #6f8a58; --bad: #ff8a7a; --warn: #f0d070; }
+  body { margin: 0; padding: 16px; background: var(--bg); color: var(--fg); font: 14px/1.45 ui-monospace, Menlo, Consolas, monospace; }
+  h1 { font-size: 16px; margin: 0 0 4px; }
+  p { margin: 0 0 12px; color: var(--dim); max-width: 60ch; }
+  button { font: inherit; color: var(--bg); background: var(--fg); border: 0; padding: 10px 16px; border-radius: 4px; min-height: 44px; }
+  button:disabled { opacity: 0.5; }
+  #summary { margin: 12px 0; font-weight: bold; }
+  table { border-collapse: collapse; width: 100%; max-width: 900px; }
+  th { text-align: left; color: var(--dim); font-weight: normal; padding: 10px 6px 2px; }
+  td { padding: 4px 6px; vertical-align: top; border-top: 1px solid #22301c; }
+  td.s { white-space: nowrap; }
+  .ok { color: var(--fg); } .fail { color: var(--bad); } .warn, .known { color: var(--warn); }
+  .d { color: var(--dim); }
+</style>
+</head>
+<body>
+<h1>Groovebox Selbsttest</h1>
+<p>Prüft Knackser beim Neuanschlag, Offline-Renders aller Demo-Instrumente, den Demo-Song über den Sequencer, die Migration alter Stände, die Bildschirmtexte und den Scheduler mit echter Audio-Uhr. Zum Schluss laufen etwa 6 Sekunden Demo-Song hörbar.</p>
+<button id="go" type="button">Test starten</button> <a href="../index.html" style="color:var(--fg);margin-left:12px">Zurück zur App</a>
+<div id="summary" role="status" aria-live="polite"></div>
+<table><tbody id="out"></tbody></table>
+<script type="module">
+import { runOffline, prepareScheduler, schedulerTest, results, fingerprints } from './suite.js';
+
+const out = document.getElementById('out');
+const summary = document.getElementById('summary');
+const btn = document.getElementById('go');
+const LABEL = { ok: 'OK', fail: 'FEHLER', warn: 'WARNUNG', known: 'BEKANNT' };
+const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+
+function show() {
+  let html = '', group = '';
+  for (const r of results) {
+    if (r.group !== group) { group = r.group; html += `<tr><th colspan="3">${esc(group)}</th></tr>`; }
+    html += `<tr><td class="s ${r.status}">${LABEL[r.status]}</td><td>${esc(r.name)}</td><td class="d">${esc(r.detail)}</td></tr>`;
+  }
+  out.innerHTML = html;
+  const n = (s) => results.filter((r) => r.status === s).length;
+  summary.textContent = `${results.length} Tests: ${n('ok')} OK, ${n('fail')} Fehler, ${n('warn')} Warnungen`;
+}
+
+async function run() {
+  btn.disabled = true;
+  results.length = 0;
+  const prep = prepareScheduler(); // inside the tap: starts the audio clock
+  summary.textContent = 'Offline-Tests laufen …';
+  await runOffline();
+  show();
+  summary.textContent += ' · Scheduler läuft …';
+  await schedulerTest(prep);
+  show();
+  window.__results = results;
+  window.__fingerprints = fingerprints;
+  document.documentElement.dataset.done = 'true';
+  btn.disabled = false;
+}
+
+btn.addEventListener('click', run);
+if (new URLSearchParams(location.search).has('auto')) run();
+</script>
+</body>
+</html>

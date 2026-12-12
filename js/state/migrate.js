@@ -1,0 +1,51 @@
+// Bring stored data up to date. v3: per-track effect slots replace the two global buses,
+// drum pads and synth outputs route to FX or DRY, recording settings, samplers.
+import { defaultFx, defaultSlots, FX_DEFS, fxSlot, CHANNELS } from './fxdefs.js';
+import { DRUM_PARAMS, DRUM_MODELS, defaults } from './schema.js';
+import { defaultMods, modSlot } from './mods.js';
+
+export const VERSION = 5;
+
+export function migrateInst(inst) {
+  if (!inst) return inst;
+  if (!Array.isArray(inst.mods) || inst.mods.length !== 4) inst.mods = defaultMods();
+  inst.mods = inst.mods.map((m) => (m && m.p ? { ...modSlot(m.type, m.dest, m.amt), ...m, p: { ...modSlot().p, ...m.p } } : modSlot()));
+  if (inst.type === 'kit') for (const pad of inst.pads ?? []) migratePad(pad);
+  if (inst.type === 'synth') {
+    for (const m of inst.modules ?? []) {
+      if (m.type === 'output' && 'bus' in m.p) { m.p.route = 0; delete m.p.bus; }
+      if (m.type === 'output') m.p.route ??= 0;
+    }
+  }
+  return inst;
+}
+
+/** Drum voices: route instead of bus; v4 adds wave, the resonant filter and accent. */
+export function migratePad(pad) {
+  if ('bus' in pad) { pad.route = 0; delete pad.bus; }
+  pad.route ??= 0;
+  pad.choke ??= 0;
+  const d = defaults(DRUM_PARAMS);
+  const model = DRUM_MODELS[pad.model];
+  d.wave = ['SNARE', 'PERC'].includes(model) ? 1 : 0;
+  pad.p = { ...d, ...pad.p };
+  return pad;
+}
+
+function validFx(fx) {
+  return Array.isArray(fx) && fx.length >= 9 && fx.every((ch) => ch?.slots?.length === 2 && ch.slots.every((s) => FX_DEFS[s.type]));
+}
+
+export function migrateProject(p) {
+  if (!p) return p;
+  if (!validFx(p.fx)) p.fx = defaultFx();
+  while (p.fx.length < CHANNELS) p.fx.push({ slots: defaultSlots(p.fx.length) });
+  for (const ch of p.fx) for (const s of ch.slots) if (!s.params) Object.assign(s, fxSlot(s.type, s.on));
+  delete p.bus;
+  for (const inst of Object.values(p.instruments ?? {})) migrateInst(inst);
+  p.rec = { click: 1, countIn: 1, quant: 0, motion: 1, ...(p.rec ?? {}) };
+  p.input ??= { monitor: 1 };
+  p.motion ??= {};
+  p.v = VERSION;
+  return p;
+}

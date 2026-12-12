@@ -1,0 +1,170 @@
+// The controls, drawn as 2 px pixel graphics on the same display as the screen.
+// Layout after the M8: D-pad left; on the right four big keys, OPTION and EDIT on top,
+// SELECT (shift) and START (play) below and shifted left, so SELECT is far from the D-pad
+// and SELECT+arrow is a clean two-thumb grip. A small bridge between OPTION and EDIT presses both.
+// Underneath, a one-octave piano with REC on the
+// left and the octave shift (+ above, - below) on the right.
+
+const P = 2;           // pixel size of the control graphics
+const W = 390, H = 330; // drawing size of the whole deck
+
+function rect(x, y, w, h, cls) {
+  return `<rect class="${cls}" x="${x}" y="${y}" width="${w}" height="${h}"/>`;
+}
+
+/** Rectangle outline with stepped corners. */
+function pixelBox(x, y, w, h) {
+  const n = 4;
+  return rect(x + n, y + P, w - 2 * n, h - 2 * P, 'k-fill') + rect(x + P, y + n, w - 2 * P, h - 2 * n, 'k-fill')
+    + rect(x + n, y, w - 2 * n, P, 'k-line') + rect(x + n, y + h - P, w - 2 * n, P, 'k-line')
+    + rect(x, y + n, P, h - 2 * n, 'k-line') + rect(x + w - P, y + n, P, h - 2 * n, 'k-line')
+    + rect(x + P, y + P, P, P, 'k-line') + rect(x + w - 2 * P, y + P, P, P, 'k-line')
+    + rect(x + P, y + h - 2 * P, P, P, 'k-line') + rect(x + w - 2 * P, y + h - 2 * P, P, P, 'k-line');
+}
+
+/** Stepped arrow: dir up/down/left/right, tip at (x, y). */
+function arrow(x, y, dir) {
+  let out = '';
+  for (let i = 0; i < 6; i++) {
+    const s = i * P;
+    const len = P + i * 2 * P;
+    if (dir === 'up') out += rect(x - len / 2, y + s, len, P, 'k-glyph k-line');
+    if (dir === 'down') out += rect(x - len / 2, y - s - P, len, P, 'k-glyph k-line');
+    if (dir === 'left') out += rect(x + s, y - len / 2, P, len, 'k-glyph k-line');
+    if (dir === 'right') out += rect(x - s - P, y - len / 2, P, len, 'k-glyph k-line');
+  }
+  return out;
+}
+
+/** D-pad: a = half arm width, r = reach from the centre. */
+function dpad(cx, cy, a, r) {
+  const arm = (key, x, y, w, h, hit, tip) => `
+    <g data-key="${key}" aria-label="${key}" role="button">
+      ${rect(...hit, 'k-hit')}
+      ${rect(x, y, w, h, 'k-fill')}
+      ${arrow(...tip, key)}
+    </g>`;
+  // outline of the cross, 2 px, with stepped arm ends
+  const L = (x, y, w, h) => rect(x, y, w, h, 'k-line');
+  const outline =
+    L(cx - a + 4, cy - r, 2 * a - 8, P) + L(cx - a + 4, cy + r - P, 2 * a - 8, P)
+    + L(cx - r, cy - a + 4, P, 2 * a - 8) + L(cx + r - P, cy - a + 4, P, 2 * a - 8)
+    + L(cx - a + P, cy - r + P, P, P) + L(cx + a - 2 * P, cy - r + P, P, P)
+    + L(cx - a + P, cy + r - 2 * P, P, P) + L(cx + a - 2 * P, cy + r - 2 * P, P, P)
+    + L(cx - r + P, cy - a + P, P, P) + L(cx - r + P, cy + a - 2 * P, P, P)
+    + L(cx + r - 2 * P, cy - a + P, P, P) + L(cx + r - 2 * P, cy + a - 2 * P, P, P)
+    + L(cx - a, cy - r + 4, P, r - a - 4) + L(cx + a - P, cy - r + 4, P, r - a - 4)
+    + L(cx - a, cy + a, P, r - a - 4) + L(cx + a - P, cy + a, P, r - a - 4)
+    + L(cx - r + 4, cy - a, r - a - 4, P) + L(cx - r + 4, cy + a - P, r - a - 4, P)
+    + L(cx + a, cy - a, r - a - 4, P) + L(cx + a, cy + a - P, r - a - 4, P);
+  const centre = rect(cx - a + P, cy - a + P, 2 * a - 2 * P, 2 * a - 2 * P, 'k-fill')
+    + rect(cx - 7, cy - 7, 14, P, 'k-dim') + rect(cx - 7, cy + 5, 14, P, 'k-dim')
+    + rect(cx - 7, cy - 7, P, 14, 'k-dim') + rect(cx + 5, cy - 7, P, 14, 'k-dim');
+  return `<g class="dpad">
+    ${centre}
+    ${arm('up', cx - a + P, cy - r + P, 2 * a - 2 * P, r - a, [cx - a - 8, cy - r - 8, 2 * a + 16, r - a + 8], [cx, cy - r + 14])}
+    ${arm('down', cx - a + P, cy + a - P, 2 * a - 2 * P, r - a, [cx - a - 8, cy + a, 2 * a + 16, r - a + 8], [cx, cy + r - 14])}
+    ${arm('left', cx - r + P, cy - a + P, r - a, 2 * a - 2 * P, [cx - r - 8, cy - a - 8, r - a + 8, 2 * a + 16], [cx - r + 14, cy])}
+    ${arm('right', cx + a - P, cy - a + P, r - a, 2 * a - 2 * P, [cx + a, cy - a - 8, r - a + 8, 2 * a + 16], [cx + r - 14, cy])}
+    ${outline}
+  </g>`;
+}
+
+/** One big key of the right-hand block, labelled with its name only. */
+function blockKey(key, x, y, w, h, label) {
+  return `<g data-key="${key}" role="button" aria-label="${label}">
+      ${rect(x - 4, y - 4, w + 8, h + 8, 'k-hit')}
+      ${pixelBox(x, y, w, h)}
+      <text x="${x + w / 2}" y="${y + h / 2 + 6}" text-anchor="middle" font-size="16">${label}</text>
+    </g>`;
+}
+
+/**
+ * Chord bridge: a narrow key over the gap between OPTION and EDIT that presses both at once
+ * (delete), so one thumb can do it. Held, the arrows delete along the way.
+ */
+function chordBridge(x, y, w, h) {
+  const cx = x + w / 2, cy = y + h / 2;
+  return `<g data-chord="b a" role="button" aria-label="OPTION and EDIT together: delete">
+      ${rect(x - 8, y - 6, w + 16, h + 12, 'k-hit')}
+      ${pixelBox(x, y, w, h)}
+      ${rect(cx - 5, cy - 1, 10, P, 'k-glyph k-line')}${rect(cx - 1, cy - 5, P, 10, 'k-glyph k-line')}
+    </g>`;
+}
+
+/* ---------- mini piano: one octave, shifted by half octaves ---------- */
+export const HOME = 60;            // C-4 .. B-4 is the home octave
+const BLACK_SEMIS = [1, 3, 6, 8, 10];
+const isBlack = (n) => BLACK_SEMIS.includes(((n % 12) + 12) % 12);
+
+/** Darkness level of a key: 0 inside the home octave, +1 for every half octave away from it. */
+export function shadeOf(n) {
+  const d = n < HOME ? HOME - n : n > HOME + 11 ? n - HOME - 11 : 0;
+  return Math.min(5, Math.ceil(d / 6));
+}
+
+function piano(y0, base, rec) {
+  const KH = 76, BH = 46, BW = 22;
+  const x0 = 6, recW = 40, gap = 6, octW = 34;
+  const keysX = x0 + recW + gap;
+  const octX = W - x0 - octW;
+  const KW = octX - gap - keysX;
+  const notes = Array.from({ length: 12 }, (_, i) => base + i);
+  const lead = isBlack(notes[0]) ? BW / 2 : 0;
+  const whites = notes.filter((n) => !isBlack(n));
+  const WW = (KW - lead) / whites.length;
+  let wx = keysX + lead;
+  let whiteSvg = '', blackSvg = '';
+  const shade = (x, y, w, h, n) => { const k = shadeOf(n); return k ? `<rect class="k-shade" x="${x}" y="${y}" width="${w}" height="${h}" style="opacity:${(k * 0.13).toFixed(2)}"/>` : ''; };
+  notes.forEach((n) => {
+    if (isBlack(n)) {
+      const bx = Math.round(wx - BW / 2);
+      blackSvg += `<g data-note="${n}" class="bk" role="button" aria-label="Note ${n}">${rect(bx, y0, BW, BH, 'k-black')}${shade(bx, y0, BW, BH, n)}</g>`;
+      return;
+    }
+    const x = Math.round(wx);
+    const w = Math.round(wx + WW) - x;
+    const label = n % 12 === 0 ? `<text class="${shadeOf(n) >= 3 ? 'k-inv' : ''}" x="${x + w / 2 + 1}" y="${y0 + KH - 7}" text-anchor="middle" font-size="16">C${Math.floor(n / 12) - 1}</text>` : '';
+    whiteSvg += `<g data-note="${n}" role="button" aria-label="Note ${n}">
+        ${rect(x, y0, w, KH, 'k-fill')}${shade(x, y0, w, KH, n)}
+        ${rect(x, y0, P, KH, 'k-line')}${label}
+      </g>`;
+    wx += WW;
+  });
+  const right = keysX + KW;
+  const frame = rect(keysX, y0, KW + P, P, 'k-line') + rect(keysX, y0 + KH - P, KW + P, P, 'k-line') + rect(right, y0, P, KH, 'k-line')
+    + (lead ? rect(keysX, y0, P, KH, 'k-line') : '');
+  const half = (KH - 4) / 2;
+  const btn = (attr, x, y, w, h, label, size, cls = '') => `<g ${attr} role="button" class="${cls}">
+      ${rect(x - 3, y - 3, w + 6, h + 6, 'k-hit')}
+      ${pixelBox(x, y, w, h)}
+      <text x="${x + w / 2}" y="${y + h / 2 + 6}" text-anchor="middle" font-size="${size}">${label}</text>
+    </g>`;
+  return btn(`data-rec="1" aria-label="Record" aria-pressed="${rec}"`, x0, y0, recW, KH, rec ? '●REC' : 'REC', 16, rec ? 'is-down' : '')
+    + whiteSvg + frame + blackSvg
+    + btn('data-oct="up" aria-label="Piano half an octave up"', octX, y0, octW, half, '+', 20)
+    + btn('data-oct="down" aria-label="Piano half an octave down"', octX, y0 + half + 4, octW, half, '-', 20);
+}
+
+export function renderDeck(el, base = HOME, rec = false) {
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" preserveAspectRatio="xMidYMid meet" style="max-width:100%;max-height:100%;margin:auto">
+    ${dpad(80, 96, 26, 74)}
+    ${blockKey('b', 222, 30, 76, 74, 'OPTION')}
+    ${blockKey('a', 306, 30, 78, 74, 'EDIT')}
+    ${chordBridge(294, 50, 16, 34)}
+    ${blockKey('select', 190, 132, 90, 70, 'SELECT')}
+    ${blockKey('start', 288, 132, 96, 70, 'START')}
+    ${piano(H - 82, base, rec)}
+  </svg>`;
+}
+
+export function setKeyDown(el, key, down) {
+  el.querySelector(`[data-key="${key}"]`)?.classList.toggle('is-down', down);
+  if (key === 'a' || key === 'b') {
+    const both = el.querySelector('[data-key="a"]')?.classList.contains('is-down') && el.querySelector('[data-key="b"]')?.classList.contains('is-down');
+    el.querySelector('[data-chord]')?.classList.toggle('is-down', !!both);
+  }
+}
+export function setNoteDown(el, note, down) {
+  el.querySelector(`[data-note="${note}"]`)?.classList.toggle('is-down', down);
+}

@@ -1,0 +1,508 @@
+// Tracker views: SONG (8 tracks of chains), CHAIN (16 phrases + transpose), PHRASE (16 steps),
+// FXHELP (command list opened with A+up/down on a command).
+import { Grid } from '../ui/grid.js';
+import { rightPanel, info, hints, title } from '../ui/panel.js';
+import { hex, clamp, noteName, NOTE_MIN, NOTE_MAX, NOTE_OFF } from '../state/notes.js';
+import { COMMANDS, COMMAND_ORDER } from '../sequencer/commands.js';
+import { chainLength } from '../sequencer/player.js';
+import { emptyChain } from '../state/demo.js';
+import {
+  wrap, STEP, MOVE, newChain, newPhrase, newInstrumentId, cloneChain, clonePhrase, cloneInstrument,
+  selRect, inRect, selectionInput,
+} from './common.js';
+import { synthPreset } from '../state/presets.js';
+import { TYPE_NAMES } from './instrument.js';
+import { SLICE_COUNTS } from '../state/schema.js';
+import { stepHasMotion } from '../state/motion.js';
+
+const isPlayingChain = (app, track, chainId) => {
+  const e = app.ui.play;
+  return !!e && e.chains[track] === chainId;
+};
+
+/* ================= SONG ================= */
+export const song = {
+  help: {
+    about: 'ARRANGEMENT: 8 TRACKS, ONE CHAIN PER TRACK AND ROW. AN EMPTY ROW LOOPS BACK.',
+    keys: [['A', 'INSERT LAST CHAIN'], ['A A', 'NEW UNUSED CHAIN'], ['A+ARROWS', 'CHANGE CHAIN NUMBER'],
+      ['A+B', 'DELETE'], ['B+UP/DOWN', 'JUMP 16 ROWS'], ['B+LEFT/RIGHT', 'SOLO TRACKS TO ONE SIDE'],
+      ['START / LEFT+START', 'PLAY / QUEUE ROW'], ['SEL+B, THEN A', 'CLONE (EDIT×2: DEEP)']],
+  },
+  render(app) {
+    const { project: p, ui } = app;
+    const c = ui.song;
+    if (c.row < c.top) c.top = c.row;
+    if (c.row > c.top + 15) c.top = c.row - 15;
+    const R = ui.sel?.view === 'song' ? selRect(ui.sel, c.row, c.col) : null;
+    const g = new Grid();
+    title(g, 'SONG', p.name);
+    g.put(0, 1, 'TRACK', 'd').put(6, 1, `${c.col + 1} ${p.tracks[c.col].name}`);
+    p.tracks.forEach((t, i) => g.put(4 + i * 3, 2, t.mute ? 'M' : t.solo ? 'S' : String(i + 1), i === c.col ? 'h' : t.mute ? 'r' : 'd'));
+    for (let i = 0; i < 16; i++) {
+      const r = c.top + i;
+      const y = 3 + i;
+      if (ui.play && ui.play.mode === 'song' && ui.play.row === r) g.put(0, y, '▶', 'a');
+      if (app.player.cue === r) g.put(0, y, '»', 'a');
+      g.put(1, y, hex(r), r % 4 ? 'd' : '');
+      for (let t = 0; t < 8; t++) {
+        const v = p.song[r][t];
+        const sel = inRect(R, r, t) || (r === c.row && t === c.col);
+        g.put(4 + t * 3, y, v === null ? '--' : hex(v), sel ? 'i' : v === null ? 'd' : '');
+      }
+    }
+    rightPanel(g, app, 'song');
+    const v = p.song[c.row][c.col];
+    info(g, app, v === null ? [['EMPTY.', 'd'], [' EDIT INSERTS ', ''], [hex(ui.last.chain), 'h'], [', EDIT×2 NEW', '']]
+      : [[`CHAIN ${hex(v)}`, 'h'], [`: ${chainLength(p.chains[v])} PHRASES`, '']]);
+    hints(g, R ? [['B', 'COPY'], ['A+B', 'CUT'], ['SEL+B', 'CANCEL']]
+      : v === null ? [['A', 'INSERT'], ['B+START', 'SOLO'], ['SEL+→', 'CHAIN']] : [['A+←→', 'CHAIN'], ['A+B', 'DELETE'], ['SEL+→', 'OPEN']]);
+    return g;
+  },
+  input(app, ev) {
+    const { project: p, ui } = app;
+    const c = ui.song;
+    const get = (r, t) => p.song[r][t];
+    const set = (r, t, v) => { p.song[r][t] = v; };
+    if (selectionInput(app, ev, 'song', { r: c.row, c: c.col }, get, set, 64, 8)) return true;
+    const cell = p.song[c.row][c.col];
+    switch (ev.type) {
+      case 'move': {
+        const [dr, dc] = MOVE[ev.dir];
+        c.row = clamp(c.row + dr, 0, 63);
+        c.col = clamp(c.col + dc, 0, 7);
+        ui.track = c.col;
+        return true;
+      }
+      case 'opt':
+        if (ev.dir === 'up' || ev.dir === 'down') { c.row = clamp(c.row + (ev.dir === 'up' ? -16 : 16), 0, 63); return true; }
+        p.tracks.forEach((t, i) => { t.solo = ev.dir === 'left' ? i <= c.col : i >= c.col; });
+        app.engine.updateTracks();
+        app.msg(`SOLO TRACKS ${ev.dir === 'left' ? `1-${c.col + 1}` : `${c.col + 1}-8`}`);
+        return true;
+      case 'a':
+        if (cell === null) { app.ensureChain(ui.last.chain); p.song[c.row][c.col] = ui.last.chain; } else ui.last.chain = cell;
+        return true;
+      case 'aDouble': {
+        const id = newChain(p);
+        if (id === null) { app.msg('NO FREE CHAINS'); return true; }
+        p.song[c.row][c.col] = id; ui.last.chain = id;
+        app.msg(`NEW CHAIN ${hex(id)}`);
+        return true;
+      }
+      case 'edit': {
+        const id = clamp((cell ?? ui.last.chain) + (cell === null ? 0 : STEP[ev.dir]), 0, 255);
+        app.ensureChain(id);
+        p.song[c.row][c.col] = id;
+        ui.last.chain = id;
+        return true;
+      }
+      case 'del':
+        if (cell !== null) ui.last.chain = cell;
+        p.song[c.row][c.col] = null;
+        return true;
+      case 'clone':
+      case 'deepClone': {
+        if (cell === null) return true;
+        const id = cloneChain(p, cell, ev.type === 'deepClone');
+        if (id === null) { app.msg('NO FREE CHAINS'); return true; }
+        p.song[c.row][c.col] = id; ui.last.chain = id;
+        app.msg(`${ev.type === 'deepClone' ? 'DEEP ' : ''}CLONED TO CHAIN ${hex(id)}`);
+        return true;
+      }
+      default: return false;
+    }
+  },
+  context(app) {
+    const { ui, project: p } = app;
+    ui.track = ui.song.col;
+    ui.chainId = p.song[ui.song.row][ui.song.col];
+  },
+};
+
+/* ================= CHAIN ================= */
+const tsp = (t) => (t === 0 ? '00' : `${t > 0 ? '+' : '-'}${hex(Math.abs(t))}`);
+
+function songRowsOfTrack(p, track) {
+  return p.song.map((row, r) => (row[track] !== null ? r : -1)).filter((r) => r >= 0);
+}
+
+export const chain = {
+  help: {
+    about: 'A CHAIN LISTS PHRASES PLAYED ONE AFTER ANOTHER, EACH WITH A TRANSPOSE.',
+    keys: [['A', 'INSERT LAST PHRASE'], ['A A', 'NEW UNUSED PHRASE'], ['A+ARROWS', 'CHANGE PHRASE / TRANSPOSE'],
+      ['A+B', 'DELETE'], ['B+UP/DOWN', 'PREV/NEXT CHAIN IN SONG'], ['B+LEFT/RIGHT', 'PREV/NEXT TRACK'],
+      ['START', 'LOOP THIS CHAIN'], ['SEL+B, THEN A', 'CLONE PHRASE']],
+  },
+  render(app) {
+    const { project: p, ui } = app;
+    const c = ui.chain;
+    const id = ui.chainId;
+    const ch = id === null || id === undefined ? null : p.chains[id];
+    const R = ui.sel?.view === 'chain' ? selRect(ui.sel, c.row, c.col) : null;
+    const g = new Grid();
+    title(g, 'CHAIN', ch ? hex(id) : '--');
+    g.put(0, 1, 'TRACK', 'd').put(6, 1, `${ui.track + 1} ${p.tracks[ui.track].name}`);
+    g.put(4, 2, 'PH', 'd').put(7, 2, 'TSP', 'd');
+    if (!ch) {
+      g.put(0, 4, 'NO CHAIN HERE.', 'd').put(0, 5, 'GO TO SONG (SEL+LEFT),', 'd').put(0, 6, 'PRESS EDIT×2 FOR A NEW CHAIN.', 'd');
+    } else {
+      const playing = isPlayingChain(app, ui.track, id);
+      for (let r = 0; r < 16; r++) {
+        const y = 3 + r;
+        const row = ch[r];
+        if (playing && (ui.play.crows?.[ui.track] ?? ui.play.crow) === r) g.put(0, y, '▶', 'a');
+        g.put(1, y, hex(r), r % 4 ? 'd' : '');
+        const s0 = inRect(R, r, 0) || (c.row === r && c.col === 0);
+        const s1 = inRect(R, r, 1) || (c.row === r && c.col === 1);
+        g.put(4, y, row.p === null ? '--' : hex(row.p), s0 ? 'i' : row.p === null ? 'd' : '');
+        g.put(7, y, tsp(row.t), s1 ? 'i' : row.t ? '' : 'd');
+      }
+    }
+    rightPanel(g, app, 'chain');
+    const row = ch?.[c.row];
+    info(g, app, !row ? [['', '']] : c.col === 1 ? [['TRANSPOSE ', 'd'], [`${row.t >= 0 ? '+' : ''}${row.t} SEMITONES`, '']]
+      : row.p === null ? [['EMPTY.', 'd'], [' EDIT INSERTS ', ''], [hex(ui.last.phrase), 'h'], [', EDIT×2 NEW', '']]
+        : [[`PHRASE ${hex(row.p)}`, 'h'], [`: ${p.phrases[row.p]?.filter((s) => s.n !== null).length ?? 0} NOTES`, '']]);
+    hints(g, R ? [['B', 'COPY'], ['A+B', 'CUT'], ['SEL+B', 'CANCEL']]
+      : c.col === 1 ? [['A+←→', '±1'], ['A+↑↓', 'OCTAVE'], ['A+B', 'RESET']] : [['A', 'INSERT'], ['A A', 'NEW'], ['A+B', 'DEL'], ['SEL+→', 'OPEN']]);
+    return g;
+  },
+  input(app, ev) {
+    const { project: p, ui } = app;
+    const c = ui.chain;
+    if (ev.type === 'opt') {
+      if (ev.dir === 'left' || ev.dir === 'right') {
+        ui.track = wrap(ui.track + (ev.dir === 'left' ? -1 : 1), 8);
+        ui.song.col = ui.track;
+        ui.chainId = p.song[ui.song.row][ui.track];
+      } else {
+        const rows = songRowsOfTrack(p, ui.track);
+        const next = ev.dir === 'down' ? rows.find((r) => r > ui.song.row) : [...rows].reverse().find((r) => r < ui.song.row);
+        if (next !== undefined) { ui.song.row = next; ui.chainId = p.song[next][ui.track]; }
+      }
+      return true;
+    }
+    let ch = ui.chainId === null || ui.chainId === undefined ? null : p.chains[ui.chainId];
+    if (!ch && ev.type === 'aDouble') {
+      const id = newChain(p);
+      p.song[ui.song.row][ui.track] = id; ui.chainId = id; ch = p.chains[id];
+      app.msg(`NEW CHAIN ${hex(id)}`);
+      return true;
+    }
+    if (!ch) return false;
+    const get = (r, col) => (col === 0 ? ch[r].p : ch[r].t);
+    const set = (r, col, v) => { if (col === 0) ch[r].p = v; else ch[r].t = v ?? 0; };
+    if (selectionInput(app, ev, 'chain', { r: c.row, c: c.col }, get, set, 16, 2)) return true;
+    const row = ch[c.row];
+    switch (ev.type) {
+      case 'move': {
+        const [dr, dc] = MOVE[ev.dir];
+        c.row = wrap(c.row + dr, 16);
+        c.col = clamp(c.col + dc, 0, 1);
+        return true;
+      }
+      case 'a':
+        if (c.col !== 0) return true;
+        if (row.p === null) { app.ensurePhrase(ui.last.phrase); row.p = ui.last.phrase; } else ui.last.phrase = row.p;
+        return true;
+      case 'aDouble': {
+        if (c.col !== 0) return true;
+        const id = newPhrase(p);
+        if (id === null) { app.msg('NO FREE PHRASES'); return true; }
+        row.p = id; ui.last.phrase = id;
+        app.msg(`NEW PHRASE ${hex(id)}`);
+        return true;
+      }
+      case 'edit':
+        if (c.col === 0) {
+          const id = clamp((row.p ?? ui.last.phrase) + (row.p === null ? 0 : STEP[ev.dir]), 0, 255);
+          app.ensurePhrase(id);
+          row.p = id; ui.last.phrase = id;
+        } else row.t = clamp(row.t + { left: -1, right: 1, up: 12, down: -12 }[ev.dir], -48, 48);
+        return true;
+      case 'del':
+        if (c.col === 0) { if (row.p !== null) ui.last.phrase = row.p; row.p = null; } else row.t = 0;
+        return true;
+      case 'clone': case 'deepClone': {
+        if (c.col !== 0 || row.p === null) return true;
+        const id = clonePhrase(p, row.p);
+        if (id === null) { app.msg('NO FREE PHRASES'); return true; }
+        row.p = id; ui.last.phrase = id;
+        app.msg(`CLONED TO PHRASE ${hex(id)}`);
+        return true;
+      }
+      default: return false;
+    }
+  },
+  context(app) {
+    const { ui, project: p } = app;
+    const r = ui.chainId === null || ui.chainId === undefined ? null : p.chains[ui.chainId]?.[ui.chain.row];
+    if (r && r.p !== null) ui.phraseId = r.p;
+  },
+};
+
+/* ================= PHRASE ================= */
+// cursor columns: note, vol, inst, then command + value for each of the three FX columns
+const COLS = [
+  { x: 4, k: 'n' }, { x: 8, k: 'v' }, { x: 11, k: 'i' },
+  { x: 14, f: 0, part: 'c' }, { x: 15, f: 0, part: 'a' },
+  { x: 18, f: 1, part: 'c' }, { x: 19, f: 1, part: 'a' },
+  { x: 22, f: 2, part: 'c' }, { x: 23, f: 2, part: 'a' },
+];
+
+function instLabel(p, id) {
+  const inst = p.instruments[id];
+  return inst ? `${hex(id)} ${inst.name}` : `${hex(id)} EMPTY`;
+}
+
+/**
+ * A new note brings the last volume and an instrument along. The instrument is the one already
+ * playing in this phrase above the cursor; in a phrase without one, the last instrument used.
+ */
+export function fillNote(ui, st, n, ph = null, row = 0) {
+  st.n = n;
+  if (st.v === null) st.v = ui.last.vol;
+  if (st.i === null) {
+    let ctx = null;
+    if (ph) for (let r = row - 1; r >= 0; r--) if (ph[r].i !== null) { ctx = ph[r].i; break; }
+    st.i = ctx ?? ui.last.inst;
+  }
+  ui.last.note = n;
+}
+/** A on an existing note makes its values the "last" ones. */
+function pickUp(ui, st) {
+  ui.last.note = st.n;
+  if (st.v !== null) ui.last.vol = st.v;
+  if (st.i !== null) ui.last.inst = st.i;
+}
+
+/** Instrument in effect at a step: its own, else the last one above it, else the last used. */
+export function instAt(app, ph, row) {
+  for (let r = row; r >= 0; r--) if (ph[r].i !== null) return ph[r].i;
+  return app.ui.last.inst;
+}
+
+function phraseCell(st, col) {
+  const d = COLS[col];
+  if (d.k) return st[d.k];
+  return st.fx[d.f];
+}
+
+export const phrase = {
+  help: {
+    about: '16 STEPS OF ONE TRACK: NOTE, VOLUME, INSTRUMENT AND 3 FX COMMANDS.',
+    keys: [['A', 'INSERT LAST VALUE'], ['A A', 'NEW INSTRUMENT (I COLUMN)'], ['A+LEFT/RIGHT', 'NOTE ±1, VALUE ±1'],
+      ['A+UP/DOWN', 'OCTAVE, VALUE ±10, FX LIST'], ['A+B', 'DELETE (ON EMPTY NOTE: OFF)'], ['B+UP/DOWN', 'PREV/NEXT PHRASE IN CHAIN'],
+      ['B+LEFT/RIGHT', 'PREV/NEXT TRACK'], ['PIANO / START', 'WRITE NOTE / LOOP PHRASE']],
+  },
+  render(app) {
+    const { project: p, ui } = app;
+    const c = ui.phrase;
+    app.ensurePhrase(ui.phraseId);
+    const ph = p.phrases[ui.phraseId];
+    const R = ui.sel?.view === 'phrase' ? selRect(ui.sel, c.row, c.col) : null;
+    const g = new Grid();
+    title(g, 'PHRASE', hex(ui.phraseId));
+    g.put(0, 1, 'TRACK', 'd').put(6, 1, String(ui.track + 1)).put(9, 1, 'INS', 'd').put(13, 1, instLabel(p, instAt(app, ph, c.row)));
+    g.put(4, 2, 'N', 'd').put(8, 2, 'V', 'd').put(11, 2, 'I', 'd').put(14, 2, 'FX1', 'd').put(18, 2, 'FX2', 'd').put(22, 2, 'FX3', 'd');
+    const e = ui.play;
+    const play = e && e.phrases[ui.track] === ui.phraseId ? e.step : -1;
+    for (let s = 0; s < 16; s++) {
+      const y = 3 + s;
+      const st = ph[s];
+      if (s === play) g.put(0, y, '▶', 'a');
+      g.put(1, y, hex(s), s % 4 ? 'd' : '');
+      COLS.forEach((d, col) => {
+        let text, cls;
+        if (d.k === 'n') { text = noteName(st.n); cls = st.n === null ? 'd' : st.n === NOTE_OFF ? 'r' : 'h'; }
+        else if (d.k) { const v = st[d.k]; text = v === null ? '--' : hex(v); cls = v === null ? 'd' : ''; }
+        else {
+          const fx = st.fx[d.f];
+          text = d.part === 'c' ? (fx ? fx.c : '-') : (fx ? hex(fx.a) : '--');
+          cls = fx ? 'a' : 'd';
+        }
+        if (inRect(R, s, col) || (c.row === s && c.col === col)) cls = 'i';
+        g.put(d.x, y, text, cls);
+      });
+      if (stepHasMotion(p, ui.phraseId, s)) g.put(26, y, 'M', 'a');
+    }
+    rightPanel(g, app, 'phrase');
+
+    const st = ph[c.row];
+    const d = COLS[c.col];
+    if (R) { info(g, app, [[`${R.r1 - R.r0 + 1} ROWS x ${R.c1 - R.c0 + 1} COLUMNS SELECTED`, 'h']]); hints(g, [['B', 'COPY'], ['A+B', 'CUT'], ['SEL+B', 'CANCEL']]); return g; }
+    if (d.k === 'n') {
+      const inst = p.instruments[instAt(app, ph, c.row)];
+      const n = st.n;
+      let txt = n === null ? `EMPTY. EDIT INSERTS ${noteName(ui.last.note)}` : n === NOTE_OFF ? 'NOTE OFF' : noteName(n);
+      if (n !== null && n !== NOTE_OFF && inst?.type === 'kit') txt += `  PAD ${n - 59} ${inst.pads[n - 60]?.name ?? '-'}`;
+      if (n !== null && n !== NOTE_OFF && inst?.type === 'sampler' && SLICE_COUNTS[inst.p.slice]) txt += n - 60 >= 0 && n - 60 < SLICE_COUNTS[inst.p.slice] ? `  SLICE ${n - 59}` : '  NO SLICE HERE';
+      info(g, app, [[txt, n === null ? 'd' : 'h']]);
+      hints(g, [['A+←→', 'SEMI'], ['A+↑↓', 'OCT'], ['A+B', n === null ? 'OFF' : 'DEL']]);
+    } else if (d.k === 'v') {
+      info(g, app, st.v === null ? [['VOLUME: FULL (7F)', 'd']] : [['VOLUME ', 'd'], [`${hex(st.v)} = ${Math.round((st.v / 127) * 100)}%`, 'h']]);
+      hints(g, [['A+←→', '±1'], ['A+↑↓', '±10'], ['A+B', 'DEL']]);
+    } else if (d.k === 'i') {
+      info(g, app, st.i === null ? [['USES ', 'd'], [instLabel(p, instAt(app, ph, c.row)), ''], [' FROM ABOVE', 'd']]
+        : [['INS ', 'd'], [instLabel(p, st.i), 'h'], [`  ${p.instruments[st.i] ? TYPE_NAMES[p.instruments[st.i].type] : 'EMPTY: SEL+→ TO CREATE'}`, 'd']]);
+      hints(g, [['A A', 'NEW'], ['A+←→', '±1'], ['SEL+→', 'INST']]);
+    } else {
+      const fx = st.fx[d.f];
+      info(g, app, fx ? [[fx.c + hex(fx.a), 'a'], [` ${COMMANDS[fx.c].help(fx.a)}`, '']] : [['EMPTY. EDIT INSERTS ', 'd'], [ui.last.fx.c + hex(ui.last.fx.a), 'h']]);
+      hints(g, d.part === 'c' ? [['A', 'INSERT'], ['A+↑↓', 'LIST'], ['A+←→', 'NEXT']] : [['A+←→', '±1'], ['A+↑↓', '±10'], ['A+B', 'DEL']]);
+    }
+    return g;
+  },
+
+  input(app, ev) {
+    const { project: p, ui } = app;
+    const c = ui.phrase;
+    app.ensurePhrase(ui.phraseId);
+    const ph = p.phrases[ui.phraseId];
+    const st = ph[c.row];
+    const d = COLS[c.col];
+    const get = (r, col) => phraseCell(ph[r], col);
+    const set = (r, col, v) => { const x = COLS[col]; if (x.k) ph[r][x.k] = v; else ph[r].fx[x.f] = v; };
+    if (selectionInput(app, ev, 'phrase', { r: c.row, c: c.col }, get, set, 16, COLS.length)) return true;
+    const preview = () => { if (!app.player.playing && st.n !== null && st.n !== NOTE_OFF) app.engine.preview(instAt(app, ph, c.row), st.n); };
+
+    switch (ev.type) {
+      case 'move': {
+        const [dr, dc] = MOVE[ev.dir];
+        c.row = wrap(c.row + dr, 16);
+        c.col = clamp(c.col + dc, 0, COLS.length - 1);
+        return true;
+      }
+      case 'opt': {
+        if (ev.dir === 'up' || ev.dir === 'down') {
+          const ch = p.chains[ui.chainId];
+          if (!ch) { ui.phraseId = clamp(ui.phraseId + (ev.dir === 'up' ? -1 : 1), 0, 255); return true; }
+          const rows = ch.map((r, i) => (r.p !== null ? i : -1)).filter((i) => i >= 0);
+          const next = ev.dir === 'down' ? rows.find((r) => r > ui.chain.row) : [...rows].reverse().find((r) => r < ui.chain.row);
+          if (next !== undefined) { ui.chain.row = next; ui.phraseId = ch[next].p; }
+        } else {
+          ui.track = wrap(ui.track + (ev.dir === 'left' ? -1 : 1), 8);
+          ui.song.col = ui.track;
+          ui.chainId = p.song[ui.song.row][ui.track];
+          const pid = ui.chainId === null ? null : p.chains[ui.chainId]?.[ui.chain.row]?.p;
+          if (pid !== null && pid !== undefined) ui.phraseId = pid;
+          else app.msg(`TRACK ${ui.track + 1}: NO PHRASE AT THIS POSITION`);
+        }
+        return true;
+      }
+      case 'a':
+        if (d.k === 'n') {
+          if (st.n === null) fillNote(ui, st, ui.last.note, ph, c.row);
+          else if (st.n !== NOTE_OFF) pickUp(ui, st);
+          preview();
+        } else if (d.k === 'v') { if (st.v === null) st.v = ui.last.vol; else ui.last.vol = st.v; }
+        else if (d.k === 'i') { if (st.i === null) st.i = ui.last.inst; else ui.last.inst = st.i; }
+        else if (!st.fx[d.f]) st.fx[d.f] = { ...ui.last.fx }; else ui.last.fx = { ...st.fx[d.f] };
+        return true;
+      case 'aDouble':
+        if (d.k === 'i') {
+          const id = newInstrumentId(p);
+          if (id === null) { app.msg('NO FREE INSTRUMENTS'); return true; }
+          p.instruments[id] = synthPreset('INIT');
+          st.i = id; ui.last.inst = id;
+          ui.inst.row = 0; ui.inst.top = 0;
+          app.msg(`NEW INST ${hex(id)}. SEL+→, THEN EDIT+←→: TYPE`);
+        }
+        return true;
+      case 'edit':
+        if (d.k === 'n') {
+          if (st.n === null || st.n === NOTE_OFF) fillNote(ui, st, ui.last.note, ph, c.row);
+          else st.n = clamp(st.n + { left: -1, right: 1, up: 12, down: -12 }[ev.dir], NOTE_MIN, NOTE_MAX);
+          ui.last.note = st.n;
+          preview();
+        } else if (d.k === 'v') { st.v = clamp((st.v ?? ui.last.vol) + STEP[ev.dir], 0, 0x7f); ui.last.vol = st.v; }
+        else if (d.k === 'i') { st.i = clamp((st.i ?? ui.last.inst) + STEP[ev.dir], 0, 0xff); ui.last.inst = st.i; }
+        else {
+          const fx = st.fx[d.f] ?? { ...ui.last.fx };
+          if (d.part === 'c') {
+            if (ev.dir === 'up' || ev.dir === 'down') { st.fx[d.f] = fx; ui.fxhelp = { row: COMMAND_ORDER.indexOf(fx.c), f: d.f, step: c.row }; app.go('fxhelp'); return true; }
+            fx.c = COMMAND_ORDER[wrap(COMMAND_ORDER.indexOf(fx.c) + (ev.dir === 'right' ? 1 : -1), COMMAND_ORDER.length)];
+          } else fx.a = clamp(fx.a + STEP[ev.dir], 0, 255);
+          st.fx[d.f] = fx;
+          ui.last.fx = { ...fx };
+        }
+        return true;
+      case 'del':
+        if (d.k === 'n') st.n = st.n === null ? NOTE_OFF : null;
+        else if (d.k) { if (d.k === 'v' && st.v !== null) ui.last.vol = st.v; st[d.k] = null; }
+        else { if (st.fx[d.f]) ui.last.fx = { ...st.fx[d.f] }; st.fx[d.f] = null; }
+        return true;
+      case 'clone':
+      case 'deepClone':
+        if (d.k === 'i' && st.i !== null && p.instruments[st.i]) {
+          const id = cloneInstrument(p, st.i);
+          if (id === null) { app.msg('NO FREE INSTRUMENTS'); return true; }
+          st.i = id; ui.last.inst = id;
+          app.msg(`CLONED TO INSTRUMENT ${hex(id)}`);
+        }
+        return true;
+      default: return false;
+    }
+  },
+
+  /** Piano in the phrase view writes the note at the cursor and steps down. */
+  pianoNote(app, n) {
+    const ui = app.ui;
+    if (COLS[ui.phrase.col].k !== 'n') return false;
+    const ph = app.project.phrases[ui.phraseId];
+    const st = ph[ui.phrase.row];
+    fillNote(ui, st, n, ph, ui.phrase.row);
+    ui.phrase.row = wrap(ui.phrase.row + 1, 16);
+    return true;
+  },
+
+  context(app) {
+    const ph = app.project.phrases[app.ui.phraseId];
+    if (ph) app.ui.instId = instAt(app, ph, app.ui.phrase.row);
+  },
+};
+
+/* ================= FX COMMAND LIST ================= */
+const p0 = (app) => { const h = app.ui.fxhelp; return app.project.phrases[app.ui.phraseId]?.[h.step]?.fx[h.f]?.a ?? app.ui.last.fx.a; };
+export const fxhelp = {
+  help: {
+    about: 'ALL PHRASE FX COMMANDS. PICK ONE FOR THE CURSOR POSITION.',
+    keys: [['UP/DOWN', 'CHOOSE'], ['A', 'USE THIS COMMAND'], ['B', 'BACK WITHOUT CHANGE']],
+  },
+  render(app) {
+    const h = app.ui.fxhelp;
+    const g = new Grid();
+    title(g, 'PHRASE/COMMANDS');
+    g.put(0, 1, `PHRASE ${hex(app.ui.phraseId)} STEP ${hex(h.step)} FX${h.f + 1}`, 'd');
+    const cur = p0(app);
+    COMMAND_ORDER.forEach((k, i) => {
+      const y = 3 + i;
+      const sel = i === h.row;
+      g.put(0, y, ` ${k} `, sel ? 'i' : 'a').put(4, y, COMMANDS[k].name, sel ? 'h' : '');
+    });
+    rightPanel(g, app, 'fxhelp');
+    const k = COMMAND_ORDER[h.row];
+    info(g, app, [[`${k}${hex(cur)} `, 'a'], [COMMANDS[k].help(cur).slice(0, 36), 'd']]);
+    hints(g, [['↑↓', 'CHOOSE'], ['A', 'USE'], ['B', 'BACK']]);
+    return g;
+  },
+  input(app, ev) {
+    const { ui, project: p } = app;
+    const h = ui.fxhelp;
+    if (ev.type === 'move' && (ev.dir === 'up' || ev.dir === 'down')) { h.row = wrap(h.row + (ev.dir === 'up' ? -1 : 1), COMMAND_ORDER.length); return true; }
+    if (ev.type === 'edit' && (ev.dir === 'up' || ev.dir === 'down')) { h.row = wrap(h.row + (ev.dir === 'up' ? -1 : 1), COMMAND_ORDER.length); return true; }
+    if (ev.type === 'a') {
+      const st = p.phrases[ui.phraseId][h.step];
+      const fx = st.fx[h.f] ?? { c: 'F', a: ui.last.fx.a };
+      fx.c = COMMAND_ORDER[h.row];
+      st.fx[h.f] = fx;
+      ui.last.fx = { ...fx };
+      app.go('phrase');
+      return true;
+    }
+    if (ev.type === 'b') { app.go('phrase'); return true; }
+    return false;
+  },
+};
+
+export { emptyChain };

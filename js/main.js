@@ -1,0 +1,687 @@
+// Boot: project state, audio, sequencer, buttons, piano and live recording, menu, autosave,
+// touch on the screen and the redraw loop.
+import { VIEWS, home, neighbour } from './screens/map.js';
+import { SCREENS } from './screens/index.js';
+import { renderMenu, menuInput, menuTap, menuState } from './screens/menu.js';
+import { createDemo, emptyProject, emptyChain, emptyPhrase } from './state/demo.js';
+import { migrateProject } from './state/migrate.js';
+import { hex, clamp, noteName, NOTE_OFF } from './state/notes.js';
+import { FX_DEFS, slotValues } from './state/fxdefs.js';
+import { writeMotion, phraseOfChannel } from './state/motion.js';
+import { storage, setStorageReadonly } from './state/storage.js';
+import { Engine, PREVIEW_TRACK } from './audio/engine.js';
+import { Player } from './sequencer/player.js';
+import { createInput } from './input/buttons.js';
+import { renderDeck, setNoteDown, HOME } from './ui/deck.js';
+import { Scope } from './ui/scope.js';
+import { MASTER_CH, INPUT_CH } from './state/fxdefs.js';
+import { startRoll, stopRoll, padKitId } from './screens/drums.js';
+import { toggleFxSlot, openFxList, pickFx, bottomAction } from './screens/fx.js';
+import { useSample, currentInst, clearTypeCache } from './screens/instrument.js';
+import { instAt } from './screens/tracker.js';
+
+const root = document.documentElement;
+const params = new URLSearchParams(location.search);
+if (params.has('sim')) root.classList.add('sim');
+if (params.has('test')) setStorageReadonly(true);
+
+/* ---------- project: last session, else the demo ---------- */
+const project = createDemo();
+let restored = false;
+if (!params.has('demo')) {
+  const saved = storage.loadAutosave();
+  if (saved?.data?.song) { Object.assign(project, migrateProject(saved.data)); restored = true; }
+}
+migrateProject(project);
+if (['lcd', 'vfd', 'crt'].includes(params.get('skin'))) project.skin = params.get('skin');
+
+const engine = new Engine(project);
+const player = new Player(project, engine);
+
+function initialUi() {
+  return {
+    screen: 'song',
+    song: { row: 0, col: 3, top: 0 }, chain: { row: 0, col: 0 }, phrase: { row: 0, col: 0 },
+    chainId: 0x03, phraseId: 0x04, track: 3,
+    instId: 0x02, inst: { row: 3, col: 0, char: 0, top: 0 }, cables: { row: 0, col: 2, top: 0 }, moduleId: 'filt', module: { row: 0 },
+    pads: { i: 0, zone: 'pads', item: 1, fx: 1 }, roll: 1, rec: false, pad: 0, voice: { row: 2, col: 0 }, voiceKit: null, voiceBack: 'pads',
+    mods: { slot: 0, row: 0 }, clipMod: null,
+    fx: { row: 1, col: 0 }, fxCh: 3, fxlist: { slot: 0, row: 0, top: 0 }, mixer: { row: 0 }, project: { row: 1, char: 0 }, projects: { row: 0 },
+    presets: { cat: 'synth', row: 0, top: 0 }, samples: { row: 3, top: 0, bars: 1, src: 0 }, fxhelp: { row: 0, f: 0, step: 0 },
+    // first input of a session: note C-4, volume 64 (of 7F), instrument 01, chain and phrase 00
+    last: { note: 60, vol: 0x64, inst: 0x01, fx: { c: 'F', a: 0x40 }, chain: 0x00, phrase: 0x00, cable: null },
+    kbdBase: HOME, mon: Array(8).fill(null), flash: {}, msg: null, play: null, sel: null, clip: null, clipInst: null, clipFx: null,
+    rolling: null, menu: { open: false, level: 'map', cur: 'song', mapCur: 'song' }, savedAt: null, resampling: false,
+  };
+}
+const ui = initialUi();
+
+const screenEl = document.getElementById('screen');
+
+// The text screen is 42 x 21 cells of 8 x 17 px (350 px with its frame). On phones narrower than
+// that (320 px) the window is zoomed down to fit instead of being cut off at the sides.
+const windowEl = screenEl.closest('.window');
+function fitWindow() {
+  if (!windowEl) return;
+  windowEl.style.zoom = '';
+  const room = document.documentElement.clientWidth - 6;
+  const need = windowEl.offsetWidth;
+  if (need > room) windowEl.style.zoom = String(Math.max(0.5, room / need));
+}
+fitWindow();
+window.addEventListener('resize', fitWindow);
+const deckEl = document.getElementById('deck');
+const menuBtn = document.querySelector('[data-menu]');
+const scope = new Scope(document.getElementById('scope'));
+const scopeLabel = document.getElementById('scopeLabel');
+let needsDraw = true;
+let lastDraw = 0;
+let saveTimer = null;
+const undoStack = [];
+let lastSnap = 0;
+let lastSnapType = null;
+const EDIT_EVENTS = ['a', 'aDouble', 'edit', 'del', 'paste', 'clone', 'deepClone'];
+const ERASE_VIEWS = ['song', 'chain', 'phrase'];
+
+const app = {
+  project, ui, engine, player,
+  dirty() { needsDraw = true; },
+  go(id) { ui.screen = id; ui.sel = null; needsDraw = true; },
+  msg(text) { ui.msg = { text, until: performance.now() + 1900 }; needsDraw = true; },
+  ensureChain(id) { if (!project.chains[id]) project.chains[id] = emptyChain(); },
+  ensurePhrase(id) { if (!project.phrases[id]) project.phrases[id] = emptyPhrase(); },
+  setTrack(t) { ui.track = t; engine.setPreviewTarget(t); needsDraw = true; },
+  applySkin() {
+    root.dataset.skin = project.skin;
+    const css = getComputedStyle(root);
+    const bg = css.getPropertyValue('--bg').trim();
+    scope.setColors(css.getPropertyValue('--fg').trim(), css.getPropertyValue('--dim').trim());
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', bg);
+  },
+  /** 'demo', 'new' or the name of a saved project */
+  loadProject(which) {
+    player.stop();
+    const fresh = which === 'demo' ? createDemo() : which === 'new' ? emptyProject() : storage.loadProject(which);
+    if (!fresh) { app.msg('PROJECT NOT FOUND'); return; }
+    migrateProject(fresh);
+    clearTypeCache();
+    fresh.skin = project.skin;
+    for (const k of Object.keys(project)) delete project[k];
+    Object.assign(project, fresh);
+    engine.reload();
+    Object.assign(ui, { mon: Array(8).fill(null), sel: null, play: null });
+    ui.song.row = 0; ui.song.top = 0;
+    ui.chainId = project.song[0].find((c) => c !== null) ?? null;
+    ui.phraseId = Number(Object.keys(project.phrases)[0] ?? 0);
+    ui.instId = Number(Object.keys(project.instruments)[0] ?? 1);
+    preloadSamples();
+    app.applySkin();
+    scheduleAutosave();
+  },
+  /** Play a pad; vel defaults to the last volume (64 = normal, above = accent). */
+  hitPad(kitId, i, vel = null, fromPads = false) {
+    engine.unlock();
+    const v = vel ?? ui.last.vol / 0x7f;
+    engine.drum(PREVIEW_TRACK, kitId, i, engine.now + 0.003, v);
+    ui.flash[i] = performance.now();
+    if (fromPads) recordNote(kitId, 60 + i, Math.round(v * 0x7f), 'kit');
+    needsDraw = true;
+  },
+  audioReset() {
+    player.stop();
+    stopRoll(app);
+    engine.restart();
+    engine.unlock();
+    app.msg('AUDIO ENGINE RESTARTED');
+  },
+  goView(id) {
+    if (!SCREENS[id]) { app.msg(VIEWS[id]?.soon ? `${VIEWS[id].name} COMES IN A LATER VERSION` : 'NO SUCH VIEW'); return; }
+    if (id === 'cables' && project.instruments[ui.instId]?.type !== 'synth') { app.msg('ONLY SYNTHS HAVE CABLES'); return; }
+    const from = ui.screen;
+    SCREENS[from].context?.(app);
+    app.go(id);
+    SCREENS[id].enter?.(app, from);
+  },
+  closeMenu() { ui.menu.open = false; needsDraw = true; },
+  toggleRec() {
+    ui.rec = !ui.rec;
+    recTake = false;
+    lastRec = null;
+    renderDeck(deckEl, ui.kbdBase, ui.rec);
+    if (!ui.rec) app.msg('REC OFF');
+    else app.msg(player.playing ? `REC INTO T${ui.track + 1}. REC×2: FROM NEXT BAR` : `ARMED T${ui.track + 1}: START PLAYS, REC×2 COUNT-IN`);
+  },
+  /** REC key: a tap arms or disarms; a quick second tap records after a count-in. */
+  recTap() {
+    const now = performance.now();
+    const second = ui.rec && now - lastRecTap < 400;
+    lastRecTap = now;
+    if (!second) { app.toggleRec(); return; }
+    lastRecTap = 0;
+    const bars = Math.max(1, project.rec.countIn);
+    if (!player.playing) { forceCountIn = true; playKey('play'); forceCountIn = false; return; }
+    // already playing: clicks on the beats up to the next bar line (at least a beat away), and
+    // recording starts there
+    const sd = engine.stepDur();
+    const start = engine.gridTime(16, engine.now + 4 * sd) + (bars - 1) * 16 * sd;
+    for (let t = engine.gridTime(4, engine.now + 0.03); t < start - sd / 2; t += 4 * sd) engine.click(t, Math.round((start - t) / (4 * sd)) % 4 === 0);
+    player.countInEnd = start;
+    recTake = false;
+    app.msg(`COUNT-IN: TRACK ${ui.track + 1} RECORDS FROM THE NEXT BAR`);
+  },
+  /** Open the file picker. Touch only grants it after the finger lifts, so it may wait for that. */
+  requestImport() {
+    const ua = navigator.userActivation;
+    if (!ua || ua.isActive) fileInput.click(); else pendingImport = true;
+  },
+  /** Record the master, a track or the input (after their effects) into a new sample, bar-synced. */
+  async resample(bars, src = 'master') {
+    if (ui.resampling) return;
+    engine.unlock();
+    if (src === 'input' && !engine.inputOpen) {
+      try { await engine.openInput(); } catch { app.msg('NO INPUT: MICROPHONE BLOCKED OR MISSING'); return; }
+    }
+    await engine.loadWorklet();
+    let started = false;
+    let t0;
+    if (player.playing) t0 = engine.gridTime(16, engine.now + 0.05);
+    else if (src === 'input') t0 = engine.now + 0.1;
+    else {
+      if (!player.start({ mode: 'song', row: ui.song.row })) { app.msg('NOTHING TO PLAY'); return; }
+      started = true;
+      t0 = engine.grid.time;
+    }
+    const dur = bars * 16 * engine.stepDur();
+    ui.resampling = true;
+    const what = src === 'input' ? 'INPUT' : typeof src === 'number' ? `TRACK ${src + 1}` : 'MASTER';
+    app.msg(`SAMPLING ${what}, ${bars} BAR${bars > 1 ? 'S' : ''}`);
+    const rec = await engine.record(t0, dur, engine.recordSource(src));
+    if (started) player.stop();
+    ui.resampling = false;
+    try {
+      const r = await engine.samples.add(src === 'input' ? 'INPUT' : typeof src === 'number' ? `TRACK ${src + 1}` : 'RESAMPLE', rec.ch, rec.sr);
+      const obj = currentInst(app);
+      if (obj?.type === 'sampler') { obj.sample = r.id; app.msg(`SAMPLED TO ${r.id}, NOW IN THE SAMPLER`); app.go('inst'); }
+      else app.msg(`SAMPLED TO ${r.id}`);
+    } catch (e) { app.msg(`SAMPLE NOT SAVED: ${String(e.message || e).toUpperCase().slice(0, 24)}`); }
+    scheduleAutosave();
+  },
+  /** Snapshot before each edit; a held A+arrow (repeats, or edits in quick succession) is one step. */
+  snapshot(ev = null) {
+    const now = performance.now();
+    const merge = ev && (ev.repeat || (ev.type === 'edit' && lastSnapType === 'edit' && now - lastSnap < 800));
+    const snap = merge ? null : JSON.stringify(project);
+    if (snap && snap !== undoStack[undoStack.length - 1]) { undoStack.push(snap); if (undoStack.length > 40) undoStack.shift(); }
+    lastSnap = now;
+    lastSnapType = ev?.type ?? null;
+  },
+  undoCount() { return undoStack.length; },
+  undo() {
+    const s = undoStack.pop();
+    if (!s) { app.msg('NOTHING TO UNDO'); return; }
+    const data = JSON.parse(s);
+    data.skin = project.skin;
+    for (const k of Object.keys(project)) delete project[k];
+    Object.assign(project, data);
+    engine.reload();
+    lastSnap = 0;
+    app.msg(`UNDONE (${undoStack.length} LEFT)`);
+    scheduleAutosave();
+  },
+};
+window.groovebox = app; // handy in the browser console
+
+engine.samples.onChange = () => { needsDraw = true; };
+engine.onFxChange = () => { needsDraw = true; scheduleAutosave(); };
+player.clickOn = () => project.rec.click === 2 || (project.rec.click === 1 && ui.rec);
+
+function preloadSamples() {
+  for (const inst of Object.values(project.instruments)) if (inst.type === 'sampler') engine.samples.ensure(inst.sample);
+}
+
+/* ---------- live recording (piano and pads) ---------- */
+let recTake = false;   // one undo step per take
+let lastRec = null;    // newest recorded note: only its release may write a note off
+
+/** Where a note played now belongs: phrase, step and (FINE) delay in 1/16 step. */
+function recPosition() {
+  const t = engine.heard;
+  let ev = player.eventAt(t);
+  if (!ev) {
+    // a note just before the very first step (after a count-in) belongs to that step
+    const first = player.events[0];
+    if (first && first.time - t < first.dur / 2) ev = first; else return null;
+  }
+  let delay = 0;
+  let stepTime = ev.time;
+  if (project.rec.quant === 0) {
+    if (t - ev.time > ev.dur / 2) {
+      const nx = player.eventAfter(ev);
+      ev = nx ?? { ...ev, step: (ev.step + 1) % 16 };
+      stepTime = nx ? nx.time : ev.time + ev.dur;
+    }
+  } else delay = clamp(Math.floor(((t - ev.time) / ev.dur) * 16), 0, 15);
+  const pid = ev.phrases[ui.track];
+  if (pid === undefined || pid === null) return { missing: true };
+  return { pid, step: ev.step, delay, time: t, stepTime };
+}
+
+function setCmd(st, c, a) {
+  const k = st.fx.findIndex((f) => f?.c === c);
+  const slot = k >= 0 ? k : st.fx.findIndex((f) => !f);
+  if (a === null) { if (k >= 0) st.fx[k] = null; return; }
+  if (slot >= 0) st.fx[slot] = { c, a };
+}
+
+function recordNote(instId, n, vol, kind) {
+  if (!ui.rec || !player.playing) return null;
+  if (engine.heard < (player.countInEnd ?? 0) - engine.stepDur() / 2) return null;
+  const pos = recPosition();
+  if (!pos) return null;
+  if (pos.missing) { app.msg(`TRACK ${ui.track + 1} PLAYS NO PHRASE HERE`); return null; }
+  if (!recTake) { app.snapshot(); recTake = true; }
+  const st = project.phrases[pos.pid][pos.step];
+  st.n = n; st.i = instId; st.v = vol;
+  setCmd(st, 'K', null);
+  if (project.rec.quant) setCmd(st, 'D', pos.delay || null);
+  const rec = { ...pos, kind, n };
+  lastRec = rec;
+  app.msg(`REC ${noteName(n)} → PHRASE ${hex(pos.pid)} STEP ${hex(pos.step)}`);
+  scheduleAutosave();
+  return rec;
+}
+
+function recordRelease(rec) {
+  if (!rec || rec.kind === 'kit' || rec !== lastRec || !ui.rec || !player.playing) return;
+  const pos = recPosition();
+  if (!pos || pos.missing) return;
+  if (pos.pid === rec.pid && pos.step === rec.step) {
+    // let go inside the same step: a K command cuts the note after x/16 of the step
+    const st = project.phrases[rec.pid][rec.step];
+    setCmd(st, 'K', clamp(Math.round(((pos.time - rec.stepTime) / engine.stepDur()) * 16), 1, 15));
+  } else {
+    const st = project.phrases[pos.pid][pos.step];
+    if (st.n === null) st.n = NOTE_OFF;
+  }
+  lastRec = null;
+  scheduleAutosave();
+}
+
+/* ---------- motion: knob moves recorded into the phrase of the track ---------- */
+let touch = null;       // the effect control being turned now: { c, s, i, until }
+let dragging = false;
+const motionRecording = () => ui.rec && player.playing && !!project.rec.motion;
+
+function motionWrite(c, s, i, v, ev = player.eventAt(engine.heard)) {
+  if (!ev) return;
+  const pid = ev.phrases[c];
+  if (pid === undefined || pid === null) return;
+  if (!recTake) { app.snapshot(); recTake = true; }
+  writeMotion(project, pid, ev.step, `${'AB'[s]}${i}`, v);
+}
+app.onFxEdit = (c, s, i, v) => {
+  if (c > 7) return;
+  touch = { c, s, i, until: dragging ? Infinity : performance.now() + 450 };
+  if (motionRecording()) motionWrite(c, s, i, v);
+};
+/** Switching an effect while recording writes an E command, the tracker way. */
+app.onFxToggle = (c, s, on) => {
+  if (c > 7 || !motionRecording()) return;
+  const ev = player.eventAt(engine.heard);
+  const pid = ev?.phrases[c];
+  if (pid === undefined || pid === null) return;
+  if (!recTake) { app.snapshot(); recTake = true; }
+  const st = project.phrases[pid][ev.step];
+  const k = st.fx.findIndex((f) => f?.c === 'E' && ((f.a >> 4) & 1) === s);
+  const slot = k >= 0 ? k : st.fx.findIndex((f) => !f);
+  if (slot >= 0) st.fx[slot] = { c: 'E', a: (s << 4) | (on ? 1 : 0) };
+};
+// while a hand is on a knob, its recorded motion does not fight it
+engine.motionHold = (c, s, i) => !!touch && touch.c === c && touch.s === s && touch.i === i && performance.now() < touch.until;
+
+function scheduleAutosave() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => { if (storage.autosave(project)) ui.savedAt = Date.now(); }, 1500);
+}
+
+/* ---------- drawing ---------- */
+function draw() {
+  engine.setPreviewTarget(ui.track);
+  const screen = SCREENS[ui.screen];
+  const g = ui.menu.open ? renderMenu(app, screen, ui.screen) : screen.render(app);
+  screenEl.innerHTML = g.html(); // pointer capture sits on the screen element, so drags survive redraws
+  encs = g.encs;
+  menuBtn.setAttribute('aria-current', String(ui.menu.open));
+  needsDraw = false;
+  lastDraw = performance.now();
+}
+
+function frame(now) {
+  if (player.playing) {
+    const ev = player.currentEvent();
+    if (ev && ev !== ui.play) {
+      ui.play = ev;
+      ev.notes.forEach((n, t) => { if (n) ui.mon[t] = n.n; });
+      // a knob held while recording keeps writing its value into every step that passes
+      if (touch && now < touch.until && motionRecording()) {
+        motionWrite(touch.c, touch.s, touch.i, slotValues(project.fx[touch.c].slots[touch.s])[touch.i], ev);
+      }
+      needsDraw = true;
+    }
+  } else if (ui.play) { ui.play = null; needsDraw = true; }
+  // the mix went over 0 dBFS: the safety clipper caught it, the panel shows CLIP for a moment
+  if (engine.running && engine.clipped()) { if (!(ui.clipUntil > now)) needsDraw = true; ui.clipUntil = now + 1500; }
+  const t = engine.now;
+  const animating = player.playing || ui.resampling || engine.hits.some((x) => x.time >= 0 && t - x.time < 1)
+    || Object.values(ui.flash).some((f) => now - f < 200) || (ui.msg && now < ui.msg.until + 60) || ui.clipUntil > now - 60;
+  if (needsDraw || (animating && now - lastDraw > 45)) draw();
+  drawScope();
+  requestAnimationFrame(frame);
+}
+
+/** Which channel the oscilloscope shows: the FX channel in the FX views, else the current track. */
+function scopeChannel() {
+  if (ui.screen === 'fx' || ui.screen === 'fxlist') return ui.fxCh === MASTER_CH ? 'master' : ui.fxCh === INPUT_CH ? 'input' : ui.fxCh;
+  if (ui.screen === 'mixer' && ui.mixer.row >= 8) return 'master';
+  return ui.track;
+}
+let scopeText = '';
+function drawScope() {
+  const sel = scopeChannel();
+  const text = sel === 'master' ? 'MASTER' : sel === 'input' ? 'INPUT' : `T${sel + 1} ${project.tracks[sel].name}`;
+  if (text !== scopeText) { scopeLabel.textContent = text; scopeText = text; }
+  scope.draw(engine.running ? engine.scopeTap(sel) : null);
+}
+
+/* ---------- playback and track keys ---------- */
+let forceCountIn = false;
+let lastRecTap = 0;
+function startPlayback(opts, label) {
+  const countIn = ui.rec ? (forceCountIn ? Math.max(1, project.rec.countIn) : project.rec.countIn) : 0;
+  recTake = false;
+  if (player.start(opts, countIn)) app.msg(countIn ? `COUNT-IN, THEN ${label}` : label); else app.msg('NOTHING TO PLAY HERE');
+}
+function playKey(type) {
+  engine.unlock();
+  const v = home(ui.screen);
+  const t = project.tracks[ui.track];
+  switch (type) {
+    case 'play':
+      if (player.playing) { player.stop(); ui.mon.fill(null); app.msg('STOPPED'); return; }
+      if (v === 'chain' && ui.chainId !== null && ui.chainId !== undefined) startPlayback({ mode: 'chain', track: ui.track, chainId: ui.chainId }, `LOOPING CHAIN ${hex(ui.chainId)}`);
+      else if (v === 'phrase' || v === 'inst' || v === 'mods') startPlayback({ mode: 'phrase', track: ui.track, phraseId: ui.phraseId }, `LOOPING PHRASE ${hex(ui.phraseId)}`);
+      else startPlayback({ mode: 'song', row: ui.song.row }, `PLAYING SONG FROM ROW ${hex(ui.song.row)}`);
+      return;
+    case 'playSong':
+      if (player.playing && player.mode.mode === 'song') { player.stop(); app.msg('STOPPED'); return; }
+      startPlayback({ mode: 'song', row: ui.song.row }, `PLAYING SONG FROM ROW ${hex(ui.song.row)}`);
+      return;
+    case 'cue':
+      if (player.playing && player.mode.mode === 'song') { player.cue = ui.song.row; app.msg(`ROW ${hex(ui.song.row)} QUEUED`); }
+      else startPlayback({ mode: 'song', row: ui.song.row }, `PLAYING SONG FROM ROW ${hex(ui.song.row)}`);
+      return;
+    case 'solo': t.solo = !t.solo; engine.updateTracks(); app.msg(`TRACK ${ui.track + 1} SOLO ${t.solo ? 'ON' : 'OFF'}`); return;
+    case 'mute': t.mute = !t.mute; engine.updateTracks(); app.msg(`TRACK ${ui.track + 1} ${t.mute ? 'MUTED' : 'UNMUTED'}`); return;
+    case 'clearMS': project.tracks.forEach((x) => { x.mute = false; x.solo = false; }); engine.updateTracks(); app.msg('MUTES AND SOLOS CLEARED'); return;
+    case 'preview': {
+      const inst = project.instruments[ui.instId];
+      if (inst?.type === 'kit') app.hitPad(ui.instId, ui.pad);
+      else if (inst) engine.preview(ui.instId, inst.type === 'sampler' ? 60 : (ui.last.note < 60 ? ui.last.note : 45));
+      return;
+    }
+    default:
+  }
+}
+
+/* ---------- buttons ---------- */
+const PLAY_KEYS = ['play', 'playSong', 'cue', 'solo', 'mute', 'clearMS', 'preview'];
+function onInput(ev) {
+  if (ui.menu.open) { menuInput(app, ev); needsDraw = true; return; }
+  if (ev.type === 'nav') {
+    const target = neighbour(ui.screen, ev.dir);
+    if (target) app.goView(target);
+    return;
+  }
+  const screen = SCREENS[ui.screen];
+  if (ev.type === 'erase') {
+    // OPTION+EDIT held, then arrows: in the tracker every cell you move onto is deleted; the
+    // chord already took the undo snapshot, so one undo brings the whole sweep back
+    if (ERASE_VIEWS.includes(ui.screen) && !ui.sel) {
+      screen.input?.(app, { type: 'move', dir: ev.dir, repeat: ev.repeat });
+      screen.input?.(app, { type: 'del' });
+      needsDraw = true; scheduleAutosave(); return;
+    }
+    ev = { ...ev, type: 'edit' };
+  }
+  if (EDIT_EVENTS.includes(ev.type) || (ui.sel && ev.type === 'b')) app.snapshot(ev);
+  // a second quick A where a view has no double-tap meaning is just another A
+  if (screen.input?.(app, ev) || (ev.type === 'aDouble' && screen.input?.(app, { ...ev, type: 'a' }))) { needsDraw = true; scheduleAutosave(); return; }
+  if (PLAY_KEYS.includes(ev.type)) { playKey(ev.type); needsDraw = true; scheduleAutosave(); }
+}
+
+renderDeck(deckEl, ui.kbdBase, ui.rec);
+const input = createInput(deckEl, onInput, () => engine.unlock());
+
+menuBtn.addEventListener('click', () => {
+  engine.unlock();
+  if (ui.menu.open) app.closeMenu();
+  else { ui.menu = menuState(ui.screen); needsDraw = true; }
+});
+
+/* ---------- file import (samples) ---------- */
+let pendingImport = false;
+const fileInput = document.createElement('input');
+fileInput.type = 'file';
+fileInput.accept = 'audio/*,.wav,.mp3,.aif,.aiff,.flac,.ogg,.m4a';
+fileInput.hidden = true;
+document.body.append(fileInput);
+fileInput.addEventListener('change', async () => {
+  const f = fileInput.files?.[0];
+  fileInput.value = '';
+  if (!f) return;
+  app.msg(`IMPORTING ${f.name.toUpperCase().slice(0, 24)}`);
+  try {
+    const r = await engine.samples.importFile(f, engine.ensure());
+    app.msg(r.truncated ? `IMPORTED AS ${r.id}, CUT TO 30 S` : `IMPORTED AS ${r.id}`);
+    if (currentInst(app)?.type === 'sampler') useSample(app, r.id);
+  } catch {
+    app.msg('THIS FILE COULD NOT BE DECODED');
+  }
+  needsDraw = true;
+  scheduleAutosave();
+});
+document.addEventListener('pointerup', () => { if (pendingImport) { pendingImport = false; fileInput.click(); } }, true);
+
+/* ---------- mini piano ---------- */
+const pianoHeld = [];
+function pianoInstrument() {
+  const v = home(ui.screen);
+  if (ui.screen === 'pads') return padKitId(app);
+  if (ui.screen === 'voice') return ui.voiceKit ?? padKitId(app);
+  if (v === 'inst' || v === 'mods') return ui.instId;
+  if (v === 'phrase') { const ph = project.phrases[ui.phraseId]; return ph ? instAt(app, ph, ui.phrase.row) : ui.last.inst; }
+  // elsewhere: the first instrument in the phrase the current track plays, so you hear its FX on it
+  const pid = phraseOfChannel(app, ui.track);
+  const first = pid === null ? null : project.phrases[pid]?.find((st) => st.i !== null)?.i;
+  return first ?? ui.last.inst;
+}
+function pianoDown(n) {
+  engine.unlock();
+  const id = pianoInstrument();
+  const inst = project.instruments[id];
+  const live = ui.rec && player.playing;
+  if (!live && ui.screen === 'phrase') { app.snapshot(); if (SCREENS.phrase.pianoNote(app, n)) scheduleAutosave(); }
+  if (!inst) return;
+  if (inst.type === 'kit') {
+    const i = n - 60;
+    if (i >= 0 && i < 16) { app.hitPad(id, i); if (live) recordNote(id, n, ui.last.vol, 'kit'); }
+    return;
+  }
+  const v = engine.voice(PREVIEW_TRACK, id);
+  const vel = ui.last.vol / 0x7f;
+  v.noteOn(n, vel, engine.now + 0.005, { glide: pianoHeld.length ? null : 0 });
+  engine.hit(PREVIEW_TRACK, engine.now, vel);
+  const rec = live ? recordNote(id, n, ui.last.vol, inst.type) : null;
+  pianoHeld.push({ n, v, rec });
+  needsDraw = true;
+}
+function pianoUp(n) {
+  const i = pianoHeld.findIndex((x) => x.n === n);
+  if (i < 0) return;
+  const [{ v, rec }] = pianoHeld.splice(i, 1);
+  const prev = pianoHeld[pianoHeld.length - 1];
+  if (prev && prev.v === v) v.noteOn(prev.n, ui.last.vol / 0x7f, engine.now + 0.005);
+  else v.noteOff(engine.now + 0.005);
+  recordRelease(rec);
+}
+deckEl.addEventListener('pointerdown', (e) => {
+  const key = e.target.closest('[data-note]');
+  const oct = e.target.closest('[data-oct]');
+  const rec = e.target.closest('[data-rec]');
+  if (!key && !oct && !rec) return;
+  e.preventDefault();
+  engine.unlock();
+  if (rec) { app.recTap(); return; }
+  if (oct) {
+    ui.kbdBase = clamp(ui.kbdBase + (oct.dataset.oct === 'up' ? 6 : -6), 12, 108);
+    renderDeck(deckEl, ui.kbdBase, ui.rec);
+    app.msg(`PIANO ${noteName(ui.kbdBase)} TO ${noteName(ui.kbdBase + 11)}${ui.kbdBase === HOME ? ' (HOME)' : ''}`);
+    return;
+  }
+  const n = +key.dataset.note;
+  key.dataset.pointer = e.pointerId;
+  try { key.setPointerCapture(e.pointerId); } catch { /* ok */ }
+  setNoteDown(deckEl, n, true);
+  pianoDown(n);
+});
+const pianoRelease = (e) => {
+  const key = deckEl.querySelector(`[data-note][data-pointer="${e.pointerId}"]`);
+  if (!key) return;
+  delete key.dataset.pointer;
+  setNoteDown(deckEl, +key.dataset.note, false);
+  pianoUp(+key.dataset.note);
+};
+deckEl.addEventListener('pointerup', pianoRelease);
+deckEl.addEventListener('pointercancel', pianoRelease);
+
+/* ---------- touch on the screen: pads, encoders, effect slots, lists, menu ---------- */
+// Encoders turn by dragging: up or right turns up, about 170 px for the whole range.
+let drag = null;
+let encs = [];
+function turn(e) {
+  const d = drag;
+  const delta = (d.y - e.clientY) + (e.clientX - d.x) * 0.6;
+  const enc = d.enc;
+  const v = enc.max >= 16 ? d.start + (delta * enc.max) / 170 : d.start + delta / 22;
+  enc.set(clamp(Math.round(v), 0, enc.max));
+  needsDraw = true;
+}
+screenEl.addEventListener('pointerdown', (e) => {
+  const z = e.target.closest('.zone');
+  if (!z) return;
+  const d = z.dataset;
+  if (d.import) return; // handled on click, which counts as a user activation for the file picker
+  e.preventDefault();
+  engine.unlock();
+  try { screenEl.setPointerCapture(e.pointerId); } catch { /* ok */ }
+  if (d.enc !== undefined) {
+    const enc = encs[+d.enc];
+    if (!enc) return;
+    app.snapshot({ type: 'edit' });
+    enc.focus?.();
+    dragging = true;
+    if (enc.touch && enc.touch.c < 8) touch = { ...enc.touch, until: Infinity };
+    drag = { id: e.pointerId, enc, x: e.clientX, y: e.clientY, start: enc.get() };
+  } else if (d.go) { ui.menu.open = false; if (d.go === 'undo') app.undo(); else app.goView(d.go); }
+  else if (d.item) { menuTap(app, d.item); needsDraw = true; }
+  else if (d.close) app.closeMenu();
+  else if (d.pad !== undefined) {
+    const i = +d.pad;
+    ui.pads.i = i; ui.pads.zone = 'pads';
+    if (input.held.has('b')) { startRoll(app, i); drag = { id: e.pointerId, roll: true }; } else app.hitPad(padKitId(app), i, null, true);
+  } else if (d.fxslot !== undefined) {
+    const c = d.fxc !== undefined ? +d.fxc : ui.fxCh;
+    app.snapshot();
+    if (ui.screen === 'fx') ui.fx.row = +d.fxslot * 2;
+    toggleFxSlot(app, c, +d.fxslot);
+  } else if (d.fxlist !== undefined) {
+    if (d.fxc !== undefined) ui.fxCh = +d.fxc;
+    if (ui.screen === 'fx') ui.fx.row = +d.fxlist * 2;
+    openFxList(app, +d.fxlist, ui.screen === 'pads' ? 'pads' : 'fx');
+  } else if (d.fxch !== undefined) {
+    ui.fxCh = +d.fxch;
+    if (ui.fxCh < 8) app.setTrack(ui.fxCh);
+  } else if (d.fxmotion !== undefined || d.fxinput !== undefined) {
+    ui.fx.row = 4; ui.fx.col = +(d.fxmotion ?? d.fxinput);
+    bottomAction(app, ui.fxCh, ui.fx.col);
+  } else if (d.voice !== undefined) {
+    if (d.voice === 'pad') { ui.pad = (ui.pad + 1) % 16; ui.pads.i = ui.pad; app.hitPad(ui.voiceKit, ui.pad); }
+    else { ui.voice.row = 1; ui.voice.col = 0; SCREENS.voice.input(app, { type: 'a' }); }
+  } else if (d.pick !== undefined) {
+    app.snapshot();
+    pickFx(app, +d.pick);
+  }
+  needsDraw = true;
+  scheduleAutosave();
+});
+screenEl.addEventListener('click', (e) => {
+  const z = e.target.closest('.zone[data-import]');
+  if (!z) return;
+  engine.unlock();
+  ui.samples.row = 0;
+  fileInput.click();
+});
+screenEl.addEventListener('pointermove', (e) => { if (drag?.enc && e.pointerId === drag.id) turn(e); });
+const endDrag = (e) => {
+  if (!drag || e.pointerId !== drag.id) return;
+  if (drag.roll) stopRoll(app);
+  if (drag.enc) { dragging = false; if (touch) touch.until = performance.now() + 150; }
+  drag = null;
+  needsDraw = true;
+  scheduleAutosave();
+};
+screenEl.addEventListener('pointerup', endDrag);
+screenEl.addEventListener('pointercancel', endDrag);
+
+/* ---------- screen off, background, interruptions ---------- */
+// If the audio clock stood still while the page was hidden (screen off, call, app switch), the
+// old audio context is thrown away: a resumed context can stay distorted on some phones. The
+// sequencer itself skips steps it missed instead of playing them all at once.
+let hiddenAt = null;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { hiddenAt = { wall: performance.now(), audio: engine.now }; return; }
+  const h = hiddenAt;
+  hiddenAt = null;
+  if (!h || !engine.ctx) return;
+  const wall = (performance.now() - h.wall) / 1000;
+  const audio = engine.now - h.audio;
+  const stalled = engine.ctx.state !== 'running' || engine.needsRestart || (wall > 1.5 && audio < wall * 0.6);
+  if (stalled) {
+    const was = player.playing;
+    player.stop();
+    stopRoll(app);
+    engine.restart();
+    ui.mon.fill(null);
+    app.msg(was ? 'AUDIO WAS PAUSED. TAP, THEN START AGAIN' : 'AUDIO RESET AFTER THE PAUSE');
+  } else if (player.playing) player.schedule();
+  needsDraw = true;
+});
+engine.onState = (state) => {
+  if (state === 'interrupted' && player.playing) { player.stop(); app.msg('AUDIO INTERRUPTED'); }
+  needsDraw = true;
+};
+
+['pointerup', 'touchend', 'click', 'keydown'].forEach((t) => document.addEventListener(t, () => engine.unlock(), { passive: true }));
+
+/* ---------- start ---------- */
+function fromHash() {
+  const id = location.hash.slice(1);
+  if (SCREENS[id]) { ui.screen = id; needsDraw = true; }
+}
+window.addEventListener('hashchange', fromHash);
+fromHash();
+app.applySkin();
+preloadSamples();
+if (restored) app.msg('LAST SESSION RESTORED');
+document.fonts.ready.then(() => { needsDraw = true; root.dataset.ready = 'true'; });
+requestAnimationFrame(frame);

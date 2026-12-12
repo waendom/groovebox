@@ -1,0 +1,140 @@
+// Menu over any view, in levels. Level 1 is a map of all views (the same map that SELECT+arrow
+// walks) with HELP, ALL KEYS and UNDO below it; help and key lists open only on request.
+// The view you are in is inverse everywhere; the menu cursor is a [ ] frame, never inverse.
+import { Grid } from '../ui/grid.js';
+import { VIEWS, home, neighbour, viewPath } from './map.js';
+import { keyText } from '../ui/panel.js';
+
+export const GLOBAL = [
+  ['SEL+ARROW', 'CHANGE VIEW'], ['START', 'PLAY / STOP'], ['SEL+START', 'PLAY SONG'],
+  ['B+START', 'SOLO TRACK'], ['B+SEL', 'MUTE TRACK'], ['B+SEL+START', 'CLEAR MUTES/SOLOS'],
+  ['SEL+B', 'SELECT'], ['SEL+A', 'PASTE'], ['A+B', 'DELETE'],
+  ['A+B HOLD+ARROW', 'DELETE ALONG THE WAY'], ['REC', 'ARM LIVE RECORDING'], ['REC REC', 'RECORD AFTER COUNT-IN'],
+];
+const LABEL = { perform: 'PERFORM', song: 'SONG', chain: 'CHAIN', phrase: 'PHRASE', inst: 'INST', project: 'PROJECT', mixer: 'MIXER', fx: 'FX', mods: 'MODS', pads: 'PADS', voice: 'DRUMSYN' };
+const COLX = [1, 10, 18, 26, 34];
+const yOf = (r) => 4 + r * 2;
+const LIST = ['help', 'keys', 'undo'];
+const LIST_Y = 11;
+const HELP_KEYS = 4;
+
+function wrapText(text, width) {
+  const lines = [];
+  let line = '';
+  for (const w of text.split(' ')) {
+    if ((line + ' ' + w).trim().length > width) { lines.push(line.trim()); line = w; } else line += ' ' + w;
+  }
+  if (line.trim()) lines.push(line.trim());
+  return lines;
+}
+
+function keyRows(g, keys, y0) {
+  keys.forEach(([key, v], i) => {
+    const k = keyText(key);
+    const x = Math.max(15, [...k].length + 1);
+    g.put(0, y0 + i, k, 'a').put(x, y0 + i, v.slice(0, 42 - x));
+  });
+}
+
+/** Fresh menu state, cursor on the view you are in. */
+export function menuState(screenId) {
+  return { open: true, level: 'map', cur: home(screenId), mapCur: home(screenId) };
+}
+
+export function renderMenu(app, screen, screenId) {
+  const g = new Grid();
+  const m = app.ui.menu;
+  const here = home(screenId);
+  const help = screen.help ?? { about: '', keys: [] };
+  g.put(0, 0, ' MENU ', 'i').put(7, 0, viewPath(screenId), 'h');
+
+  if (m.level === 'map') {
+    // one line per SELECT+arrow step
+    g.put(8, yOf(0), '─').put(14, yOf(0), '────').put(23, yOf(0), '───').put(32, yOf(0), '─');
+    for (const c of [1, 4]) for (const r of [-1, 0, 1]) g.put(COLX[c] + 1, yOf(r) + 1, '│', 'd');
+    for (const [id, v] of Object.entries(VIEWS)) {
+      const x = COLX[v.c], y = yOf(v.r), l = LABEL[id];
+      g.put(x, y, l, id === here ? 'i' : v.soon ? 'd' : '');
+      if (id === m.cur) g.put(x - 1, y, '[', 'a').put(x + l.length, y, ']', 'a');
+      g.zone(x, y, l.length, 1, `Go to ${VIEWS[id].name}`, `data-go="${id}"`);
+    }
+    const n = app.undoCount();
+    const items = { help: `HELP: ${VIEWS[here]?.name ?? viewPath(screenId)}`, keys: 'ALL KEYS', undo: n ? `UNDO (${n})` : 'UNDO (NOTHING TO UNDO)' };
+    LIST.forEach((id, i) => {
+      const y = LIST_Y + i, l = items[id];
+      g.put(1, y, '▸', 'a').put(3, y, l, id === 'undo' && !n ? 'd' : '');
+      if (m.cur === id) g.put(2, y, '[', 'a').put(3 + l.length, y, ']', 'a');
+      g.zone(1, y, l.length + 2, 1, l, `data-item="${id}"`);
+    });
+    g.put(0, 20, 'EDIT', 'a').put(5, 20, 'OPEN', 'd').put(11, 20, 'OPT', 'a').put(15, 20, 'CLOSE', 'd').put(22, 20, '←↑↓→', 'a').put(27, 20, 'MOVE', 'd');
+    g.zone(11, 20, 9, 1, 'Close menu', 'data-close="1"');
+    return g;
+  }
+
+  if (m.level === 'help') {
+    g.put(0, 1, 'HELP', 'd');
+    const about = wrapText(help.about, 42).slice(0, 3);
+    about.forEach((l, i) => g.put(0, 2 + i, l));
+    keyRows(g, help.keys.slice(0, HELP_KEYS), 3 + about.length);
+    const more = help.keys.length - HELP_KEYS;
+    if (more > 0) {
+      const y = 4 + about.length + HELP_KEYS;
+      const l = `MORE (${more})`;
+      g.put(1, y, '▸', 'a').put(2, y, '[', 'a').put(3, y, l).put(3 + l.length, y, ']', 'a');
+      g.zone(1, y, l.length + 3, 1, 'More keys', 'data-item="more"');
+    }
+  } else if (m.level === 'more') {
+    g.put(0, 1, 'HELP, MORE KEYS', 'd');
+    keyRows(g, help.keys.slice(HELP_KEYS), 2);
+  } else if (m.level === 'keys') {
+    g.put(0, 1, 'EVERYWHERE', 'd');
+    keyRows(g, GLOBAL, 2);
+  }
+  const canOpen = m.level === 'help' && help.keys.length > HELP_KEYS;
+  let x = 0;
+  if (canOpen) { g.put(0, 20, 'EDIT', 'a').put(5, 20, 'MORE', 'd'); x = 11; }
+  g.put(x, 20, 'OPT', 'a').put(x + 4, 20, 'BACK', 'd');
+  g.zone(x, 20, 8, 1, 'Back', 'data-item="back"');
+  return g;
+}
+
+function open(app, what) {
+  const m = app.ui.menu;
+  if (what === 'undo') { app.closeMenu(); app.undo(); return; }
+  if (what === 'help' || what === 'keys') { m.level = what; m.cur = what; return; }
+  if (what === 'more') { if (m.level === 'help') m.level = 'more'; return; }
+  if (what === 'back') { back(app); return; }
+  app.closeMenu();
+  app.goView(what);
+}
+
+function back(app) {
+  const m = app.ui.menu;
+  if (m.level === 'more') m.level = 'help';
+  else if (m.level !== 'map') m.level = 'map';
+  else app.closeMenu();
+}
+
+/** A tap on a list entry or on BACK. */
+export function menuTap(app, what) { open(app, what); }
+
+export function menuInput(app, ev) {
+  const m = app.ui.menu;
+  if (ev.type === 'b') { back(app); return true; }
+  if (m.level !== 'map') {
+    if (ev.type === 'a' && m.level === 'help') open(app, 'more');
+    return true;
+  }
+  if (ev.type === 'move' || ev.type === 'nav') {
+    const i = LIST.indexOf(m.cur);
+    if (i < 0) {
+      // on the map: the arrows walk it like SELECT+arrow; below the map the list starts
+      const n = neighbour(m.cur, ev.dir);
+      if (n) { m.cur = n; m.mapCur = n; } else if (ev.dir === 'down') m.cur = 'help';
+    } else if (ev.dir === 'up') m.cur = i > 0 ? LIST[i - 1] : m.mapCur;
+    else if (ev.dir === 'down') m.cur = LIST[Math.min(LIST.length - 1, i + 1)];
+    return true;
+  }
+  if (ev.type === 'a' || ev.type === 'aDouble') { open(app, m.cur); return true; }
+  return true; // everything else is swallowed while the menu is open
+}

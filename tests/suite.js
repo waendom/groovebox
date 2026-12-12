@@ -1,0 +1,459 @@
+// Groovebox self test. tests/index.html runs it in a browser; tests/run.py runs it headless.
+// The offline parts are deterministic (Math.random is seeded); the scheduler test needs a tap,
+// because a browser only starts audio after a user gesture.
+// Status per test: ok | fail | warn | known (a known gap, planned in a later phase).
+
+import { Engine, softClip } from '../js/audio/engine.js';
+import { neighbour } from '../js/screens/map.js';
+import { GLOBAL } from '../js/screens/menu.js';
+import { noiseBuffer } from '../js/audio/drums.js';
+import { Player } from '../js/sequencer/player.js';
+import { createDemo } from '../js/state/demo.js';
+import { migrateProject, VERSION } from '../js/state/migrate.js';
+import { CHANNELS } from '../js/state/fxdefs.js';
+import { SCREENS } from '../js/screens/index.js';
+import { keyText } from '../js/ui/panel.js';
+import { PARAM_HINTS } from '../js/ui/params.js';
+
+const SR = 44100;
+const COLS = 42;
+const RANDOM = Math.random;
+export const results = [];
+export const fingerprints = {};
+
+function add(group, name, status, detail) { results.push({ group, name, status, detail }); }
+const r4 = (x) => +x.toFixed(4);
+const db = (x) => (x > 0 ? 20 * Math.log10(x) : -999);
+
+function seed(s) {
+  let a = s >>> 0;
+  Math.random = () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Largest step between neighbouring samples in [a, b) seconds. */
+function maxJump(d, a, b) {
+  let m = 0;
+  for (let i = Math.max(1, Math.floor(a * SR) + 1); i < Math.min(d.length, Math.floor(b * SR)); i++) m = Math.max(m, Math.abs(d[i] - d[i - 1]));
+  return m;
+}
+
+/** A demo project with the given instrument edits; dry (no FX, compressor, reverb) unless fx. */
+function project({ fx = false } = {}) {
+  const p = createDemo();
+  migrateProject(p);
+  if (!fx) {
+    p.fx.forEach((ch) => ch.slots.forEach((s) => { s.on = false; }));
+    p.master.comp = 0; p.master.verb = 0;
+  }
+  return p;
+}
+
+async function engineFor(p, dur) {
+  const off = new OfflineAudioContext(2, Math.round(SR * dur), SR);
+  const e = new Engine(p, off);
+  await e.loadWorklet?.();
+  return { off, e };
+}
+
+function testSample(e, kind) {
+  const len = SR * 2, ch = new Float32Array(len);
+  const f = kind === 'cos' ? Math.cos : Math.sin;
+  for (let i = 0; i < len; i++) ch[i] = 0.8 * f((2 * Math.PI * 55 * i) / SR);
+  e.samples.entries.set('T1', { id: 'T1', name: 'TEST', src: 'U', root: 60, sr: SR, ch: [ch, ch] });
+}
+
+/* ---------- 1. clicks when a sounding note is retriggered ---------- */
+
+async function retrigger({ kind, instId, note, v1, v2, tr, wave }) {
+  seed(1);
+  const p = project();
+  const { off, e } = await engineFor(p, 1);
+  if (kind === 'sampler') {
+    testSample(e, wave);
+    Object.assign(p.instruments[instId], { sample: 'T1' });
+    Object.assign(p.instruments[instId].p, { slice: 0, play: 0, a: 0, d: 255, s: 255, fmode: 0 });
+  }
+  const v = e.voice(0, instId);
+  v.noteOn(note, v1, 0.1, { glide: 0 });
+  if (tr) v.noteOn(note, v2, tr, { glide: 0 });
+  const d = (await off.startRendering()).getChannelData(0);
+  return d;
+}
+
+async function clickTests() {
+  const G = 'Knackser';
+  // the compressor delays the signal by about 6 ms, so the window after the retrigger is 15 ms
+  const cases = [
+    { name: 'Sampler, Neuanschlag (Sinus ab Nulldurchgang)', kind: 'sampler', instId: 6, note: 60, v1: 0.9, v2: 0.9, wave: 'sin' },
+    { name: 'Sampler, Neuanschlag (Sample startet bei Spitzenwert)', kind: 'sampler', instId: 6, note: 60, v1: 0.9, v2: 0.9, wave: 'cos' },
+    { name: 'Sampler, Neuanschlag mit Velocity 0.9 → 0.3', kind: 'sampler', instId: 6, note: 60, v1: 0.9, v2: 0.3, wave: 'sin' },
+  ];
+  const p = createDemo();
+  for (const [id, inst] of Object.entries(p.instruments)) {
+    if (inst.type === 'synth') cases.push({ name: `Synth ${id.padStart(2, '0')} ${inst.name}, Velocity 0.9 → 0.25`, kind: 'synth', instId: Number(id), note: 48, v1: 0.9, v2: 0.25 });
+  }
+  for (const c of cases) {
+    let worst = 0, hold = 0;
+    for (let k = 0; k < 8; k++) {
+      const tr = 0.6 + k * 0.0023;
+      const d = await retrigger({ ...c, tr });
+      worst = Math.max(worst, maxJump(d, tr - 0.001, tr + 0.015));
+      hold = Math.max(hold, maxJump(d, 0.35, tr - 0.01));
+    }
+    const ratio = hold > 0 ? worst / hold : Infinity;
+    add(G, c.name, ratio <= 2 ? 'ok' : 'fail', `Sprung ${r4(worst)} beim Neuanschlag, ${r4(hold)} beim Halten, Faktor ${ratio.toFixed(1)} (Grenze 2)`);
+  }
+  // a sample that starts at its peak must not click from silence either
+  {
+    const d = await retrigger({ kind: 'sampler', instId: 6, note: 60, v1: 0.9, wave: 'cos', tr: null });
+    const start = maxJump(d, 0.099, 0.115), hold = maxJump(d, 0.35, 0.6);
+    const ratio = start / hold;
+    add(G, 'Sampler, erster Anschlag aus der Stille (Spitzenwert)', ratio <= 2 ? 'ok' : 'fail', `Sprung ${r4(start)} am Start, ${r4(hold)} beim Halten, Faktor ${ratio.toFixed(1)} (Grenze 2)`);
+  }
+}
+
+/* ---------- 2. every demo instrument through its effects: finite, audible, level, fingerprint ---------- */
+
+function fingerprint(buf) {
+  const win = Math.round(SR * 0.025);
+  return [0, 1].map((c) => {
+    const d = buf.getChannelData(c), out = [];
+    for (let i = 0; i + win <= d.length; i += win) {
+      let s = 0;
+      for (let j = i; j < i + win; j++) s += d[j] * d[j];
+      out.push(Math.max(-90, +db(Math.sqrt(s / win)).toFixed(2)));
+    }
+    return out;
+  });
+}
+
+function inspect(buf) {
+  let peak = 0, bad = 0;
+  for (let c = 0; c < buf.numberOfChannels; c++) {
+    const d = buf.getChannelData(c);
+    for (let i = 0; i < d.length; i++) {
+      const x = d[i];
+      if (!Number.isFinite(x)) bad++;
+      else if (Math.abs(x) > peak) peak = Math.abs(x);
+    }
+  }
+  return { peak, bad };
+}
+
+function levelStatus({ peak, bad }) {
+  if (bad) return ['fail', `${bad} Werte NaN oder unendlich`];
+  if (peak < 0.001) return ['fail', `stumm (Spitze ${db(peak).toFixed(1)} dBFS)`];
+  if (peak > 1) return ['warn', `Spitze ${db(peak).toFixed(1)} dBFS, über 0 dBFS (kein Limiter, kommt in Phase 2)`];
+  return ['ok', `Spitze ${db(peak).toFixed(1)} dBFS`];
+}
+
+async function instrumentRender(baseline) {
+  const G = 'Offline-Render';
+  const p0 = createDemo();
+  for (const [id, inst] of Object.entries(p0.instruments)) {
+    seed(2);
+    const p = project({ fx: true });
+    const { off, e } = await engineFor(p, 1.5);
+    const iid = Number(id);
+    if (inst.type === 'kit') {
+      for (let i = 0; i < 8; i++) e.drum(0, iid, i, 0.1 + i * 0.1, 0.9);
+    } else {
+      if (inst.type === 'sampler') await e.samples.ensure?.(inst.sample);
+      const v = e.voice(0, iid);
+      const ns = inst.type === 'sampler' ? [60, 61, 62, 63] : [48, 52, 55, 48];
+      ns.forEach((n, i) => v.noteOn(n, i % 2 ? 0.6 : 0.9, 0.1 + i * 0.2, { glide: 0 }));
+      v.noteOff(0.9);
+    }
+    const buf = await off.startRendering();
+    const key = `inst-${id}`;
+    fingerprints[key] = fingerprint(buf);
+    const [status, detail] = levelStatus(inspect(buf));
+    add(G, `Instrument ${id.padStart(2, '0')} ${inst.name} (${inst.type})`, status, detail);
+    compare(key, `Vergleich Instrument ${id.padStart(2, '0')}`, baseline);
+  }
+}
+
+/** Fingerprint against the stored baseline: largest level difference where the sound is above -70 dB. */
+function compare(key, name, baseline) {
+  const G = 'Vergleich mit Referenz';
+  const ref = baseline?.[key];
+  if (!ref) { add(G, name, 'warn', 'kein Referenzstand gespeichert'); return; }
+  const cur = fingerprints[key];
+  let worst = 0, at = 0;
+  for (let c = 0; c < 2; c++) {
+    for (let i = 0; i < Math.min(ref[c].length, cur[c].length); i++) {
+      if (ref[c][i] < -70 && cur[c][i] < -70) continue;
+      const dd = Math.abs(ref[c][i] - cur[c][i]);
+      if (dd > worst) { worst = dd; at = i * 0.025; }
+    }
+  }
+  add(G, name, worst <= 1 ? 'ok' : 'fail', `größte Abweichung ${worst.toFixed(2)} dB bei ${at.toFixed(3)} s (Grenze 1 dB)`);
+}
+
+/* ---------- 3. the demo song through the real sequencer, rendered offline ---------- */
+
+async function renderSong(p, dur) {
+  const { off, e } = await engineFor(p, dur);
+  const pl = new Player(p, e);
+  let now = 0;
+  Object.defineProperty(e, 'now', { get: () => now, configurable: true });
+  const started = pl.start({ mode: 'song', row: 0 });
+  pl.stopClock();
+  let steps = 0;
+  const orig = pl.playStep.bind(pl);
+  pl.playStep = (...a) => { steps++; return orig(...a); };
+  for (; now < dur - 0.2; now += 0.05) pl.schedule();
+  pl.playing = false;
+  pl.worker?.terminate();
+  const buf = await off.startRendering();
+  return { buf, steps, started, skipped: pl.skipped ?? 0, sd: e.stepDur() };
+}
+
+async function songTest() {
+  const G = 'Offline-Render';
+  seed(3);
+  const dur = 8;
+  const { buf, steps, started, skipped, sd } = await renderSong(project({ fx: true }), dur);
+  const expect = Math.floor((dur - 0.2 + 0.12 - 0.08) / sd);
+  const [status, detail] = levelStatus(inspect(buf));
+  const stepOk = started && skipped === 0 && Math.abs(steps - expect) <= 2;
+  add(G, 'Demo-Song 8 s über den echten Sequencer', stepOk ? status : 'fail', `${steps} Steps geplant (erwartet ≈${expect}), ${skipped} übersprungen; ${detail}`);
+}
+
+/* ---------- 4. old saves are brought up to date and still play ---------- */
+
+function downgrade(p, v) {
+  const x = JSON.parse(JSON.stringify(p));
+  x.v = v;
+  delete x.motion;
+  for (const inst of Object.values(x.instruments)) {
+    if (v <= 3) delete inst.mods;
+    if (inst.type === 'synth') for (const m of inst.modules ?? []) if (m.type === 'output' && v <= 2) { m.p.bus = 0; delete m.p.route; }
+    if (inst.type === 'kit') for (const pad of inst.pads ?? []) {
+      if (v <= 2) { pad.bus = 1; delete pad.route; delete pad.choke; }
+      if (v <= 3) { delete pad.p.wave; delete pad.p.accent; }
+    }
+  }
+  if (v <= 2) { x.bus = { verb: 64, delay: 32 }; delete x.fx; delete x.rec; delete x.input; }
+  return x;
+}
+
+function invariants(p) {
+  const errs = [];
+  if (p.v !== VERSION) errs.push(`v=${p.v}`);
+  if ('bus' in p) errs.push('bus noch da');
+  if (!Array.isArray(p.fx) || p.fx.length !== CHANNELS) errs.push(`fx-Kanäle ${p.fx?.length}`);
+  if (p.fx?.some((ch) => ch.slots.some((s) => !s.params))) errs.push('FX-Slot ohne Parameter');
+  if (!p.rec || !p.input || !p.motion) errs.push('rec/input/motion fehlt');
+  for (const [id, inst] of Object.entries(p.instruments)) {
+    if (inst.mods?.length !== 4 || inst.mods.some((m) => !m.p)) errs.push(`Inst ${id}: MODS`);
+    if (inst.type === 'kit') for (const pad of inst.pads) if (pad.route === undefined || pad.choke === undefined || pad.p.wave === undefined || 'bus' in pad) errs.push(`Inst ${id}: Pad`);
+    if (inst.type === 'synth') for (const m of inst.modules) if (m.type === 'output' && (m.p.route === undefined || 'bus' in m.p)) errs.push(`Inst ${id}: Output`);
+  }
+  return errs;
+}
+
+async function migrationTests() {
+  const G = 'Migration';
+  const demo = createDemo();
+  migrateProject(demo);
+  const fixtures = [
+    ['nachgebauter Stand v2 (Busse statt FX-Slots, ohne MODS)', downgrade(demo, 2)],
+    ['nachgebauter Stand v3 (ohne MODS, Pads ohne Wave)', downgrade(demo, 3)],
+    ['nachgebauter Stand v4 (ohne Motion-Lanes)', downgrade(demo, 4)],
+    ['kaputte FX-Liste (5 Kanäle, unbekannter Typ)', (() => { const x = JSON.parse(JSON.stringify(demo)); x.fx = x.fx.slice(0, 5); x.fx[0].slots[0].type = 'nope'; return x; })()],
+  ];
+  for (const [name, data] of fixtures) {
+    // same path as the app start: the autosave wrapper, then migrateProject
+    const saved = JSON.parse(JSON.stringify({ saved: Date.now(), data }));
+    try {
+      if (!saved?.data?.song) throw new Error('Autosave wird nicht erkannt');
+      const p = migrateProject(saved.data);
+      const errs = invariants(p);
+      seed(4);
+      const { buf, steps } = await renderSong(p, 2);
+      const { bad, peak } = inspect(buf);
+      if (bad) errs.push(`${bad} NaN-Werte`);
+      if (peak < 0.001) errs.push('stumm');
+      if (steps < 10) errs.push(`nur ${steps} Steps`);
+      add(G, name, errs.length ? 'fail' : 'ok', errs.length ? errs.join(', ') : `migriert auf v${VERSION}, spielt (${steps} Steps, Spitze ${db(peak).toFixed(1)} dBFS)`);
+    } catch (err) {
+      add(G, name, 'fail', `Fehler: ${err.message}`);
+    }
+  }
+  const a = JSON.parse(JSON.stringify(demo));
+  const b = migrateProject(JSON.parse(JSON.stringify(demo)));
+  add(G, 'aktueller Stand bleibt beim Migrieren unverändert', JSON.stringify(a) === JSON.stringify(b) ? 'ok' : 'fail', 'zweimal migriert = einmal migriert');
+}
+
+/* ---------- 5. text that must fit the 42-column screen ---------- */
+
+// lists that drop their last, least important item on purpose (checked 12/2026)
+const KNOWN_DROPS = new Set([
+  'fx.js|EDIT+↑↓ LIST', 'fx.js|EDIT+OPT ERASE M', 'instrument.js|EDIT+START PLAY', 'instrument.js|OPT+←→ MODULE',
+  'instrument.js|EDIT PLAY', 'instrument.js|OPT BACK', 'mods.js|EDIT+OPT OFF',
+]);
+
+async function hintTests() {
+  const G = 'Bildschirmtexte';
+  const base = new URL('../js/screens/', import.meta.url);
+  const index = await (await fetch(new URL('index.js', base))).text();
+  const files = [...new Set([...index.matchAll(/from '\.\/(\w+)\.js'/g)].map((m) => `${m[1]}.js`))];
+  const param = PARAM_HINTS.map(([k, l]) => `['${k}', '${l}']`).join(', ');
+  const drops = [];
+  let lists = 0;
+  for (const f of files) {
+    const src = (await (await fetch(new URL(f, base))).text()).replaceAll('...PARAM_HINTS', param);
+    for (const line of src.split('\n')) {
+      if (!line.includes('hints(g')) continue;
+      for (const lm of line.matchAll(/\[(\[\s*'[^']*'\s*,\s*[^\]]*\](?:\s*,\s*\[\s*'[^']*'\s*,\s*[^\]]*\])*)\]/g)) {
+        lists++;
+        // a label that is not a plain string (a ternary) counts as six characters
+        const pairs = [...lm[1].matchAll(/\[\s*'([^']*)'\s*,\s*('([^']*)'|[^\]]*)\]/g)].map((m) => [m[1], m[3] ?? '??????']);
+        let x = 0;
+        for (const [k0, l] of pairs) {
+          const k = keyText(k0);
+          if (x + [...k].length + [...l].length + 1 > COLS) { drops.push(`${f}|${k} ${l}`); continue; }
+          x += [...k].length + 1 + [...l].length + 2;
+        }
+      }
+    }
+  }
+  const fresh = drops.filter((d) => !KNOWN_DROPS.has(d));
+  add(G, `Hinweiszeilen (${lists} Listen)`, fresh.length ? 'fail' : 'ok', fresh.length ? `neu abgeschnitten: ${fresh.join('; ')}` : `${drops.length} bewusst weggelassene Einträge, keine neuen`);
+
+  let cut = 0;
+  const cutList = [];
+  for (const [id, s] of Object.entries(SCREENS)) {
+    for (const [k0, v] of s.help?.keys ?? []) {
+      const k = keyText(k0);
+      if (Math.max(15, [...k].length + 1) + [...v].length > COLS) { cut++; cutList.push(`${id}: ${k} ${v}`); }
+    }
+  }
+  for (const [k0, v] of GLOBAL) {
+    const k = keyText(k0);
+    if (Math.max(15, [...k].length + 1) + [...v].length > COLS) { cut++; cutList.push(`ALL KEYS: ${k} ${v}`); }
+  }
+  add(G, 'Menü-Hilfezeilen', cut ? 'fail' : 'ok', cut ? cutList.join('; ') : 'alle Zeilen passen in 42 Spalten');
+}
+
+/* ---------- 6. safety clipper, render load, view map ---------- */
+
+async function clipperTest() {
+  const G = 'Master';
+  const curve = [0, 0.5, 0.9, -0.7].every((x) => softClip(x) === x) && [1.2, 3, -5, 100].every((x) => Math.abs(softClip(x)) <= 1);
+  // a sine of 0.5 must pass unchanged, one of 2.5 must stay at or below 1.0
+  const run = async (amp) => {
+    const { off, e } = await engineFor(project(), 0.3);
+    const o = off.createOscillator(), g = off.createGain();
+    o.frequency.value = 220; g.gain.value = amp;
+    o.connect(g).connect(e.masterG);
+    o.start(0);
+    const mg = e.masterG.gain.value; // the master volume scales what enters masterG
+    const d = (await off.startRendering()).getChannelData(0);
+    let peak = 0, diff = 0;
+    for (let i = 0; i < d.length; i++) {
+      peak = Math.max(peak, Math.abs(d[i]));
+      diff = Math.max(diff, Math.abs(d[i] - mg * amp * Math.sin((2 * Math.PI * 220 * i) / SR)));
+    }
+    return { peak, diff };
+  };
+  const lo = await run(0.5), hi = await run(2.5);
+  const ok = curve && lo.diff < 1e-4 && hi.peak <= 1.0001;
+  add(G, 'Sicherheits-Clipper', ok ? 'ok' : 'fail', `leises Signal unverändert (Abweichung ${lo.diff.toExponential(1)}), 2,5-faches Signal begrenzt auf ${hi.peak.toFixed(3)}`);
+}
+
+async function loadTest() {
+  const G = 'Rechenlast dieses Geräts';
+  seed(5);
+  const p = project({ fx: true });
+  const dur = 11.03;
+  const t = performance.now();
+  await renderSong(p, dur);
+  const ratio = (performance.now() - t) / 1000 / dur;
+  const pct = Math.round(ratio * 100);
+  // a render that needs most of real time leaves no room for the screen: dropouts are likely
+  if (ratio < 0.5) add(G, 'Demo-Song offline gerendert', 'ok', `${pct} % der Echtzeit`);
+  else add(G, 'Demo-Song offline gerendert', 'warn', `${pct} % der Echtzeit: auf diesem Gerät sind Aussetzer möglich`);
+}
+
+function mapTest() {
+  const G = 'Navigation';
+  const paths = [['song', 'left', 'perform'], ['perform', 'right', 'song'], ['song', 'up', 'project'], ['song', 'down', 'mixer'], ['mixer', 'down', 'fx'],
+    ['song', 'right', 'chain'], ['phrase', 'right', 'inst'], ['inst', 'up', 'mods'], ['inst', 'down', 'pads'], ['pads', 'down', 'voice'],
+    ['voice', 'up', 'pads'], ['pads', 'up', 'inst'], ['chain', 'up', null], ['module', 'down', 'pads']];
+  const bad = paths.filter(([a, d, b]) => neighbour(a, d) !== b).map(([a, d, b]) => `${a}+${d} → ${neighbour(a, d)} statt ${b}`);
+  add(G, `SELECT-Wege (${paths.length})`, bad.length ? 'fail' : 'ok', bad.length ? bad.join('; ') : 'alle Wege wie im Plan');
+}
+
+/* ---------- 7. scheduler with a real audio clock (needs a tap) ---------- */
+
+/**
+ * Call inside the tap handler, before any await: Safari starts audio only there.
+ * Only the bare context is made here; the engine is built after the offline tests,
+ * so it cannot fill the shared noise buffers with unseeded random numbers first.
+ */
+export function prepareScheduler() {
+  const AC = window.AudioContext || window.webkitAudioContext;
+  const ctx = new AC({ latencyHint: 'interactive' });
+  ctx.resume?.().catch(() => {});
+  return { ctx };
+}
+
+export async function schedulerTest({ ctx }, seconds = 6) {
+  const G = 'Scheduler';
+  Math.random = RANDOM;
+  const p = createDemo();
+  migrateProject(p);
+  const e = new Engine(p, ctx);
+  e.unlock();
+  const pl = new Player(p, e);
+  const head = [];
+  const orig = pl.schedule.bind(pl);
+  pl.schedule = () => { orig(); if (pl.playing) head.push(pl.next - e.now); };
+  await new Promise((r) => setTimeout(r, 300));
+  if (e.ctx.state !== 'running') { add(G, 'Vorlauf mit echter Audio-Uhr', 'fail', `AudioContext ${e.ctx.state}: ohne Tippen startet der Browser kein Audio`); return; }
+  pl.start({ mode: 'song', row: 0 });
+  await new Promise((r) => setTimeout(r, seconds * 1000));
+  pl.stop();
+  pl.worker?.terminate();
+  const s = [...head].sort((a, b) => a - b);
+  const min = s[0] ?? 0;
+  const skipped = pl.skipped ?? 0;
+  const ok = head.length > seconds * 20 && min > 0 && skipped === 0;
+  add(G, `Vorlauf mit echter Audio-Uhr (${seconds} s)`, ok ? 'ok' : 'fail', `${head.length} Ticks, kleinster Vorlauf ${(min * 1000).toFixed(0)} ms, ${skipped} Sprünge`);
+  await e.ctx.close?.();
+}
+
+/* ---------- run ---------- */
+
+/**
+ * Noise, reverb and crackle buffers are made once per page and shared. Making them here with a
+ * fixed seed keeps every later render identical, in a fresh page and in a repeated run.
+ */
+async function warmCaches() {
+  seed(0);
+  const { off } = await engineFor(project({ fx: true }), 0.05);
+  noiseBuffer(off);
+  await off.startRendering();
+}
+
+export async function runOffline() {
+  await warmCaches();
+  let baseline = null;
+  try {
+    const res = await fetch(new URL('./baseline.json', import.meta.url), { cache: 'no-store' });
+    if (res.ok) baseline = await res.json();
+  } catch { /* no baseline */ }
+  const steps = [clickTests, () => instrumentRender(baseline), songTest, migrationTests, hintTests, clipperTest, mapTest, loadTest];
+  for (const step of steps) {
+    try { await step(); } catch (err) { add('Testlauf', step.name || 'Schritt', 'fail', `Abbruch: ${err.message}`); }
+  }
+  Math.random = RANDOM;
+  return results;
+}

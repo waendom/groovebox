@@ -1,0 +1,369 @@
+// Factory presets: synth patches, drum kits and single drum voices (taken from the kits).
+// Values are bytes (see schema.js); helpers convert musical units into bytes.
+import { MODULES, DRUM_PARAMS, DRUM_MODELS, SAMPLER_PARAMS, defaults } from './schema.js';
+
+const b8 = (x) => Math.max(0, Math.min(255, Math.round(x)));
+const lg2 = Math.log2;
+export const units = {
+  cutoff: (hz) => b8(25.5 * lg2(hz / 20)),
+  time: (ms) => b8(22 * lg2(Math.max(ms, 0.5) / 0.5)),
+  rate: (hz) => b8(24 * lg2(hz / 0.05)),
+};
+const U = units;
+
+/* ---------------- synth building blocks ---------------- */
+function mod(id, type, name, values = {}) {
+  return { id, type, name, p: { ...defaults(MODULES[type].params), ...values }, off: false };
+}
+const cab = (from, to, amt = 0x7f) => ({ from, to, amt });
+const route = (...pairs) => pairs.map((x) => (Array.isArray(x) ? cab(...x) : x));
+const synth = (name, modules, cables) => ({ type: 'synth', name, modules, cables });
+const env = (id, name, a, d, s, r) => mod(id, 'env', name, { a: U.time(a), d: U.time(d), s, r: U.time(r) });
+
+/** A stereo-free basic voice path: note -> oscs -> mixer -> filter -> amp -> out */
+const OUT = (bus, vol = 200) => mod('out', 'output', 'OUTPUT', { route: 0, vol }); // all presets go through the track FX
+
+export const SYNTH_PRESETS = [
+  () => synth('INIT', [
+    mod('note', 'note', 'NOTE IN', { glide: 0 }), mod('osc1', 'osc', 'OSC 1'),
+    mod('filt', 'filter', 'FILTER', { cutoff: U.cutoff(4500), reso: 40 }), mod('amp', 'amp', 'AMP'),
+    env('env1', 'ENV 1', 1, 100, 200, 120), OUT(2),
+  ], route(['note.PITCH', 'osc1.PITCH'], ['note.GATE', 'env1.GATE'], ['osc1.OUT', 'filt.IN'], ['filt.OUT', 'amp.IN'],
+    ['env1.OUT', 'amp.CV'], ['amp.OUT', 'out.L'], ['amp.OUT', 'out.R'])),
+
+  () => synth('REESE', [
+    mod('note', 'note', 'NOTE IN', { glide: 10 }),
+    mod('osc1', 'osc', 'OSC 1', { wave: 2 }), mod('osc2', 'osc', 'OSC 2', { wave: 2, fine: 114 }),
+    mod('noise', 'noise', 'NOISE', { level: 60 }), mod('mix', 'mixer', 'MIXER', { l3: 120 }),
+    mod('filt', 'filter', 'FILTER', { cutoff: 120, reso: 110, drive: 60, keytrk: 80 }), mod('amp', 'amp', 'AMP'),
+    mod('lfo1', 'lfo', 'LFO 1', { wave: 0, rate: 50 }),
+    mod('env1', 'env', 'ENV 1', { a: 16, d: 150, s: 220, r: 120 }), mod('env2', 'env', 'ENV 2', { a: 0, d: 160, s: 60, r: 120 }),
+    mod('chor', 'chorus', 'CHORUS', { rate: 40, depth: 120, mix: 100 }), OUT(0),
+  ], route(['note.PITCH', 'osc1.PITCH'], ['note.PITCH', 'osc2.PITCH'], ['note.GATE', 'env1.GATE'], ['note.GATE', 'env2.GATE'],
+    ['lfo1.OUT', 'osc2.FM', 0x06], ['osc1.OUT', 'mix.IN1'], ['osc2.OUT', 'mix.IN2'], ['noise.OUT', 'mix.IN3'],
+    ['mix.OUT', 'filt.IN'], ['env2.OUT', 'filt.CUT', 0x40], ['filt.OUT', 'amp.IN'], ['env1.OUT', 'amp.CV'],
+    ['amp.OUT', 'chor.IN'], ['chor.L', 'out.L'], ['chor.R', 'out.R'], ['note.VEL', 'filt.CUT', 0x10])),
+
+  () => synth('SUB BASS', [
+    mod('note', 'note', 'NOTE IN', { glide: 0 }), mod('osc1', 'osc', 'OSC 1', { wave: 0, level: 230 }),
+    mod('amp', 'amp', 'AMP'), mod('env1', 'env', 'ENV 1', { a: 4, d: 100, s: 230, r: 70 }), OUT(2),
+  ], route(['note.PITCH', 'osc1.PITCH'], ['note.GATE', 'env1.GATE'], ['osc1.OUT', 'amp.IN'], ['env1.OUT', 'amp.CV'],
+    ['amp.OUT', 'out.L'], ['amp.OUT', 'out.R'])),
+
+  () => synth('ACID BASS', [
+    mod('note', 'note', 'NOTE IN', { mode: 1, glide: 15 }), mod('osc1', 'osc', 'OSC 1', { wave: 2 }),
+    mod('filt', 'filter', 'FILTER', { cutoff: U.cutoff(140), reso: 220, drive: 120, keytrk: 60 }), mod('amp', 'amp', 'AMP'),
+    env('env1', 'ENV 1', 1, 180, 200, 40), env('env2', 'ENV 2', 0.5, 140, 0, 60), OUT(0),
+  ], route(['note.PITCH', 'osc1.PITCH'], ['note.GATE', 'env1.GATE'], ['note.GATE', 'env2.GATE'], ['osc1.OUT', 'filt.IN'],
+    ['env2.OUT', 'filt.CUT', 0x50], ['note.VEL', 'filt.CUT', 0x20], ['filt.OUT', 'amp.IN'], ['env1.OUT', 'amp.CV'],
+    ['amp.OUT', 'out.L'], ['amp.OUT', 'out.R'])),
+
+  () => synth('FAT BASS', [
+    mod('note', 'note', 'NOTE IN', { glide: 0 }), mod('osc1', 'osc', 'OSC 1', { wave: 2 }),
+    mod('osc2', 'osc', 'OSC 2', { wave: 3, oct: 2, level: 170 }), mod('mix', 'mixer', 'MIXER'),
+    mod('filt', 'filter', 'FILTER', { cutoff: U.cutoff(220), reso: 70, keytrk: 100 }), mod('amp', 'amp', 'AMP'),
+    env('env1', 'ENV 1', 1, 300, 180, 80), env('env2', 'ENV 2', 0.5, 120, 40, 80), OUT(2),
+  ], route(['note.PITCH', 'osc1.PITCH'], ['note.PITCH', 'osc2.PITCH'], ['note.GATE', 'env1.GATE'], ['note.GATE', 'env2.GATE'],
+    ['osc1.OUT', 'mix.IN1'], ['osc2.OUT', 'mix.IN2'], ['mix.OUT', 'filt.IN'], ['env2.OUT', 'filt.CUT', 0x48],
+    ['filt.OUT', 'amp.IN'], ['env1.OUT', 'amp.CV'], ['amp.OUT', 'out.L'], ['amp.OUT', 'out.R'])),
+
+  () => synth('WOBBLE', [
+    mod('note', 'note', 'NOTE IN', { glide: 8 }), mod('osc1', 'osc', 'OSC 1', { wave: 2 }),
+    mod('osc2', 'osc', 'OSC 2', { wave: 3, fine: 108 }), mod('mix', 'mixer', 'MIXER'),
+    mod('filt', 'filter', 'FILTER', { cutoff: U.cutoff(120), reso: 150, drive: 100 }), mod('amp', 'amp', 'AMP'),
+    mod('lfo1', 'lfo', 'LFO 1', { wave: 0, sync: 1, rate: 150 }), env('env1', 'ENV 1', 1, 100, 230, 60), OUT(0),
+  ], route(['note.PITCH', 'osc1.PITCH'], ['note.PITCH', 'osc2.PITCH'], ['note.GATE', 'env1.GATE'],
+    ['osc1.OUT', 'mix.IN1'], ['osc2.OUT', 'mix.IN2'], ['mix.OUT', 'filt.IN'], ['lfo1.OUT', 'filt.CUT', 0x45],
+    ['filt.OUT', 'amp.IN'], ['env1.OUT', 'amp.CV'], ['amp.OUT', 'out.L'], ['amp.OUT', 'out.R'])),
+
+  () => synth('SUPERSAW', [
+    mod('note', 'note', 'NOTE IN', { glide: 0 }), mod('osc1', 'osc', 'OSC 1', { wave: 2, uni: 3, spread: 128 }),
+    mod('osc2', 'osc', 'OSC 2', { wave: 2, oct: 4, uni: 2, spread: 100, level: 150 }), mod('mix', 'mixer', 'MIXER'),
+    mod('filt', 'filter', 'FILTER', { mode: 1, cutoff: U.cutoff(9000), reso: 30 }), mod('amp', 'amp', 'AMP'),
+    env('env1', 'ENV 1', 10, 200, 210, 280), mod('chor', 'chorus', 'CHORUS', { mix: 120 }), OUT(1, 180),
+  ], route(['note.PITCH', 'osc1.PITCH'], ['note.PITCH', 'osc2.PITCH'], ['note.GATE', 'env1.GATE'],
+    ['osc1.OUT', 'mix.IN1'], ['osc2.OUT', 'mix.IN2'], ['mix.OUT', 'filt.IN'], ['filt.OUT', 'amp.IN'], ['env1.OUT', 'amp.CV'],
+    ['amp.OUT', 'chor.IN'], ['chor.L', 'out.L'], ['chor.R', 'out.R'])),
+
+  () => synth('HOOVER', [
+    mod('note', 'note', 'NOTE IN', { mode: 1, glide: 20 }), mod('osc1', 'osc', 'OSC 1', { wave: 2, uni: 3, spread: 230 }),
+    mod('osc2', 'osc', 'OSC 2', { wave: 2, oct: 2, uni: 2, spread: 200, level: 170 }), mod('mix', 'mixer', 'MIXER'),
+    mod('filt', 'filter', 'FILTER', { mode: 1, cutoff: U.cutoff(3500), reso: 40 }), mod('amp', 'amp', 'AMP'),
+    env('env1', 'ENV 1', 4, 200, 220, 200), env('env2', 'ENV 2', 0.5, 300, 0, 100),
+    mod('chor', 'chorus', 'CHORUS', { depth: 180, mix: 160 }), OUT(0, 180),
+  ], route(['note.PITCH', 'osc1.PITCH'], ['note.PITCH', 'osc2.PITCH'], ['note.GATE', 'env1.GATE'], ['note.GATE', 'env2.GATE'],
+    ['env2.OUT', 'osc1.FM', 0x18], ['env2.OUT', 'osc2.FM', 0x18], ['osc1.OUT', 'mix.IN1'], ['osc2.OUT', 'mix.IN2'],
+    ['mix.OUT', 'filt.IN'], ['filt.OUT', 'amp.IN'], ['env1.OUT', 'amp.CV'], ['amp.OUT', 'chor.IN'], ['chor.L', 'out.L'], ['chor.R', 'out.R'])),
+
+  () => synth('STRINGS', [
+    mod('note', 'note', 'NOTE IN', { mode: 1, glide: 10 }), mod('osc1', 'osc', 'OSC 1', { wave: 2, uni: 2, spread: 90 }),
+    mod('osc2', 'osc', 'OSC 2', { wave: 2, fine: 106, level: 170 }), mod('mix', 'mixer', 'MIXER'),
+    mod('filt', 'filter', 'FILTER', { mode: 1, cutoff: U.cutoff(3200), reso: 20 }), mod('amp', 'amp', 'AMP'),
+    mod('lfo1', 'lfo', 'LFO 1', { wave: 1, rate: U.rate(0.9) }), env('env1', 'ENV 1', 600, 400, 220, 900),
+    mod('chor', 'chorus', 'CHORUS', { depth: 150, mix: 160 }), OUT(1, 170),
+  ], route(['note.PITCH', 'osc1.PITCH'], ['note.PITCH', 'osc2.PITCH'], ['note.GATE', 'env1.GATE'],
+    ['osc1.OUT', 'mix.IN1'], ['osc2.OUT', 'mix.IN2'], ['mix.OUT', 'filt.IN'], ['lfo1.OUT', 'filt.CUT', 0x08],
+    ['filt.OUT', 'amp.IN'], ['env1.OUT', 'amp.CV'], ['amp.OUT', 'chor.IN'], ['chor.L', 'out.L'], ['chor.R', 'out.R'])),
+
+  () => synth('WARM PAD', [
+    mod('note', 'note', 'NOTE IN', { mode: 1, glide: 30 }), mod('osc1', 'osc', 'OSC 1', { wave: 2, level: 170 }),
+    mod('osc2', 'osc', 'OSC 2', { wave: 2, semi: 19, fine: 106, level: 150 }), mod('mix', 'mixer', 'MIXER'),
+    mod('filt', 'filter', 'FILTER', { mode: 1, cutoff: 140, reso: 60, keytrk: 60 }), mod('amp', 'amp', 'AMP'),
+    mod('lfo1', 'lfo', 'LFO 1', { wave: 1, rate: 40 }), mod('env1', 'env', 'ENV 1', { a: 212, d: 200, s: 200, r: 236 }),
+    mod('chor', 'chorus', 'CHORUS', { depth: 160, mix: 160 }), OUT(1, 170),
+  ], route(['note.PITCH', 'osc1.PITCH'], ['note.PITCH', 'osc2.PITCH'], ['note.GATE', 'env1.GATE'],
+    ['osc1.OUT', 'mix.IN1'], ['osc2.OUT', 'mix.IN2'], ['mix.OUT', 'filt.IN'], ['lfo1.OUT', 'filt.CUT', 0x0c],
+    ['filt.OUT', 'amp.IN'], ['env1.OUT', 'amp.CV'], ['amp.OUT', 'chor.IN'], ['chor.L', 'out.L'], ['chor.R', 'out.R'])),
+
+  () => synth('PLUCK', [
+    mod('note', 'note', 'NOTE IN', { glide: 0 }), mod('osc1', 'osc', 'OSC 1', { wave: 2 }),
+    mod('osc2', 'osc', 'OSC 2', { wave: 3, fine: 106, level: 150 }), mod('mix', 'mixer', 'MIXER'),
+    mod('filt', 'filter', 'FILTER', { cutoff: U.cutoff(300), reso: 80, keytrk: 128 }), mod('amp', 'amp', 'AMP'),
+    env('env1', 'ENV 1', 1, 320, 0, 200), env('env2', 'ENV 2', 0.5, 90, 0, 120),
+    mod('chor', 'chorus', 'CHORUS', { mix: 70 }), OUT(1),
+  ], route(['note.PITCH', 'osc1.PITCH'], ['note.PITCH', 'osc2.PITCH'], ['note.GATE', 'env1.GATE'], ['note.GATE', 'env2.GATE'],
+    ['osc1.OUT', 'mix.IN1'], ['osc2.OUT', 'mix.IN2'], ['mix.OUT', 'filt.IN'], ['env2.OUT', 'filt.CUT', 0x58],
+    ['filt.OUT', 'amp.IN'], ['env1.OUT', 'amp.CV'], ['amp.OUT', 'chor.IN'], ['chor.L', 'out.L'], ['chor.R', 'out.R'])),
+
+  () => synth('SQR LEAD', [
+    mod('note', 'note', 'NOTE IN', { mode: 1, glide: 20 }), mod('osc1', 'osc', 'OSC 1', { wave: 3 }),
+    mod('osc2', 'osc', 'OSC 2', { wave: 3, fine: 110, level: 170 }), mod('mix', 'mixer', 'MIXER'),
+    mod('filt', 'filter', 'FILTER', { cutoff: U.cutoff(5000), reso: 60 }), mod('amp', 'amp', 'AMP'),
+    mod('lfo1', 'lfo', 'LFO 1', { wave: 0, rate: U.rate(5.5) }), env('env1', 'ENV 1', 10, 200, 220, 160), OUT(1),
+  ], route(['note.PITCH', 'osc1.PITCH'], ['note.PITCH', 'osc2.PITCH'], ['note.GATE', 'env1.GATE'],
+    ['lfo1.OUT', 'osc1.FM', 0x03], ['lfo1.OUT', 'osc2.FM', 0x03], ['osc1.OUT', 'mix.IN1'], ['osc2.OUT', 'mix.IN2'],
+    ['mix.OUT', 'filt.IN'], ['filt.OUT', 'amp.IN'], ['env1.OUT', 'amp.CV'], ['amp.OUT', 'out.L'], ['amp.OUT', 'out.R'])),
+
+  () => synth('FM BELL', [
+    mod('note', 'note', 'NOTE IN', { glide: 0 }), mod('osc1', 'osc', 'OSC 1', { wave: 0, level: 220 }),
+    mod('osc2', 'osc', 'OSC 2', { wave: 0, oct: 4, semi: 22, fine: 69, level: 255 }),
+    mod('amp2', 'amp', 'AMP 2'), mod('amp', 'amp', 'AMP'),
+    env('env1', 'ENV 1', 1, 1000, 0, 800), env('env2', 'ENV 2', 0.5, 400, 0, 300), OUT(1, 180),
+  ], route(['note.PITCH', 'osc1.PITCH'], ['note.PITCH', 'osc2.PITCH'], ['note.GATE', 'env1.GATE'], ['note.GATE', 'env2.GATE'],
+    ['osc2.OUT', 'amp2.IN'], ['env2.OUT', 'amp2.CV'], ['amp2.OUT', 'osc1.FM', 0x50],
+    ['osc1.OUT', 'amp.IN'], ['env1.OUT', 'amp.CV'], ['amp.OUT', 'out.L'], ['amp.OUT', 'out.R'])),
+
+  () => synth('BRASS', [
+    mod('note', 'note', 'NOTE IN', { mode: 1, glide: 8 }), mod('osc1', 'osc', 'OSC 1', { wave: 2 }),
+    mod('osc2', 'osc', 'OSC 2', { wave: 2, fine: 108 }), mod('mix', 'mixer', 'MIXER'),
+    mod('filt', 'filter', 'FILTER', { cutoff: U.cutoff(250), reso: 50, keytrk: 128 }), mod('amp', 'amp', 'AMP'),
+    env('env1', 'ENV 1', 25, 200, 220, 180), env('env2', 'ENV 2', 70, 250, 120, 180), OUT(1, 190),
+  ], route(['note.PITCH', 'osc1.PITCH'], ['note.PITCH', 'osc2.PITCH'], ['note.GATE', 'env1.GATE'], ['note.GATE', 'env2.GATE'],
+    ['osc1.OUT', 'mix.IN1'], ['osc2.OUT', 'mix.IN2'], ['mix.OUT', 'filt.IN'], ['env2.OUT', 'filt.CUT', 0x50],
+    ['filt.OUT', 'amp.IN'], ['env1.OUT', 'amp.CV'], ['amp.OUT', 'out.L'], ['amp.OUT', 'out.R'])),
+
+  () => synth('ORGAN', [
+    mod('note', 'note', 'NOTE IN', { glide: 0 }), mod('osc1', 'osc', 'OSC 1', { wave: 0 }),
+    mod('osc2', 'osc', 'OSC 2', { wave: 0, oct: 4 }), mod('osc3', 'osc', 'OSC 3', { wave: 0, oct: 4, semi: 19, level: 150 }),
+    mod('mix', 'mixer', 'MIXER', { l1: 220, l2: 180, l3: 140 }), mod('amp', 'amp', 'AMP'),
+    env('env1', 'ENV 1', 2, 50, 255, 60), mod('chor', 'chorus', 'CHORUS', { rate: 150, depth: 150, mix: 150 }), OUT(1, 180),
+  ], route(['note.PITCH', 'osc1.PITCH'], ['note.PITCH', 'osc2.PITCH'], ['note.PITCH', 'osc3.PITCH'], ['note.GATE', 'env1.GATE'],
+    ['osc1.OUT', 'mix.IN1'], ['osc2.OUT', 'mix.IN2'], ['osc3.OUT', 'mix.IN3'], ['mix.OUT', 'amp.IN'], ['env1.OUT', 'amp.CV'],
+    ['amp.OUT', 'chor.IN'], ['chor.L', 'out.L'], ['chor.R', 'out.R'])),
+
+  () => synth('RISER', [
+    mod('note', 'note', 'NOTE IN', { glide: 0 }), mod('osc1', 'osc', 'OSC 1', { wave: 2, level: 120 }),
+    mod('noise', 'noise', 'NOISE', { color: 220, level: 200 }), mod('mix', 'mixer', 'MIXER'),
+    mod('filt', 'filter', 'FILTER', { mode: 2, cutoff: 90, reso: 160, keytrk: 255 }), mod('amp', 'amp', 'AMP'),
+    mod('env1', 'env', 'ENV 1', { a: 200, d: 200, s: 255, r: 160 }), OUT(1, 150),
+  ], route(['note.PITCH', 'osc1.PITCH'], ['note.GATE', 'env1.GATE'], ['osc1.OUT', 'mix.IN1'], ['noise.OUT', 'mix.IN2'],
+    ['mix.OUT', 'filt.IN'], ['filt.OUT', 'amp.IN'], ['env1.OUT', 'amp.CV'], ['amp.OUT', 'out.L'], ['amp.OUT', 'out.R'],
+    ['note.VEL', 'filt.CUT', 0x30])),
+];
+
+/* ---------------- drums ---------------- */
+/** Drum voice values from musical units (filter and accent are the 303-like section). */
+function dv({ hz = 100, ms = 200, st = 0, pms = 30, tone = 4000, noise = 0, drive = 0, lvl = 200, pan = 128,
+  wave = null, cut = null, res = 0, env = 0, fdec = 150, acc = 0 }) {
+  const v = {
+    tune: b8(32 * lg2(hz / 30)), decay: b8(32 * lg2(ms / 10)), pitch: b8((st / 48) * 255), ptime: b8((pms - 1) / 0.8),
+    tone: b8(32 * lg2(tone / 200)), noise: b8(noise * 255), drive: b8(drive * 255), level: lvl, pan,
+    cutoff: cut === null ? 255 : U.cutoff(cut), reso: b8(res * 255), envmod: b8(env * 255), fdecay: b8(32 * lg2(fdec / 10)), accent: b8(acc * 255),
+  };
+  if (wave !== null) v.wave = ['SIN', 'TRI', 'SAW', 'SQR'].indexOf(wave);
+  return v;
+}
+const M = (name) => DRUM_MODELS.indexOf(name);
+const WAVE_OF = { SNARE: 1, PERC: 1 };
+const pad = (name, model, values, bus = 0, choke = 0) => ({
+  name, model: M(model), route: 0, choke, p: { ...defaults(DRUM_PARAMS), wave: WAVE_OF[model] ?? 0, ...values },
+});
+const P = (name, model, units, bus, choke) => pad(name, model, dv(units), bus, choke);
+const kit = (name, tag, pads) => ({ type: 'kit', name, tag, pads });
+
+
+/* ---------------- well-known drum sounds, synthesised (no samples) ---------------- */
+// Approximations made with this app's drum models; the names say which sound they aim at.
+const CLASSIC_LIST = [
+  ['808 KICK', 'KICK', { hz: 49, ms: 1100, st: 10, pms: 40, tone: 1200, noise: 0.03, lvl: 225 }],
+  ['808 KIK SH', 'KICK', { hz: 55, ms: 330, st: 12, pms: 30, tone: 1500, noise: 0.06, lvl: 215 }],
+  ['808 SNARE', 'SNARE', { hz: 185, ms: 200, st: 4, pms: 15, tone: 7000, noise: 0.6, lvl: 200 }],
+  ['808 CLAP', 'CLAP', { hz: 1100, ms: 260, tone: 6000, noise: 1, lvl: 190 }],
+  ['808 RIM', 'PERC', { hz: 1650, ms: 18, st: 2, pms: 4, tone: 7000, noise: 0.15, lvl: 170 }],
+  ['808 COWBL', 'PERC', { hz: 560, ms: 280, wave: 'SQR', cut: 2600, res: 0.35, noise: 0, lvl: 165 }],
+  ['808 CLAVE', 'PERC', { hz: 2500, ms: 28, st: 1, pms: 3, tone: 9000, lvl: 165 }],
+  ['808 CL HH', 'HAT', { hz: 400, ms: 45, tone: 12000, noise: 0.3, lvl: 150 }, 1],
+  ['808 OP HH', 'HAT', { hz: 400, ms: 480, tone: 11000, noise: 0.3, lvl: 140 }, 1],
+  ['808 CYMBAL', 'HAT', { hz: 330, ms: 1500, tone: 9000, noise: 0.5, lvl: 120 }],
+  ['808 TOM L', 'TOM', { hz: 90, ms: 420, st: 5, pms: 90, lvl: 200 }],
+  ['808 TOM H', 'TOM', { hz: 185, ms: 300, st: 5, pms: 70, lvl: 200 }],
+  ['808 CONGA', 'PERC', { hz: 320, ms: 160, st: 3, pms: 10, tone: 3000, lvl: 190 }],
+  ['808 MARACA', 'NOISE', { ms: 45, tone: 9000, noise: 1, lvl: 150 }],
+  ['909 KICK', 'KICK', { hz: 55, ms: 460, st: 24, pms: 25, tone: 3000, noise: 0.35, drive: 0.35, lvl: 225 }],
+  ['909 KIK HD', 'KICK', { hz: 60, ms: 320, st: 30, pms: 18, tone: 3500, noise: 0.5, drive: 0.65, lvl: 215 }],
+  ['909 SNARE', 'SNARE', { hz: 200, ms: 180, st: 5, pms: 10, tone: 10000, noise: 0.75, drive: 0.1, lvl: 205 }],
+  ['909 CLAP', 'CLAP', { hz: 1300, ms: 230, tone: 8000, noise: 1, lvl: 195 }],
+  ['909 RIM', 'PERC', { hz: 900, ms: 25, st: 2, pms: 4, tone: 8000, noise: 0.3, lvl: 170 }],
+  ['909 CL HH', 'HAT', { hz: 450, ms: 50, tone: 14000, noise: 0.5, lvl: 150 }, 1],
+  ['909 OP HH', 'HAT', { hz: 450, ms: 380, tone: 13000, noise: 0.5, lvl: 140 }, 1],
+  ['909 RIDE', 'HAT', { hz: 520, ms: 1300, tone: 11000, noise: 0.2, lvl: 120 }],
+  ['909 CRASH', 'HAT', { hz: 380, ms: 1900, tone: 10000, noise: 0.7, lvl: 120 }],
+  ['909 TOM', 'TOM', { hz: 140, ms: 280, st: 8, pms: 55, noise: 0.1, lvl: 200 }],
+  ['TRAP 808', 'KICK', { hz: 45, ms: 1800, st: 3, pms: 40, tone: 800, drive: 0.35, lvl: 215 }],
+  ['HOUSE KICK', 'KICK', { hz: 58, ms: 380, st: 22, pms: 22, tone: 3000, noise: 0.2, drive: 0.2, lvl: 220 }],
+  ['TECHNO RMB', 'KICK', { hz: 50, ms: 900, st: 20, pms: 25, drive: 0.75, cut: 320, res: 0.35, env: 0.25, fdec: 250, lvl: 215 }],
+  ['DNB KICK', 'KICK', { hz: 60, ms: 220, st: 30, pms: 15, tone: 4000, noise: 0.5, drive: 0.4, lvl: 220 }],
+  ['LOFI KICK', 'KICK', { hz: 52, ms: 360, st: 14, pms: 35, noise: 0.1, drive: 0.25, cut: 900, lvl: 220 }],
+  ['DNB SNARE', 'SNARE', { hz: 210, ms: 150, st: 8, pms: 10, tone: 11000, noise: 0.8, drive: 0.3, lvl: 205 }],
+  ['BOOMBAP SN', 'SNARE', { hz: 170, ms: 230, st: 3, pms: 12, tone: 5000, noise: 0.55, drive: 0.2, cut: 5000, lvl: 200 }],
+  ['80S SNARE', 'SNARE', { hz: 190, ms: 420, st: 6, pms: 12, tone: 9000, noise: 0.85, lvl: 200 }],
+  ['TRAP CLAP', 'CLAP', { hz: 1200, ms: 300, tone: 7000, noise: 1, lvl: 195 }],
+  ['SNAP', 'CLAP', { hz: 1800, ms: 90, tone: 8000, noise: 1, lvl: 170 }],
+  ['80S SYNTOM', 'TOM', { hz: 120, ms: 650, st: 24, pms: 300, noise: 0.2, tone: 3000, wave: 'TRI', lvl: 200 }],
+  ['TIMBALE', 'PERC', { hz: 480, ms: 220, st: 3, pms: 6, tone: 5000, noise: 0.12, lvl: 180 }],
+  ['AGOGO', 'PERC', { hz: 900, ms: 220, wave: 'SQR', cut: 3200, res: 0.3, lvl: 160 }],
+  ['WOODBLOCK', 'PERC', { hz: 1000, ms: 55, st: 1, pms: 3, wave: 'TRI', lvl: 170 }],
+  ['TRIANGLE', 'FM', { hz: 2400, ms: 1200, st: 2, pms: 30, lvl: 130 }],
+  ['TAMBOURINE', 'HAT', { hz: 600, ms: 180, tone: 11000, noise: 0.9, lvl: 140 }],
+  ['SHAKER', 'NOISE', { ms: 60, tone: 9000, noise: 1, lvl: 150 }],
+  ['BONGO HI', 'PERC', { hz: 420, ms: 120, st: 4, pms: 8, tone: 4000, lvl: 180 }],
+  ['BONGO LO', 'PERC', { hz: 300, ms: 140, st: 4, pms: 8, tone: 3500, lvl: 185 }],
+  ['ACID PLUCK', 'PERC', { hz: 110, ms: 260, wave: 'SAW', cut: 280, res: 0.8, env: 0.7, fdec: 140, acc: 0.6, noise: 0, lvl: 190 }],
+  ['ACID STAB', 'PERC', { hz: 55, ms: 400, wave: 'SQR', cut: 220, res: 0.85, env: 0.8, fdec: 220, acc: 0.8, noise: 0, lvl: 185 }],
+  ['SUB DROP', 'KICK', { hz: 35, ms: 1500, st: 24, pms: 600, lvl: 210 }],
+  ['LASER ZAP', 'FM', { hz: 900, ms: 160, st: 40, pms: 60, lvl: 160 }],
+  ['FM BELL', 'FM', { hz: 700, ms: 500, st: 8, pms: 20, lvl: 140 }],
+  ['VINYL', 'NOISE', { ms: 1500, tone: 3000, noise: 1, lvl: 60 }],
+];
+const SHORT = {
+  'TRAP 808': '808', 'HOUSE KICK': 'KICK', 'TECHNO RMB': 'RUMBLE', 'DNB KICK': 'KICK', 'LOFI KICK': 'KICK 2', 'DNB SNARE': 'SNARE',
+  'BOOMBAP SN': 'SNARE', '80S SNARE': 'SNARE', 'TRAP CLAP': 'CLAP', '80S SYNTOM': 'SYNTOM', 'TIMBALE': 'TIMBAL', 'WOODBLOCK': 'WOODBL',
+  'TRIANGLE': 'TRIANG', 'TAMBOURINE': 'TAMB', 'BONGO HI': 'BONGO', 'BONGO LO': 'BONG L', 'ACID PLUCK': 'ACID', 'ACID STAB': 'STAB',
+  'SUB DROP': 'SUBDRP', 'LASER ZAP': 'ZAP', 'FM BELL': 'BELL', '909 KIK HD': 'KIK HD', '909 KICK': 'KICK', '808 KICK': 'KICK',
+};
+const classic = (name) => {
+  const x = CLASSIC_LIST.find((c) => c[0] === name);
+  return P(SHORT[name] ?? x[0].replace(/^(808|909) /, ''), x[1], x[2], 0, x[3] ?? 0);
+};
+const fromClassics = (name, tag, names) => () => ({ type: 'kit', name, tag, pads: names.map(classic) });
+
+export const KIT_PRESETS = [
+  () => kit('JUNGLE', 'JUNG', [
+    pad('KICK', 'KICK', { tune: 0x16, decay: 0xac, pitch: 0x80, ptime: 0x2e, tone: 0x80, noise: 0x30, drive: 0x30, level: 0xd8 }),
+    pad('KIK 2', 'KICK', { tune: 0x1c, decay: 0x90, pitch: 0x70, ptime: 0x20, noise: 0x50, drive: 0x60, level: 0xb8 }),
+    pad('SNARE', 'SNARE', { tune: 0x53, decay: 0x85, pitch: 0x18, ptime: 0x10, tone: 0xd0, noise: 0xb0, drive: 0x20, level: 0xc8 }),
+    pad('RIM', 'PERC', { tune: 0x90, decay: 0x30, pitch: 0x10, ptime: 0x08, tone: 0xe0, noise: 0x40, level: 0xa0 }),
+    pad('CLAP', 'CLAP', { tune: 0xaa, decay: 0x80, tone: 0xc0, noise: 0xff, level: 0xb0 }, 1),
+    pad('CL HH', 'HAT', { tune: 0x70, decay: 0x48, tone: 0xf0, noise: 0x60, level: 0x90 }, 2, 1),
+    pad('OP HH', 'HAT', { tune: 0x70, decay: 0xa8, tone: 0xe8, noise: 0x60, level: 0x80 }, 2, 1),
+    pad('RIDE', 'HAT', { tune: 0x80, decay: 0xd0, tone: 0xd0, noise: 0x30, level: 0x70 }, 1),
+    pad('TOM L', 'TOM', { tune: 0x33, decay: 0x98, pitch: 0x30, ptime: 0x40, level: 0xb0 }),
+    pad('TOM H', 'TOM', { tune: 0x47, decay: 0x90, pitch: 0x30, ptime: 0x40, level: 0xb0 }),
+    pad('SHAKE', 'NOISE', { tune: 0xc0, decay: 0x50, tone: 0xe0, noise: 0xff, level: 0x80 }, 2),
+    pad('CONGA', 'PERC', { tune: 0x67, decay: 0x60, pitch: 0x18, ptime: 0x10, tone: 0xb0, noise: 0x10, level: 0xb0 }, 1),
+    pad('SNAP', 'CLAP', { tune: 0xb8, decay: 0x50, tone: 0xd8, noise: 0xff, level: 0x90 }, 1),
+    pad('ZAP', 'FM', { tune: 0x90, decay: 0x70, pitch: 0xc0, ptime: 0x50, level: 0x90 }, 1),
+    pad('SWEEP', 'NOISE', { tune: 0xa0, decay: 0xc0, pitch: 0x80, tone: 0xf0, noise: 0xff, level: 0x70 }, 1),
+    pad('CRASH', 'HAT', { tune: 0x88, decay: 0xe8, tone: 0xd8, noise: 0x80, level: 0x70 }, 1),
+  ]),
+  () => kit('808 KIT', '808', [
+    P('KICK', 'KICK', { hz: 49, ms: 900, st: 9, pms: 45, tone: 1500, noise: 0.04, lvl: 225 }),
+    P('KIK SH', 'KICK', { hz: 55, ms: 320, st: 12, pms: 30, tone: 1500, noise: 0.06, lvl: 210 }),
+    P('SNARE', 'SNARE', { hz: 185, ms: 190, st: 4, pms: 15, tone: 7000, noise: 0.6, lvl: 200 }),
+    P('RIM', 'PERC', { hz: 1650, ms: 18, st: 2, pms: 4, tone: 7000, noise: 0.15, lvl: 170 }),
+    P('CLAP', 'CLAP', { hz: 1100, ms: 260, tone: 6000, noise: 1, lvl: 190 }, 1),
+    P('CL HH', 'HAT', { hz: 400, ms: 45, tone: 12000, noise: 0.3, lvl: 150 }, 2, 1),
+    P('OP HH', 'HAT', { hz: 400, ms: 480, tone: 11000, noise: 0.3, lvl: 140 }, 2, 1),
+    P('CYMB', 'HAT', { hz: 330, ms: 1500, tone: 9000, noise: 0.5, lvl: 120 }, 1),
+    P('TOM L', 'TOM', { hz: 90, ms: 420, st: 5, pms: 90, lvl: 200 }),
+    P('TOM M', 'TOM', { hz: 130, ms: 360, st: 5, pms: 80, lvl: 200 }),
+    P('TOM H', 'TOM', { hz: 185, ms: 300, st: 5, pms: 70, lvl: 200 }),
+    P('COWBL', 'FM', { hz: 560, ms: 260, st: 6, pms: 12, lvl: 160 }, 1),
+    P('CONGA', 'PERC', { hz: 320, ms: 160, st: 3, pms: 10, tone: 3000, lvl: 190 }),
+    P('MARACA', 'NOISE', { ms: 45, tone: 9000, noise: 1, lvl: 150 }, 2),
+    P('CLAVE', 'PERC', { hz: 2500, ms: 30, st: 1, pms: 3, tone: 9000, lvl: 160 }),
+    P('LO CNG', 'PERC', { hz: 220, ms: 190, st: 3, pms: 12, tone: 2500, lvl: 190 }),
+  ]),
+  () => kit('909 KIT', '909', [
+    P('KICK', 'KICK', { hz: 55, ms: 460, st: 24, pms: 25, tone: 3000, noise: 0.35, drive: 0.35, lvl: 225 }),
+    P('KIK 2', 'KICK', { hz: 62, ms: 300, st: 30, pms: 20, tone: 3500, noise: 0.5, drive: 0.6, lvl: 210 }),
+    P('SNARE', 'SNARE', { hz: 200, ms: 180, st: 5, pms: 10, tone: 10000, noise: 0.75, drive: 0.1, lvl: 205 }),
+    P('SNR 2', 'SNARE', { hz: 235, ms: 150, st: 4, pms: 8, tone: 12000, noise: 0.85, lvl: 195 }),
+    P('CLAP', 'CLAP', { hz: 1300, ms: 230, tone: 8000, noise: 1, lvl: 195 }, 1),
+    P('CL HH', 'HAT', { hz: 450, ms: 50, tone: 14000, noise: 0.5, lvl: 150 }, 2, 1),
+    P('OP HH', 'HAT', { hz: 450, ms: 380, tone: 13000, noise: 0.5, lvl: 140 }, 2, 1),
+    P('RIDE', 'HAT', { hz: 520, ms: 1300, tone: 11000, noise: 0.2, lvl: 120 }, 1),
+    P('CRASH', 'HAT', { hz: 380, ms: 1900, tone: 10000, noise: 0.7, lvl: 120 }, 1),
+    P('TOM L', 'TOM', { hz: 100, ms: 300, st: 8, pms: 60, noise: 0.1, lvl: 200 }),
+    P('TOM M', 'TOM', { hz: 140, ms: 280, st: 8, pms: 55, noise: 0.1, lvl: 200 }),
+    P('TOM H', 'TOM', { hz: 190, ms: 260, st: 8, pms: 50, noise: 0.1, lvl: 200 }),
+    P('RIM', 'PERC', { hz: 900, ms: 25, st: 2, pms: 4, tone: 8000, noise: 0.3, lvl: 170 }),
+    P('PUNCH', 'KICK', { hz: 70, ms: 180, st: 36, pms: 15, tone: 4000, noise: 0.4, drive: 0.5, lvl: 210 }),
+    P('SHAKER', 'NOISE', { ms: 60, tone: 9000, noise: 1, lvl: 140 }, 2),
+    P('ZAP', 'FM', { hz: 900, ms: 160, st: 40, pms: 60, lvl: 160 }, 1),
+  ]),
+  () => kit('LOFI KIT', 'LOFI', [
+    P('KICK', 'KICK', { hz: 52, ms: 360, st: 14, pms: 35, tone: 900, noise: 0.1, drive: 0.25, lvl: 220 }),
+    P('KIK 2', 'KICK', { hz: 58, ms: 260, st: 16, pms: 30, tone: 900, noise: 0.15, drive: 0.3, lvl: 205 }),
+    P('SNARE', 'SNARE', { hz: 170, ms: 230, st: 3, pms: 12, tone: 3500, noise: 0.55, drive: 0.2, lvl: 200 }),
+    P('RIM', 'PERC', { hz: 700, ms: 25, st: 2, pms: 4, tone: 3000, noise: 0.2, lvl: 170 }),
+    P('CLAP', 'CLAP', { hz: 900, ms: 210, tone: 3500, noise: 1, lvl: 185 }, 1),
+    P('CL HH', 'HAT', { hz: 350, ms: 45, tone: 6000, noise: 0.4, lvl: 140 }, 2, 1),
+    P('OP HH', 'HAT', { hz: 350, ms: 300, tone: 5500, noise: 0.4, lvl: 130 }, 2, 1),
+    P('SHAKER', 'NOISE', { ms: 70, tone: 5000, noise: 1, lvl: 130 }, 2),
+    P('TOM L', 'TOM', { hz: 95, ms: 320, st: 4, pms: 80, lvl: 190 }),
+    P('TOM H', 'TOM', { hz: 150, ms: 280, st: 4, pms: 70, lvl: 190 }),
+    P('CONGA', 'PERC', { hz: 300, ms: 150, st: 3, pms: 10, tone: 2500, lvl: 185 }),
+    P('SNAP', 'CLAP', { hz: 1500, ms: 90, tone: 4000, noise: 1, lvl: 160 }, 1),
+    P('VINYL', 'NOISE', { ms: 1500, tone: 3000, noise: 1, lvl: 60 }, 2),
+    P('BELL', 'FM', { hz: 700, ms: 500, st: 8, pms: 20, lvl: 140 }, 1),
+    P('SUB808', 'KICK', { hz: 45, ms: 1300, st: 2, pms: 40, tone: 800, drive: 0.3, lvl: 210 }),
+    P('SWEEP', 'NOISE', { ms: 800, st: 30, tone: 4000, noise: 1, lvl: 100 }, 1),
+  ]),
+  fromClassics('TECHNO', 'TECH', ['TECHNO RMB', '909 KICK', '909 SNARE', '909 RIM', '909 CLAP', '909 CL HH', '909 OP HH', '909 RIDE',
+    'ACID PLUCK', 'ACID STAB', '808 COWBL', 'SHAKER', '909 TOM', 'LASER ZAP', '909 CRASH', 'SUB DROP']),
+  fromClassics('HOUSE', 'HOUS', ['HOUSE KICK', '909 KICK', '909 SNARE', '808 RIM', '909 CLAP', '909 CL HH', '909 OP HH', '909 RIDE',
+    'BONGO HI', 'BONGO LO', '808 COWBL', 'SHAKER', 'TAMBOURINE', 'TIMBALE', '808 CONGA', '909 CRASH']),
+  fromClassics('TRAP', 'TRAP', ['TRAP 808', '808 KIK SH', '808 SNARE', '808 RIM', 'TRAP CLAP', '808 CL HH', '808 OP HH', 'SNAP',
+    '808 TOM L', '808 TOM H', '808 COWBL', '808 MARACA', 'SUB DROP', 'LASER ZAP', '808 CYMBAL', 'FM BELL']),
+  fromClassics('80S KIT', '80S', ['909 KICK', 'LOFI KICK', '80S SNARE', '808 RIM', '808 CLAP', '808 CL HH', '808 OP HH', '808 CYMBAL',
+    '80S SYNTOM', 'TIMBALE', 'AGOGO', 'WOODBLOCK', 'TRIANGLE', 'TAMBOURINE', 'BONGO HI', 'FM BELL']),
+];
+
+/** The well-known sounds first, then every pad of every factory kit ("JUNG KICK"). */
+export const VOICE_PRESETS = [
+  ...CLASSIC_LIST.map((c) => () => ({ ...classic(c[0]), label: c[0] })),
+  ...KIT_PRESETS.flatMap((mk) => {
+  const k = mk();
+  return k.pads.map((p) => () => ({ ...JSON.parse(JSON.stringify(p)), name: p.name, label: `${k.tag} ${p.name}` }));
+  }),
+];
+
+/* ---------------- sampler (factory samples are rendered at start, see audio/samples.js) ---------------- */
+const smp = (name, sample, values = {}) => ({ type: 'sampler', name, sample, p: { ...defaults(SAMPLER_PARAMS), ...values } });
+export const SAMPLER_PRESETS = [
+  () => smp('CHOPS', 'F01', { slice: 3, d: 255 }),
+  () => smp('BOOMBAP', 'F02', { slice: 2, cutoff: 205, d: 255 }),
+  () => smp('REESE SH', 'F03', { play: 2, loopst: 70, r: U.time(120) }),
+  () => smp('PAD', 'F04', { play: 2, loopst: 110, a: U.time(250), r: U.time(700) }),
+  () => smp('STAB', 'F05', { d: 255 }),
+  () => smp('BELL', 'F06', { d: 255, r: U.time(500) }),
+  () => smp('808 BOOM', 'F07', { d: 255, drive: 40 }),
+  () => smp('RISER', 'F08', { d: 255 }),
+  () => smp('ACID LP', 'F09', { play: 2, d: 255 }),
+];
+
+export const clone = (x) => JSON.parse(JSON.stringify(x));
+export function samplerPreset(name) { return clone(SAMPLER_PRESETS.map((f) => f()).find((x) => x.name === name)); }
+export function synthPreset(name) { return clone(SYNTH_PRESETS.map((f) => f()).find((x) => x.name === name)); }
+export function kitPreset(name) { return clone(KIT_PRESETS.map((f) => f()).find((x) => x.name === name)); }

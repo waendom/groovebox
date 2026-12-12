@@ -1,0 +1,578 @@
+// Audio graph:
+//   voices -> track (FX in | DRY in) -> slot A -> slot B -> track volume -> master
+//   master -> master slot A -> slot B -> compressor -> (+ reverb send) -> output
+// The preview voices (piano, auditions) play into the track under the cursor, so you hear
+// that track's effects while you play or record.
+import { playDrum } from './drums.js';
+import { SynthVoice } from './voice.js';
+import { SamplerVoice } from './sampler.js';
+import { KitVoice } from './kitvoice.js';
+import { SampleLibrary } from './samples.js';
+import { createFx, FX_TRIGGERED } from './fx.js';
+import { conv } from '../state/schema.js';
+import { slotValues, MASTER_CH, INPUT_CH, CHANNELS, FX_DEFS } from '../state/fxdefs.js';
+
+export const PREVIEW_TRACK = 8;
+
+/** Curve for the safety clipper; its input is the mix halved, so it covers -2..2. */
+const CLIP_KNEE = 0.9;
+let clipCurve = null;
+export function softClip(x) {
+  const a = Math.abs(x);
+  if (a <= CLIP_KNEE) return x;
+  return Math.sign(x) * (CLIP_KNEE + (1 - CLIP_KNEE) * Math.tanh((a - CLIP_KNEE) / (1 - CLIP_KNEE)));
+}
+function softClipCurve() {
+  if (clipCurve) return clipCurve;
+  const n = 4097;
+  clipCurve = new Float32Array(n);
+  for (let i = 0; i < n; i++) clipCurve[i] = softClip(2 * ((i / (n - 1)) * 2 - 1));
+  return clipCurve;
+}
+
+export class Engine {
+  constructor(project, ctx = null) {
+    this.p = project;
+    this.ctx = ctx;
+    this.voices = new Map();
+    this.chokes = Array.from({ length: 9 }, () => new Map());
+    this.hits = Array.from({ length: 9 }, () => ({ time: -1, level: 0 }));
+    this.samples = new SampleLibrary();
+    this.grid = { time: 0, step: 0 };
+    this.previewTarget = 0;
+    this.worklet = false;
+    this.onFxChange = () => {};
+    if (ctx) this.build();
+  }
+
+  ensure() {
+    if (!this.ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      this.ctx = new AC({ latencyHint: 'interactive' });
+      this.build();
+    }
+    return this.ctx;
+  }
+
+  /** Must run inside a user gesture (tap or key). */
+  unlock() {
+    if (this.ctx && this.needsRestart) this.restart();
+    this.ensure();
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* not supported */ }
+    if (this.ctx.state !== 'running') this.ctx.resume?.().catch(() => {});
+  }
+
+  get running() { return !!this.ctx && this.ctx.state === 'running'; }
+  get now() { return this.ctx ? this.ctx.currentTime : 0; }
+  /** Time the listener hears now (output latency taken off), for live recording. */
+  get heard() { return this.now - (this.ctx?.outputLatency || this.ctx?.baseLatency || 0); }
+  stepDur() { return 60 / this.p.bpm / 4; }
+
+  /* ---------- song grid (kept up to date by the player) ---------- */
+  gridSteps(t) { return this.grid.step + (t - this.grid.time) / this.stepDur(); }
+  gridPhase(steps, t) { const s = this.gridSteps(t); return (((s % steps) + steps) % steps) / steps; }
+  gridTime(steps, after) {
+    const s = this.gridSteps(after);
+    const next = Math.ceil(s / steps - 1e-6) * steps;
+    return this.grid.time + (next - this.grid.step) * this.stepDur();
+  }
+
+  build() {
+    const ctx = this.ctx;
+    this.samples.sampleRate = ctx.sampleRate;
+    const g = (v = 1) => { const x = ctx.createGain(); x.gain.value = v; return x; };
+    const self = this;
+    this.fxEnv = {
+      ctx,
+      stepDur: () => this.stepDur(),
+      phase: (steps, t) => this.gridPhase(steps, t),
+      gridTime: (steps, t) => this.gridTime(steps, t),
+      get worklet() { return self.worklet; },
+    };
+
+    // master: insert slots -> compressor -> output, compressor -> reverb -> output
+    this.masterIn = g();
+    this.comp = ctx.createDynamicsCompressor();
+    this.verb = ctx.createConvolver();
+    this.verbG = g(0);
+    this.masterG = g();
+    this.comp.connect(this.masterG);
+    this.comp.connect(this.verb).connect(this.verbG).connect(this.masterG);
+    // safety clipper: unchanged below 0.9, above it bends softly towards 1.0 instead of the hard
+    // clipping at the output; an analyser before it shows when the mix goes over 0 dBFS
+    this.clipPre = g(0.5);
+    this.clipper = ctx.createWaveShaper();
+    this.clipper.curve = softClipCurve();
+    this.masterG.connect(this.clipPre).connect(this.clipper).connect(ctx.destination);
+    this.clipAn = ctx.createAnalyser();
+    this.clipAn.fftSize = 2048;
+    this.clipBuf = new Float32Array(this.clipAn.fftSize);
+    this.masterG.connect(this.clipAn);
+    this.clickOut = g(1);              // metronome: straight to the output, never resampled
+    this.clickOut.connect(ctx.destination);
+
+    const makeSlot = () => {
+      const s = { in: g(), out: g(), bypass: g(1), wet: g(0), fx: null, type: null, on: false };
+      s.in.connect(s.bypass).connect(s.out);
+      s.wet.connect(s.out);
+      return s;
+    };
+    this.ch = [];
+    for (let c = 0; c < CHANNELS; c++) {
+      const slots = [makeSlot(), makeSlot()];
+      slots[0].out.connect(slots[1].in);
+      if (c === MASTER_CH) {
+        this.masterIn.connect(slots[0].in);
+        slots[1].out.connect(this.comp);
+        this.ch.push({ slots });
+        continue;
+      }
+      if (c === INPUT_CH) {
+        // live input (microphone / line in): its own two effects, then monitored into the master
+        const inG = g(), monitor = g(0);
+        inG.connect(slots[0].in);
+        slots[1].out.connect(monitor).connect(this.masterIn);
+        this.ch.push({ slots, inG, monitor, out: slots[1].out });
+        continue;
+      }
+      const fxIn = g(), dryIn = g(), vol = g();
+      fxIn.connect(slots[0].in);
+      slots[1].out.connect(vol);
+      dryIn.connect(vol);
+      vol.connect(this.masterIn);
+      this.ch.push({ slots, fxIn, dryIn, vol });
+    }
+    this.tracks = this.ch.slice(0, 8).map((c) => [c.fxIn, c.dryIn]);
+    this.pv = [g(), g()];
+    this.tracks.push(this.pv);
+    this.previewTarget = -1;
+    this.setPreviewTarget(0);
+
+    this.updateMaster(true);
+    this.updateTracks();
+    this.applyAllFx();
+
+    // an interruption (screen off, call) can leave a resumed context distorted on iOS:
+    // remember it and start a fresh context on the next tap
+    ctx.onstatechange = () => { if (ctx.state === 'interrupted') this.needsRestart = true; this.onState?.(ctx.state); };
+  }
+
+  /** True when the mix went over 0 dBFS (before the safety clipper) in the last ~40 ms. */
+  clipped() {
+    if (!this.clipAn) return false;
+    this.clipAn.getFloatTimeDomainData(this.clipBuf);
+    for (let i = 0; i < this.clipBuf.length; i++) if (this.clipBuf[i] > 1 || this.clipBuf[i] < -1) return true;
+    return false;
+  }
+
+  /** The worklet (crusher, recording tap) is loaded only when first needed. */
+  loadWorklet() {
+    if (this.workletP) return this.workletP;
+    const ctx = this.ctx;
+    this.workletP = (async () => {
+      try {
+        await ctx.audioWorklet.addModule(new URL('./worklet.js', import.meta.url).href);
+        if (ctx === this.ctx) { this.worklet = true; this.rebuildType('crusher'); }
+      } catch { /* no worklets: fallbacks are used */ }
+      return this.worklet;
+    })();
+    return this.workletP;
+  }
+
+  /** Throw the audio context away; the next tap builds a fresh one with the same project. */
+  restart() {
+    if (!this.ctx) return;
+    for (const v of this.voices.values()) v.dispose();
+    this.voices.clear();
+    this.auditionVoice = null;
+    this.sampleSrc = null;
+    for (const c of this.ch) for (const s of c.slots) { try { s.fx?.dispose(); } catch { /* ok */ } }
+    this.closeInput?.();
+    const old = this.ctx;
+    this.ctx = null;
+    this.worklet = false;
+    this.workletP = null;
+    this.needsRestart = false;
+    this.ch = null;
+    this.tracks = null;
+    this.chokes.forEach((m) => m.clear());
+    try { old.onstatechange = null; old.close(); } catch { /* ok */ }
+  }
+
+  /** After the project object was replaced in place (load, undo). */
+  reload() {
+    for (const v of this.voices.values()) v.dispose();
+    this.voices.clear();
+    if (!this.ctx) return;
+    for (const c of this.ch) for (const s of c.slots) this.killSlot(s);
+    this.applyAllFx();
+    this.updateMaster(true);
+    this.updateTracks();
+  }
+
+  /* ---------- effect slots ---------- */
+  killSlot(s) {
+    if (s.fx) { const old = s.fx; setTimeout(() => old.dispose(), 80); }
+    s.fx = null; s.type = null; s.on = false;
+    s.bypass.gain.value = 1; s.wet.gain.value = 0;
+  }
+
+  /** Bring one slot in line with the project. trigger: run one-shot effects (switching on). */
+  applySlot(c, i) {
+    if (!this.ctx) return;
+    const s = this.ch[c].slots[i];
+    const d = this.p.fx[c].slots[i];
+    const t = this.ctx.currentTime;
+    if (d.on) {
+      if (d.type === 'crusher' && !this.worklet) this.loadWorklet();
+      if (!s.fx || s.type !== d.type) {
+        const old = s.fx;
+        s.fx = createFx(this.fxEnv, d.type, slotValues(d));
+        s.type = d.type;
+        s.in.connect(s.fx.input);
+        s.fx.output.connect(s.wet);
+        if (old) setTimeout(() => old.dispose(), 80);
+      }
+      s.bypass.gain.setTargetAtTime(0, t, 0.006);
+      s.wet.gain.setTargetAtTime(1, t, 0.006);
+      if (!s.on) s.fx.trigger?.();
+      s.on = true;
+    } else if (s.on || s.fx) {
+      s.bypass.gain.setTargetAtTime(1, t, 0.006);
+      s.wet.gain.setTargetAtTime(0, t, 0.006);
+      const old = s.fx;
+      if (old) setTimeout(() => { if (!s.on && s.fx === old) { old.dispose(); s.fx = null; s.type = null; } }, 120);
+      s.on = false;
+    }
+  }
+
+  applyAllFx() { for (let c = 0; c < this.ch.length; c++) for (let i = 0; i < 2; i++) this.applySlot(c, i); }
+
+  rebuildType(type) {
+    for (let c = 0; c < this.ch.length; c++) for (let i = 0; i < 2; i++) {
+      const s = this.ch[c].slots[i];
+      if (s.type === type && s.fx) { const old = s.fx; s.fx = null; s.on = false; old.output.disconnect(); setTimeout(() => old.dispose(), 80); this.applySlot(c, i); }
+    }
+  }
+
+  setFxValue(c, i, k, v) {
+    const d = this.p.fx[c].slots[i];
+    slotValues(d)[k] = v;
+    const s = this.ch?.[c]?.slots[i];
+    if (s?.fx && s.type === d.type) s.fx.set(k, v);
+  }
+
+  /** Re-run a one-shot effect (looper, tape stop ...) that is already on. */
+  retrigger(c, i) {
+    const s = this.ch?.[c]?.slots[i];
+    if (s?.fx && FX_TRIGGERED.includes(s.type)) s.fx.trigger?.();
+  }
+
+  /** Tracker commands E / X / Y, applied at the step's time. */
+  fxCommand(c, cmd, a, time) {
+    const run = () => {
+      const ch = this.p.fx[c];
+      if (cmd === 'E') {
+        const i = (a >> 4) & 1;
+        const v = a & 15;
+        const slot = ch.slots[i];
+        if (v >= 2 && slot.on) this.retrigger(c, i);
+        else { slot.on = v !== 0; this.applySlot(c, i); }
+      } else {
+        const i = cmd === 'X' ? 0 : 1;
+        const def = ch.slots[i];
+        const v = Math.min(255, a);
+        this.setFxValue(c, i, 0, Math.min(v, this.maxOf(def.type, 0)));
+      }
+      this.onFxChange();
+    };
+    const wait = Math.max(0, (time - this.now) * 1000);
+    if (wait < 4) run(); else setTimeout(run, wait);
+  }
+  maxOf(type, k) { return FX_DEFS[type]?.ctrl[k].max ?? 255; }
+
+  retime() {
+    if (!this.ctx) return;
+    for (const c of this.ch) for (const s of c.slots) s.fx?.retime();
+    for (const v of this.voices.values()) v.retime();
+  }
+  resyncFx() { if (this.ctx) for (const c of this.ch) for (const s of c.slots) s.fx?.resync(); }
+
+  /* ---------- master (compressor, reverb, level) ---------- */
+  updateMaster(rebuildVerb = false) {
+    if (!this.ctx) return;
+    const m = this.p.master;
+    const c = this.comp;
+    c.threshold.value = -4 - (m.comp / 255) * 30;
+    c.ratio.value = 1.5 + (m.comp / 255) * 10;
+    c.knee.value = 6;
+    c.attack.value = 0.005;
+    c.release.value = (20 + m.rel * 3) / 1000;
+    this.verbG.gain.value = (m.verb / 255) * 0.7;
+    this.masterG.gain.value = conv.level(m.vol) * 0.9;
+    if (rebuildVerb || this.verbSize !== m.size) {
+      this.verbSize = m.size;
+      const len = Math.floor(this.ctx.sampleRate * (0.3 + (m.size / 255) * 4));
+      const ir = this.ctx.createBuffer(2, len, this.ctx.sampleRate);
+      for (let ch = 0; ch < 2; ch++) {
+        const d = ir.getChannelData(ch);
+        for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 2.5;
+      }
+      this.verb.buffer = ir;
+    }
+  }
+
+  /* ---------- tracks ---------- */
+  updateTracks() {
+    if (!this.ctx) return;
+    const tr = this.p.tracks;
+    const solo = tr.some((t) => t.solo);
+    const t0 = this.ctx.currentTime;
+    for (let t = 0; t < 8; t++) {
+      const v = tr[t].mute || (solo && !tr[t].solo) ? 0 : conv.level(tr[t].vol);
+      this.ch[t].vol.gain.setTargetAtTime(v, t0, 0.01);
+    }
+  }
+
+  /** Preview voices (piano, auditions) sound through this track's effects. */
+  setPreviewTarget(t) {
+    if (!this.ctx || t === this.previewTarget || t < 0 || t > 7) return;
+    this.previewTarget = t;
+    this.pv.forEach((x) => x.disconnect());
+    this.pv[0].connect(this.ch[t].fxIn);
+    this.pv[1].connect(this.ch[t].dryIn);
+  }
+
+  /* ---------- sound sources ---------- */
+  drum(track, instId, padIdx, time, vel) {
+    const kit = this.p.instruments[instId];
+    const pad = kit?.pads?.[padIdx];
+    if (!pad || !this.ctx || kit.type !== 'kit') return;
+    this.voice(track, instId).hit(padIdx, Math.max(time, this.ctx.currentTime), vel, this.chokes[track]);
+    this.hit(track, time, vel * Math.min(1, conv.level(pad.p.level)));
+  }
+
+  voice(track, instId) {
+    const key = `${track}:${instId}`;
+    let v = this.voices.get(key);
+    const inst = this.p.instruments[instId];
+    if (v && v.inst !== inst) { v.dispose(); this.voices.delete(key); v = null; }
+    if (!v) {
+      const V = inst.type === 'sampler' ? SamplerVoice : inst.type === 'kit' ? KitVoice : SynthVoice;
+      v = new V(this, inst, this.tracks[track]);
+      v.track = track;
+      v.instId = instId;
+      this.voices.set(key, v);
+    }
+    return v;
+  }
+
+  hit(track, time, level) {
+    this.hits[track] = { time, level };
+    const src = track === PREVIEW_TRACK ? this.previewTarget : track;
+    if (track === PREVIEW_TRACK && src >= 0) this.hits[src] = { time, level };
+    // trigger envelopes (MODS) that listen to this track
+    if (src >= 0) for (const v of this.voices.values()) v.modBank?.triggerFrom(src, time, v.track === PREVIEW_TRACK ? this.previewTarget : v.track);
+    // sidechain: every slot that listens to this track ducks now
+    if (!this.ch) return;
+    for (const c of this.ch) for (const s of c.slots) if (s.fx?.duck && s.type === 'sidechain' && s.fx.values[0] === src) s.fx.duck(time, level);
+  }
+
+  /** Motion lane value from a phrase step: like turning the knob at that moment. */
+  motionValue(c, key, v, time) {
+    const i = key[0] === 'A' ? 0 : 1;
+    const k = +key[1];
+    if (this.motionHold?.(c, i, k)) return;
+    const run = () => { this.setFxValue(c, i, k, Math.min(v, this.maxOf(this.p.fx[c].slots[i].type, k))); this.onFxChange(); };
+    const wait = (time - this.now) * 1000;
+    if (wait < 4) run(); else setTimeout(run, wait);
+  }
+
+  /* ---------- live input ---------- */
+  async openInput() {
+    this.ensure();
+    if (this.inSrc) return true;
+    if (!navigator.mediaDevices?.getUserMedia) throw new Error('NO AUDIO INPUT IN THIS BROWSER');
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    this.inStream = stream;
+    this.inSrc = this.ctx.createMediaStreamSource(stream);
+    this.inSrc.connect(this.ch[INPUT_CH].inG);
+    this.updateInput();
+    return true;
+  }
+  closeInput() {
+    try { this.inSrc?.disconnect(); } catch { /* ok */ }
+    this.inStream?.getTracks().forEach((t) => t.stop());
+    this.inSrc = null;
+    this.inStream = null;
+  }
+  get inputOpen() { return !!this.inSrc; }
+  updateInput() {
+    if (!this.ctx) return;
+    this.ch[INPUT_CH].monitor.gain.setTargetAtTime(this.inSrc && this.p.input?.monitor ? 1 : 0, this.ctx.currentTime, 0.02);
+  }
+  /** Analyser for the oscilloscope, listening to a track, 'master' or 'input'. */
+  scopeTap(sel) {
+    if (!this.ctx || !this.ch) return null;
+    if (!this.scopeAn || this.scopeAn.context !== this.ctx) {
+      this.scopeAn = this.ctx.createAnalyser();
+      this.scopeAn.fftSize = 2048;
+      this.scopeAn.smoothingTimeConstant = 0;
+      const sink = this.ctx.createGain();
+      sink.gain.value = 0;
+      this.scopeAn.connect(sink).connect(this.ctx.destination);
+      this.scopeSrc = null;
+    }
+    const src = this.recordSource(sel);
+    if (src !== this.scopeSrc) {
+      try { this.scopeSrc?.disconnect(this.scopeAn); } catch { /* ok */ }
+      src.connect(this.scopeAn);
+      this.scopeSrc = src;
+    }
+    return this.scopeAn;
+  }
+
+  /** Node to record from: 'master', a track number, or 'input' (all after their effects). */
+  recordSource(src) {
+    if (src === 'input') return this.ch[INPUT_CH].out;
+    if (typeof src === 'number') return this.ch[src].vol;
+    return this.masterG;
+  }
+
+  /** Cables, module on/off, filter mode or output route changed: rebuild that instrument's voices. */
+  patchChanged(instId) {
+    for (const v of this.voices.values()) if (v.instId === instId) v.build();
+  }
+
+  paramChanged(instId, modId) {
+    for (const v of this.voices.values()) if (v.instId === instId) v.update(modId);
+  }
+
+  /** MODS page edited: new modulator types or destinations rebuild them, the rest updates. */
+  modsChanged(instId, structural) {
+    for (const v of this.voices.values()) {
+      if (v.instId !== instId) continue;
+      if (v instanceof KitVoice) { if (structural) v.build(); else v.modBank?.update(); }
+      else if (structural) v.buildMods?.(); else v.modBank?.update();
+    }
+  }
+
+  allNotesOff() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    for (const v of this.voices.values()) v.noteOff(t);
+  }
+
+  /** Voices of a replaced instrument are dropped; new ones are built on the next note. */
+  instrumentReplaced(instId) {
+    for (const [k, v] of this.voices) if (v.instId === instId) { v.dispose(); this.voices.delete(k); }
+  }
+
+  /** Listen to a preset without loading it: a synth patch, a sampler, a kit or one drum voice. */
+  audition(obj, kind, note = 45) {
+    this.unlock();
+    const t = this.ctx.currentTime + 0.02;
+    const out = this.tracks[PREVIEW_TRACK];
+    if (kind === 'voice') { playDrum(this.ctx, out[obj.route ?? 0], obj, t, 0.9, this.chokes[PREVIEW_TRACK]); return; }
+    if (kind === 'kit') {
+      [0, 5, 2, 5, 0, 0, 2, 6].forEach((pi, i) => {
+        const pad = obj.pads[pi];
+        if (pad) playDrum(this.ctx, out[pad.route ?? 0], pad, t + i * this.stepDur() * 2, 0.9, this.chokes[PREVIEW_TRACK]);
+      });
+      return;
+    }
+    this.auditionVoice?.dispose();
+    const v = kind === 'sampler' ? new SamplerVoice(this, obj, out) : new SynthVoice(this, obj, out);
+    this.auditionVoice = v;
+    const play = () => {
+      const t1 = this.ctx.currentTime + 0.02;
+      v.noteOn(kind === 'sampler' ? 60 : note, 0.9, t1, { glide: 0 });
+      v.noteOff(t1 + (kind === 'sampler' ? 1.6 : 0.7));
+    };
+    if (kind === 'sampler' && !this.samples.ready(obj.sample)) this.samples.ensure(obj.sample).then(play); else play();
+    setTimeout(() => { if (this.auditionVoice === v) { v.dispose(); this.auditionVoice = null; } }, 4000);
+  }
+
+  /** Play a whole sample from the library once. */
+  auditionSample(id) {
+    this.unlock();
+    const go = () => {
+      const buf = this.samples.buffer(this.ctx, id);
+      if (!buf) return;
+      this.sampleSrc?.stop();
+      const s = this.ctx.createBufferSource();
+      s.buffer = buf;
+      s.connect(this.pv[1]);
+      s.start(this.ctx.currentTime + 0.01, 0, Math.min(buf.duration, 8));
+      this.sampleSrc = s;
+    };
+    if (this.samples.ready(id)) go(); else this.samples.ensure(id).then(go);
+  }
+  stopAudition() { try { this.sampleSrc?.stop(); } catch { /* ok */ } this.sampleSrc = null; }
+
+  /** Short audition from the UI (inserting notes, tapping pads, editing a voice). */
+  preview(instId, note, vel = 0.9, track = PREVIEW_TRACK) {
+    this.unlock();
+    const inst = this.p.instruments[instId];
+    if (!inst) return;
+    const t = this.ctx.currentTime + 0.005;
+    if (inst.type === 'kit') {
+      const pad = note - 60;
+      if (pad >= 0 && pad < 16) this.drum(track, instId, pad, t, vel);
+      return;
+    }
+    const v = this.voice(track, instId);
+    v.noteOn(note, vel, t, { glide: 0 });
+    v.noteOff(t + 0.32);
+    this.hit(track, t, vel);
+  }
+
+  /* ---------- metronome ---------- */
+  click(t, accent) {
+    if (!this.ctx) return;
+    const o = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    o.type = 'square';
+    o.frequency.value = accent ? 1760 : 1320;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(accent ? 0.22 : 0.14, t + 0.001);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.04);
+    o.connect(g).connect(this.clickOut);
+    o.start(t); o.stop(t + 0.05);
+  }
+
+  /* ---------- resampling: record the master, one track or the input (after their effects) ---------- */
+  record(t0, dur, src = this.masterG) {
+    const ctx = this.ensure();
+    const sr = ctx.sampleRate;
+    const total = Math.round(dur * sr);
+    const L = new Float32Array(total), R = new Float32Array(total);
+    let filled = 0;
+    const take = (t, l, r) => {
+      const off = Math.round((t - t0) * sr);
+      for (let i = 0; i < l.length; i++) {
+        const k = off + i;
+        if (k >= 0 && k < total) { L[k] = l[i]; R[k] = r[i]; if (k + 1 > filled) filled = k + 1; }
+      }
+    };
+    return new Promise((resolve) => {
+      let node, sink = ctx.createGain();
+      sink.gain.value = 0;
+      sink.connect(ctx.destination);
+      const finish = () => {
+        try { src.disconnect(node); node.disconnect(); sink.disconnect(); } catch { /* ok */ }
+        resolve({ ch: [L.subarray(0, Math.max(1, filled)), R.subarray(0, Math.max(1, filled))], sr });
+      };
+      if (this.worklet) {
+        node = new AudioWorkletNode(ctx, 'gb-tap', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] });
+        node.port.onmessage = (e) => take(e.data.t, e.data.l, e.data.r);
+      } else {
+        node = ctx.createScriptProcessor(4096, 2, 1);
+        node.onaudioprocess = (e) => { const b = e.inputBuffer; take(e.playbackTime, b.getChannelData(0), b.getChannelData(1)); };
+      }
+      src.connect(node);
+      node.connect(sink);
+      setTimeout(finish, Math.max(0, (t0 + dur - ctx.currentTime) * 1000) + 350);
+    });
+  }
+}

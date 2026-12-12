@@ -1,0 +1,30 @@
+/* Text-mode screen: 42 x 21 character cells. */
+.screen {
+  position: relative;
+  width: calc(42 * var(--cw));
+  height: calc(21 * var(--lh));
+  white-space: pre;
+  color: var(--fg);
+  text-shadow: var(--txt-shadow);
+  font-kerning: none;
+}
+.ln { height: var(--lh); }
+
+.s-d { color: var(--dim); }
+.s-h { color: var(--hi); }
+.s-a { color: var(--acc); }
+.s-r { color: var(--alert); }
+.s-i { background: var(--fg); color: var(--bg); text-shadow: none; }
+.s-i.s-a { background: var(--acc); }
+.s-i.s-r { background: var(--alert); }
+.s-i.s-a, .s-i.s-h, .s-i.s-d, .s-i.s-r { color: var(--bg); }
+
+/* pixel graphics placed on cell coordinates */
+.gfx { position: absolute; overflow: visible; shape-rendering: crispEdges; pointer-events: none; }
+.px { fill: var(--fg); }
+.px-d { fill: var(--dim); }
+.px-a { fill: var(--acc); }
+
+/* invisible touch targets over text cells (pads, sliders) */
+.zone { position: absolute; z-index: 2; touch-action: none; }
+.px-bg { fill: var(--bg); }

@@ -1,0 +1,87 @@
+// Shared screen furniture: right status column (cols 30-41), info line (19), key hints (20).
+import { VIEWS, home } from '../screens/map.js';
+import { hex, noteName } from '../state/notes.js';
+
+const X = 30;
+
+/**
+ * Key names as printed on the controls: the A key says EDIT, the B key says OPT (OPTION).
+ * Key specs in the code still use A and B ("A+B", "SEL+A", "A A"); this turns them into the
+ * labels on the keys. Only whole tokens are changed, so slot names like "A/B" stay.
+ */
+export function keyText(spec) {
+  return spec
+    .replace(/(^|[\s+(])A A(?=$|[\s+,:)])/g, '$1EDIT×2')
+    .replace(/(^|[\s+(])A(?=$|[\s+,:)])/g, '$1EDIT')
+    .replace(/(^|[\s+(])B(?=$|[\s+,:)])/g, '$1OPT');
+}
+
+function meter(g, x, y, v, w) {
+  const on = Math.round(Math.max(0, Math.min(1, v)) * w);
+  g.put(x, y, '■'.repeat(on), 'a').put(x + on, y, '·'.repeat(w - on), 'd');
+}
+
+export function rightPanel(g, app, screenId) {
+  const { project: p, ui, engine, player } = app;
+  g.put(X, 0, player.playing ? '▶' : '■', player.playing ? 'a' : 'd').put(X + 2, 0, p.bpm.toFixed(1), 'h').put(X + 8, 0, 'BPM', 'd');
+  if (!engine.running) g.put(X, 1, 'TAP=SOUND ON', 'r');
+  else if (ui.play) g.put(X, 1, 'POS', 'd').put(X + 4, 1, `${hex(ui.play.row)}:${hex(ui.play.step)}`);
+  else g.put(X, 1, 'POS', 'd').put(X + 4, 1, '--:--', 'd');
+
+  const now = engine.now;
+  const solo = p.tracks.some((t) => t.solo);
+  p.tracks.forEach((t, i) => {
+    const y = 3 + i;
+    g.put(X, y, String(i + 1), i === ui.track ? 'i' : 'd');
+    if (t.mute || (solo && !t.solo)) { g.put(X + 2, y, 'MUTE', 'r'); return; }
+    const n = ui.mon[i];
+    g.put(X + 2, y, noteName(n ?? null), n === null || n === undefined ? 'd' : '');
+    const h = engine.hits[i];
+    const lvl = h.time < 0 || now < h.time ? 0 : h.level * Math.exp(-(now - h.time) / 0.22);
+    meter(g, X + 6, y, lvl, 6);
+  });
+
+  // live recording state
+  if (ui.rec) {
+    const counting = player.playing && player.countInEnd && engine.now < player.countInEnd;
+    g.put(X, 2, counting ? 'COUNT-IN' : 'REC', 'i r').put(X + (counting ? 9 : 4), 2, `T${ui.track + 1}`, 'r');
+  }
+  // menu hint, or CLIP while the mix goes over 0 dBFS
+  if (ui.clipUntil > performance.now()) g.put(X, 12, 'CLIP >0 DB', 'i r');
+  else g.put(X, 12, 'MENU: TAP ↗', 'd');
+
+  // mini-map: single letters like the M8 (rows -1..2, columns 0..4); the view you are in is inverse
+  const here = home(screenId);
+  for (const [id, v] of Object.entries(VIEWS)) {
+    const cls = id === here ? 'i' : v.soon ? 'd' : v.r === VIEWS[here].r ? '' : 'd';
+    g.put(X + 1 + v.c * 2, 15 + v.r, v.code, cls);
+    // the map can be tapped to go there, like the menu's list of views
+    if (id !== here) g.zone(X + 1 + v.c * 2, 15 + v.r, 2, 1, `Go to ${v.name}`, `data-go="${id}"`);
+  }
+}
+
+/** Line 19: segments [[text, cls], ...]; a pending message replaces it. */
+export function info(g, app, segs) {
+  const m = app.ui.msg;
+  if (m && performance.now() < m.until) segs = [[m.text, 'h']];
+  let x = 0;
+  segs.forEach(([t, c = '']) => { g.put(x, 19, t, c); x += [...t].length; });
+}
+
+/** Line 20: [[key, label], ...] keys in accent, labels dim. */
+export function hints(g, pairs) {
+  let x = 0;
+  pairs.forEach(([key, l]) => {
+    const k = keyText(key);
+    if (x + [...k].length + [...l].length + 1 > 42) return;
+    g.put(x, 20, k, 'a');
+    x += [...k].length + 1;
+    g.put(x, 20, l, 'd');
+    x += [...l].length + 2;
+  });
+}
+
+export function title(g, text, sub) {
+  g.put(0, 0, text, 'h');
+  if (sub) g.put([...text].length + 1, 0, sub, 'h');
+}

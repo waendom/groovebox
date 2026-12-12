@@ -1,0 +1,151 @@
+// Parameter schemas shared by screens and audio. Every value is stored as one byte (00-FF)
+// or a small enum index; fmt() turns it into a readable value.
+
+const ms = (v) => (v < 1000 ? `${Math.round(v)}MS` : `${(v / 1000).toFixed(1)}S`);
+const hz = (v) => (v < 1000 ? `${Math.round(v)}HZ` : `${(v / 1000).toFixed(1)}K`);
+const pct = (b) => `${Math.round((b / 255) * 100)}%`;
+
+export const conv = {
+  cutoff: (b) => 20 * 2 ** ((b / 255) * 10),            // 20 Hz .. 20 kHz
+  time: (b) => 0.5 * 2 ** (b / 22),                       // 0.5 ms .. ~1.5 s
+  lfoRate: (b) => 0.05 * 2 ** (b / 24),                    // 0.05 .. ~78 Hz
+  drumFreq: (b) => 30 * 2 ** (b / 32),                     // 30 Hz .. 7.7 kHz
+  drumDecay: (b) => 10 * 2 ** (b / 32),                    // 10 ms .. 2.5 s
+  level: (b) => (b / 255) ** 2 * 1.4,
+  db: (b) => {
+    if (b === 0) return '-INF';
+    const d = 20 * Math.log10((b / 255) ** 2 * 1.4);
+    return Math.abs(d) >= 9.95 ? `${Math.round(d)}DB` : `${d.toFixed(1)}DB`;
+  },
+};
+
+const p = (k, label, def, fmt, max = 255, enumLabels = null) => ({ k, label, def, fmt, max, enumLabels });
+const en = (k, label, labels, def = 0) => p(k, label, def, (v) => labels[v], labels.length - 1, labels);
+
+export const WAVES = ['SIN', 'TRI', 'SAW', 'SQR'];
+export const LFO_DIVS = ['4 BAR', '2 BAR', '1 BAR', '1/2', '1/4', '1/4T', '1/8', '1/8T', '1/16', '1/16T', '1/32'];
+export const LFO_STEPS = [64, 32, 16, 8, 4, 8 / 3, 2, 4 / 3, 1, 2 / 3, 0.5];
+export const lfoDiv = (b) => Math.min(LFO_DIVS.length - 1, Math.floor((b / 256) * LFO_DIVS.length));
+export const FILTER_MODES = ['LP24', 'LP12', 'BP', 'HP'];
+export const ROUTES = ['FX', 'DRY'];
+
+/* ---------------- synth modules ---------------- */
+export const MODULES = {
+  note: {
+    name: 'NOTE IN', short: 'NOTE', ins: [], outs: ['PITCH', 'GATE', 'VEL'],
+    params: [en('mode', 'MODE', ['MONO', 'LEGATO']), p('glide', 'GLIDE', 40, (b) => ms(b * 4))],
+  },
+  osc: {
+    name: 'OSC', short: 'OSC', ins: ['PITCH', 'FM'], outs: ['OUT'],
+    params: [en('wave', 'WAVE', WAVES, 2), p('oct', 'OCTAVE', 3, (b) => `${b - 3 >= 0 ? '+' : ''}${b - 3}`, 6),
+      p('semi', 'SEMI', 12, (b) => `${b - 12 >= 0 ? '+' : ''}${b - 12}`, 24), p('fine', 'FINE', 100, (b) => `${b - 100 >= 0 ? '+' : ''}${b - 100}C`, 200),
+      en('uni', 'UNISON', ['1', '3', '5', '7']), p('spread', 'SPREAD', 60, (b) => `${Math.round((b / 255) * 50)}C`),
+      p('level', 'LEVEL', 200, conv.db)],
+  },
+  noise: {
+    name: 'NOISE', short: 'NOISE', ins: [], outs: ['OUT'],
+    params: [p('color', 'COLOUR', 150, (b) => hz(conv.cutoff(b))), p('level', 'LEVEL', 160, conv.db)],
+  },
+  mixer: {
+    name: 'MIXER', short: 'MIX', ins: ['IN1', 'IN2', 'IN3'], outs: ['OUT'],
+    params: [p('l1', 'IN 1', 200, conv.db), p('l2', 'IN 2', 200, conv.db), p('l3', 'IN 3', 200, conv.db)],
+  },
+  filter: {
+    name: 'FILTER', short: 'FILT', ins: ['IN', 'CUT'], outs: ['OUT'],
+    params: [en('mode', 'MODE', FILTER_MODES), p('cutoff', 'CUTOFF', 110, (b) => hz(conv.cutoff(b))),
+      p('reso', 'RESO', 100, pct), p('drive', 'DRIVE', 40, pct), p('keytrk', 'KEYTRK', 128, pct)],
+  },
+  amp: {
+    name: 'AMP', short: 'AMP', ins: ['IN', 'CV'], outs: ['OUT'],
+    params: [p('level', 'LEVEL', 200, conv.db)],
+  },
+  lfo: {
+    name: 'LFO', short: 'LFO', ins: [], outs: ['OUT'],
+    params: [en('wave', 'WAVE', WAVES), en('sync', 'SYNC', ['FREE', 'TEMPO']),
+      { ...p('rate', 'RATE', 120, (b) => { const r = conv.lfoRate(b); return `${r < 10 ? r.toFixed(2) : r.toFixed(1)}HZ`; }), fmtCtx: (b, v) => (v.sync ? LFO_DIVS[lfoDiv(b)] : null) },
+      p('depth', 'DEPTH', 255, pct)],
+  },
+  env: {
+    name: 'ENV', short: 'ENV', ins: ['GATE'], outs: ['OUT'],
+    params: [p('a', 'ATTACK', 10, (b) => ms(conv.time(b))), p('d', 'DECAY', 150, (b) => ms(conv.time(b))),
+      p('s', 'SUSTAIN', 200, pct), p('r', 'RELEASE', 140, (b) => ms(conv.time(b)))],
+  },
+  chorus: {
+    name: 'CHORUS', short: 'CHOR', ins: ['IN'], outs: ['L', 'R'],
+    params: [p('rate', 'RATE', 60, (b) => `${(0.05 + (b / 255) * 4).toFixed(2)}HZ`), p('depth', 'DEPTH', 120, pct), p('mix', 'MIX', 90, pct)],
+  },
+  output: {
+    name: 'OUTPUT', short: 'OUT', ins: ['L', 'R'], outs: [],
+    params: [p('vol', 'VOLUME', 200, conv.db), p('pan', 'PAN', 128, (b) => (b === 128 ? 'C' : b < 128 ? `L${128 - b}` : `R${b - 128}`)),
+      en('route', 'ROUTE', ROUTES)],
+  },
+};
+
+/** Port type, used for cable colour: audio, mod or gate. */
+export function portType(moduleType, port) {
+  if (port === 'GATE') return 'gate';
+  if (['PITCH', 'VEL'].includes(port)) return 'mod';
+  if (moduleType === 'lfo' || moduleType === 'env') return 'mod';
+  if (port === 'CUT' || port === 'CV' || port === 'FM') return 'mod';
+  return 'audio';
+}
+
+/* ---------------- drum voices ---------------- */
+export const DRUM_MODELS = ['KICK', 'SNARE', 'HAT', 'CLAP', 'TOM', 'PERC', 'FM', 'NOISE'];
+export const DRUM_WAVES = ['SIN', 'TRI', 'SAW', 'SQR'];
+// Drum voice: oscillator / noise models, then a resonant low-pass with its own envelope and an
+// accent, laid out like a bass-line synth's front panel (cutoff, resonance, env mod, decay, accent).
+export const DRUM_PARAMS = [
+  p('tune', 'TUNE', 64, (b) => hz(conv.drumFreq(b))),
+  p('pitch', 'PITCH', 0, (b) => `${Math.round((b / 255) * 48)}ST`),
+  p('ptime', 'P.TIME', 40, (b) => ms(1 + b * 0.8)),
+  en('wave', 'WAVE', DRUM_WAVES),
+  p('cutoff', 'CUTOFF', 255, (b) => hz(conv.cutoff(b))),
+  p('reso', 'RESO', 0, pct),
+  p('envmod', 'ENVMOD', 0, pct),
+  p('fdecay', 'FDECAY', 110, (b) => ms(conv.drumDecay(b))),
+  p('decay', 'DECAY', 128, (b) => ms(conv.drumDecay(b))),
+  p('accent', 'ACCENT', 0, pct),
+  p('drive', 'DRIVE', 0, pct),
+  p('level', 'LEVEL', 200, conv.db),
+  p('noise', 'NOISE', 0, pct),
+  p('tone', 'TONE', 180, (b) => hz(Math.min(18000, 200 * 2 ** (b / 32)))),
+  p('pan', 'PAN', 128, (b) => (b === 128 ? 'C' : b < 128 ? `L${128 - b}` : `R${b - 128}`)),
+];
+/** Knob rows of the drum synth page: oscillator, filter (the 303-like part), amp, noise / out. */
+export const DRUM_LAYOUT = [
+  ['tune', 'pitch', 'ptime', 'wave'],
+  ['cutoff', 'reso', 'envmod', 'fdecay'],
+  ['decay', 'accent', 'drive', 'level'],
+  ['noise', 'tone', 'pan', 'choke'],
+];
+export const DRUM_ROW_NAMES = ['OSC', 'FILTER', 'AMP', 'NOISE'];
+
+/* ---------------- sampler ---------------- */
+const signed = (b, mid, unit = '') => `${b - mid >= 0 ? '+' : ''}${b - mid}${unit}`;
+export const PLAY_MODES = ['FWD', 'REV', 'LOOP', 'REVLOOP'];
+export const SLICE_COUNTS = [0, 4, 8, 16];
+export const SAMPLER_FILTERS = ['OFF', 'LP', 'HP', 'BP'];
+export const SAMPLER_PARAMS = [
+  en('play', 'PLAY', PLAY_MODES), en('slice', 'SLICES', ['OFF', '4', '8', '16']),
+  p('start', 'START', 0, pct), p('length', 'LENGTH', 255, pct), p('loopst', 'LOOP ST', 0, pct),
+  p('tune', 'TUNE', 24, (b) => signed(b, 24, 'ST'), 48), p('fine', 'FINE', 100, (b) => signed(b, 100, 'C'), 200),
+  p('degrade', 'DEGRADE', 0, pct),
+  en('fmode', 'FILTER', SAMPLER_FILTERS, 1), p('cutoff', 'CUTOFF', 255, (b) => hz(conv.cutoff(b))), p('reso', 'RESO', 0, pct),
+  p('drive', 'DRIVE', 0, pct),
+  p('a', 'ATTACK', 0, (b) => ms(conv.time(b))), p('d', 'DECAY', 160, (b) => ms(conv.time(b))),
+  p('s', 'SUSTAIN', 255, pct), p('r', 'RELEASE', 60, (b) => ms(conv.time(b))),
+  p('vol', 'VOLUME', 200, conv.db), p('pan', 'PAN', 128, (b) => (b === 128 ? 'C' : b < 128 ? `L${128 - b}` : `R${b - 128}`)),
+  en('route', 'ROUTE', ROUTES),
+];
+
+/* ---------------- master and project ---------------- */
+export const MASTER_PARAMS = [
+  p('comp', 'COMP AMT', 110, pct), p('rel', 'COMP REL', 60, (b) => ms(20 + b * 3)),
+  p('size', 'REV SIZE', 120, (b) => `${(0.3 + (b / 255) * 4).toFixed(1)}S`), p('verb', 'REV MIX', 40, pct),
+  p('vol', 'MASTER', 200, conv.db),
+];
+
+export function defaults(params) {
+  return Object.fromEntries(params.map((x) => [x.k, x.def]));
+}

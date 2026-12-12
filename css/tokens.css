@@ -1,0 +1,61 @@
+/* One surface: the whole app is a single display. Skins: lcd (default), vfd, crt.
+   Set with <html data-skin="...">. Every element uses only these colours. */
+@font-face {
+  font-family: "Unifont";
+  src: url("../assets/fonts/unifont-subset.woff") format("woff");
+  font-display: block;
+}
+
+:root {
+  --font-pixel: "Unifont", ui-monospace, monospace;
+  --cw: 8px;          /* character cell width */
+  --lh: 17px;         /* character cell height */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* reflective LCD: dark segments on grey-green, faint ghost of unlit segments */
+:root, [data-skin="lcd"] {
+  --bg: #A3AC8F;
+  --fg: #27311F;
+  --hi: #0F160B;
+  --dim: #687259;
+  --acc: #4A3A0F;
+  --alert: #6E1E12;
+  --ghost: rgba(25, 35, 15, .07);
+  --ink-shadow: drop-shadow(1px 1px 0 rgba(0, 0, 0, .16));
+  --txt-shadow: 1px 1px 0 rgba(0, 0, 0, .14);
+  --texture: linear-gradient(90deg, rgba(255, 255, 255, .07) 1px, transparent 1px) 0 0 / 2px 2px,
+             linear-gradient(rgba(255, 255, 255, .07) 1px, transparent 1px) 0 0 / 2px 2px;
+  --light: linear-gradient(165deg, rgba(255, 255, 255, .16), transparent 45%, rgba(0, 0, 0, .07));
+}
+
+/* vacuum fluorescent display */
+[data-skin="vfd"] {
+  --bg: #04110F;
+  --fg: #5EEFD0;
+  --hi: #CFFFF4;
+  --dim: #1F5B51;
+  --acc: #FFB547;
+  --alert: #FF5C4A;
+  --ghost: rgba(94, 239, 208, .05);
+  --ink-shadow: drop-shadow(0 0 3px color-mix(in srgb, var(--fg) 55%, transparent));
+  --txt-shadow: 0 0 6px color-mix(in srgb, currentColor 50%, transparent);
+  --texture: repeating-linear-gradient(to bottom, transparent 0 2px, rgba(0, 0, 0, .22) 2px 3px);
+  --light: radial-gradient(130% 90% at 50% 40%, transparent 60%, rgba(0, 0, 0, .35));
+}
+
+/* amber CRT */
+[data-skin="crt"] {
+  --bg: #140B03;
+  --fg: #FFB238;
+  --hi: #FFE6B5;
+  --dim: #64400F;
+  --acc: #FF7B2E;
+  --alert: #FF4A2C;
+  --ghost: rgba(255, 178, 56, .05);
+  --ink-shadow: drop-shadow(0 0 3px color-mix(in srgb, var(--fg) 60%, transparent));
+  --txt-shadow: 0 0 7px color-mix(in srgb, currentColor 55%, transparent);
+  --texture: repeating-linear-gradient(to bottom, transparent 0 2px, rgba(0, 0, 0, .28) 2px 3px);
+  --light: radial-gradient(120% 85% at 50% 42%, transparent 55%, rgba(0, 0, 0, .45));
+}
