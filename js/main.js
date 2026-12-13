@@ -199,9 +199,10 @@ const app = {
   /** Performance mode of the song view: tracks play chains of their own instead of the row. */
   togglePerf() {
     ui.perf = !ui.perf;
+    if (ui.perf && player.playing) { player.stop(); ui.mon.fill(null); }
     const free = player.playing && player.liveActive;
     if (!ui.perf) { if (free) player.cueSong(null); else if (!player.playing) player.liveCue.fill(null); }
-    app.msg(ui.perf ? 'PERFORM: START PLAYS THE CHAIN UNDER THE CURSOR' : free ? 'SONG: ALL TRACKS TOGETHER FROM NEXT BAR' : 'SONG MODE: ALL TRACKS TOGETHER');
+    app.msg(ui.perf ? 'PERFORM: PLAY STARTS THE CHAIN UNDER THE CURSOR' : free ? 'SONG: ALL TRACKS TOGETHER FROM NEXT BAR' : 'SONG MODE: ALL TRACKS TOGETHER');
     needsDraw = true;
   },
   /** START in performance mode: the cued chains start, the other tracks stay silent. Nothing cued: the song row. */
@@ -218,7 +219,7 @@ const app = {
     lastRec = null;
     renderDeck(deckEl, ui.kbdBase, ui.rec);
     if (!ui.rec) app.msg('REC OFF');
-    else app.msg(player.playing ? `REC INTO T${ui.track + 1}. REC×2: FROM NEXT BAR` : `ARMED T${ui.track + 1}: START PLAYS, REC×2 COUNT-IN`);
+    else app.msg(player.playing ? `REC INTO T${ui.track + 1}. REC×2: FROM NEXT BAR` : `ARMED T${ui.track + 1}: PLAY STARTS, REC×2 COUNT-IN`);
   },
   /** REC key: a tap arms or disarms; a quick second tap records after a count-in. */
   recTap() {
@@ -522,7 +523,7 @@ function startPlayback(opts, label) {
 function perfPlay() {
   const { row, col } = ui.song;
   const cid = project.song[row][col];
-  if (cid === null) { app.msg('EMPTY CELL. SEL+START TAKES A TRACK OUT'); return; }
+  if (cid === null) { app.msg('EMPTY CELL. SHIFT+PLAY TAKES A TRACK OUT'); return; }
   if (!player.playing || player.mode.mode !== 'song') {
     if (player.playing) player.stop();
     player.liveCue.fill(null);
@@ -538,7 +539,7 @@ function perfPlay() {
 /** Performance, SEL+START: the track plays its chain to the end and leaves the rotation (again: stays in). */
 function perfOut() {
   const col = ui.song.col;
-  if (!player.playing) { app.msg('NOTHING PLAYS. START PLAYS THE CELL'); return; }
+  if (!player.playing) { app.msg('NOTHING PLAYS. PLAY STARTS THE CELL'); return; }
   const out = player.cueOut(col);
   app.msg(out ? `T${col + 1} OUT AFTER ITS CHAIN` : player.live[col]?.stop ? `T${col + 1} IS NOT PLAYING` : `T${col + 1} STAYS IN`);
 }
@@ -590,7 +591,7 @@ function onInput(ev) {
   if (ui.menu.open) { menuInput(app, ev); needsDraw = true; return; }
   if (ev.type === 'nav') {
     // performance mode is the F left of SONG: SELECT+LEFT on SONG goes there, SELECT+RIGHT back
-    if (ui.screen === 'song' && ev.dir === 'left') { if (!ui.perf) app.togglePerf(); else app.msg('PERFORM. SEL+→ BACK TO SONG'); return; }
+    if (ui.screen === 'song' && ev.dir === 'left') { if (!ui.perf) app.togglePerf(); else app.msg('PERFORM. SHIFT+→ BACK TO SONG'); return; }
     if (ui.screen === 'song' && ev.dir === 'right' && ui.perf) { app.togglePerf(); return; }
     let target = neighbour(ui.screen, ev.dir, hiddenViews(app));
     // while PERFORM is on, its F is the leftmost column: PROJECT, MIXER and FX reach it with LEFT
@@ -857,7 +858,7 @@ document.addEventListener('visibilitychange', () => {
     stopRoll(app);
     engine.restart();
     ui.mon.fill(null);
-    app.msg(was ? 'AUDIO WAS PAUSED. TAP, THEN START AGAIN' : 'AUDIO RESET AFTER THE PAUSE');
+    app.msg(was ? 'AUDIO WAS PAUSED. TAP, THEN PLAY AGAIN' : 'AUDIO RESET AFTER THE PAUSE');
   } else if (player.playing) player.schedule();
   needsDraw = true;
 });

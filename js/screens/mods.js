@@ -48,8 +48,8 @@ export const mods = {
   help: {
     about: 'FOUR MODULATORS: ENVELOPES, LFOS, TRIGGERS FROM OTHER TRACKS.',
     keys: [['ARROWS', 'MOVE (FOUR BLOCKS)'], ['A+LEFT/RIGHT', 'CHANGE (TYPE, DEST, VALUE)'], ['A+UP/DOWN', 'CHANGE x16'],
-      ['A+B ON TYPE', 'SWITCH THE MODULATOR OFF'], ['SEL+B / SEL+A', 'COPY / PASTE MODULATOR'], ['B+LEFT/RIGHT', 'PREV/NEXT INSTRUMENT'],
-      ['TRIG ENV + VOLUME', 'MINUS AMOUNT = SIDECHAIN'], ['SEL+DOWN', 'INSTRUMENT']],
+      ['A+B ON TYPE', 'SWITCH THE MODULATOR OFF'], ['SHIFT+B / SHIFT+A', 'COPY/PASTE MOD'], ['B+LEFT/RIGHT', 'PREV/NEXT INSTRUMENT'],
+      ['TRIG ENV + VOLUME', 'MINUS AMOUNT = SIDECHAIN'], ['SHIFT+DOWN', 'INSTRUMENT']],
   },
   render(app) {
     const { ui } = app;
@@ -59,8 +59,8 @@ export const mods = {
     title(g, 'MODS', inst ? `${hex(ui.instId)} ${inst.name}` : `${hex(ui.instId)} EMPTY`);
     rightPanel(g, app, 'mods');
     if (!inst) {
-      g.put(0, 2, 'NO INSTRUMENT HERE.', 'd').put(0, 3, 'MAKE ONE IN INST (SEL+DOWN).', 'd');
-      hints(g, [['SEL+↓', 'INST'], ['B+←→', 'INSTRUMENT']]);
+      g.put(0, 2, 'NO INSTRUMENT HERE.', 'd').put(0, 3, 'MAKE ONE IN INST (SHIFT+DOWN).', 'd');
+      hints(g, [['SHIFT+↓', 'INST'], ['B+←→', 'INSTRUMENT']]);
       return g;
     }
     const list = slots(app);

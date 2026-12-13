@@ -43,7 +43,7 @@ export const pads = {
     about: 'PLAY THE KIT, ROLL, RECORD, AND PLAY THE TRACK EFFECTS BELOW, LIKE ON A SAMPLER.',
     keys: [['TAP / A', 'PLAY PAD'], ['A+B (HOLD)', 'ROLL THE PAD'], ['B + TAP (HOLD)', 'ROLL THE TAPPED PAD'],
       ['DOWN', 'ROLL, REC, THEN THE FX'], ['B+LEFT/RIGHT', 'TRACK (FX AND REC)'], ['DRAG KNOBS', 'TURN THE TRACK FX'],
-      ['SEL+DOWN', 'DRUM SYNTH OF THE PAD'], ['SEL+UP', 'INSTRUMENT']],
+      ['SHIFT+DOWN', 'DRUM SYNTH OF THE PAD'], ['SHIFT+UP', 'INSTRUMENT']],
   },
   render(app) {
     const { ui, project: p } = app;
@@ -110,7 +110,7 @@ export const pads = {
     } else {
       info(g, app, c.zone === 'bar' ? [[c.item === 4 ? `REC WRITES HITS INTO TRACK ${ui.track + 1} WHILE PLAYING` : 'ROLL RATE FOR EDIT+OPT AND OPT+TAP', 'd']]
         : [[`PAD ${c.i + 1} ${pad.name}`, 'h'], [`  ${DRUM_MODELS[pad.model]}${pad.route ? '  DRY' : ''}`, 'd']]);
-      hints(g, c.zone === 'bar' ? [['A', 'SELECT'], ['←→', 'ITEM'], ['↓', 'FX']] : [['TAP', 'PLAY'], ['A+B', 'ROLL'], ['SEL+↓', 'SYNTH']]);
+      hints(g, c.zone === 'bar' ? [['A', 'SELECT'], ['←→', 'ITEM'], ['↓', 'FX']] : [['TAP', 'PLAY'], ['A+B', 'ROLL'], ['SHIFT+↓', 'SYNTH']]);
     }
     return g;
   },

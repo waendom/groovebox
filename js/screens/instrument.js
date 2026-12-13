@@ -155,7 +155,7 @@ export const inst = {
     about: 'THE INSTRUMENT UNDER THE PHRASE CURSOR. TYPE ON TOP: SYNTH, DRUMS OR SAMPLER.',
     keys: [['A+LEFT/RIGHT ON TYPE', 'CHANGE TYPE'], ['A ON LOAD/SAVE', 'PRESETS'], ['A ON SAMPLE', 'SAMPLES, IMPORT, RESAMPLE'],
       ['A ON MODULE/PAD', 'ITS KNOBS / PARAMETERS'], ['A ON PATCH', 'SYNTH CABLES'], ['B+LEFT/RIGHT', 'PREV/NEXT INSTRUMENT'],
-      ['SEL+UP', 'MODS (LFOS, ENVELOPES)'], ['SEL+DOWN', 'LIVE PADS'], ['SEL+B / SEL+A', 'COPY / PASTE INSTRUMENT']],
+      ['SHIFT+UP', 'MODS (LFOS, ENVELOPES)'], ['SHIFT+DOWN', 'LIVE PADS'], ['SHIFT+B / SHIFT+A', 'COPY/PASTE INST']],
   },
   render(app) {
     const { ui } = app;
@@ -211,12 +211,12 @@ export const inst = {
       const pad = obj.pads[sel];
       if (c.col === 3) info(g, app, [['ROUTE: FX = THROUGH THE TRACK FX, DR = DRY', 'd']]);
       else info(g, app, [[`PAD ${sel + 1} ${pad.name}`, 'h'], [`  ${DRUM_MODELS[pad.model]}  NOTE ${['C-', 'C#', 'D-', 'D#', 'E-', 'F-', 'F#', 'G-', 'G#', 'A-', 'A#', 'B-'][sel % 12]}${4 + Math.floor(sel / 12)}`, 'd']]);
-      hints(g, c.col === 0 ? [['A', 'SYNTH'], ['A+START', 'PLAY'], ['→', 'COLUMNS']] : [['A+←→', 'CHANGE'], ['A', 'PLAY'], ['←', 'NAME']]);
+      hints(g, c.col === 0 ? [['A', 'SYNTH'], ['A+PLAY', 'PLAY'], ['→', 'COLUMNS']] : [['A+←→', 'CHANGE'], ['A', 'PLAY'], ['←', 'NAME']]);
     } else {
       const m = obj.modules[sel];
       const ins = obj.cables.filter((x) => x && x.to.startsWith(`${m.id}.`)).map((x) => `${x.to.split('.')[1]}←${portLabel(obj, x.from).split(' ')[0]}`);
       info(g, app, [[m.name, 'h'], ['  ' + (ins.join(' ') || 'NO INPUTS').slice(0, 32), ins.length ? '' : 'd']]);
-      hints(g, [['A', 'OPEN'], ...(m.type === 'note' || m.type === 'output' ? [] : [['A+B', m.off ? 'ON' : 'BYPASS']]), ['SEL+↑', 'MODS']]);
+      hints(g, [['A', 'OPEN'], ...(m.type === 'note' || m.type === 'output' ? [] : [['A+B', m.off ? 'ON' : 'BYPASS']]), ['SHIFT+↑', 'MODS']]);
     }
     return g;
   },
@@ -316,13 +316,13 @@ function headerInfo(app, g, obj) {
   const cat = obj.type;
   if (c.row === 0) {
     info(g, app, [[TYPE_NAMES[obj.type], 'h'], ['. EDIT+←→ SWITCHES, KEEPS EDITS', 'd']]);
-    hints(g, [['A+←→', 'TYPE'], ['B+←→', 'INST'], ['SEL+←', 'PHRASE']]);
+    hints(g, [['A+←→', 'TYPE'], ['B+←→', 'INST'], ['SHIFT+←', 'PHRASE']]);
   } else if (c.row === 1) {
     info(g, app, [['NAME: ←→ MOVES, EDIT+ARROWS CHANGES', 'd']]);
     hints(g, [['A+←→', 'LETTER'], ['B+←→', 'INSTRUMENT']]);
   } else {
     info(g, app, [[[`LOAD A ${TYPE_NAMES[cat]} PRESET (FACTORY OR YOURS)`, `SAVE AS USER PRESET "${obj.name}"`, 'THE CABLES BETWEEN THE SYNTH MODULES'][c.col] ?? '', 'd']]);
-    hints(g, [['A', ['OPEN LIST', 'SAVE', 'PATCH'][c.col] ?? ''], ['←→', 'CHOOSE'], ['SEL+↑', 'MODS']]);
+    hints(g, [['A', ['OPEN LIST', 'SAVE', 'PATCH'][c.col] ?? ''], ['←→', 'CHOOSE'], ['SHIFT+↑', 'MODS']]);
   }
 }
 
@@ -347,12 +347,12 @@ function renderSampler(app, g, obj) {
   if (c.row < 3) headerInfo(app, g, obj);
   else if (c.row === 3) {
     info(g, app, [['EDIT: SAMPLES, FILE IMPORT, RESAMPLING', 'd']]);
-    hints(g, [['A', 'SAMPLES'], ['A+START', 'PLAY'], ['B+←→', 'INST']]);
+    hints(g, [['A', 'SAMPLES'], ['A+PLAY', 'PLAY'], ['B+←→', 'INST']]);
   } else {
     const pd = SAMPLER_PARAMS[sel];
     const extra = pd.k === 'slice' ? (slices ? `  SLICES ON C-4 UPWARDS` : '  PLAYED ACROSS THE KEYS') : pd.k === 'route' ? '  FX=TRACK FX, DR=DRY' : '';
     info(g, app, [[pd.label, 'd'], [' ', ''], [String(pd.fmt(obj.p[pd.k])), 'h'], [extra, 'd']]);
-    hints(g, [...PARAM_HINTS, ['B+←→', 'INST'], ['A+START', 'PLAY']]);
+    hints(g, [...PARAM_HINTS, ['B+←→', 'INST'], ['A+PLAY', 'PLAY']]);
   }
   return g;
 }
@@ -408,7 +408,7 @@ export const sourceLabel = (app, src) => (src === 1 ? `TRACK ${app.ui.track + 1}
 export const samples = {
   help: {
     about: 'FACTORY SAMPLES (F) AND YOURS (U). SAMPLE THE MASTER, A TRACK OR THE INPUT.',
-    keys: [['UP/DOWN', 'CHOOSE'], ['START', 'LISTEN'], ['A', 'USE IN THE SAMPLER'], ['A ON IMPORT', 'LOAD AN AUDIO FILE'],
+    keys: [['UP/DOWN', 'CHOOSE'], ['PLAY', 'LISTEN'], ['A', 'USE IN THE SAMPLER'], ['A ON IMPORT', 'LOAD AN AUDIO FILE'],
       ['A+←→ ON FROM', 'MASTER / TRACK / INPUT'], ['A ON LENGTH', 'RECORD, IN TIME'], ['A+B', 'DELETE YOUR SAMPLE'], ['B', 'BACK']],
   },
   render(app) {
@@ -444,7 +444,7 @@ export const samples = {
     else if (s.row === 2) info(g, app, [['STARTS ON THE NEXT BAR, OR STARTS THE SONG', 'd']]);
     else { const e = list[li]; info(g, app, [[`${e.id} ${e.name}`, 'h'], [e.src === 'F' ? '  RENDERED FROM PRESETS' : '  YOURS', 'd']]); }
     hints(g, s.row === 1 ? [['A+←→', 'SOURCE'], ['B', 'BACK']] : s.row === 2 ? [['A', 'RECORD'], ['A+←→', 'BARS'], ['B', 'BACK']]
-      : [['START', 'LISTEN'], ['A', s.row ? 'USE' : 'IMPORT'], ['A+B', 'DEL'], ['B', 'BACK']]);
+      : [['PLAY', 'LISTEN'], ['A', s.row ? 'USE' : 'IMPORT'], ['A+B', 'DEL'], ['B', 'BACK']]);
     return g;
   },
   input(app, ev) {
@@ -572,7 +572,7 @@ export const module = {
   help: {
     about: 'ALL PARAMETERS OF ONE SYNTH MODULE, WITH ITS CABLES BELOW.',
     keys: [['UP/DOWN', 'CHOOSE PARAMETER'], ['A+LEFT/RIGHT', 'FINE (±1)'], ['A+UP/DOWN', 'COARSE (±10)'],
-      ['B+LEFT/RIGHT', 'PREV/NEXT MODULE'], ['A+START', 'PREVIEW'], ['B', 'BACK TO INSTRUMENT']],
+      ['B+LEFT/RIGHT', 'PREV/NEXT MODULE'], ['A+PLAY', 'PREVIEW'], ['B', 'BACK TO INSTRUMENT']],
   },
   render(app) {
     const obj = currentInst(app);
@@ -663,7 +663,7 @@ export const voice = {
   help: {
     about: 'ONE DRUM VOICE ON KNOBS: OSCILLATOR, RESONANT FILTER WITH ENV MOD, ACCENT.',
     keys: [['ARROWS', 'CHOOSE A KNOB'], ['A+LEFT/RIGHT', 'TURN (FINE)'], ['A+UP/DOWN', 'TURN x16'], ['DRAG KNOB', 'TURN BY TOUCH'],
-      ['B+LEFT/RIGHT', 'PREV/NEXT PAD'], ['A ON LOAD', 'CLASSIC DRUM SOUNDS'], ['ACCENT', 'ON NOTES LOUDER THAN 64'], ['B / SEL+UP', 'BACK / PADS']],
+      ['B+LEFT/RIGHT', 'PREV/NEXT PAD'], ['A ON LOAD', 'CLASSIC DRUM SOUNDS'], ['ACCENT', 'ON NOTES LOUDER THAN 64'], ['B / SHIFT+UP', 'BACK / PADS']],
   },
   enter(app, from) {
     if (from === 'pads' || from !== 'inst') { app.ui.voiceKit = voiceKitId(app); if (from === 'pads') app.ui.pad = app.ui.pads.i; }
@@ -746,7 +746,7 @@ export const voice = {
 export const presets = {
   help: {
     about: 'FACTORY PRESETS (F) AND YOUR OWN (U). USER PRESETS ARE KEPT IN THIS BROWSER.',
-    keys: [['UP/DOWN', 'CHOOSE'], ['START', 'LISTEN'], ['A', 'LOAD INTO INSTRUMENT'], ['A+B', 'DELETE USER PRESET'], ['B', 'BACK']],
+    keys: [['UP/DOWN', 'CHOOSE'], ['PLAY', 'LISTEN'], ['A', 'LOAD INTO INSTRUMENT'], ['A+B', 'DELETE USER PRESET'], ['B', 'BACK']],
   },
   render(app) {
     const s = app.ui.presets;
@@ -763,8 +763,8 @@ export const presets = {
     });
     if (!list.some((x) => x.src === 'U') && list.length < 16) g.put(0, 3 + list.length, 'NO USER PRESETS YET', 'd');
     rightPanel(g, app, 'presets');
-    info(g, app, [[`${list.length} PRESETS. `, 'd'], ['START LISTENS, EDIT LOADS', '']]);
-    hints(g, [['START', 'LISTEN'], ['A', 'LOAD'], ['A+B', 'DEL USER'], ['B', 'BACK']]);
+    info(g, app, [[`${list.length} PRESETS. `, 'd'], ['PLAY LISTENS, EDIT LOADS', '']]);
+    hints(g, [['PLAY', 'LISTEN'], ['A', 'LOAD'], ['A+B', 'DEL USER'], ['B', 'BACK']]);
     return g;
   },
   input(app, ev) {

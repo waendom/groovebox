@@ -66,7 +66,7 @@ export const fx = {
     about: 'TWO EFFECTS PER TRACK, ON THE MASTER AND THE INPUT. DRAG A KNOB TO TURN IT.',
     keys: [['A ON A/B', 'EFFECT ON/OFF'], ['A+LEFT/RIGHT', 'NEXT EFFECT / TURN KNOB'], ['A+UP/DOWN', 'EFFECT LIST / KNOB x16'],
       ['B+LEFT/RIGHT', 'TRACK, MASTER, INPUT'], ['DRAG KNOB', 'TURN IT BY TOUCH'], ['REC + PLAY', 'KNOB MOVES ARE RECORDED'],
-      ['A+B ON KNOB', 'ERASE ITS MOTION'], ['SEL+B / SEL+A', 'COPY / PASTE SLOT']],
+      ['A+B ON KNOB', 'ERASE ITS MOTION'], ['SHIFT+B / SHIFT+A', 'COPY / PASTE SLOT']],
   },
   enter(app, from) {
     if (from === 'fxlist' || from === 'fx') return;
@@ -291,7 +291,7 @@ export const mixer = {
   help: {
     about: 'TRACK LEVELS, MUTE, SOLO AND FX STATE. MASTER: COMPRESSOR, REVERB, LEVEL.',
     keys: [['UP/DOWN', 'CHOOSE'], ['A+LEFT/RIGHT', 'FINE'], ['A+UP/DOWN', 'COARSE'], ['A', 'MUTE TRACK'],
-      ['B+SEL', 'MUTE (ANY VIEW)'], ['B+START', 'SOLO (ANY VIEW)'], ['B+SEL+START', 'CLEAR MUTES/SOLOS'], ['SEL+DOWN', 'TRACK FX']],
+      ['B+SHIFT', 'MUTE (ANY VIEW)'], ['B+PLAY', 'SOLO (ANY VIEW)'], ['B+SHIFT+PLAY', 'CLEAR MUTES/SOLOS'], ['SHIFT+DOWN', 'TRACK FX']],
   },
   render(app) {
     const { project: p, ui } = app;
@@ -315,7 +315,7 @@ export const mixer = {
     rightPanel(g, app, 'mixer');
     if (row < 8) { const t = p.tracks[row]; info(g, app, [[`TRACK ${row + 1} ${t.name}`, 'h'], [`  ${conv.db(t.vol)}`, '']]); }
     else { const d = MASTER_PARAMS[row - 8]; info(g, app, [[d.label, 'd'], [` ${d.fmt(p.master[d.k])}`, 'h']]); }
-    hints(g, row < 8 ? [['A+←→', 'VOLUME'], ['A', 'MUTE'], ['B+START', 'SOLO']] : [...PARAM_HINTS, ['SEL+↓', 'FX']]);
+    hints(g, row < 8 ? [['A+←→', 'VOLUME'], ['A', 'MUTE'], ['B+PLAY', 'SOLO']] : [...PARAM_HINTS, ['SHIFT+↓', 'FX']]);
     return g;
   },
   input(app, ev) {

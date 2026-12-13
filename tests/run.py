@@ -185,8 +185,13 @@ def app_checks(browser, base):
     failed = [n for n, ok in nsteps if not ok]
     add(res, 'App', f'Navigationskarte und Menü ({len(nsteps)} Schritte)', not failed, ('fehlgeschlagen: ' + ', '.join(failed)) if failed else 'alle Wege wie im Plan')
 
-    # performance mode with the deck: START plays only the cell under the cursor, SEL+START takes a track out
+    # performance mode with the deck: PLAY plays only the cell under the cursor, SHIFT+PLAY takes a track out
     psteps = []
+    page.evaluate("() => { const a = groovebox; a.ui.rec = false; a.go('song'); a.ui.perf = false; a.ui.song.row = 0; a.dirty(); }")
+    press('[data-key=start]'); time.sleep(0.3)
+    chord('[data-key=select]', '[data-key=left]'); time.sleep(0.1)
+    psteps.append(('Wechsel in PERFORM stoppt den laufenden Song', page.evaluate("() => groovebox.ui.perf && !groovebox.player.playing"), ''))
+    chord('[data-key=select]', '[data-key=right]')
     page.evaluate("() => { const a = groovebox; a.player.stop(); a.go('song'); a.ui.perf = false; a.ui.song.row = 2; a.ui.song.col = 3; a.dirty(); }")
     chord('[data-key=select]', '[data-key=left]')
     press('[data-key=start]'); time.sleep(0.3)
@@ -196,7 +201,10 @@ def app_checks(browser, base):
     page.evaluate("() => { groovebox.ui.song.col = 1; groovebox.dirty(); }")
     press('[data-key=start]')
     head = page.inner_text('#screen').split('\n')[2]
-    psteps.append(('Kopfzeile zeigt ▶ und ▷', '▶' in head and '▷' in head, head.strip()))
+    blinks = set()
+    for _ in range(6):
+        blinks.add(page.inner_text('#screen').split('\n')[2][7:8]); time.sleep(0.15)
+    psteps.append(('anstehende Spur: ▶ blinkt im Spurkopf', '▶' in head and blinks >= {'▶', ' '}, head.strip()))
     try:
         page.wait_for_function(f"() => groovebox.player.live[1] && groovebox.player.live[1].cid === {c21}", timeout=4000); ok = True
     except Exception:
@@ -207,7 +215,11 @@ def app_checks(browser, base):
     page.evaluate("() => { groovebox.go('song'); groovebox.ui.song.col = 3; groovebox.dirty(); }")
     chord('[data-key=select]', '[data-key=start]')
     head = page.inner_text('#screen').split('\n')[2]
-    psteps.append(('SEL+START: Spur geht raus (□)', '□' in head and page.evaluate("() => !!(groovebox.player.liveCue[3] && groovebox.player.liveCue[3].out)"), head.strip()))
+    out = page.evaluate("() => !!(groovebox.player.liveCue[3] && groovebox.player.liveCue[3].out)")
+    blinks = set()
+    for _ in range(6):
+        blinks.add(page.inner_text('#screen').split('\n')[2][13:14]); time.sleep(0.12)
+    psteps.append(('SHIFT+PLAY: Spur geht raus, ■ blinkt', out and blinks >= {'■', ' '}, str(blinks)))
     try:
         page.wait_for_function("() => groovebox.player.live[3] && groovebox.player.live[3].stop", timeout=15000); ok = True
     except Exception:
@@ -220,10 +232,14 @@ def app_checks(browser, base):
     press('[data-key=a]')
     psteps.append(('EDIT bearbeitet wie in SONG', empty and page.evaluate("() => groovebox.project.song[2][7] !== null"), ''))
     # a tap on a cell puts the cursor there
-    box = page.locator('.zone[data-songgrid]').bounding_box()
-    page.mouse.click(box['x'] + box['width'] * 5.5 / 8, box['y'] + box['height'] * 4.5 / 16)
-    cur = page.evaluate("() => [groovebox.ui.song.row - groovebox.ui.song.top, groovebox.ui.song.col]")
-    psteps.append(('Antippen setzt den Cursor', cur == [4, 5], str(cur)))
+    # the screen redraws while playing, so read the zone's place in one go instead of through a locator
+    box = page.evaluate("() => { const z = document.querySelector('.zone[data-songgrid]'); if (!z) return null; const r = z.getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height }; }")
+    if box:
+        page.mouse.click(box['x'] + box['width'] * 5.5 / 8, box['y'] + box['height'] * 4.5 / 16)
+        cur = page.evaluate("() => [groovebox.ui.song.row - groovebox.ui.song.top, groovebox.ui.song.col]")
+        psteps.append(('Antippen setzt den Cursor', cur == [4, 5], str(cur)))
+    else:
+        psteps.append(('Antippen setzt den Cursor', False, page.evaluate("() => groovebox.ui.screen + ' menu:' + groovebox.ui.menu.open + ' ' + document.querySelector('#screen').innerText.slice(0, 120)")))
     page.evaluate("() => { groovebox.ui.song.row = 2; groovebox.ui.song.col = 1; groovebox.dirty(); }")
     chord('[data-key=select]', '[data-key=start]')
     try:

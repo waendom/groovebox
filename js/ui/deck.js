@@ -152,7 +152,7 @@ function piano(y0, base, rec) {
     whiteSvg += `<g data-note="${n}" role="button" aria-label="Note ${n}">
         ${rect(x, y0, w, KH, 'k-fill')}${shade(x, y0, w, KH, n)}
         ${rect(x, y0, P, KH, 'k-line')}${label}
-        ${rect(x + 6, y0 + KH - 34, w - 10, 8, 'k-play')}
+        ${rect(Math.round(x + 1 + (w - Math.round(w * 0.42)) / 2), y0 + KH - 7, Math.round(w * 0.42), 4, 'k-play')}
       </g>`;
     wx += WW;
   });
@@ -180,8 +180,8 @@ export function renderDeck(el, base = HOME, rec = false) {
     ${blockKey('b', 222, r1.y, 76, r1.h, 'OPTION')}
     ${blockKey('a', 306, r1.y, 78, r1.h, 'EDIT')}
     ${chordBridge(294, r1.y + Math.round((r1.h - 34) / 2), 16, 34)}
-    ${blockKey('select', 190, r2.y, 90, r2.h, 'SELECT')}
-    ${blockKey('start', 288, r2.y, 96, r2.h, 'START')}
+    ${blockKey('select', 190, r2.y, 90, r2.h, 'SHIFT')}
+    ${blockKey('start', 288, r2.y, 96, r2.h, 'PLAY')}
     ${piano(L.pianoY, base, rec)}
   </svg>`;
 }

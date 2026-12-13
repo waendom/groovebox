@@ -42,7 +42,7 @@ export const project = {
     about: 'SONG SETTINGS AND STORAGE. YOUR WORK IS ALSO AUTOSAVED IN THIS BROWSER.',
     keys: [['UP/DOWN', 'CHOOSE'], ['A+ARROWS', 'CHANGE VALUE / LETTER'], ['LEFT/RIGHT', 'MOVE IN NAME'],
       ['CLICK, COUNT-IN', 'LIVE RECORDING HELPERS'], ['A ON SAVE/LOAD', 'SAVE / OPEN LIST'], ['A ON EXPORT', 'SONG + SAMPLES AS FILE'],
-      ['A ON IMPORT', 'OPEN A SONG FILE'], ['A A ON NEW/DEMO', 'CONFIRM'], ['SEL+DOWN', 'SONG']],
+      ['A ON IMPORT', 'OPEN A SONG FILE'], ['A A ON NEW/DEMO', 'CONFIRM'], ['SHIFT+DOWN', 'SONG']],
   },
   render(app) {
     const { project: p, ui } = app;

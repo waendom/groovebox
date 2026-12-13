@@ -7,9 +7,9 @@ import { VIEWS, home, neighbour, viewPath, hiddenViews } from './map.js';
 import { keyText } from '../ui/panel.js';
 
 export const GLOBAL = [
-  ['SEL+ARROW', 'CHANGE VIEW'], ['START', 'PLAY / STOP'], ['SEL+START', 'PLAY SONG'],
-  ['B+START', 'SOLO TRACK'], ['B+SEL', 'MUTE TRACK'], ['B+SEL+START', 'CLEAR MUTES/SOLOS'],
-  ['SEL+B', 'SELECT'], ['SEL+A', 'PASTE'], ['A+B', 'DELETE'],
+  ['SHIFT+ARROW', 'CHANGE VIEW'], ['PLAY', 'PLAY / STOP'], ['SHIFT+PLAY', 'PLAY SONG'],
+  ['B+PLAY', 'SOLO TRACK'], ['B+SHIFT', 'MUTE TRACK'], ['B+SHIFT+PLAY', 'CLEAR MUTES/SOLOS'],
+  ['SHIFT+B', 'SELECT'], ['SHIFT+A', 'PASTE'], ['A+B', 'DELETE'],
   ['A+B HOLD+ARROW', 'DELETE ALONG THE WAY'], ['REC', 'ARM LIVE RECORDING'], ['REC REC', 'RECORD AFTER COUNT-IN'],
 ];
 const LABEL = { song: 'SONG', chain: 'CHAIN', phrase: 'PHRASE', inst: 'INST', project: 'PROJECT', mixer: 'MIXER', fx: 'FX', mods: 'MODS', pads: 'PADS', voice: 'DRUMSYN' };

@@ -27,10 +27,10 @@ const isPlayingChain = (app, track, chainId) => {
  * track out of the rotation (it plays its chain to the end). See main.js playKey.
  */
 const PERF_HELP = {
-  about: 'PERFORM: START PLAYS ONLY THE CHAIN UNDER THE CURSOR. EACH TRACK LOOPS ITS OWN CHAIN.',
-  keys: [['START', 'START THIS CHAIN (NEXT BAR)'], ['SEL+START', 'OUT AFTER ITS CHAIN / BACK IN'],
-    ['LEFT+START', 'START THE WHOLE ROW'], ['SEL+RIGHT', 'END PERFORM (BACK TO SONG)'],
-    ['A / A+ARROWS', 'EDIT LIKE IN SONG'], ['B+START / B+SEL', 'SOLO / MUTE TRACK']],
+  about: 'PERFORM: PLAY STARTS ONLY THE CHAIN UNDER THE CURSOR. EACH TRACK LOOPS ITS OWN CHAIN.',
+  keys: [['PLAY', 'PLAY THIS CHAIN (NEXT BAR)'], ['SHIFT+PLAY', 'OUT AFTER ITS CHAIN / BACK IN'],
+    ['LEFT+PLAY', 'PLAY THE WHOLE ROW'], ['SHIFT+RIGHT', 'END PERFORM (BACK TO SONG)'],
+    ['A / A+ARROWS', 'EDIT LIKE IN SONG'], ['B+PLAY / B+SHIFT', 'SOLO / MUTE TRACK']],
 };
 
 export const song = {
@@ -39,7 +39,7 @@ export const song = {
     about: 'ARRANGEMENT: 8 TRACKS, ONE CHAIN PER TRACK AND ROW. AN EMPTY ROW LOOPS BACK.',
     keys: [['A', 'INSERT LAST CHAIN'], ['A A', 'NEW UNUSED CHAIN'], ['A+ARROWS', 'CHANGE CHAIN NUMBER'],
       ['A+B', 'DELETE'], ['B+UP/DOWN', 'JUMP 16 ROWS'], ['B+LEFT/RIGHT', 'SOLO TRACKS TO ONE SIDE'],
-      ['START / LEFT+START', 'PLAY / QUEUE ROW'], ['SEL+B, THEN A', 'CLONE (EDIT×2: DEEP)'], ['SEL+LEFT', 'PERFORM MODE (F)'], ['TAP A CELL', 'CURSOR THERE']],
+      ['PLAY / LEFT+PLAY', 'PLAY / QUEUE ROW'], ['SHIFT+B, THEN A', 'CLONE (EDIT×2: DEEP)'], ['SHIFT+LEFT', 'PERFORM MODE (F)'], ['TAP A CELL', 'CURSOR THERE']],
   },
   render(app) {
     const { project: p, ui } = app;
@@ -50,23 +50,27 @@ export const song = {
     const g = new Grid();
     const pl = app.player;
     const perf = ui.perf;
+    // performance: rows that tracks play from right now (a track that follows the song plays the song row)
+    const perfRows = new Set();
+    if (perf && pl.playing) pl.live.forEach((L, t) => { if (L && !L.stop) perfRows.add(L.row); else if (!L && ui.play) perfRows.add(ui.play.row); });
     title(g, 'SONG', p.name);
     if (perf) g.put(21, 0, 'PERFORM', 'i');
     g.put(0, 1, 'TRACK', 'd').put(6, 1, `${c.col + 1} ${p.tracks[c.col].name}`);
-    // track heads; in performance: ▶ own chain, ▷ starts at the next bar, □ goes out, ■ silent
+    // track heads; in performance: ▶ own chain, blinking ▶ starts soon, blinking ■ stops soon, ■ silent
     p.tracks.forEach((t, i) => {
       let ch = t.mute ? 'M' : t.solo ? 'S' : String(i + 1);
       let cls = i === c.col ? 'h' : t.mute ? 'r' : 'd';
       if (perf && !t.mute) {
         const st = pl.trackState(i);
-        if (st.cue?.stop) { ch = '□'; cls = 'a'; } else if (st.cue) { ch = '▷'; cls = 'a'; } else if (st.now === 'stop') ch = '■'; else if (st.now === 'chain') { ch = '▶'; cls = 'a'; }
+        if (st.cue?.stop) { ch = ui.blink ? '■' : ' '; cls = 'a'; } else if (st.cue) { ch = ui.blink ? '▶' : ' '; cls = 'a'; } else if (st.now === 'stop') ch = '■'; else if (st.now === 'chain') { ch = '▶'; cls = 'a'; }
       }
       g.put(4 + i * 3, 2, ch, cls);
     });
     for (let i = 0; i < 16; i++) {
       const r = c.top + i;
       const y = 3 + i;
-      if (ui.play && ui.play.mode === 'song' && ui.play.row === r) g.put(0, y, '▶', 'a');
+      // the song position; in performance the rows the tracks play from (their own chains, or the song row)
+      if (perf ? pl.playing && perfRows.has(r) : ui.play && ui.play.mode === 'song' && ui.play.row === r) g.put(0, y, '▶', 'a');
       if (app.player.cue === r) g.put(0, y, '▷', 'a');
       g.put(1, y, hex(r), r % 4 ? 'd' : '');
       for (let t = 0; t < 8; t++) {
@@ -74,10 +78,10 @@ export const song = {
         const sel = inRect(R, r, t) || (r === c.row && t === c.col);
         g.put(4 + t * 3, y, v === null ? '--' : hex(v), sel ? 'i' : v === null ? 'd' : '');
         if (perf) {
-          // the cell a track loops is marked ▶, a cell waiting for the next bar ▷
+          // the cell a track loops is marked ▶ (blinking ■ when it goes out), a waiting cell blinks ▶
           const st = pl.trackState(t);
-          if (st.cue?.row === r && st.cue.cid !== undefined) g.put(3 + t * 3, y, '▷', 'a');
-          else if (st.live?.row === r && !st.live.stop) g.put(3 + t * 3, y, '▶', 'a');
+          if (st.cue?.row === r && st.cue.cid !== undefined) { if (ui.blink) g.put(3 + t * 3, y, '▶', 'a'); }
+          else if (st.live?.row === r && !st.live.stop) g.put(3 + t * 3, y, st.cue?.stop ? (ui.blink ? '■' : ' ') : '▶', 'a');
         }
       }
     }
@@ -91,13 +95,13 @@ export const song = {
       const at = p.rec?.launch === 1 ? 'CHAIN END' : 'NEXT BAR';
       const next = !st.cue ? '' : st.cue.song ? `, ${at}: SONG` : st.cue.out ? ', OUT AFTER THIS CHAIN' : st.cue.stop ? `, ${at}: STOP` : `, ${at}: ${hex(st.cue.cid)}`;
       info(g, app, [[`T${c.col + 1} `, 'h'], [now + next, '']]);
-      hints(g, R ? [['B', 'COPY'], ['A+B', 'CUT'], ['SEL+B', 'CANCEL']] : [['START', 'PLAY CELL'], ['SEL+START', 'OUT'], ['SEL+→', 'SONG']]);
+      hints(g, R ? [['B', 'COPY'], ['A+B', 'CUT'], ['SHIFT+B', 'CANCEL']] : [['PLAY', 'CELL'], ['SHIFT+PLAY', 'OUT'], ['SHIFT+→', 'SONG']]);
       return g;
     }
     info(g, app, v === null ? [['EMPTY.', 'd'], [' EDIT INSERTS ', ''], [hex(ui.last.chain), 'h'], [', EDIT×2 NEW', '']]
       : [[`CHAIN ${hex(v)}`, 'h'], [`: ${chainLength(p.chains[v])} PHRASES`, '']]);
-    hints(g, R ? [['B', 'COPY'], ['A+B', 'CUT'], ['SEL+B', 'CANCEL']]
-      : v === null ? [['A', 'INSERT'], ['B+START', 'SOLO'], ['SEL+→', 'CHAIN']] : [['A+←→', 'CHAIN'], ['A+B', 'DELETE'], ['SEL+→', 'OPEN']]);
+    hints(g, R ? [['B', 'COPY'], ['A+B', 'CUT'], ['SHIFT+B', 'CANCEL']]
+      : v === null ? [['A', 'INSERT'], ['B+PLAY', 'SOLO'], ['SHIFT+→', 'CHAIN']] : [['A+←→', 'CHAIN'], ['A+B', 'DELETE'], ['SHIFT+→', 'OPEN']]);
     return g;
   },
   input(app, ev) {
@@ -173,7 +177,7 @@ export const chain = {
     about: 'A CHAIN LISTS PHRASES PLAYED ONE AFTER ANOTHER, EACH WITH A TRANSPOSE.',
     keys: [['A', 'INSERT LAST PHRASE'], ['A A', 'NEW UNUSED PHRASE'], ['A+ARROWS', 'CHANGE PHRASE / TRANSPOSE'],
       ['A+B', 'DELETE'], ['B+UP/DOWN', 'PREV/NEXT CHAIN IN SONG'], ['B+LEFT/RIGHT', 'PREV/NEXT TRACK'],
-      ['START', 'LOOP THIS CHAIN'], ['SEL+B, THEN A', 'CLONE PHRASE']],
+      ['PLAY', 'LOOP THIS CHAIN'], ['SHIFT+B, THEN A', 'CLONE PHRASE']],
   },
   render(app) {
     const { project: p, ui } = app;
@@ -186,7 +190,7 @@ export const chain = {
     g.put(0, 1, 'TRACK', 'd').put(6, 1, `${ui.track + 1} ${p.tracks[ui.track].name}`);
     g.put(4, 2, 'PH', 'd').put(7, 2, 'TSP', 'd');
     if (!ch) {
-      g.put(0, 4, 'NO CHAIN HERE.', 'd').put(0, 5, 'GO TO SONG (SEL+LEFT),', 'd').put(0, 6, 'PRESS EDIT×2 FOR A NEW CHAIN.', 'd');
+      g.put(0, 4, 'NO CHAIN HERE.', 'd').put(0, 5, 'GO TO SONG (SHIFT+LEFT),', 'd').put(0, 6, 'PRESS EDIT×2 FOR A NEW CHAIN.', 'd');
     } else {
       const playing = isPlayingChain(app, ui.track, id);
       for (let r = 0; r < 16; r++) {
@@ -205,8 +209,8 @@ export const chain = {
     info(g, app, !row ? [['', '']] : c.col === 1 ? [['TRANSPOSE ', 'd'], [`${row.t >= 0 ? '+' : ''}${row.t} SEMITONES`, '']]
       : row.p === null ? [['EMPTY.', 'd'], [' EDIT INSERTS ', ''], [hex(ui.last.phrase), 'h'], [', EDIT×2 NEW', '']]
         : [[`PHRASE ${hex(row.p)}`, 'h'], [`: ${p.phrases[row.p]?.filter((s) => s.n !== null).length ?? 0} NOTES`, '']]);
-    hints(g, R ? [['B', 'COPY'], ['A+B', 'CUT'], ['SEL+B', 'CANCEL']]
-      : c.col === 1 ? [['A+←→', '±1'], ['A+↑↓', 'OCTAVE'], ['A+B', 'RESET']] : [['A', 'INSERT'], ['A A', 'NEW'], ['A+B', 'DEL'], ['SEL+→', 'OPEN']]);
+    hints(g, R ? [['B', 'COPY'], ['A+B', 'CUT'], ['SHIFT+B', 'CANCEL']]
+      : c.col === 1 ? [['A+←→', '±1'], ['A+↑↓', 'OCTAVE'], ['A+B', 'RESET']] : [['A', 'INSERT'], ['A A', 'NEW'], ['A+B', 'DEL'], ['SHIFT+→', 'OPEN']]);
     return g;
   },
   input(app, ev) {
@@ -335,7 +339,7 @@ export const phrase = {
     about: '16 STEPS OF ONE TRACK: NOTE, VOLUME, INSTRUMENT AND 3 FX COMMANDS.',
     keys: [['A', 'INSERT LAST VALUE'], ['A A', 'NEW INSTRUMENT (I COLUMN)'], ['A+LEFT/RIGHT', 'NOTE ±1, VALUE ±1'],
       ['A+UP/DOWN', 'OCTAVE, VALUE ±10, FX LIST'], ['A+B', 'DELETE (ON EMPTY NOTE: OFF)'], ['B+UP/DOWN', 'PREV/NEXT PHRASE IN CHAIN'],
-      ['B+LEFT/RIGHT', 'PREV/NEXT TRACK'], ['PIANO / START', 'WRITE NOTE / LOOP PHRASE']],
+      ['B+LEFT/RIGHT', 'PREV/NEXT TRACK'], ['PIANO / PLAY', 'WRITE NOTE / LOOP PHRASE']],
   },
   render(app) {
     const { project: p, ui } = app;
@@ -372,7 +376,7 @@ export const phrase = {
 
     const st = ph[c.row];
     const d = COLS[c.col];
-    if (R) { info(g, app, [[`${R.r1 - R.r0 + 1} ROWS x ${R.c1 - R.c0 + 1} COLUMNS SELECTED`, 'h']]); hints(g, [['B', 'COPY'], ['A+B', 'CUT'], ['SEL+B', 'CANCEL']]); return g; }
+    if (R) { info(g, app, [[`${R.r1 - R.r0 + 1} ROWS x ${R.c1 - R.c0 + 1} COLUMNS SELECTED`, 'h']]); hints(g, [['B', 'COPY'], ['A+B', 'CUT'], ['SHIFT+B', 'CANCEL']]); return g; }
     if (d.k === 'n') {
       const inst = p.instruments[instAt(app, ph, c.row)];
       const n = st.n;
@@ -386,8 +390,8 @@ export const phrase = {
       hints(g, [['A+←→', '±1'], ['A+↑↓', '±10'], ['A+B', 'DEL']]);
     } else if (d.k === 'i') {
       info(g, app, st.i === null ? [['USES ', 'd'], [instLabel(p, instAt(app, ph, c.row)), ''], [' FROM ABOVE', 'd']]
-        : [['INS ', 'd'], [instLabel(p, st.i), 'h'], [`  ${p.instruments[st.i] ? TYPE_NAMES[p.instruments[st.i].type] : 'EMPTY: SEL+→ TO CREATE'}`, 'd']]);
-      hints(g, [['A A', 'NEW'], ['A+←→', '±1'], ['SEL+→', 'INST']]);
+        : [['INS ', 'd'], [instLabel(p, st.i), 'h'], [`  ${p.instruments[st.i] ? TYPE_NAMES[p.instruments[st.i].type] : 'EMPTY: SHIFT+→ TO CREATE'}`, 'd']]);
+      hints(g, [['A A', 'NEW'], ['A+←→', '±1'], ['SHIFT+→', 'INST']]);
     } else {
       const fx = st.fx[d.f];
       info(g, app, fx ? [[fx.c + hex(fx.a), 'a'], [` ${COMMANDS[fx.c].help(fx.a)}`, '']] : [['EMPTY. EDIT INSERTS ', 'd'], [ui.last.fx.c + hex(ui.last.fx.a), 'h']]);
@@ -448,7 +452,7 @@ export const phrase = {
           p.instruments[id] = synthPreset('INIT');
           st.i = id; ui.last.inst = id;
           ui.inst.row = 0; ui.inst.top = 0;
-          app.msg(`NEW INST ${hex(id)}. SEL+→, THEN EDIT+←→: TYPE`);
+          app.msg(`NEW INST ${hex(id)}. SHIFT+→, THEN EDIT+←→: TYPE`);
         }
         return true;
       case 'edit':
