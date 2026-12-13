@@ -8,7 +8,7 @@
 // of the next phrase), or for the end of the track's chain, and lands on the same clock as notes.
 import { NOTE_OFF } from '../state/notes.js';
 import { shiftDegrees, rng } from '../state/scale.js';
-import { clockTuring, turingNote, turingGate, turingVel } from '../state/turing.js';
+import { clockTuring, turingNote, turingGate, turingVel, phraseInst } from '../state/turing.js';
 
 /** Ticks per step: the grid of the arpeggio (A command). */
 export const TICKS = 6;
@@ -40,6 +40,9 @@ export class Player {
     this.passes = Array.from({ length: 8 }, () => new Map()); // how often each phrase started, per track (N command)
     this.rand = rng(1);
     this.tmHist = Array.from({ length: 8 }, () => []); // last notes of each track's Turing machine
+    this.tmInst = Array(8).fill(null); // the instrument each Turing machine plays (from its phrase)
+    this.tmBlocked = Array(8).fill(null); // track whose Turing machine already plays that instrument
+    this.tmClaim = new Map();
     // per track: null = follows the song, { cid, row, crow } = loops its own chain, { stop: true } = silent
     this.live = Array(8).fill(null);
     // per track, waiting for the next bar: { cid, row } = start that chain, { stop: true }, { song: true }
@@ -272,6 +275,7 @@ export class Player {
   }
 
   playStep(t, sd) {
+    this.tmClaim.clear();
     const { row, crow, step } = this.pos;
     const ev = { time: t, dur: sd, mode: this.mode.mode, row, crow, step, notes: [], phrases: [], chains: [], crows: [] };
     if (step % 4 === 0 && this.clickOn?.()) this.e.click(t, step === 0);
@@ -377,10 +381,17 @@ export class Player {
 
   /** Clock the track's Turing machine and say what this step plays (st with its note, no transpose). */
   turingStep(tr, tm, st, step, at, t) {
+    // it plays the instrument of its own phrase, and never one another Turing machine plays already
+    const inst = phraseInst(this.p.phrases[at.p]) ?? this.lastInst[tr];
+    this.tmInst[tr] = inst;
+    const owner = inst === null ? undefined : this.tmClaim.get(inst);
+    if (owner !== undefined && owner !== tr) { this.tmBlocked[tr] = owner; return { st, transpose: at.t }; }
+    this.tmBlocked[tr] = null;
+    if (inst !== null) this.tmClaim.set(inst, tr);
     const clock = step % (tm.div || 1) === 0;
-    if (clock) clockTuring(tm, this.rand);
+    const fresh = clock ? clockTuring(tm, this.rand) : false;
     const n = turingNote(tm, this.p.key);
-    if (clock) { const h = this.tmHist[tr]; h.push({ n, gate: turingGate(tm) }); if (h.length > 16) h.shift(); }
+    if (clock) { const h = this.tmHist[tr]; h.push({ n, gate: turingGate(tm), fresh }); if (h.length > 16) h.shift(); }
     if (tm.mode === 1) {
       // PITCH: the phrase keeps its rhythm, velocities and commands; the notes come from the register
       if (!st || st.n === null || st.n === NOTE_OFF) return { st, transpose: at.t };
@@ -391,7 +402,6 @@ export class Player {
     if (!clock) return { st: null, transpose: 0 };
     const fx = st?.fx ?? [null, null, null];
     const gate = turingGate(tm);
-    const inst = tm.inst ?? this.lastInst[tr] ?? st?.i ?? null;
     const v = turingVel(tm);
     this.onTuring?.({ tr, pid: at.p, step, n: gate ? n : NOTE_OFF, v, inst, mode: 2, time: t });
     return { st: gate ? { n, v, i: inst, fx } : { n: NOTE_OFF, v: null, i: null, fx }, transpose: 0 };

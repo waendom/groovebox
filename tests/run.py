@@ -343,6 +343,20 @@ def app_checks(browser, base):
       return { names, txt: txt.slice(0, 40) }; }""")
     add(res, 'App', 'Demo-Songs stehen in der LOAD-Liste', len(dm['names']) == 3, str(dm['names']))
 
+    # TURING: the big knob follows a circling finger every step of the way
+    page.evaluate("() => { const a = groovebox; a.player.stop(); a.ui.track = 3; a.go('turing'); a.ui.turing = { row: 0 }; a.dirty(); }"); time.sleep(0.15)
+    c = page.evaluate("() => { const z = document.querySelector('.zone[data-enc]'); const r = z.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, r: Math.min(r.width, r.height) / 2 }; }")
+    import math
+    R = c['r'] * 0.8; a0 = math.radians(120); kv = []
+    page.mouse.move(c['x'] + R * math.sin(a0), c['y'] - R * math.cos(a0)); page.mouse.down()
+    for k in range(1, 10):
+        a = a0 - math.radians(15 * k); page.mouse.move(c['x'] + R * math.sin(a), c['y'] - R * math.cos(a)); time.sleep(0.03)
+        kv.append(page.evaluate("() => groovebox.project.turing[3].knob"))
+    page.mouse.up()
+    steps_ok = all(abs((kv[i] - kv[i + 1]) - 10) <= 1 for i in range(len(kv) - 1))
+    add(res, 'App', 'Turing: Regler folgt der Kreisbewegung durchgehend', steps_ok, ' '.join(map(str, kv)))
+    page.evaluate("() => { const tm = groovebox.project.turing[3]; tm.knob = 80; tm.rnd = 20; tm.dbl = 0; groovebox.go('song'); }")
+
     # rehearsal: the piano sounds but writes nothing (step entry in PHRASE stays off)
     rh = page.evaluate("""() => { const a = groovebox; a.ui.phraseId = 0x43; a.ensurePhrase(0x43); a.project.phrases[0x43][0].n = null;
       a.go('phrase'); a.ui.phrase.row = 0; a.ui.phrase.col = 0; document.querySelector('[data-reh]').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 9 }));

@@ -12,7 +12,7 @@ import { Player, chainLength } from '../js/sequencer/player.js';
 import { createDemo } from '../js/state/demo.js';
 import { DEMOS } from '../js/state/demos.js';
 import { quantize, shiftDegrees, inKey, rng } from '../js/state/scale.js';
-import { clockTuring, turingNote, defaultTuring, previewTuring, setKnob, knobClock } from '../js/state/turing.js';
+import { clockTuring, turingNote, defaultTuring, previewTuring, setKnob, knobClock, flipChance } from '../js/state/turing.js';
 import { writeTuring } from '../js/screens/turing.js';
 import { euclid, applyTool } from '../js/screens/tools.js';
 import { migrateProject, VERSION } from '../js/state/migrate.js';
@@ -511,7 +511,7 @@ function runPhrase(steps, bars, key = { root: 0, scale: 0 }, seed = 1, mod = nul
   const bar = 16 * e.stepDur();
   while (e.now < bars * bar) { pl.schedule(); e.now += 0.05; }
   pl.worker?.terminate();
-  return { ons: log.filter((l) => l.on === 0 && l.t < bars * bar - 1e-9), sd: e.stepDur(), bar };
+  return { ons: log.filter((l) => l.on === 0 && l.t < bars * bar - 1e-9), all: log, pl, sd: e.stepDur(), bar };
 }
 
 function toolsTest() {
@@ -582,15 +582,30 @@ function turingTest() {
   const noise = seq({ ...defaultTuring(3), rnd: 100, len: 6 }, 48);
   const am = { root: 9, scale: 2 };
   const inK = seq({ ...defaultTuring(5), rnd: 50, len: 16, key: am }, 64).every((n) => inKey(n, am));
+  // RANGE counts notes of the key from LOW: 2 gives two notes, 5 five
+  const two = new Set(seq({ ...defaultTuring(4), rnd: 100, len: 16, key: am, low: 57, notes: 2 }, 200)), five = new Set(seq({ ...defaultTuring(4), rnd: 100, len: 16, key: am, low: 57, notes: 5 }, 200));
+  add(G, 'RANGE in Noten ab 2', [...two].sort().join(' ') === '57 59' && five.size === 5 ? 'ok' : 'fail', `2 → ${[...two].sort().join(' ')}, 5 → ${[...five].sort().join(' ')}`);
+  // the tap: near the lock only rare drops, wide open a coin toss
+  add(G, 'Hahn-Kurve des Reglers', flipChance(10) < 0.01 && flipChance(50) > 0.1 && flipChance(100) === 0.5 ? 'ok' : 'fail', `11 Uhr→… 5 Uhr: ${[100, 50, 25, 10].map((r) => (flipChance(r) * 100).toFixed(1) + ' %').join(', ')}`);
   const pLock = period(lock.slice(16)), pDbl = period(dbl.slice(16)), pNoise = period(noise.slice(16));
   add(G, 'Register: 0 % loopt, DOUBLE doppelt so lang, 100 % zufällig, Quantizer', pLock && 6 % pLock === 0 && pDbl && 12 % pDbl === 0 && pDbl > 6 && pNoise === 0 && inK ? 'ok' : 'fail',
     `Periode bei 6 Steps: ${pLock}, DOUBLE: ${pDbl}, 100 %: ${pNoise || 'keine'}, alle Noten in A-Moll: ${inK}`);
   // in the player: PITCH keeps the phrase rhythm, FREE plays on gates
   const pitch = runPhrase([[0, { n: 60 }], [4, { n: 60 }], [8, { n: 60 }], [12, { n: 60 }]], 2, am, 1, (p) => { p.turing[0] = { ...defaultTuring(0), mode: 1, rnd: 0, len: 4 }; });
-  const free = runPhrase([], 2, am, 1, (p) => { p.turing[0] = { ...defaultTuring(0), mode: 2, rnd: 0, len: 8, inst: 2 }; });
+  // FREE plays the instrument written in its phrase (here only an instrument column, no notes)
+  const free = runPhrase([[0, { n: null, i: 2 }]], 2, am, 1, (p) => { p.turing[0] = { ...defaultTuring(0), mode: 2, rnd: 0, len: 8 }; });
   const okP = pitch.ons.length === 8 && pitch.ons.every((o) => inKey(o.n, am)) && new Set(pitch.ons.map((o) => o.n)).size > 1;
   const okF = free.ons.length > 0 && free.ons.length < 32 && free.ons.every((o) => inKey(o.n, am));
   add(G, 'PITCH: Rhythmus der Phrase, FREE: eigene Gates', okP && okF ? 'ok' : 'fail', `PITCH ${pitch.ons.length} Noten (${[...new Set(pitch.ons.map((o) => o.n))].join(' ')}), FREE ${free.ons.length} von 32 Steps`);
+  // two Turing machines on phrases with the same instrument: only the first one plays it
+  const both = runPhrase([[0, { n: 60 }], [8, { n: 60 }]], 1, am, 1, (p) => {
+    p.song[0][1] = 0xf0; // track 2 plays the same phrase, so the same instrument 02
+    p.turing[0] = { ...defaultTuring(0), mode: 2, rnd: 0, len: 8 };
+    p.turing[1] = { ...defaultTuring(1), mode: 2, rnd: 0, len: 8 };
+  });
+  const t2 = both.all.filter((l) => l.on === 1 && l.t < both.bar);
+  const okBoth = both.ons.length > 0 && both.pl.tmBlocked[1] === 0 && t2.length === 2 && t2.every((o) => o.n === 60);
+  add(G, 'Zwei Machines, ein Instrument: nur die erste spielt', okBoth ? 'ok' : 'fail', `Spur 1: ${both.ons.length} Turing-Noten; Spur 2 blockiert (${both.pl.tmBlocked[1] === 0 ? 'durch T1' : 'nein'}), spielt ihre Phrase: ${t2.map((o) => o.n).join(' ')}`);
   // WRITE prints the next 16 steps of the loop into the phrase
   const ph = Array.from({ length: 16 }, () => ({ n: null, v: null, i: null, fx: [null, null, null] }));
   const fake = { project: { phrases: { 3: ph }, key: am, tracks: [], turing: [{ ...defaultTuring(0), mode: 2, rnd: 0, len: 8, inst: 2 }] },

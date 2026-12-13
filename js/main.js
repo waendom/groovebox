@@ -566,6 +566,7 @@ function frame(now) {
   }
   // the F of the performance mode blinks on the maps
   const phase = Math.floor(now / 420) % 2;
+  if (ui.skipNew && ui.screen === 'skip') ui.skipNew = false; // seen, however the page was reached
   if ((ui.perf || ui.skipNew) && phase !== blinkPhase) needsDraw = true;
   blinkPhase = phase;
   ui.blink = phase === 0;
@@ -908,8 +909,25 @@ let drag = null;
 let encs = [];
 function turn(e) {
   const d = drag;
-  const delta = (d.y - e.clientY) + (e.clientX - d.x) * 0.6;
   const enc = d.enc;
+  // a rotary knob (enc.rotary = its travel in degrees) turns with the finger around its centre:
+  // every move adds the angle swept since the last one, so circling feels like a real knob
+  if (enc.rotary) {
+    const dx = e.clientX - d.cx, dy = e.clientY - d.cy;
+    if (Math.hypot(dx, dy) < 6) return; // too close to the centre for a clear angle
+    const ang = Math.atan2(dx, -dy);
+    if (d.ang !== null) {
+      let da = ang - d.ang;
+      if (da > Math.PI) da -= 2 * Math.PI;
+      if (da < -Math.PI) da += 2 * Math.PI;
+      d.v = clamp(d.v + (da * 180 / Math.PI) * (enc.max / enc.rotary), 0, enc.max);
+      enc.set(Math.round(d.v));
+    }
+    d.ang = ang;
+    needsDraw = true;
+    return;
+  }
+  const delta = (d.y - e.clientY) + (e.clientX - d.x) * 0.6;
   const v = enc.max >= 16 ? d.start + (delta * enc.max) / 170 : d.start + delta / 22;
   enc.set(clamp(Math.round(v), 0, enc.max));
   needsDraw = true;
@@ -930,6 +948,11 @@ screenEl.addEventListener('pointerdown', (e) => {
     dragging = true;
     if (enc.touch && enc.touch.c < 8) touch = { ...enc.touch, until: Infinity };
     drag = { id: e.pointerId, enc, x: e.clientX, y: e.clientY, start: enc.get() };
+    if (enc.rotary) {
+      const r = z.getBoundingClientRect();
+      Object.assign(drag, { cx: r.left + r.width / 2, cy: r.top + r.height / 2, ang: null, v: enc.get() });
+      turn(e);
+    }
   } else if (d.tmlock !== undefined) { ui.turing.row = 0; app.msg(toggleLock(app));
   } else if (d.tmlen !== undefined) { project.turing[ui.track].len = +d.tmlen; ui.turing.row = 1;
   } else if (d.skiprow !== undefined) {

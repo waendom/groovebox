@@ -2,7 +2,7 @@
 // Each clock the bit that falls off at LENGTH comes back in at bit 0; RANDOM is the chance that it
 // flips on the way (100 % = half of the bits, pure noise). 0 % locks the loop; DOUBLE feeds the bit back inverted,
 // which locks a loop twice as long. The low 8 bits give the pitch, bit 0 the gate.
-import { quantize, NOTE_NAMES } from './scale.js';
+import { quantize, shiftDegrees, NOTE_NAMES } from './scale.js';
 
 export const TM_MODES = ['OFF', 'PITCH', 'FREE'];
 export const TM_DIVS = [1, 2, 4];
@@ -38,25 +38,37 @@ export function defaultTuring(seed = 0) {
   // a different start register per track, the same on every device
   let r = (0x9e37 * (seed + 1)) & 0xffff;
   if (!r) r = 0x5a5a;
-  return { mode: 0, knob: 80, rnd: 20, len: 8, dbl: 0, key: null, low: 48, range: 2, div: 1, inst: null, reg: r };
+  return { mode: 0, knob: 80, rnd: 20, len: 8, dbl: 0, key: null, low: 48, notes: 8, div: 1, reg: r };
 }
 
-/** One clock: shift left, the bit at LENGTH comes back at bit 0 (maybe flipped). */
+/**
+ * Chance that a bit flips, from how far the knob is open (RANDOM 0..100). Like a tap: just off the
+ * lock only a drop now and then, wide open (noon) a coin toss for every bit, pure noise.
+ */
+export const flipChance = (rnd) => 0.5 * (rnd / 100) ** 2;
+
+/** One clock: shift left, the bit at LENGTH comes back at bit 0 (maybe flipped). True: a new bit came in. */
 export function clockTuring(tm, rand) {
   const len = Math.max(2, Math.min(16, tm.len));
   const out = (tm.reg >> (len - 1)) & 1;
   let bit = tm.dbl ? out ^ 1 : out;
-  // 100 % means a coin toss for every bit (pure noise); always flipping would just lock a double loop
-  if (rand() * 200 < tm.rnd) bit ^= 1;
+  const fresh = rand() < flipChance(tm.rnd);
+  if (fresh) bit ^= 1;
   tm.reg = ((tm.reg << 1) | bit) & 0xffff;
+  return fresh;
 }
 
-/** The note of the register now: low 8 bits over RANGE octaves from LOW, then into the key. */
+/** The note of the register now: the low 8 bits pick one of RANGE notes of the key, from LOW upwards. */
 export function turingNote(tm, songKey) {
   const key = tm.key ?? songKey;
-  const span = Math.max(1, tm.range) * 12;
-  const n = tm.low + Math.floor(((tm.reg & 0xff) / 256) * span);
-  return quantize(n, key);
+  const count = Math.max(2, tm.notes ?? 8);
+  const step = Math.floor(((tm.reg & 0xff) / 256) * count);
+  return key?.scale ? shiftDegrees(quantize(tm.low, key), step, key) : tm.low + step;
+}
+/** The instrument a Turing machine plays: the one written in its phrase (first instrument column). */
+export function phraseInst(ph) {
+  for (const st of ph ?? []) if (st.i !== null && st.i !== undefined) return st.i;
+  return null;
 }
 export const turingGate = (tm) => tm.reg & 1;
 export const turingVel = (tm) => 0x50 + ((tm.reg >> 4) & 15) * 2;

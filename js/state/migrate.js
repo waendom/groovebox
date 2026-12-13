@@ -48,6 +48,8 @@ export function migrateProject(p) {
   p.key = { root: 0, scale: 0, ...(p.key ?? {}) };
   if (!Number.isInteger(p.seed)) p.seed = 1;
   p.turing = Array.from({ length: 8 }, (_, i) => ({ ...defaultTuring(i), ...(p.turing?.[i] ?? {}) }));
+  // RANGE counts notes now (from 2); older songs had octaves
+  for (const tm of p.turing) { if (tm.notes === undefined) tm.notes = tm.range ? Math.min(24, tm.range * 7) : 8; delete tm.range; delete tm.inst; }
   // the big knob (v4) from the older RANDOM + LOOP pair, whenever they disagree
   for (const tm of p.turing) if (tm.knob === undefined || tm.rnd !== 100 - Math.abs(tm.knob) || (tm.knob < 0) !== !!tm.dbl) tm.knob = tm.dbl ? -(100 - tm.rnd) : 100 - tm.rnd;
   p.input ??= { monitor: 1 };
