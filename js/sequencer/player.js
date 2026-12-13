@@ -33,6 +33,7 @@ export class Player {
     // per track, waiting for the next bar: { cid, row } = start that chain, { stop: true }, { song: true }
     this.liveCue = Array(8).fill(null);
     this.jump = null; // song row the lockstep moves to at the next bar (back into the song)
+    this.outAt = null; // performance: every track left the rotation, playback ends at this time
     try {
       this.worker = new Worker(new URL('./clock.js', import.meta.url));
       this.worker.onmessage = () => this.schedule();
@@ -92,6 +93,7 @@ export class Player {
     this.live = o.mode === 'song' && o.live ? o.live.map((x) => (x ? { ...x } : null)) : Array(8).fill(null);
     this.liveCue.fill(null);
     this.jump = null;
+    this.outAt = null;
     this.lastInst.fill(null);
     this.curVoice.fill(null);
     this.events = [];
@@ -109,6 +111,7 @@ export class Player {
     this.live.fill(null);
     this.liveCue.fill(null);
     this.jump = null;
+    this.outAt = null;
     this.e.allNotesOff();
   }
 
@@ -184,12 +187,15 @@ export class Player {
       const L = this.live[tr];
       if (L && !L.stop) L.crow = (L.crow + 1) % Math.max(1, chainLength(this.p.chains[L.cid]));
       const cue = this.liveCue[tr];
-      if (!cue || (this.p.rec?.launch === 1 && !this.atChainStart(tr))) continue;
+      // a track taken out of the rotation plays its chain to the end; LAUNCH = CHAIN waits for that too
+      if (!cue || ((cue.out || this.p.rec?.launch === 1) && !this.atChainStart(tr))) continue;
       this.liveCue[tr] = null;
       if (cue.song) this.live[tr] = null;
       else if (cue.stop) { this.live[tr] = { stop: true }; this.curVoice[tr]?.noteOff(tBar); }
       else this.live[tr] = { cid: cue.cid, row: cue.row, crow: 0 };
     }
+    // nothing left in the rotation: playback ends at this bar
+    if (this.outAt === null && this.live.every((x) => x?.stop) && this.liveCue.every((c) => !c || c.stop)) this.outAt = tBar;
   }
 
   /** LAUNCH = CHAIN: does the track's chain start over at this bar (or is it silent anyway)? */
@@ -205,6 +211,13 @@ export class Player {
   /** Track tr plays chain cid (from song row `row`) from the next bar on. */
   cueChain(tr, cid, row) { this.liveCue[tr] = { cid, row }; }
   cueStop(tr) { this.liveCue[tr] = this.live[tr]?.stop ? null : { stop: true }; }
+  /** Out of the rotation: the track plays its chain to the end, then falls silent. Again: it stays in. */
+  cueOut(tr) {
+    if (this.liveCue[tr]?.out) { this.liveCue[tr] = null; return false; }
+    if (this.live[tr]?.stop) return false;
+    this.liveCue[tr] = { stop: true, out: true };
+    return true;
+  }
   /** Every track back into the song lockstep at the next bar; row: where the song goes on, or null. */
   cueSong(row = null) {
     for (let tr = 0; tr < 8; tr++) this.liveCue[tr] = this.live[tr] ? { song: true } : null;

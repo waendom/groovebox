@@ -2,7 +2,7 @@
 // PROJECT sits above SONG, MIXER and the track FX below it. The instrument has a column of its
 // own: MODS above it, the LIVE PADS below it (they play the instrument you just saw) and the
 // DRUM SYNTH below the pads. The performance mode is not a view of its own: SELECT+LEFT on SONG
-// switches the song view into it (column 0 stays free).
+// switches the song view into it, and only then the maps show a blinking F in column 0.
 export const VIEWS = {
   song: { r: 0, c: 1, code: 'S', name: 'SONG' },
   chain: { r: 0, c: 2, code: 'C', name: 'CHAIN' },
@@ -30,9 +30,24 @@ export function viewPath(id) {
 }
 
 const D = { up: [-1, 0], down: [1, 0], left: [0, -1], right: [0, 1] };
+/**
+ * The view one SELECT+arrow step away. Up and down go to the next view straight above or below.
+ * Left and right always go on: to the nearest column that way, and in it to the closest row
+ * (MIXER right goes to CHAIN, PADS left to PHRASE), so no detour up first.
+ */
 export function neighbour(id, dir) {
   const v = VIEWS[home(id)];
   const [dr, dc] = D[dir];
-  const hit = Object.entries(VIEWS).find(([, x]) => x.r === v.r + dr && x.c === v.c + dc);
-  return hit ? hit[0] : null;
+  const all = Object.entries(VIEWS);
+  if (!dc) {
+    const hit = all.find(([, x]) => x.r === v.r + dr && x.c === v.c);
+    return hit ? hit[0] : null;
+  }
+  const ahead = all.filter(([, x]) => (x.c - v.c) * dc > 0);
+  if (!ahead.length) return null;
+  const col = Math.min(...ahead.map(([, x]) => Math.abs(x.c - v.c)));
+  const inCol = ahead.filter(([, x]) => Math.abs(x.c - v.c) === col);
+  // closest row; on a tie the main row (r = 0), then the upper one
+  inCol.sort(([, a], [, b]) => Math.abs(a.r - v.r) - Math.abs(b.r - v.r) || Math.abs(a.r) - Math.abs(b.r) || a.r - b.r);
+  return inCol[0][0];
 }

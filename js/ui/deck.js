@@ -143,7 +143,7 @@ function piano(y0, base, rec) {
   notes.forEach((n) => {
     if (isBlack(n)) {
       const bx = Math.round(wx - BW / 2);
-      blackSvg += `<g data-note="${n}" class="bk" role="button" aria-label="Note ${n}">${rect(bx, y0, BW, BH, 'k-black')}${shade(bx, y0, BW, BH, n)}</g>`;
+      blackSvg += `<g data-note="${n}" class="bk" role="button" aria-label="Note ${n}">${rect(bx, y0, BW, BH, 'k-black')}${shade(bx, y0, BW, BH, n)}${rect(bx + 6, y0 + BH - 14, BW - 12, 8, 'k-play')}</g>`;
       return;
     }
     const x = Math.round(wx);
@@ -152,6 +152,7 @@ function piano(y0, base, rec) {
     whiteSvg += `<g data-note="${n}" role="button" aria-label="Note ${n}">
         ${rect(x, y0, w, KH, 'k-fill')}${shade(x, y0, w, KH, n)}
         ${rect(x, y0, P, KH, 'k-line')}${label}
+        ${rect(x + 6, y0 + KH - 34, w - 10, 8, 'k-play')}
       </g>`;
     wx += WW;
   });
@@ -196,6 +197,10 @@ export function setKeyDown(el, key, down) {
     const both = el.querySelector('[data-key="a"]')?.classList.contains('is-down') && el.querySelector('[data-key="b"]')?.classList.contains('is-down');
     el.querySelector('[data-chord]')?.classList.toggle('is-down', !!both);
   }
+}
+/** The note a track just played: a small bar on its key, apart from the pressed look. */
+export function setNotePlaying(el, note, on) {
+  el.querySelector(`[data-note="${note}"]`)?.classList.toggle('is-playing', on);
 }
 export function setNoteDown(el, note, down) {
   el.querySelector(`[data-note="${note}"]`)?.classList.toggle('is-down', down);

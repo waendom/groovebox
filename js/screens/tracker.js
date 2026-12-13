@@ -22,47 +22,24 @@ const isPlayingChain = (app, track, chainId) => {
 
 /* ================= SONG ================= */
 /**
- * Performance mode of the song view: the song table stays as it is; EDIT starts the chain under
- * the cursor on its track, EDIT+OPT stops the track, both at the next bar. Song edits are off.
+ * Performance mode of the song view (map: a blinking F left of SONG). Editing works as in SONG;
+ * only START differs: it starts the chain under the cursor on its track, and SEL+START takes the
+ * track out of the rotation (it plays its chain to the end). See main.js playKey.
  */
-function perfInput(app, ev) {
-  const { project: p, ui, player } = app;
-  const c = ui.song;
-  const cell = p.song[c.row][c.col];
-  switch (ev.type) {
-    case 'move': {
-      const [dr, dc] = MOVE[ev.dir];
-      c.row = clamp(c.row + dr, 0, 63);
-      c.col = clamp(c.col + dc, 0, 7);
-      ui.track = c.col;
-      return true;
-    }
-    case 'opt':
-      if (ev.dir === 'up' || ev.dir === 'down') { c.row = clamp(c.row + (ev.dir === 'up' ? -16 : 16), 0, 63); return true; }
-      return false;
-    case 'a':
-    case 'aDouble':
-      if (cell === null) { app.msg('EMPTY CELL. EDIT+OPT STOPS THE TRACK'); return true; }
-      player.cueChain(c.col, cell, c.row);
-      app.msg(player.playing ? `T${c.col + 1}: CHAIN ${hex(cell)} FROM THE NEXT BAR` : `T${c.col + 1}: CHAIN ${hex(cell)} CUED, START PLAYS`);
-      return true;
-    case 'del':
-      player.cueStop(c.col);
-      app.msg(player.liveCue[c.col] ? `T${c.col + 1} STOPS AT THE NEXT BAR` : `T${c.col + 1} STAYS STOPPED`);
-      return true;
-    case 'edit': case 'paste': case 'clone': case 'deepClone': case 'selToggle':
-      app.msg('PERFORM: SONG EDITS OFF (SEL+← ENDS IT)');
-      return true;
-    default: return false;
-  }
-}
+const PERF_HELP = {
+  about: 'PERFORM: START PLAYS ONLY THE CHAIN UNDER THE CURSOR. EACH TRACK LOOPS ITS OWN CHAIN.',
+  keys: [['START', 'START THIS CHAIN (NEXT BAR)'], ['SEL+START', 'OUT AFTER ITS CHAIN / BACK IN'],
+    ['LEFT+START', 'START THE WHOLE ROW'], ['SEL+RIGHT', 'END PERFORM (BACK TO SONG)'],
+    ['A / A+ARROWS', 'EDIT LIKE IN SONG'], ['B+START / B+SEL', 'SOLO / MUTE TRACK']],
+};
 
 export const song = {
+  helpFor: (app) => (app.ui.perf ? PERF_HELP : song.help),
   help: {
     about: 'ARRANGEMENT: 8 TRACKS, ONE CHAIN PER TRACK AND ROW. AN EMPTY ROW LOOPS BACK.',
     keys: [['A', 'INSERT LAST CHAIN'], ['A A', 'NEW UNUSED CHAIN'], ['A+ARROWS', 'CHANGE CHAIN NUMBER'],
       ['A+B', 'DELETE'], ['B+UP/DOWN', 'JUMP 16 ROWS'], ['B+LEFT/RIGHT', 'SOLO TRACKS TO ONE SIDE'],
-      ['START / LEFT+START', 'PLAY / QUEUE ROW'], ['SEL+B, THEN A', 'CLONE (EDIT×2: DEEP)'], ['SEL+LEFT', 'PERFORM MODE ON/OFF'], ['TAP CELL / ROW', 'PERFORM: LAUNCH']],
+      ['START / LEFT+START', 'PLAY / QUEUE ROW'], ['SEL+B, THEN A', 'CLONE (EDIT×2: DEEP)'], ['SEL+LEFT', 'PERFORM MODE (F)'], ['TAP A CELL', 'CURSOR THERE']],
   },
   render(app) {
     const { project: p, ui } = app;
@@ -76,13 +53,13 @@ export const song = {
     title(g, 'SONG', p.name);
     if (perf) g.put(21, 0, 'PERFORM', 'i');
     g.put(0, 1, 'TRACK', 'd').put(6, 1, `${c.col + 1} ${p.tracks[c.col].name}`);
-    // track heads; in performance: ▶ own chain, » waiting for the next bar, ■ stopped
+    // track heads; in performance: ▶ own chain, ▷ starts at the next bar, □ goes out, ■ silent
     p.tracks.forEach((t, i) => {
       let ch = t.mute ? 'M' : t.solo ? 'S' : String(i + 1);
       let cls = i === c.col ? 'h' : t.mute ? 'r' : 'd';
       if (perf && !t.mute) {
         const st = pl.trackState(i);
-        if (st.cue) { ch = '»'; cls = 'a'; } else if (st.now === 'stop') ch = '■'; else if (st.now === 'chain') { ch = '▶'; cls = 'a'; }
+        if (st.cue?.stop) { ch = '□'; cls = 'a'; } else if (st.cue) { ch = '▷'; cls = 'a'; } else if (st.now === 'stop') ch = '■'; else if (st.now === 'chain') { ch = '▶'; cls = 'a'; }
       }
       g.put(4 + i * 3, 2, ch, cls);
     });
@@ -90,33 +67,31 @@ export const song = {
       const r = c.top + i;
       const y = 3 + i;
       if (ui.play && ui.play.mode === 'song' && ui.play.row === r) g.put(0, y, '▶', 'a');
-      if (app.player.cue === r) g.put(0, y, '»', 'a');
+      if (app.player.cue === r) g.put(0, y, '▷', 'a');
       g.put(1, y, hex(r), r % 4 ? 'd' : '');
       for (let t = 0; t < 8; t++) {
         const v = p.song[r][t];
         const sel = inRect(R, r, t) || (r === c.row && t === c.col);
         g.put(4 + t * 3, y, v === null ? '--' : hex(v), sel ? 'i' : v === null ? 'd' : '');
         if (perf) {
-          // the cell a track loops is marked ▶, a cell waiting for the next bar »
+          // the cell a track loops is marked ▶, a cell waiting for the next bar ▷
           const st = pl.trackState(t);
-          if (st.cue?.row === r && st.cue.cid !== undefined) g.put(3 + t * 3, y, '»', 'a');
+          if (st.cue?.row === r && st.cue.cid !== undefined) g.put(3 + t * 3, y, '▷', 'a');
           else if (st.live?.row === r && !st.live.stop) g.put(3 + t * 3, y, '▶', 'a');
         }
       }
     }
-    if (perf) {
-      // touch: a cell launches its chain, a row number the whole row (the position is read from the tap)
-      g.zone(3, 3, 24, 16, 'Launch the chain of a cell', `data-perfgrid="${c.top}"`);
-      g.zone(0, 3, 3, 16, 'Launch a whole row', `data-perfrows="${c.top}"`);
-    }
+    // touch: a tap on a cell puts the cursor there (the position is read from the tap)
+    g.zone(3, 3, 24, 16, 'Put the cursor on a cell', `data-songgrid="${c.top}"`);
     rightPanel(g, app, 'song');
     const v = p.song[c.row][c.col];
     if (perf) {
       const st = pl.trackState(c.col);
       const now = st.now === 'chain' ? `PLAYS CHAIN ${hex(st.live.cid)}` : st.now === 'stop' ? 'STOPPED' : 'FOLLOWS THE SONG';
-      const next = !st.cue ? '' : st.cue.song ? ', NEXT BAR: SONG' : st.cue.stop ? ', NEXT BAR: STOP' : `, NEXT BAR: ${hex(st.cue.cid)}`;
+      const at = p.rec?.launch === 1 ? 'CHAIN END' : 'NEXT BAR';
+      const next = !st.cue ? '' : st.cue.song ? `, ${at}: SONG` : st.cue.out ? ', OUT AFTER THIS CHAIN' : st.cue.stop ? `, ${at}: STOP` : `, ${at}: ${hex(st.cue.cid)}`;
       info(g, app, [[`T${c.col + 1} `, 'h'], [now + next, '']]);
-      hints(g, [['A', 'LAUNCH'], ['A+B', 'STOP'], ['SEL+←', 'SONG']]);
+      hints(g, R ? [['B', 'COPY'], ['A+B', 'CUT'], ['SEL+B', 'CANCEL']] : [['START', 'PLAY CELL'], ['SEL+START', 'OUT'], ['SEL+→', 'SONG']]);
       return g;
     }
     info(g, app, v === null ? [['EMPTY.', 'd'], [' EDIT INSERTS ', ''], [hex(ui.last.chain), 'h'], [', EDIT×2 NEW', '']]
@@ -130,7 +105,6 @@ export const song = {
     const c = ui.song;
     const get = (r, t) => p.song[r][t];
     const set = (r, t, v) => { p.song[r][t] = v; };
-    if (ui.perf) return perfInput(app, ev);
     if (selectionInput(app, ev, 'song', { r: c.row, c: c.col }, get, set, 64, 8)) return true;
     const cell = p.song[c.row][c.col];
     switch (ev.type) {

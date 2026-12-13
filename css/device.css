@@ -29,7 +29,10 @@
 }
 
 /* ---------- top bar: oscilloscope of the selected channel, and the menu key ---------- */
-.topbar { flex: none; display: flex; gap: 6px; padding: 8px 21px 8px; height: 50px; box-sizing: border-box; }
+/* the top bar is exactly as wide as the screen window under it: the window sets the width of
+   .head, and the bar takes it without adding its own (width 0, at least 100 %) */
+.head { flex: none; align-self: center; display: flex; flex-direction: column; }
+.topbar { display: flex; gap: 6px; padding: 8px 0; height: 50px; box-sizing: border-box; width: 0; min-width: 100%; }
 .scopebox {
   position: relative; flex: 1 1 auto; min-width: 0;
   border: 2px solid var(--fg); background: var(--ghost);
@@ -45,11 +48,12 @@
   text-shadow: var(--txt-shadow);
 }
 .tab[aria-current="true"] { background: var(--fg); color: var(--bg); text-shadow: none; }
-.tab--menu { flex: 0 0 auto; padding: 0 7px; border-style: dashed; }
+.tab--icon { flex: 0 0 auto; width: 38px; padding: 0; border-style: dashed; font: 32px/1 var(--font-pixel); }
+.tab--icon svg { display: block; fill: currentColor; }
 
 /* ---------- screen window ---------- */
 .window {
-  flex: none; align-self: center;
+  flex: none;
   padding: 5px; border: 2px solid var(--fg);
   clip-path: polygon(4px 0, calc(100% - 4px) 0, 100% 4px, 100% calc(100% - 4px), calc(100% - 4px) 100%, 4px 100%, 0 calc(100% - 4px), 0 4px);
   filter: var(--ink-shadow);
@@ -69,6 +73,11 @@
 .k-dim { fill: var(--dim); }
 .k-black { fill: var(--fg); }
 .bk.is-down .k-black { fill: var(--dim); }
+/* the note the current track just played */
+.k-play { display: none; fill: var(--fg); }
+.is-playing .k-play { display: inline; }
+.bk .k-play { fill: var(--bg); }
+.is-down .k-play { fill: var(--bg); }
 [data-note], [data-oct] { cursor: pointer; }
 .is-down > .k-fill { fill: var(--fg); }
 .k-shade { fill: #000; pointer-events: none; }

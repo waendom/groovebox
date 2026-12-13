@@ -49,15 +49,21 @@ export function rightPanel(g, app, screenId) {
   // menu hint, or CLIP while the mix goes over 0 dBFS, or NOT SAVED when the autosave failed
   if (ui.clipUntil > performance.now()) g.put(X, 12, 'CLIP >0 DB', 'i r');
   else if (ui.saveError) g.put(X, 12, 'NOT SAVED!', 'i r');
-  else g.put(X, 12, 'MENU: TAP ↗', 'd');
+  else g.put(X, 12, 'HELP, MENU ↗', 'd');
 
   // mini-map: single letters like the M8 (rows -1..2, columns 0..4); the view you are in is inverse
   const here = home(screenId);
+  const perfHere = ui.perf && here === 'song';
   for (const [id, v] of Object.entries(VIEWS)) {
-    const cls = id === here ? 'i' : v.soon ? 'd' : v.r === VIEWS[here].r ? '' : 'd';
+    const cls = id === here && !perfHere ? 'i' : v.soon ? 'd' : v.r === VIEWS[here].r ? '' : 'd';
     g.put(X + 1 + v.c * 2, 15 + v.r, v.code, cls);
-    // the map can be tapped to go there, like the menu's list of views
-    if (id !== here) g.zone(X + 1 + v.c * 2, 15 + v.r, 2, 1, `Go to ${v.name}`, `data-go="${id}"`);
+    // the map can be tapped to go there, like the menu's list of views (S also ends PERFORM)
+    if (id !== here || perfHere) g.zone(X + 1 + v.c * 2, 15 + v.r, 2, 1, `Go to ${v.name}`, `data-go="${id}"`);
+  }
+  // performance mode: a blinking F left of S, only while it is on
+  if (ui.perf) {
+    if (ui.blink) g.put(X + 1, 15, 'F', perfHere ? 'i' : 'a');
+    if (!perfHere) g.zone(X + 1, 15, 2, 1, 'Go to PERFORM', 'data-go="perform"');
   }
 }
 

@@ -8,7 +8,7 @@ import { neighbour } from '../js/screens/map.js';
 import { GLOBAL } from '../js/screens/menu.js';
 import { makeProjectFile, readProjectFile, remapSamples, usedUserSamples, freeName } from '../js/state/transfer.js';
 import { noiseBuffer } from '../js/audio/drums.js';
-import { Player } from '../js/sequencer/player.js';
+import { Player, chainLength } from '../js/sequencer/player.js';
 import { createDemo } from '../js/state/demo.js';
 import { migrateProject, VERSION } from '../js/state/migrate.js';
 import { CHANNELS } from '../js/state/fxdefs.js';
@@ -387,7 +387,10 @@ function mapTest() {
   const G = 'Navigation';
   const paths = [['song', 'left', null], ['song', 'up', 'project'], ['song', 'down', 'mixer'], ['mixer', 'down', 'fx'],
     ['song', 'right', 'chain'], ['phrase', 'right', 'inst'], ['inst', 'up', 'mods'], ['inst', 'down', 'pads'], ['pads', 'down', 'voice'],
-    ['voice', 'up', 'pads'], ['pads', 'up', 'inst'], ['chain', 'up', null], ['module', 'down', 'pads']];
+    ['voice', 'up', 'pads'], ['pads', 'up', 'inst'], ['chain', 'up', null], ['module', 'down', 'pads'],
+    // left and right always go on to the nearest view that way
+    ['mixer', 'right', 'chain'], ['fx', 'right', 'chain'], ['project', 'right', 'chain'], ['pads', 'left', 'phrase'],
+    ['voice', 'left', 'phrase'], ['mods', 'left', 'phrase'], ['inst', 'right', null], ['mixer', 'left', null]];
   const bad = paths.filter(([a, d, b]) => neighbour(a, d) !== b).map(([a, d, b]) => `${a}+${d} → ${neighbour(a, d)} statt ${b}`);
   add(G, `SELECT-Wege (${paths.length})`, bad.length ? 'fail' : 'ok', bad.length ? bad.join('; ') : 'alle Wege wie im Plan');
 }
@@ -458,6 +461,26 @@ function perfTest() {
   const firstOwn = r2.steps.find((x) => x.ch[3] === 5);
   const ok2 = firstOwn && firstOwn.step === 0 && Math.round(firstOwn.t / r2.bar) === 2;
   add(G, 'LAUNCH = CHAIN END wartet auf das Ende der laufenden Chain', ok2 ? 'ok' : 'fail', firstOwn ? `Chain 05 ab Takt ${Math.round(firstOwn.t / r2.bar)} (erwartet 2)` : 'Chain 05 startet nie');
+
+  // SEL+START on every track: each plays its chain to the end, then playback ends with the last one
+  let outAt = null, outCue = 0;
+  const r3 = perfRun(0, (pl, runTo, last) => { runTo(0.5); outCue = last(); for (let t = 0; t < 8; t++) pl.cueOut(t); runTo(14); outAt = pl.outAt; });
+  const errs3 = [];
+  let lastEnd = 0;
+  const ends = [];
+  for (let t = 0; t < 8; t++) {
+    const i = r3.steps.findIndex((x, k) => x.t > outCue && x.ch[t] === undefined && k > 0 && r3.steps[k - 1].ch[t] !== undefined);
+    if (i < 0) { if (r3.steps[r3.steps.length - 1].ch[t] !== undefined) errs3.push(`T${t + 1} geht nie raus`); continue; }
+    const prev = r3.steps[i - 1];
+    const len = chainLength(r3.p.chains[prev.ch[t]]);
+    if (r3.steps[i].step !== 0 || prev.cr[t] % len !== len - 1) errs3.push(`T${t + 1} bricht mitten in der Chain ab`);
+    lastEnd = Math.max(lastEnd, r3.steps[i].t);
+    ends.push(`T${t + 1}:${Math.round(r3.steps[i].t / r3.bar)}`);
+  }
+  if (outAt === null || Math.abs(outAt - lastEnd) > 1e-9) errs3.push(`Ende ${outAt === null ? 'nie gesetzt' : outAt.toFixed(3)} statt ${lastEnd.toFixed(3)} s`);
+  if (r3.steps.some((x) => outAt !== null && x.t >= outAt && x.ch.some((c) => c !== undefined))) errs3.push('nach dem Ende spielt noch etwas');
+  add(G, 'SEL+START: Spuren spielen ihre Chain zu Ende, dann endet die Wiedergabe', errs3.length ? 'fail' : 'ok',
+    errs3.length ? errs3.join('; ') : `Ausstieg am Chain-Ende (Takt ${ends.join(' ')}), Wiedergabe endet bei Takt ${Math.round(outAt / r3.bar)}`);
 }
 
 function transferTest() {

@@ -134,62 +134,93 @@ def app_checks(browser, base):
     chord('[data-key=select]', '[data-key=down]'); nsteps.append(('INST + SEL+↓ → PADS', st()['screen'] == 'pads'))
     chord('[data-key=select]', '[data-key=down]'); nsteps.append(('PADS + SEL+↓ → DRUM SYNTH', st()['screen'] == 'voice'))
     chord('[data-key=select]', '[data-key=up]'); nsteps.append(('DRUM SYNTH + SEL+↑ → PADS', st()['screen'] == 'pads'))
-    page.evaluate("() => { groovebox.go('song'); groovebox.dirty(); }")
-    chord('[data-key=select]', '[data-key=left]'); nsteps.append(('SONG + SEL+← schaltet PERFORM ein', st()['screen'] == 'song' and page.evaluate("() => groovebox.ui.perf") and 'PERFORM' in page.inner_text('#screen').split('\n')[0]))
-    chord('[data-key=select]', '[data-key=left]'); nsteps.append(('nochmal SEL+← schaltet es aus', not page.evaluate("() => groovebox.ui.perf")))
+    # left and right always go on, to the nearest view that way
+    for frm, key, to in [('mixer', 'right', 'chain'), ('fx', 'right', 'chain'), ('pads', 'left', 'phrase'), ('mods', 'left', 'phrase'), ('project', 'right', 'chain')]:
+        page.evaluate(f"() => {{ groovebox.go('{frm}'); groovebox.dirty(); }}")
+        chord('[data-key=select]', f'[data-key={key}]'); nsteps.append((f'{frm.upper()} + SEL+{"→" if key == "right" else "←"} → {to.upper()}', st()['screen'] == to))
+    # PERFORM: SEL+← on SONG turns it on (badge, blinking F on the mini-map), SEL+→ turns it off
+    page.evaluate("() => { groovebox.go('song'); groovebox.ui.perf = false; groovebox.dirty(); }")
+    chord('[data-key=select]', '[data-key=left]')
+    on = page.evaluate("() => groovebox.ui.perf") and 'PERFORM' in page.inner_text('#screen').split('\n')[0]
+    nsteps.append(('SONG + SEL+← schaltet PERFORM ein', on))
+    seen = set()
+    for _ in range(6):
+        seen.add('F' in page.inner_text('#screen').split('\n')[15][30:33]); time.sleep(0.2)
+    nsteps.append(('F blinkt auf der Mini-Karte', seen == {True, False}))
+    chord('[data-key=select]', '[data-key=left]'); nsteps.append(('nochmal SEL+← bleibt in PERFORM', page.evaluate("() => groovebox.ui.perf")))
+    page.evaluate("() => { groovebox.go('mixer'); groovebox.dirty(); }")
+    chord('[data-key=select]', '[data-key=left]'); nsteps.append(('MIXER + SEL+← → F (Song in PERFORM)', st()['screen'] == 'song' and page.evaluate("() => groovebox.ui.perf")))
+    chord('[data-key=select]', '[data-key=right]'); nsteps.append(('SEL+→ beendet PERFORM', st()['screen'] == 'song' and not page.evaluate("() => groovebox.ui.perf")))
+    time.sleep(0.5)
+    nsteps.append(('ohne PERFORM kein F', all('F' not in l[30:33] for l in page.inner_text('#screen').split('\n')[14:17])))
+    # the menu key: map and lists, no help entry; the ? key: help of the page; arrows reach neither
     page.locator('[data-menu]').click(); time.sleep(0.2)
-    txt = page.inner_text('#screen'); nsteps.append(('Menü zeigt die Karte, ohne PERFORM', all(w in txt for w in ['DRUMSYN', 'ALL KEYS']) and '[SONG]' in txt and 'PERFORM' not in txt))
+    txt = page.inner_text('#screen'); nsteps.append(('Menü zeigt die Karte, ohne PERFORM und ohne HELP-Eintrag', all(w in txt for w in ['DRUMSYN', 'ALL KEYS']) and '[SONG]' in txt and 'PERFORM' not in txt and 'HELP' not in txt))
     for k in ['right', 'right', 'right', 'down']: press(f'[data-key={k}]')
     nsteps.append(('Cursor wandert zu PADS', '[PADS]' in page.inner_text('#screen')))
     press('[data-key=a]'); nsteps.append(('EDIT öffnet PADS', st()['screen'] == 'pads' and not page.evaluate("() => groovebox.ui.menu.open")))
+    page.locator('[data-help]').click(); time.sleep(0.2)
+    first = page.inner_text('#screen').split('\n')[0]
+    nsteps.append(('? öffnet die Hilfe der Seite', 'HELP' in first and 'PADS' in first, first.strip()))
+    press('[data-key=b]'); nsteps.append(('OPT schließt die Hilfe', not page.evaluate("() => groovebox.ui.menu.open")))
     page.locator('[data-menu]').click(); time.sleep(0.2)
-    for k in ['down', 'down']: press(f'[data-key={k}]')
-    press('[data-key=a]'); nsteps.append(('HELP öffnet Ebene 2', 'HELP' in page.inner_text('#screen').split('\n')[1]))
-    press('[data-key=b]'); press('[data-key=b]'); nsteps.append(('OPT, OPT schließt', not page.evaluate("() => groovebox.ui.menu.open")))
+    for k in ['down'] * 6 + ['up'] * 8 + ['left'] * 3: press(f'[data-key={k}]')
+    nsteps.append(('Pfeile im Menü erreichen keine Hilfe', page.evaluate("() => groovebox.ui.menu.level") == 'map'))
+    page.locator('[data-menu]').click(); time.sleep(0.2)
+    nsteps.append(('Menü-Taste schließt', not page.evaluate("() => groovebox.ui.menu.open")))
+    nsteps = [(n[0], n[1]) for n in nsteps]
     failed = [n for n, ok in nsteps if not ok]
     add(res, 'App', f'Navigationskarte und Menü ({len(nsteps)} Schritte)', not failed, ('fehlgeschlagen: ' + ', '.join(failed)) if failed else 'alle Wege wie im Plan')
 
-    # performance mode with real touches: cue a cell, START plays only that track, another joins, SEL+START rejoins
+    # performance mode with the deck: START plays only the cell under the cursor, SEL+START takes a track out
     psteps = []
     page.evaluate("() => { const a = groovebox; a.player.stop(); a.go('song'); a.ui.perf = false; a.ui.song.row = 2; a.ui.song.col = 3; a.dirty(); }")
     chord('[data-key=select]', '[data-key=left]')
-    press('[data-key=a]')
-    press('[data-key=start]'); time.sleep(0.4)
+    press('[data-key=start]'); time.sleep(0.3)
     s1 = page.evaluate("() => groovebox.player.live.map((x) => (x ? (x.stop ? 'stop' : x.cid) : 'song'))")
-    psteps.append(('START spielt nur die vorgemerkte Spur', s1[3] == page.evaluate("() => groovebox.project.song[2][3]") and all(v == 'stop' for i, v in enumerate(s1) if i != 3), ' '.join(map(str, s1))))
-    page.evaluate("() => { groovebox.ui.song.col = 4; groovebox.dirty(); }")
-    press('[data-key=a]')
+    c23, c21 = page.evaluate("() => [groovebox.project.song[2][3], groovebox.project.song[2][1]]")
+    psteps.append(('START spielt nur die Zelle unter dem Cursor', s1[3] == c23 and all(v == 'stop' for i, v in enumerate(s1) if i != 3), ' '.join(map(str, s1))))
+    page.evaluate("() => { groovebox.ui.song.col = 1; groovebox.dirty(); }")
+    press('[data-key=start]')
     head = page.inner_text('#screen').split('\n')[2]
-    psteps.append(('Kopfzeile zeigt ▶ und »', '▶' in head and '»' in head, head.strip()))
-    page.wait_for_function("() => groovebox.player.live[4] && !groovebox.player.live[4].stop", timeout=4000)
-    psteps.append(('zweite Spur steigt am Takt ein', True, ''))
-    chord('[data-key=select]', '[data-key=start]')
-    page.wait_for_function("() => groovebox.player.live.every((x) => x === null)", timeout=4000)
-    psteps.append(('SEL+START: alle Spuren zurück im Song', page.evaluate("() => groovebox.player.playing"), 'Wiedergabe läuft weiter'))
-    # tapping (while playing): a cell launches its chain, a row number the whole row, both from the next bar
-    box = page.locator('.zone[data-perfgrid]').bounding_box()
-    top = page.evaluate("() => groovebox.ui.song.top")
-    k = page.evaluate(f"() => {{ for (let i = 0; i < 16; i++) if (groovebox.project.song[{top} + i][5] !== null) return i; return -1; }}")
-    want = page.evaluate(f"() => groovebox.project.song[{top + k}][5]")
-    page.mouse.click(box['x'] + box['width'] * 5.5 / 8, box['y'] + box['height'] * (k + 0.5) / 16)
+    psteps.append(('Kopfzeile zeigt ▶ und ▷', '▶' in head and '▷' in head, head.strip()))
     try:
-        page.wait_for_function(f"() => groovebox.player.live[5] && groovebox.player.live[5].cid === {want}", timeout=4000); ok = True
+        page.wait_for_function(f"() => groovebox.player.live[1] && groovebox.player.live[1].cid === {c21}", timeout=4000); ok = True
     except Exception:
         ok = False
-    psteps.append(('Zelle antippen startet ihre Chain zum Takt', ok, f'Zeile {top + k:02X}, Spur 6, Chain {want:02X}'))
-    rbox = page.locator('.zone[data-perfrows]').bounding_box()
-    row = top + (k + 1) % 16
-    page.mouse.click(rbox['x'] + rbox['width'] / 2, rbox['y'] + rbox['height'] * (((k + 1) % 16) + 0.5) / 16)
-    try:
-        page.wait_for_function(f"() => groovebox.project.song[{row}].every((c, t) => {{ const L = groovebox.player.live[t]; return c === null ? (L && L.stop) : (L && L.cid === c); }})", timeout=4000); ok = True
-    except Exception:
-        ok = False
-    psteps.append(('Zeilennummer antippen startet die ganze Zeile zum Takt', ok, f'Zeile {row:02X}'))
+    psteps.append(('zweite Spur steigt am Takt ein', ok, ''))
     page.evaluate("() => { groovebox.go('chain'); }"); time.sleep(0.2)
     psteps.append(('Ansichtswechsel stoppt nichts', page.evaluate("() => groovebox.player.playing"), ''))
-    page.evaluate("() => { groovebox.player.stop(); groovebox.go('song'); groovebox.ui.perf = false; groovebox.dirty(); }")
+    page.evaluate("() => { groovebox.go('song'); groovebox.ui.song.col = 3; groovebox.dirty(); }")
+    chord('[data-key=select]', '[data-key=start]')
+    head = page.inner_text('#screen').split('\n')[2]
+    psteps.append(('SEL+START: Spur geht raus (□)', '□' in head and page.evaluate("() => !!(groovebox.player.liveCue[3] && groovebox.player.liveCue[3].out)"), head.strip()))
+    try:
+        page.wait_for_function("() => groovebox.player.live[3] && groovebox.player.live[3].stop", timeout=15000); ok = True
+    except Exception:
+        ok = False
+    still = page.evaluate("() => groovebox.player.live[1] && !groovebox.player.live[1].stop")
+    psteps.append(('sie spielt ihre Chain zu Ende, die andere läuft weiter', ok and still, ''))
+    # editing works as in SONG: EDIT on an empty cell inserts a chain
+    page.evaluate("() => { groovebox.ui.song.row = 2; groovebox.ui.song.col = 7; groovebox.dirty(); }")
+    empty = page.evaluate("() => groovebox.project.song[2][7] === null")
+    press('[data-key=a]')
+    psteps.append(('EDIT bearbeitet wie in SONG', empty and page.evaluate("() => groovebox.project.song[2][7] !== null"), ''))
+    # a tap on a cell puts the cursor there
+    box = page.locator('.zone[data-songgrid]').bounding_box()
+    page.mouse.click(box['x'] + box['width'] * 5.5 / 8, box['y'] + box['height'] * 4.5 / 16)
+    cur = page.evaluate("() => [groovebox.ui.song.row - groovebox.ui.song.top, groovebox.ui.song.col]")
+    psteps.append(('Antippen setzt den Cursor', cur == [4, 5], str(cur)))
+    page.evaluate("() => { groovebox.ui.song.row = 2; groovebox.ui.song.col = 1; groovebox.dirty(); }")
+    chord('[data-key=select]', '[data-key=start]')
+    try:
+        page.wait_for_function("() => !groovebox.player.playing", timeout=15000); ok = True
+    except Exception:
+        ok = False
+    psteps.append(('letzte Spur raus: Wiedergabe endet von selbst', ok, ''))
+    page.evaluate("() => { groovebox.undo(); groovebox.player.stop(); groovebox.go('song'); groovebox.ui.perf = false; groovebox.dirty(); }")
     failed = [n for n, ok, _ in psteps if not ok]
-    add(res, 'App', f'Performance-Modus per Touch ({len(psteps)} Schritte)', not failed, ('fehlgeschlagen: ' + ', '.join(failed) + ' / ' + ' | '.join(d for _, _, d in psteps)) if failed else 'alles wie geplant')
+    add(res, 'App', f'Performance-Modus ({len(psteps)} Schritte)', not failed, ('fehlgeschlagen: ' + ', '.join(failed) + ' / ' + ' | '.join(d for _, _, d in psteps)) if failed else 'alles wie geplant')
 
     # REC twice: count-in from stop and while playing; pads show where the playback is
     rsteps = []
@@ -233,10 +264,12 @@ def app_checks(browser, base):
         page.set_viewport_size({'width': w, 'height': h}); time.sleep(0.35)
         L = page.evaluate("""() => { const W = document.querySelector('.window').getBoundingClientRect();
           const D = document.querySelector('#deck svg').getBoundingClientRect(); const de = document.documentElement;
-          return { left: W.left, right: W.right, deckH: D.height, deckBottom: D.bottom, sw: de.scrollWidth, sh: de.scrollHeight }; }""")
+          const T = document.querySelector('.topbar').getBoundingClientRect();
+          return { left: W.left, right: W.right, tl: T.left, tr: T.right, deckH: D.height, deckBottom: D.bottom, sw: de.scrollWidth, sh: de.scrollHeight }; }""")
         cut = []
         if L['left'] < -0.5 or L['right'] > w + 0.5: cut.append(f"Display {L['left']:.0f}…{L['right']:.0f} px")
         if L['sw'] > w + 1: cut.append(f'Seite {L["sw"]} px breit')
+        if abs(L['tl'] - L['left']) > 1 or abs(L['tr'] - L['right']) > 1: cut.append(f"obere Leiste {L['tl']:.0f}…{L['tr']:.0f} px, Display {L['left']:.0f}…{L['right']:.0f} px")
         if L['sh'] > h + 1 or L['deckBottom'] > h + 1: cut.append(f'Seite {L["sh"]} px hoch')
         opt = page.evaluate("() => { const r = document.querySelector('[data-key=b] .k-hit').getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; }")
         if w >= 360 and min(opt) < 64: cut.append(f'OPTION nur {opt[0]}×{opt[1]} px')

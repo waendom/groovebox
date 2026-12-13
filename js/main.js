@@ -2,7 +2,7 @@
 // touch on the screen and the redraw loop.
 import { VIEWS, home, neighbour } from './screens/map.js';
 import { SCREENS } from './screens/index.js';
-import { renderMenu, menuInput, menuTap, menuState } from './screens/menu.js';
+import { renderMenu, menuInput, menuTap, menuState, helpState } from './screens/menu.js';
 import { createDemo, emptyProject, emptyChain, emptyPhrase } from './state/demo.js';
 import { migrateProject } from './state/migrate.js';
 import { hex, clamp, noteName, NOTE_OFF } from './state/notes.js';
@@ -13,7 +13,7 @@ import { usedUserSamples, makeProjectFile, readProjectFile, remapSamples, freeNa
 import { Engine, PREVIEW_TRACK } from './audio/engine.js';
 import { Player } from './sequencer/player.js';
 import { createInput } from './input/buttons.js';
-import { renderDeck, deckNeedsLayout, setNoteDown, HOME } from './ui/deck.js';
+import { renderDeck, deckNeedsLayout, setNoteDown, setNotePlaying, HOME } from './ui/deck.js';
 import { Scope } from './ui/scope.js';
 import { MASTER_CH, INPUT_CH } from './state/fxdefs.js';
 import { startRoll, stopRoll, padKitId } from './screens/drums.js';
@@ -77,6 +77,7 @@ window.addEventListener('resize', () => {
 });
 const deckEl = document.getElementById('deck');
 const menuBtn = document.querySelector('[data-menu]');
+const helpBtn = document.querySelector('[data-help]');
 const scope = new Scope(document.getElementById('scope'));
 const scopeLabel = document.getElementById('scopeLabel');
 let needsDraw = true;
@@ -197,7 +198,7 @@ const app = {
     ui.perf = !ui.perf;
     const free = player.playing && player.liveActive;
     if (!ui.perf) { if (free) player.cueSong(null); else if (!player.playing) player.liveCue.fill(null); }
-    app.msg(ui.perf ? 'PERFORM: EDIT STARTS A CHAIN ON ITS TRACK' : free ? 'SONG: ALL TRACKS TOGETHER FROM NEXT BAR' : 'SONG MODE: ALL TRACKS TOGETHER');
+    app.msg(ui.perf ? 'PERFORM: START PLAYS THE CHAIN UNDER THE CURSOR' : free ? 'SONG: ALL TRACKS TOGETHER FROM NEXT BAR' : 'SONG MODE: ALL TRACKS TOGETHER');
     needsDraw = true;
   },
   /** START in performance mode: the cued chains start, the other tracks stay silent. Nothing cued: the song row. */
@@ -427,17 +428,43 @@ function draw() {
   const g = ui.menu.open ? renderMenu(app, screen, ui.screen) : screen.render(app);
   screenEl.innerHTML = g.html(); // pointer capture sits on the screen element, so drags survive redraws
   encs = g.encs;
-  menuBtn.setAttribute('aria-current', String(ui.menu.open));
+  const helpOpen = ui.menu.open && (ui.menu.level === 'help' || ui.menu.level === 'more') && ui.menu.via === 'help';
+  menuBtn.setAttribute('aria-current', String(ui.menu.open && !helpOpen));
+  helpBtn.setAttribute('aria-current', String(helpOpen));
   needsDraw = false;
   lastDraw = performance.now();
 }
 
+let blinkPhase = 0;
+let pianoNote = null, pianoUntil = 0;
+/** The piano shows the note the current track just played (folded into the octave on screen). */
+function showPianoNote(n) {
+  if (pianoNote !== null) setNotePlaying(deckEl, pianoNote, false);
+  pianoNote = n;
+  if (n !== null) setNotePlaying(deckEl, n, true);
+}
+function pianoKeyFor(n) {
+  const base = ui.kbdBase;
+  return n >= base && n < base + 12 ? n : base + ((((n - base) % 12) + 12) % 12);
+}
 function frame(now) {
+  // performance: every track left the rotation, so playback ends with the bar
+  if (player.playing && player.outAt !== null && engine.now >= player.outAt) {
+    player.stop(); ui.mon.fill(null); app.msg('PERFORM: ALL TRACKS OUT, STOPPED');
+  }
+  // the F of the performance mode blinks on the maps
+  const phase = Math.floor(now / 420) % 2;
+  if (ui.perf && phase !== blinkPhase) needsDraw = true;
+  blinkPhase = phase;
+  ui.blink = phase === 0;
+  if (pianoNote !== null && now > pianoUntil) showPianoNote(null);
   if (player.playing) {
     const ev = player.currentEvent();
     if (ev && ev !== ui.play) {
       ui.play = ev;
       ev.notes.forEach((n, t) => { if (n) ui.mon[t] = n.n; });
+      const own = ev.notes[ui.track];
+      if (own && own.n !== NOTE_OFF) { showPianoNote(pianoKeyFor(own.n)); pianoUntil = now + 200; }
       // a knob held while recording keeps writing its value into every step that passes
       if (touch && now < touch.until && motionRecording()) {
         motionWrite(touch.c, touch.s, touch.i, slotValues(project.fx[touch.c].slots[touch.s])[touch.i], ev);
@@ -477,24 +504,45 @@ function startPlayback(opts, label) {
   recTake = false;
   if (player.start(opts, countIn)) app.msg(countIn ? `COUNT-IN, THEN ${label}` : label); else app.msg('NOTHING TO PLAY HERE');
 }
+/** Performance, START: only the chain under the cursor starts, on its own track. */
+function perfPlay() {
+  const { row, col } = ui.song;
+  const cid = project.song[row][col];
+  if (cid === null) { app.msg('EMPTY CELL. SEL+START TAKES A TRACK OUT'); return; }
+  if (!player.playing || player.mode.mode !== 'song') {
+    if (player.playing) player.stop();
+    player.liveCue.fill(null);
+    player.cueChain(col, cid, row);
+    app.startPerf();
+    return;
+  }
+  const L = player.live[col], cue = player.liveCue[col];
+  if (L && L.cid === cid && L.row === row && !cue) { app.msg(`T${col + 1}: CHAIN ${hex(cid)} PLAYS ALREADY`); return; }
+  player.cueChain(col, cid, row);
+  app.msg(`T${col + 1}: CHAIN ${hex(cid)} ${project.rec?.launch === 1 ? 'AT THE CHAIN END' : 'FROM THE NEXT BAR'}`);
+}
+/** Performance, SEL+START: the track plays its chain to the end and leaves the rotation (again: stays in). */
+function perfOut() {
+  const col = ui.song.col;
+  if (!player.playing) { app.msg('NOTHING PLAYS. START PLAYS THE CELL'); return; }
+  const out = player.cueOut(col);
+  app.msg(out ? `T${col + 1} OUT AFTER ITS CHAIN` : player.live[col]?.stop ? `T${col + 1} IS NOT PLAYING` : `T${col + 1} STAYS IN`);
+}
+
 function playKey(type) {
   engine.unlock();
   const v = home(ui.screen);
   const t = project.tracks[ui.track];
   switch (type) {
     case 'play':
+      if (v === 'song' && ui.perf) { perfPlay(); return; }
       if (player.playing) { player.stop(); ui.mon.fill(null); app.msg('STOPPED'); return; }
-      if (v === 'song' && ui.perf) { app.startPerf(); return; }
       if (v === 'chain' && ui.chainId !== null && ui.chainId !== undefined) startPlayback({ mode: 'chain', track: ui.track, chainId: ui.chainId }, `LOOPING CHAIN ${hex(ui.chainId)}`);
       else if (v === 'phrase' || v === 'inst' || v === 'mods') startPlayback({ mode: 'phrase', track: ui.track, phraseId: ui.phraseId }, `LOOPING PHRASE ${hex(ui.phraseId)}`);
       else startPlayback({ mode: 'song', row: ui.song.row }, `PLAYING SONG FROM ROW ${hex(ui.song.row)}`);
       return;
     case 'playSong':
-      if (ui.perf && player.playing && player.mode.mode === 'song') {
-        player.cueSong(ui.song.row);
-        app.msg(`BACK TO THE SONG AT ROW ${hex(ui.song.row)}, NEXT BAR`);
-        return;
-      }
+      if (v === 'song' && ui.perf) { perfOut(); return; }
       if (player.playing && player.mode.mode === 'song') { player.stop(); app.msg('STOPPED'); return; }
       startPlayback({ mode: 'song', row: ui.song.row }, `PLAYING SONG FROM ROW ${hex(ui.song.row)}`);
       return;
@@ -527,9 +575,12 @@ const PLAY_KEYS = ['play', 'playSong', 'cue', 'solo', 'mute', 'clearMS', 'previe
 function onInput(ev) {
   if (ui.menu.open) { menuInput(app, ev); needsDraw = true; return; }
   if (ev.type === 'nav') {
-    // SELECT+LEFT on SONG: performance mode on or off (it has no view of its own)
-    if (ui.screen === 'song' && ev.dir === 'left') { app.togglePerf(); return; }
-    const target = neighbour(ui.screen, ev.dir);
+    // performance mode is the F left of SONG: SELECT+LEFT on SONG goes there, SELECT+RIGHT back
+    if (ui.screen === 'song' && ev.dir === 'left') { if (!ui.perf) app.togglePerf(); else app.msg('PERFORM. SEL+→ BACK TO SONG'); return; }
+    if (ui.screen === 'song' && ev.dir === 'right' && ui.perf) { app.togglePerf(); return; }
+    let target = neighbour(ui.screen, ev.dir);
+    // while PERFORM is on, its F is the leftmost column: PROJECT, MIXER and FX reach it with LEFT
+    if (!target && ui.perf && ev.dir === 'left' && VIEWS[home(ui.screen)]?.c === 1) target = 'song';
     if (target) app.goView(target);
     return;
   }
@@ -537,7 +588,6 @@ function onInput(ev) {
   if (ev.type === 'erase') {
     // OPTION+EDIT held, then arrows: in the tracker every cell you move onto is deleted; the
     // chord already took the undo snapshot, so one undo brings the whole sweep back
-    if (ui.screen === 'song' && ui.perf) { screen.input?.(app, { type: 'move', dir: ev.dir, repeat: ev.repeat }); needsDraw = true; return; }
     if (ERASE_VIEWS.includes(ui.screen) && !ui.sel) {
       screen.input?.(app, { type: 'move', dir: ev.dir, repeat: ev.repeat });
       screen.input?.(app, { type: 'del' });
@@ -556,10 +606,16 @@ renderDeck(deckEl, ui.kbdBase, ui.rec);
 requestAnimationFrame(() => { if (deckNeedsLayout(deckEl)) renderDeck(deckEl, ui.kbdBase, ui.rec); });
 const input = createInput(deckEl, onInput, () => engine.unlock());
 
+// top bar: ? opens the help of the page, the three lines the menu; only by touch, never by arrows
 menuBtn.addEventListener('click', () => {
   engine.unlock();
-  if (ui.menu.open) app.closeMenu();
+  if (ui.menu.open && ui.menu.via !== 'help') app.closeMenu();
   else { ui.menu = menuState(ui.screen); needsDraw = true; }
+});
+helpBtn.addEventListener('click', () => {
+  engine.unlock();
+  if (ui.menu.open && ui.menu.via === 'help') app.closeMenu();
+  else { ui.menu = helpState(ui.screen); needsDraw = true; }
 });
 
 /* ---------- file import (samples) ---------- */
@@ -709,16 +765,15 @@ screenEl.addEventListener('pointerdown', (e) => {
     dragging = true;
     if (enc.touch && enc.touch.c < 8) touch = { ...enc.touch, until: Infinity };
     drag = { id: e.pointerId, enc, x: e.clientX, y: e.clientY, start: enc.get() };
-  } else if (d.perfgrid !== undefined || d.perfrows !== undefined) {
-    // performance mode: one zone over the song cells, one over the row numbers
+  } else if (d.songgrid !== undefined) {
+    // song view: one zone over the cells; the tap puts the cursor there
     const r = z.getBoundingClientRect();
-    ui.song.row = clamp(+(d.perfgrid ?? d.perfrows) + Math.floor(((e.clientY - r.top) / r.height) * 16), 0, 63);
-    if (d.perfgrid !== undefined) {
-      ui.song.col = clamp(Math.floor(((e.clientX - r.left) / r.width) * 8), 0, 7);
-      ui.track = ui.song.col;
-      SCREENS.song.input(app, { type: 'a' });
-    } else playKey('cue');
-  } else if (d.go) { ui.menu.open = false; if (d.go === 'undo') app.undo(); else app.goView(d.go); }
+    ui.song.row = clamp(+d.songgrid + Math.floor(((e.clientY - r.top) / r.height) * 16), 0, 63);
+    ui.song.col = clamp(Math.floor(((e.clientX - r.left) / r.width) * 8), 0, 7);
+    ui.track = ui.song.col;
+  } else if (d.go === 'perform') { ui.menu.open = false; app.goView('song'); if (!ui.perf) app.togglePerf(); }
+  else if (d.go === 'song' && ui.perf && home(ui.screen) === 'song' && !ui.menu.open) app.togglePerf();
+  else if (d.go) { ui.menu.open = false; if (d.go === 'undo') app.undo(); else app.goView(d.go); }
   else if (d.item) { menuTap(app, d.item); needsDraw = true; }
   else if (d.close) app.closeMenu();
   else if (d.pad !== undefined) {

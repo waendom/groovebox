@@ -1,5 +1,6 @@
 // Menu over any view, in levels. Level 1 is a map of all views (the same map that SELECT+arrow
-// walks) with HELP, ALL KEYS and UNDO below it; help and key lists open only on request.
+// walks) with ALL KEYS and UNDO below it. The help of the view opens with the ? key of the top bar
+// (helpState); both open only by touch, never with the arrows.
 // The view you are in is inverse everywhere; the menu cursor is a [ ] frame, never inverse.
 import { Grid } from '../ui/grid.js';
 import { VIEWS, home, neighbour, viewPath } from './map.js';
@@ -14,7 +15,7 @@ export const GLOBAL = [
 const LABEL = { song: 'SONG', chain: 'CHAIN', phrase: 'PHRASE', inst: 'INST', project: 'PROJECT', mixer: 'MIXER', fx: 'FX', mods: 'MODS', pads: 'PADS', voice: 'DRUMSYN' };
 const COLX = [1, 10, 18, 26, 34];
 const yOf = (r) => 4 + r * 2;
-const LIST = ['help', 'keys', 'undo'];
+const LIST = ['keys', 'undo'];
 const LIST_Y = 11;
 const HELP_KEYS = 4;
 
@@ -40,13 +41,20 @@ function keyRows(g, keys, y0) {
 export function menuState(screenId) {
   return { open: true, level: 'map', cur: home(screenId), mapCur: home(screenId) };
 }
+/** The help of the view, opened with the ? key; OPT closes it again. */
+export function helpState(screenId) {
+  return { ...menuState(screenId), level: 'help', cur: 'help', via: 'help' };
+}
+const helpOf = (app, screen) => (screen.helpFor ? screen.helpFor(app) : screen.help) ?? { about: '', keys: [] };
 
 export function renderMenu(app, screen, screenId) {
   const g = new Grid();
   const m = app.ui.menu;
   const here = home(screenId);
-  const help = screen.help ?? { about: '', keys: [] };
-  g.put(0, 0, ' MENU ', 'i').put(7, 0, viewPath(screenId), 'h');
+  const help = helpOf(app, screen);
+  const perfHere = app.ui.perf && here === 'song';
+  const head = m.level === 'map' || m.level === 'keys' ? ' MENU ' : ' HELP ';
+  g.put(0, 0, head, 'i').put(7, 0, perfHere ? 'SONG/PERFORM' : viewPath(screenId), 'h');
 
   if (m.level === 'map') {
     // one line per SELECT+arrow step
@@ -54,12 +62,18 @@ export function renderMenu(app, screen, screenId) {
     for (const c of [1, 4]) for (const r of [-1, 0, 1]) g.put(COLX[c] + 1, yOf(r) + 1, '│', 'd');
     for (const [id, v] of Object.entries(VIEWS)) {
       const x = COLX[v.c], y = yOf(v.r), l = LABEL[id];
-      g.put(x, y, l, id === here ? 'i' : v.soon ? 'd' : '');
+      g.put(x, y, l, id === here && !perfHere ? 'i' : v.soon ? 'd' : '');
       if (id === m.cur) g.put(x - 1, y, '[', 'a').put(x + l.length, y, ']', 'a');
       g.zone(x, y, l.length, 1, `Go to ${VIEWS[id].name}`, `data-go="${id}"`);
     }
+    // performance mode: a blinking F left of SONG while it is on
+    if (app.ui.perf) {
+      g.put(7, yOf(0), '──');
+      if (app.ui.blink) g.put(COLX[0] + 5, yOf(0), 'F', perfHere ? 'i' : 'a');
+      g.zone(COLX[0] + 5, yOf(0), 2, 1, 'Go to PERFORM', 'data-go="perform"');
+    }
     const n = app.undoCount();
-    const items = { help: `HELP: ${VIEWS[here]?.name ?? viewPath(screenId)}`, keys: 'ALL KEYS', undo: n ? `UNDO (${n})` : 'UNDO (NOTHING TO UNDO)' };
+    const items = { keys: 'ALL KEYS', undo: n ? `UNDO (${n})` : 'UNDO (NOTHING TO UNDO)' };
     LIST.forEach((id, i) => {
       const y = LIST_Y + i, l = items[id];
       g.put(1, y, '▸', 'a').put(3, y, l, id === 'undo' && !n ? 'd' : '');
@@ -72,7 +86,6 @@ export function renderMenu(app, screen, screenId) {
   }
 
   if (m.level === 'help') {
-    g.put(0, 1, 'HELP', 'd');
     const about = wrapText(help.about, 42).slice(0, 3);
     about.forEach((l, i) => g.put(0, 2 + i, l));
     keyRows(g, help.keys.slice(0, HELP_KEYS), 3 + about.length);
@@ -84,7 +97,7 @@ export function renderMenu(app, screen, screenId) {
       g.zone(1, y, l.length + 3, 1, 'More keys', 'data-item="more"');
     }
   } else if (m.level === 'more') {
-    g.put(0, 1, 'HELP, MORE KEYS', 'd');
+    g.put(0, 1, 'MORE KEYS', 'd');
     keyRows(g, help.keys.slice(HELP_KEYS), 2);
   } else if (m.level === 'keys') {
     g.put(0, 1, 'EVERYWHERE', 'd');
@@ -101,7 +114,7 @@ export function renderMenu(app, screen, screenId) {
 function open(app, what) {
   const m = app.ui.menu;
   if (what === 'undo') { app.closeMenu(); app.undo(); return; }
-  if (what === 'help' || what === 'keys') { m.level = what; m.cur = what; return; }
+  if (what === 'keys') { m.level = what; m.cur = what; return; }
   if (what === 'more') { if (m.level === 'help') m.level = 'more'; return; }
   if (what === 'back') { back(app); return; }
   app.closeMenu();
@@ -111,6 +124,7 @@ function open(app, what) {
 function back(app) {
   const m = app.ui.menu;
   if (m.level === 'more') m.level = 'help';
+  else if (m.level === 'help' && m.via === 'help') app.closeMenu();
   else if (m.level !== 'map') m.level = 'map';
   else app.closeMenu();
 }
@@ -130,7 +144,7 @@ export function menuInput(app, ev) {
     if (i < 0) {
       // on the map: the arrows walk it like SELECT+arrow; below the map the list starts
       const n = neighbour(m.cur, ev.dir);
-      if (n) { m.cur = n; m.mapCur = n; } else if (ev.dir === 'down') m.cur = 'help';
+      if (n) { m.cur = n; m.mapCur = n; } else if (ev.dir === 'down') m.cur = LIST[0];
     } else if (ev.dir === 'up') m.cur = i > 0 ? LIST[i - 1] : m.mapCur;
     else if (ev.dir === 'down') m.cur = LIST[Math.min(LIST.length - 1, i + 1)];
     return true;

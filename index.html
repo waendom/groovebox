@@ -21,16 +21,19 @@
 <div class="device" id="device">
   <div class="statusbar" aria-hidden="true"><span>15:38</span><span>▮▮▮</span></div>
 
-  <div class="topbar">
-    <div class="scopebox" aria-hidden="true">
-      <canvas id="scope"></canvas>
-      <span class="scope-label" id="scopeLabel"></span>
+  <div class="head">
+    <div class="topbar">
+      <div class="scopebox" aria-hidden="true">
+        <canvas id="scope"></canvas>
+        <span class="scope-label" id="scopeLabel"></span>
+      </div>
+      <button class="tab tab--icon" data-help="1" aria-label="Help for this page">?</button>
+      <button class="tab tab--icon" data-menu="1" aria-label="Menu: all views"><svg viewBox="0 0 16 14" width="16" height="14" aria-hidden="true"><rect y="0" width="16" height="2"/><rect y="6" width="16" height="2"/><rect y="12" width="16" height="2"/></svg></button>
     </div>
-    <button class="tab tab--menu" data-menu="1" aria-label="Menu: help and all views">MENU</button>
-  </div>
 
-  <div class="window">
-    <div class="screen" id="screen" role="application" aria-label="Screen" aria-live="off"></div>
+    <div class="window">
+      <div class="screen" id="screen" role="application" aria-label="Screen" aria-live="off"></div>
+    </div>
   </div>
 
   <div class="deck" id="deck"></div>
