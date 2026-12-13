@@ -526,7 +526,7 @@ export class Engine {
 
   /** Play a whole sample from the library once. */
   /** note: a piano key; the sample plays at that pitch against its root note. */
-  auditionSample(id, note = null) {
+  auditionSample(id, note = null, from = 0, to = 1) {
     this.unlock();
     const go = () => {
       const buf = this.samples.buffer(this.ctx, id);
@@ -536,7 +536,8 @@ export class Engine {
       s.buffer = buf;
       if (note !== null) s.playbackRate.value = 2 ** ((note - (this.samples.info(id)?.root ?? 60)) / 12);
       s.connect(this.pv[1]);
-      s.start(this.ctx.currentTime + 0.01, 0, Math.min(buf.duration, 8));
+      // from/to: a part of the sample (the trim of the skip back page), as 0..1 of its length
+      s.start(this.ctx.currentTime + 0.01, from * buf.duration, Math.min((to - from) * buf.duration, 8));
       this.sampleSrc = s;
     };
     if (this.samples.ready(id)) go(); else this.samples.ensure(id).then(go);

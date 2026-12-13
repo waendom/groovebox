@@ -395,7 +395,7 @@ function cycleSample(app, obj, d) {
 /* ================= SAMPLES (sub-view of a sampler) ================= */
 const RESAMPLE_BARS = [1, 2, 4, 8];
 const SOURCES = ['MASTER', 'TRACK', 'INPUT'];
-const HEAD = 4; // rows before the list: import, from, length, skip back
+const HEAD = 3; // rows before the list: import, from, length
 function openSamples(app) {
   const obj = currentInst(app);
   const list = app.engine.samples.list();
@@ -426,9 +426,6 @@ export const samples = {
     g.put(0, 2, 'FROM', 'd').put(7, 2, ` ${sourceLabel(app, s.src)} `, s.row === 1 ? 'i' : 'h');
     g.put(0, 3, 'LENGTH', 'd').put(7, 3, busy ? ' RECORDING... ' : ` ${RESAMPLE_BARS[s.bars]} BAR${RESAMPLE_BARS[s.bars] > 1 ? 'S' : ''} `, busy ? 'i r' : s.row === 2 ? 'i' : 'h');
     if (!busy) g.put(17, 3, 'EDIT: REC', s.row === 2 ? 'a' : 'd');
-    // skip back: the last seconds of the mix, kept all the time (also SHIFT+REC anywhere)
-    g.put(0, 4, 'SKIP BACK', 'd').put(10, 4, ' LAST 20 S ', s.row === 3 ? 'i' : 'h').put(22, 4, 'EDIT: TAKE', s.row === 3 ? 'a' : 'd');
-    g.zone(0, 4, 32, 1, 'Skip back: the last 20 seconds as a sample', 'data-skipback="1"');
     const li = s.row - HEAD;
     if (li >= 0) { if (li < s.top) s.top = li; if (li >= s.top + 13) s.top = li - 12; }
     const cur = currentInst(app);
@@ -445,9 +442,8 @@ export const samples = {
     if (s.row === 0) info(g, app, [['AUDIO FILE, UP TO 30 S, KEPT IN BROWSER', 'd']]);
     else if (s.row === 1) info(g, app, [[['THE WHOLE MIX, AFTER THE MASTER FX', 'THE CURRENT TRACK, AFTER ITS FX', 'MIC / LINE IN, AFTER THE INPUT FX'][s.src], 'd']]);
     else if (s.row === 2) info(g, app, [['STARTS ON THE NEXT BAR, OR STARTS THE SONG', 'd']]);
-    else if (s.row === 3) info(g, app, [['WHAT CAME OUT LATELY. ALSO SHIFT+REC', 'd']]);
     else { const e = list[li]; info(g, app, [[`${e.id} ${e.name}`, 'h'], [e.src === 'F' ? '  RENDERED FROM PRESETS' : '  YOURS', 'd']]); }
-    hints(g, s.row === 1 ? [['A+←→', 'SOURCE'], ['B', 'BACK']] : s.row === 2 ? [['A', 'RECORD'], ['A+←→', 'BARS'], ['B', 'BACK']] : s.row === 3 ? [['A', 'TAKE'], ['SHIFT+REC', 'ANYWHERE']]
+    hints(g, s.row === 1 ? [['A+←→', 'SOURCE'], ['B', 'BACK']] : s.row === 2 ? [['A', 'RECORD'], ['A+←→', 'BARS'], ['B', 'BACK']]
       : [['PLAY', 'LISTEN'], ['A', s.row ? 'USE' : 'IMPORT'], ['A+B', 'DEL'], ['B', 'BACK']]);
     return g;
   },
@@ -473,7 +469,6 @@ export const samples = {
         return false;
       case 'a':
         if (s.row === 0) { app.requestImport(); return true; }
-        if (s.row === 3) { app.skipBack(); return true; }
         if (e) useSample(app, e.id);
         return true;
       case 'aUp':

@@ -1,5 +1,5 @@
 // Shared screen furniture: right status column (cols 30-41), info line (19), key hints (20).
-import { VIEWS, home, hiddenViews } from '../screens/map.js';
+import { VIEWS, home, mapViews } from '../screens/map.js';
 import { hex, noteName } from '../state/notes.js';
 
 const X = 30;
@@ -55,11 +55,13 @@ export function rightPanel(g, app, screenId) {
   // mini-map: single letters like the M8 (rows -1..2, columns 0..4); the view you are in is inverse
   const here = home(screenId);
   const perfHere = ui.perf && here === 'song';
-  const hidden = hiddenViews(app);
-  for (const [id, v] of Object.entries(VIEWS)) {
-    if (hidden.includes(id) && id !== here) continue;
-    const cls = id === here && !perfHere ? 'i' : v.soon ? 'd' : v.r === VIEWS[here].r ? '' : 'd';
-    g.put(X + 1 + v.c * 2, 15 + v.r, v.code, cls);
+  const views = mapViews(app);
+  if (!views[here] && VIEWS[here]) views[here] = VIEWS[here];
+  for (const [id, v] of Object.entries(views)) {
+    const cls = id === here && !perfHere ? 'i' : v.soon ? 'd' : v.r === views[here]?.r ? '' : 'd';
+    // a new skip back recording: its S blinks until you go there
+    if (id === 'skip' && ui.skipNew && id !== here) { if (ui.blink) g.put(X + 1 + v.c * 2, 15 + v.r, 'S', 'a'); }
+    else g.put(X + 1 + v.c * 2, 15 + v.r, v.code, cls);
     // the map can be tapped to go there, like the menu's list of views (S also ends PERFORM)
     if (id !== here || perfHere) g.zone(X + 1 + v.c * 2, 15 + v.r, 2, 1, `Go to ${v.name}`, `data-go="${id}"`);
   }

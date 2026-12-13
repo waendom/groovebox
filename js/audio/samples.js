@@ -8,6 +8,9 @@ import { idb } from '../state/idb.js';
 
 const META_KEY = 'groovebox.samples.v1';
 const MAX_SECONDS = 30;
+/** The skip back recording: one fixed slot, overwritten by every skip back, not in the sample list. */
+export const SKIP_ID = 'SKB';
+const SKIP_KEY = 'groovebox.skipback.v1';
 const PEAKS = 224;
 
 /* ---------- factory samples ---------- */
@@ -89,6 +92,30 @@ export class SampleLibrary {
     this.sampleRate = 44100;
     for (const f of FACTORY) this.entries.set(f.id, { id: f.id, name: f.name, src: 'F', root: f.root, ch: null });
     for (const m of readMeta()) this.entries.set(m.id, { ...m, src: 'U', ch: null });
+    try { const k = JSON.parse(localStorage.getItem(SKIP_KEY) || 'null'); if (k?.sr) this.entries.set(SKIP_ID, { id: SKIP_ID, name: 'SKIP BACK', src: 'K', root: 60, sr: k.sr, ch: null }); } catch { /* none */ }
+  }
+
+  hasSkip() { return this.entries.has(SKIP_ID); }
+  /** Put a new skip back recording in its slot; the one before is gone. */
+  async setSkip(ch, sr) {
+    const max = Math.floor(sr * MAX_SECONDS);
+    const cut = ch.slice(0, 2).map((d) => d.slice(0, max));
+    for (const k of [...this.buffers.keys()]) if (k.startsWith(`${SKIP_ID}:`)) this.buffers.delete(k);
+    const e = { id: SKIP_ID, name: 'SKIP BACK', src: 'K', root: 60, sr, ch: cut, peaks: peaksOf(cut) };
+    this.entries.set(SKIP_ID, e);
+    await idbSamples('readwrite', (s) => s.put({ id: SKIP_ID, sr, ch: cut })).catch(() => {});
+    try { localStorage.setItem(SKIP_KEY, JSON.stringify({ sr, at: Date.now() })); } catch { /* storage full or off */ }
+    this.onChange(SKIP_ID);
+    return e;
+  }
+  async clearSkip() {
+    if (!this.entries.has(SKIP_ID)) return false;
+    this.entries.delete(SKIP_ID);
+    for (const k of [...this.buffers.keys()]) if (k.startsWith(`${SKIP_ID}:`)) this.buffers.delete(k);
+    await idbSamples('readwrite', (s) => s.delete(SKIP_ID)).catch(() => {});
+    try { localStorage.removeItem(SKIP_KEY); } catch { /* storage off */ }
+    this.onChange(SKIP_ID);
+    return true;
   }
 
   list() { return [...this.entries.values()]; }

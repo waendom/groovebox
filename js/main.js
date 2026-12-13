@@ -1,6 +1,6 @@
 // Boot: project state, audio, sequencer, buttons, piano and live recording, menu, autosave,
 // touch on the screen and the redraw loop.
-import { VIEWS, home, neighbour, hiddenViews, KIT_VIEWS } from './screens/map.js';
+import { VIEWS, home, neighbour, hiddenViews, mapViews, KIT_VIEWS } from './screens/map.js';
 import { SCREENS } from './screens/index.js';
 import { renderMenu, menuInput, menuTap, menuState, helpState } from './screens/menu.js';
 import { createDemo, emptyProject, emptyChain, emptyPhrase } from './state/demo.js';
@@ -12,6 +12,7 @@ import { writeMotion, phraseOfChannel } from './state/motion.js';
 import { storage, setStorageReadonly } from './state/storage.js';
 import { usedUserSamples, makeProjectFile, readProjectFile, remapSamples, freeName, fileNameFor } from './state/transfer.js';
 import { Engine, PREVIEW_TRACK, SKIP_SECONDS } from './audio/engine.js';
+import { SKIP_ID } from './audio/samples.js';
 import { Player } from './sequencer/player.js';
 import { createInput } from './input/buttons.js';
 import { renderDeck, deckNeedsLayout, setNoteDown, setNotePlaying, HOME, isWide, PIANO_CODES, keyboardC } from './ui/deck.js';
@@ -202,6 +203,7 @@ const app = {
   },
   goView(id) {
     if (KIT_VIEWS.includes(id) && hiddenViews(app).includes(id)) { app.msg('PADS AND DRUM SYNTH NEED A DRUM KIT IN INST'); return; }
+    if (id === 'skip') { if (!engine.samples.hasSkip()) { app.msg('NO SKIP BACK YET: SHIFT+REC'); return; } ui.skipNew = false; }
     if (!SCREENS[id]) { app.msg(VIEWS[id]?.soon ? `${VIEWS[id].name} COMES IN A LATER VERSION` : 'NO SUCH VIEW'); return; }
     if (id === 'cables' && project.instruments[ui.instId]?.type !== 'synth') { app.msg('ONLY SYNTHS HAVE CABLES'); return; }
     const from = ui.screen;
@@ -277,14 +279,12 @@ const app = {
     a = Math.max(0, a - Math.round(d.sr * 0.005));
     b = Math.min(l.length, b + Math.round(d.sr * 0.05));
     const ch = [l.slice(a, b), r.slice(a, b)];
-    try {
-      const s = await engine.samples.add('SKIPBACK', ch, d.sr);
-      const obj = currentInst(app);
-      const secs = ((b - a) / d.sr).toFixed(1);
-      if (obj?.type === 'sampler') { obj.sample = s.id; app.msg(`SKIP BACK ${secs} S → ${s.id}, IN THE SAMPLER`); } else app.msg(`SKIP BACK ${secs} S → SAMPLE ${s.id}`);
-      scheduleAutosave();
-      return s.id;
-    } catch (e) { app.msg(`SKIP BACK NOT SAVED: ${String(e.message || e).toUpperCase().slice(0, 20)}`); return null; }
+    // one recording slot: the skip back before is overwritten; S blinks under INST until you go there
+    await engine.samples.setSkip(ch, d.sr);
+    ui.skip = { row: 0, from: 0, to: 1 };
+    ui.skipNew = true;
+    app.msg(`SKIP BACK ${((b - a) / d.sr).toFixed(1)} S: S BLINKS UNDER I`);
+    return SKIP_ID;
   },
   /** Forget the notes kept for capture (tests). */
   forgetCapture() { noteLog.length = 0; },
@@ -566,7 +566,7 @@ function frame(now) {
   }
   // the F of the performance mode blinks on the maps
   const phase = Math.floor(now / 420) % 2;
-  if (ui.perf && phase !== blinkPhase) needsDraw = true;
+  if ((ui.perf || ui.skipNew) && phase !== blinkPhase) needsDraw = true;
   blinkPhase = phase;
   ui.blink = phase === 0;
   if (pianoNote !== null && now > pianoUntil) showPianoNote(null);
@@ -698,7 +698,7 @@ function onInput(ev) {
     // performance mode is the F left of SONG: SELECT+LEFT on SONG goes there, SELECT+RIGHT back
     if (ui.screen === 'song' && ev.dir === 'left') { if (!ui.perf) app.togglePerf(); else app.msg('PERFORM. SHIFT+→ BACK TO SONG'); return; }
     if (ui.screen === 'song' && ev.dir === 'right' && ui.perf) { app.togglePerf(); return; }
-    let target = neighbour(ui.screen, ev.dir, hiddenViews(app));
+    let target = neighbour(ui.screen, ev.dir, mapViews(app));
     // while PERFORM is on, its F is the leftmost column: PROJECT, MIXER and FX reach it with LEFT
     if (!target && ui.perf && ev.dir === 'left' && VIEWS[home(ui.screen)]?.c === 1) target = 'song';
     if (target) app.goView(target);
@@ -836,7 +836,7 @@ function pianoDown(n) {
   engine.unlock();
   const rehearse = ui.rehearse; // rehearsal: the keys sound, but neither step entry nor recording writes
   // in the sample and preset lists the piano plays the sound under the cursor, at the key's note
-  if (!ui.menu.open && (ui.screen === 'samples' || ui.screen === 'presets') && SCREENS[ui.screen].input?.(app, { type: 'pianoNote', note: n })) { needsDraw = true; return; }
+  if (!ui.menu.open && (ui.screen === 'samples' || ui.screen === 'presets' || ui.screen === 'skip') && SCREENS[ui.screen].input?.(app, { type: 'pianoNote', note: n })) { needsDraw = true; return; }
   const id = pianoInstrument();
   const inst = project.instruments[id];
   const live = ui.rec && player.playing && !rehearse;
@@ -932,7 +932,10 @@ screenEl.addEventListener('pointerdown', (e) => {
     drag = { id: e.pointerId, enc, x: e.clientX, y: e.clientY, start: enc.get() };
   } else if (d.tmlock !== undefined) { ui.turing.row = 0; app.msg(toggleLock(app));
   } else if (d.tmlen !== undefined) { project.turing[ui.track].len = +d.tmlen; ui.turing.row = 1;
-  } else if (d.skipback !== undefined) { ui.samples.row = 3; app.skipBack();
+  } else if (d.skiprow !== undefined) {
+    // skip back page: a tap chooses a row, a second tap on it acts
+    const s = ui.skip, r = +d.skiprow;
+    if (s.row === r) SCREENS.skip.input(app, { type: 'a' }); else s.row = r;
   } else if (d.tool !== undefined) {
     // phrase tools: a tap chooses a tool, a second tap on it applies it
     const t = ui.tools, r = +d.tool;

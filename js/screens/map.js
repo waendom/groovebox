@@ -22,7 +22,24 @@ export const PARENT = { module: 'inst', cables: 'inst', presets: 'inst', samples
 export const home = (id) => PARENT[id] ?? id;
 /** LIVE PADS and DRUM SYNTH belong to a drum kit: without one on INST they leave the map. */
 export const KIT_VIEWS = ['pads', 'voice'];
-export const hiddenViews = (app) => (app.project.instruments[app.ui.instId]?.type === 'kit' ? [] : KIT_VIEWS);
+export const hiddenViews = (app) => [
+  ...(app.project.instruments[app.ui.instId]?.type === 'kit' ? [] : KIT_VIEWS),
+  ...(app.engine?.samples?.hasSkip?.() ? [] : ['skip']),
+];
+/** SKIP BACK (S): under INST while a skip back recording exists; the kit views move one row down. */
+export const SKIP_VIEW = { r: 1, c: 4, code: 'S', name: 'SKIP BACK' };
+/** The map as it stands: views that are there now, at their places. */
+export function mapViews(app) {
+  const hidden = hiddenViews(app);
+  const skip = !hidden.includes('skip');
+  const out = {};
+  for (const [id, v] of Object.entries(VIEWS)) {
+    if (hidden.includes(id)) continue;
+    out[id] = skip && KIT_VIEWS.includes(id) ? { ...v, r: v.r + 1 } : v;
+  }
+  if (skip) out.skip = SKIP_VIEW;
+  return out;
+}
 
 /** Title of a view; a sub-view shows its path, like INST/MODULE. */
 const SUB_NAMES = { module: 'MODULE', cables: 'CABLES', presets: 'PRESETS', samples: 'SAMPLES', fxhelp: 'COMMANDS', projects: 'PROJECTS', fxlist: 'FX LIST', phtools: 'TOOLS' };
@@ -39,10 +56,10 @@ const D = { up: [-1, 0], down: [1, 0], left: [0, -1], right: [0, 1] };
  * Left and right always go on: to the nearest column that way, and in it to the closest row
  * (MIXER right goes to CHAIN, PADS left to PHRASE), so no detour up first.
  */
-export function neighbour(id, dir, hidden = []) {
-  const v = VIEWS[home(id)];
+export function neighbour(id, dir, views = VIEWS) {
+  const v = views[home(id)] ?? VIEWS[home(id)] ?? SKIP_VIEW;
   const [dr, dc] = D[dir];
-  const all = Object.entries(VIEWS).filter(([k]) => !hidden.includes(k));
+  const all = Object.entries(views);
   if (!dc) {
     const hit = all.find(([, x]) => x.r === v.r + dr && x.c === v.c);
     return hit ? hit[0] : null;

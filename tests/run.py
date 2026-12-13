@@ -318,7 +318,7 @@ def app_checks(browser, base):
     au = page.evaluate("""() => { const a = groovebox, e = a.engine; const calls = [];
       const keep = [e.auditionSample, e.audition];
       e.auditionSample = (id, n) => calls.push(['S', id, n]); e.audition = (o, k, n) => calls.push(['P', k, n]);
-      a.go('samples'); a.ui.samples.row = 4; a.pianoDown(64); a.pianoUp(64);
+      a.go('samples'); a.ui.samples.row = 3; a.pianoDown(64); a.pianoUp(64);
       a.ui.presets = { cat: 'synth', row: 1, top: 0, back: 'inst' }; a.go('presets'); const hadPresets = a.ui.screen === 'presets';
       if (hadPresets) { a.pianoDown(55); a.pianoUp(55); }
       [e.auditionSample, e.audition] = keep; a.go('song'); a.dirty(); return { calls, hadPresets }; }""")
@@ -365,12 +365,27 @@ def app_checks(browser, base):
       const got = a.captureNotes(); const ph = a.project.phrases[0x40];
       return { got, steps: ph.map((st, i) => st.n !== null ? i + ':' + st.n : null).filter(Boolean).join(' ') }; }""")
     add(res, 'App', 'Capture: gerade gespielte Noten in die Phrase', cap['got'] == 3 and cap['steps'] == '0:60 2:63 4:67', str(cap))
-    # skip back: what played in the last seconds becomes a sample
-    sk = page.evaluate("""async () => { const a = groovebox; a.engine.unlock(); a.go('song'); a.ui.song.row = 0; a.ui.perf = false;
+    # skip back: one recording slot, S blinks under I until visited, trim/save/delete on its page
+    sk = page.evaluate("""async () => { const a = groovebox, S = a.engine.samples; a.engine.unlock(); a.go('song'); a.ui.song.row = 0; a.ui.perf = false;
+      const users0 = S.user().length;
       await new Promise((r) => setTimeout(r, 300)); a.player.start({ mode: 'song', row: 0 }); await new Promise((r) => setTimeout(r, 1800)); a.player.stop();
-      const id = await a.skipBack(); const info = id ? a.engine.samples.info(id) : null;
-      return { id, secs: info && info.ch ? info.ch[0].length / info.sr : null }; }""")
-    add(res, 'App', 'Skip back: die letzten Sekunden als Sample', bool(sk['id']) and sk['secs'] is not None and 1.0 < sk['secs'] < 20.5, str(sk))
+      const id = await a.skipBack(); const e = S.info(id); const secs = e && e.ch ? e.ch[0].length / e.sr : null;
+      a.ui.instId = 2; a.go('inst'); a.dirty(); const seen = new Set();
+      for (let k = 0; k < 6; k++) { await new Promise((r) => setTimeout(r, 160)); seen.add(document.querySelector('#screen').innerText.split('\\n')[16].slice(38, 41).trim()); }
+      const blinks = seen.has('S') && seen.has('');
+      return { id, secs, users0, blinks, isNew: a.ui.skipNew }; }""")
+    page.evaluate("() => { const a = groovebox; a.ui.instId = 2; a.go('inst'); a.dirty(); }")
+    chord('[data-key=select]', '[data-key=down]'); time.sleep(0.1)
+    sk2 = page.evaluate("""async () => { const a = groovebox, S = a.engine.samples; const here = a.ui.screen, cleared = !a.ui.skipNew;
+      const e = S.info('SKB'); const len0 = e.ch[0].length; a.ui.skip.row = 0; a.screenInput({ type: 'edit', dir: 'up' }); a.ui.skip.row = 1; a.screenInput({ type: 'edit', dir: 'down' });
+      a.ui.skip.row = 3; a.screenInput({ type: 'a' }); await new Promise((r) => setTimeout(r, 300)); const saved = a.ui.skip.saved; const se = saved ? S.info(saved) : null;
+      const part = se && se.ch ? se.ch[0].length / len0 : null;
+      await a.skipBack(); const users1 = S.user().length; const again = S.info('SKB') !== null;
+      a.go('skip'); a.ui.skip.row = 4; a.screenInput({ type: 'a' }); a.screenInput({ type: 'a' }); await new Promise((r) => setTimeout(r, 200));
+      return { here, cleared, saved, part, users1, again, gone: !S.hasSkip(), after: a.ui.screen }; }""")
+    ok = (sk['id'] == 'SKB' and sk['secs'] and 1.0 < sk['secs'] < 20.5 and sk['blinks'] and sk['isNew'] and sk2['here'] == 'skip' and sk2['cleared']
+          and sk2['saved'] and sk2['part'] and 0.85 < sk2['part'] < 0.92 and sk2['users1'] == sk['users0'] + 1 and sk2['again'] and sk2['gone'] and sk2['after'] == 'inst')
+    add(res, 'App', 'Skip back: ein Slot, S blinkt unter I, Trimmen, SAVE, DELETE', ok, f'{sk} {sk2}')
 
     add(res, 'App', 'Konsole ohne Fehler', not errors, '; '.join(errors[:5]) if errors else 'keine Fehlermeldungen')
     ctx.close()

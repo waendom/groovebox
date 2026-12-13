@@ -3,7 +3,7 @@
 // (helpState); both open only by touch, never with the arrows.
 // The view you are in is inverse everywhere; the menu cursor is a [ ] frame, never inverse.
 import { Grid } from '../ui/grid.js';
-import { VIEWS, home, neighbour, viewPath, hiddenViews } from './map.js';
+import { VIEWS, home, neighbour, viewPath, mapViews } from './map.js';
 import { keyText } from '../ui/panel.js';
 import { MANUAL } from './manual.js';
 
@@ -16,7 +16,7 @@ export const GLOBAL = [
   ['REH', 'KEYS SOUND, WRITE NOTHING'],
   ['PC: Y X LSHIFT SPACE', 'OPT EDIT SHIFT PLAY'], ['PC: A-Ä, R, Q, C/V', 'PIANO, REC, REH, OCT'],
 ];
-const LABEL = { song: 'SONG', chain: 'CHAIN', phrase: 'PHRASE', inst: 'INST', project: 'PROJECT', mixer: 'MIXER', fx: 'FX', mods: 'MODS', pads: 'PADS', voice: 'DRUMSYN', turing: 'TURING' };
+const LABEL = { song: 'SONG', chain: 'CHAIN', phrase: 'PHRASE', inst: 'INST', project: 'PROJECT', mixer: 'MIXER', fx: 'FX', mods: 'MODS', pads: 'PADS', voice: 'DRUMSYN', turing: 'TURING', skip: 'SKIP' };
 const COLX = [1, 10, 18, 26, 34];
 const yOf = (r) => 4 + r * 2;
 const LIST = ['keys', 'undo'];
@@ -88,16 +88,15 @@ export function renderMenu(app, screen, screenId) {
   if (m.level === 'map') {
     // one line per SELECT+arrow step
     g.put(14, yOf(0), '────').put(23, yOf(0), '───').put(32, yOf(0), '─');
-    const kitCol = !hiddenViews(app).length;
-    g.put(COLX[3] + 1, yOf(0) + 1, '│', 'd');
-    for (const c of [1, 4]) for (const r of [-1, 0, 1]) if (c === 1 || r < 0 || kitCol) g.put(COLX[c] + 1, yOf(r) + 1, '│', 'd');
-    const hidden = hiddenViews(app);
-    for (const [id, v] of Object.entries(VIEWS)) {
-      if (hidden.includes(id)) continue;
+    const views = mapViews(app);
+    // a vertical line between two views that sit on top of each other
+    const at = new Set(Object.values(views).map((v) => `${v.c}:${v.r}`));
+    for (const v of Object.values(views)) if (at.has(`${v.c}:${v.r + 1}`)) g.put(COLX[v.c] + 1, yOf(v.r) + 1, '│', 'd');
+    for (const [id, v] of Object.entries(views)) {
       const x = COLX[v.c], y = yOf(v.r), l = LABEL[id];
-      g.put(x, y, l, id === here && !perfHere ? 'i' : v.soon ? 'd' : '');
+      if (!(id === 'skip' && app.ui.skipNew && !app.ui.blink && id !== here)) g.put(x, y, l, id === here && !perfHere ? 'i' : id === 'skip' && app.ui.skipNew ? 'a' : v.soon ? 'd' : '');
       if (id === m.cur) g.put(x - 1, y, '[', 'a').put(x + l.length, y, ']', 'a');
-      g.zone(x, y, l.length, 1, `Go to ${VIEWS[id].name}`, `data-go="${id}"`);
+      g.zone(x, y, l.length, 1, `Go to ${v.name}`, `data-go="${id}"`);
     }
     // performance mode: a blinking F left of SONG while it is on
     if (app.ui.perf) {
@@ -207,7 +206,7 @@ export function menuInput(app, ev) {
     const i = LIST.indexOf(m.cur);
     if (i < 0) {
       // on the map: the arrows walk it like SELECT+arrow; below the map the list starts
-      const n = neighbour(m.cur, ev.dir, hiddenViews(app));
+      const n = neighbour(m.cur, ev.dir, mapViews(app));
       if (n) { m.cur = n; m.mapCur = n; } else if (ev.dir === 'down') m.cur = LIST[0];
     } else if (ev.dir === 'up') m.cur = i > 0 ? LIST[i - 1] : m.mapCur;
     else if (ev.dir === 'down') m.cur = LIST[Math.min(LIST.length - 1, i + 1)];
