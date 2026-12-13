@@ -154,5 +154,7 @@ export function createInput(deckEl, emit, onGesture) {
   window.addEventListener('keyup', (e) => { const k = KEYMAP[e.key]; if (k) release(k); });
   window.addEventListener('blur', () => [...held].forEach(release));
 
-  return { held, press, release };
+  /** A held key took part in something outside the deck (SHIFT+REC): its release does nothing. */
+  const use = (key) => { used[key] = true; };
+  return { held, press, release, use };
 }

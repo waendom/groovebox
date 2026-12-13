@@ -1,5 +1,5 @@
 // Audio worklet processors: sample-rate / bit reduction and a recorder tap for resampling.
-/* global AudioWorkletProcessor, registerProcessor, currentTime */
+/* global AudioWorkletProcessor, registerProcessor, currentTime, sampleRate */
 
 class Crush extends AudioWorkletProcessor {
   static get parameterDescriptors() {
@@ -40,3 +40,36 @@ class Tap extends AudioWorkletProcessor {
   }
 }
 registerProcessor('gb-tap', Tap);
+
+/** Skip back: keeps the last seconds of what it hears; on a 'dump' message it sends them, oldest first. */
+class SkipBack extends AudioWorkletProcessor {
+  constructor(o) {
+    super();
+    this.size = Math.round((o.processorOptions?.seconds ?? 20) * sampleRate);
+    this.l = new Float32Array(this.size);
+    this.r = new Float32Array(this.size);
+    this.w = 0;
+    this.filled = 0;
+    this.port.onmessage = (e) => {
+      if (e.data !== 'dump') return;
+      const n = this.filled, start = (this.w - n + this.size) % this.size;
+      const l = new Float32Array(n), r = new Float32Array(n);
+      const first = Math.min(n, this.size - start);
+      l.set(this.l.subarray(start, start + first)); r.set(this.r.subarray(start, start + first));
+      if (first < n) { l.set(this.l.subarray(0, n - first), first); r.set(this.r.subarray(0, n - first), first); }
+      this.port.postMessage({ l, r, sr: sampleRate }, [l.buffer, r.buffer]);
+    };
+  }
+  process(inputs) {
+    const i = inputs[0];
+    if (!i || !i.length) return true;
+    const a = i[0], b = i[1] || i[0];
+    for (let k = 0; k < a.length; k++) {
+      this.l[this.w] = a[k]; this.r[this.w] = b[k];
+      this.w = this.w + 1 === this.size ? 0 : this.w + 1;
+    }
+    this.filled = Math.min(this.size, this.filled + a.length);
+    return true;
+  }
+}
+registerProcessor('gb-skip', SkipBack);

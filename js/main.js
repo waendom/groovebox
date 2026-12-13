@@ -10,7 +10,7 @@ import { FX_DEFS, slotValues } from './state/fxdefs.js';
 import { writeMotion, phraseOfChannel } from './state/motion.js';
 import { storage, setStorageReadonly } from './state/storage.js';
 import { usedUserSamples, makeProjectFile, readProjectFile, remapSamples, freeName, fileNameFor } from './state/transfer.js';
-import { Engine, PREVIEW_TRACK } from './audio/engine.js';
+import { Engine, PREVIEW_TRACK, SKIP_SECONDS } from './audio/engine.js';
 import { Player } from './sequencer/player.js';
 import { createInput } from './input/buttons.js';
 import { renderDeck, deckNeedsLayout, setNoteDown, setNotePlaying, HOME } from './ui/deck.js';
@@ -241,6 +241,66 @@ const app = {
     recTake = false;
     app.msg(`COUNT-IN: TRACK ${ui.track + 1} RECORDS FROM THE NEXT BAR`);
   },
+  /** Skip back (SP-404MKII style): what came out in the last SKIP_SECONDS becomes a sample, silence trimmed. */
+  async skipBack() {
+    engine.unlock();
+    const d = await engine.dumpSkipBack();
+    if (!d || !d.ch[0].length) { app.msg('SKIP BACK NOT READY YET'); return null; }
+    const [l, r] = d.ch;
+    const loud = (i) => Math.abs(l[i]) > 0.001 || Math.abs(r[i]) > 0.001;
+    let a = 0, b = l.length - 1;
+    while (a < l.length && !loud(a)) a++;
+    while (b > a && !loud(b)) b--;
+    if (a >= l.length) { app.msg(`SKIP BACK: SILENCE IN THE LAST ${SKIP_SECONDS} S`); return null; }
+    a = Math.max(0, a - Math.round(d.sr * 0.005));
+    b = Math.min(l.length, b + Math.round(d.sr * 0.05));
+    const ch = [l.slice(a, b), r.slice(a, b)];
+    try {
+      const s = await engine.samples.add('SKIPBACK', ch, d.sr);
+      const obj = currentInst(app);
+      const secs = ((b - a) / d.sr).toFixed(1);
+      if (obj?.type === 'sampler') { obj.sample = s.id; app.msg(`SKIP BACK ${secs} S → ${s.id}, IN THE SAMPLER`); } else app.msg(`SKIP BACK ${secs} S → SAMPLE ${s.id}`);
+      scheduleAutosave();
+      return s.id;
+    } catch (e) { app.msg(`SKIP BACK NOT SAVED: ${String(e.message || e).toUpperCase().slice(0, 20)}`); return null; }
+  },
+  /** Capture (Ableton style): the notes played in the last SKIP_SECONDS go into the phrase. */
+  captureNotes() {
+    const now = performance.now();
+    const notes = noteLog.filter((x) => now - x.wall < SKIP_SECONDS * 1000);
+    if (!notes.length) { app.msg('CAPTURE: NO NOTES PLAYED LATELY'); return 0; }
+    app.snapshot();
+    let n = 0;
+    const timed = notes.filter((x) => x.pos && !x.pos.missing);
+    if (timed.length) {
+      // played along with the song: each note goes where it was played
+      for (const x of timed) {
+        const st = project.phrases[x.pos.pid]?.[x.pos.step];
+        if (!st) continue;
+        st.n = x.n; st.i = x.inst; st.v = x.vol;
+        if (project.rec.quant) setCmd(st, 'D', x.pos.delay || null);
+        n++;
+      }
+    } else {
+      // played while stopped: the last run of notes (gaps under 2 s), timed in steps from step 00
+      let i = notes.length - 1;
+      while (i > 0 && notes[i].wall - notes[i - 1].wall < 2000) i--;
+      const run = notes.slice(i);
+      app.ensurePhrase(ui.phraseId);
+      const ph = project.phrases[ui.phraseId];
+      const sd = engine.stepDur() * 1000;
+      for (const x of run) {
+        const step = Math.round((x.wall - run[0].wall) / sd);
+        if (step > 15) break;
+        Object.assign(ph[step], { n: x.n, i: x.inst, v: x.vol });
+        n++;
+      }
+    }
+    noteLog.length = 0;
+    app.msg(n ? `CAPTURED ${n} NOTE${n > 1 ? 'S' : ''}${timed.length ? '' : ` INTO PHRASE ${hex(ui.phraseId)}`}` : 'CAPTURE: NO PHRASE TO WRITE INTO');
+    scheduleAutosave();
+    return n;
+  },
   /** Open the file picker. Touch only grants it after the finger lifts, so it may wait for that. */
   requestImport() {
     const ua = navigator.userActivation;
@@ -345,7 +405,15 @@ function setCmd(st, c, a) {
   if (slot >= 0) st.fx[slot] = { c, a };
 }
 
+const noteLog = [];
+function logNote(instId, n, vol) {
+  const now = performance.now();
+  noteLog.push({ n, inst: instId, vol, wall: now, pos: player.playing ? recPosition() : null });
+  while (noteLog.length && now - noteLog[0].wall > SKIP_SECONDS * 1000) noteLog.shift();
+}
+
 function recordNote(instId, n, vol, kind) {
+  logNote(instId, n, vol);
   if (!ui.rec || !player.playing) return null;
   if (engine.heard < (player.countInEnd ?? 0) - engine.stepDur() / 2) return null;
   const pos = recPosition();
@@ -717,14 +785,14 @@ function pianoDown(n) {
   if (!inst) return;
   if (inst.type === 'kit') {
     const i = n - 60;
-    if (i >= 0 && i < 16) { app.hitPad(id, i); if (live) recordNote(id, n, ui.last.vol, 'kit'); }
+    if (i >= 0 && i < 16) { app.hitPad(id, i); if (live) recordNote(id, n, ui.last.vol, 'kit'); else logNote(id, n, ui.last.vol); }
     return;
   }
   const v = engine.voice(PREVIEW_TRACK, id);
   const vel = ui.last.vol / 0x7f;
   v.noteOn(n, vel, engine.now + 0.005, { glide: pianoHeld.length ? null : 0 });
   engine.hit(PREVIEW_TRACK, engine.now, vel);
-  const rec = live ? recordNote(id, n, ui.last.vol, inst.type) : null;
+  const rec = live ? recordNote(id, n, ui.last.vol, inst.type) : (logNote(id, n, ui.last.vol), null);
   pianoHeld.push({ n, v, rec });
   needsDraw = true;
 }
@@ -744,7 +812,13 @@ deckEl.addEventListener('pointerdown', (e) => {
   if (!key && !oct && !rec) return;
   e.preventDefault();
   engine.unlock();
-  if (rec) { app.recTap(); return; }
+  if (rec) {
+    // SHIFT+REC: the last 20 s of audio as a sample; OPT+REC: the notes you just played into the phrase
+    if (input.held.has('select')) { input.use('select'); app.skipBack(); return; }
+    if (input.held.has('b')) { input.use('b'); app.captureNotes(); return; }
+    app.recTap();
+    return;
+  }
   if (oct) {
     ui.kbdBase = clamp(ui.kbdBase + (oct.dataset.oct === 'up' ? 6 : -6), 12, 108);
     renderDeck(deckEl, ui.kbdBase, ui.rec);

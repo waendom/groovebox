@@ -319,6 +319,20 @@ def app_checks(browser, base):
     ok = any(c[0] == 'S' and c[2] == 64 for c in au['calls']) and (not au['hadPresets'] or any(c[0] == 'P' and c[2] == 55 for c in au['calls']))
     add(res, 'App', 'Piano hört Samples und Presets auf seiner Note vor', ok, str(au))
 
+    # capture: notes played while stopped land in the phrase, timed in steps
+    cap = page.evaluate("""async () => { const a = groovebox; a.player.stop(); a.ui.instId = 2; a.ui.phraseId = 0x40; a.ensurePhrase(0x40); a.go('inst');
+      const sd = a.engine.stepDur() * 1000; const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      for (const [n, k] of [[60, 0], [63, 2], [67, 4]]) { if (k) await wait(sd * 2); a.pianoDown(n); a.pianoUp(n); }
+      const got = a.captureNotes(); const ph = a.project.phrases[0x40];
+      return { got, steps: ph.map((st, i) => st.n !== null ? i + ':' + st.n : null).filter(Boolean).join(' ') }; }""")
+    add(res, 'App', 'Capture: gerade gespielte Noten in die Phrase', cap['got'] == 3 and cap['steps'] == '0:60 2:63 4:67', str(cap))
+    # skip back: what played in the last seconds becomes a sample
+    sk = page.evaluate("""async () => { const a = groovebox; a.engine.unlock(); a.go('song'); a.ui.song.row = 0; a.ui.perf = false;
+      await new Promise((r) => setTimeout(r, 300)); a.player.start({ mode: 'song', row: 0 }); await new Promise((r) => setTimeout(r, 1800)); a.player.stop();
+      const id = await a.skipBack(); const info = id ? a.engine.samples.info(id) : null;
+      return { id, secs: info && info.ch ? info.ch[0].length / info.sr : null }; }""")
+    add(res, 'App', 'Skip back: die letzten Sekunden als Sample', bool(sk['id']) and sk['secs'] is not None and 1.0 < sk['secs'] < 20.5, str(sk))
+
     add(res, 'App', 'Konsole ohne Fehler', not errors, '; '.join(errors[:5]) if errors else 'keine Fehlermeldungen')
     ctx.close()
     res += roundtrip(browser, base)

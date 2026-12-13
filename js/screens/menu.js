@@ -11,6 +11,7 @@ export const GLOBAL = [
   ['B+PLAY', 'SOLO TRACK'], ['B+SHIFT', 'MUTE TRACK'], ['B+SHIFT+PLAY', 'CLEAR MUTES/SOLOS'],
   ['SHIFT+B', 'SELECT'], ['SHIFT+A', 'PASTE'], ['A+B', 'DELETE'],
   ['A+B HOLD+ARROW', 'DELETE ALONG THE WAY'], ['REC', 'ARM LIVE RECORDING'], ['REC REC', 'RECORD AFTER COUNT-IN'],
+  ['SHIFT+REC', 'SKIP BACK (LAST 20 S)'], ['B+REC', 'CAPTURE LAST NOTES'],
 ];
 const LABEL = { song: 'SONG', chain: 'CHAIN', phrase: 'PHRASE', inst: 'INST', project: 'PROJECT', mixer: 'MIXER', fx: 'FX', mods: 'MODS', pads: 'PADS', voice: 'DRUMSYN', turing: 'TURING' };
 const COLX = [1, 10, 18, 26, 34];

@@ -30,6 +30,9 @@ function softClipCurve() {
   return clipCurve;
 }
 
+/** Seconds the skip back memory keeps (the SP-404MKII keeps 25 by default). */
+export const SKIP_SECONDS = 20;
+
 export class Engine {
   constructor(project, ctx = null) {
     this.p = project;
@@ -58,6 +61,7 @@ export class Engine {
   unlock() {
     if (this.ctx && this.needsRestart) this.restart();
     this.ensure();
+    if (!this.skipP || this.skipCtx !== this.ctx) this.startSkipBack();
     try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* not supported */ }
     if (this.ctx.state !== 'running') this.ctx.resume?.().catch(() => {});
   }
@@ -166,6 +170,33 @@ export class Engine {
   }
 
   /** The worklet (crusher, recording tap) is loaded only when first needed. */
+  /** Skip back: the master's last SKIP_SECONDS always in memory (an AudioWorklet ring buffer). */
+  startSkipBack() {
+    const ctx = this.ctx;
+    this.skipCtx = ctx;
+    this.skipP = this.loadWorklet().then(() => {
+      if (!this.worklet || ctx !== this.ctx) return null;
+      const node = new AudioWorkletNode(ctx, 'gb-skip', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1], processorOptions: { seconds: SKIP_SECONDS } });
+      const sink = ctx.createGain();
+      sink.gain.value = 0;
+      this.masterG.connect(node);
+      node.connect(sink).connect(ctx.destination);
+      this.skipNode = node;
+      return node;
+    }).catch(() => null);
+  }
+  /** The skip back memory as { ch: [left, right], sr }, oldest sample first. */
+  async dumpSkipBack() {
+    if (!this.skipP || this.skipCtx !== this.ctx) this.startSkipBack();
+    const node = await this.skipP;
+    if (!node) return null;
+    return new Promise((resolve) => {
+      node.port.onmessage = (e) => resolve({ ch: [e.data.l, e.data.r], sr: e.data.sr });
+      node.port.postMessage('dump');
+      setTimeout(() => resolve(null), 2000);
+    });
+  }
+
   loadWorklet() {
     if (this.workletP) return this.workletP;
     const ctx = this.ctx;
