@@ -204,7 +204,7 @@ def app_checks(browser, base):
     blinks = set()
     for _ in range(6):
         blinks.add(page.inner_text('#screen').split('\n')[2][7:8]); time.sleep(0.15)
-    psteps.append(('anstehende Spur: ▶ blinkt im Spurkopf', '▶' in head and blinks >= {'▶', ' '}, head.strip()))
+    psteps.append(('anstehende Spur: ▸ blinkt im Spurkopf', '▸' in head and blinks >= {'▸', ' '}, head.strip()))
     try:
         page.wait_for_function(f"() => groovebox.player.live[1] && groovebox.player.live[1].cid === {c21}", timeout=4000); ok = True
     except Exception:
@@ -219,7 +219,7 @@ def app_checks(browser, base):
     blinks = set()
     for _ in range(6):
         blinks.add(page.inner_text('#screen').split('\n')[2][13:14]); time.sleep(0.12)
-    psteps.append(('SHIFT+PLAY: Spur geht raus, ■ im Spurkopf', out and '■' in blinks, str(blinks)))
+    psteps.append(('SHIFT+PLAY: Spur geht raus, ▪ im Spurkopf', out and '▪' in blinks, str(blinks)))
     try:
         page.wait_for_function("() => groovebox.player.live[3] && groovebox.player.live[3].stop", timeout=15000); ok = True
     except Exception:
@@ -312,12 +312,20 @@ def app_checks(browser, base):
     au = page.evaluate("""() => { const a = groovebox, e = a.engine; const calls = [];
       const keep = [e.auditionSample, e.audition];
       e.auditionSample = (id, n) => calls.push(['S', id, n]); e.audition = (o, k, n) => calls.push(['P', k, n]);
-      a.go('samples'); a.ui.samples.row = 3; a.pianoDown(64); a.pianoUp(64);
+      a.go('samples'); a.ui.samples.row = 4; a.pianoDown(64); a.pianoUp(64);
       a.ui.presets = { cat: 'synth', row: 1, top: 0, back: 'inst' }; a.go('presets'); const hadPresets = a.ui.screen === 'presets';
       if (hadPresets) { a.pianoDown(55); a.pianoUp(55); }
       [e.auditionSample, e.audition] = keep; a.go('song'); a.dirty(); return { calls, hadPresets }; }""")
     ok = any(c[0] == 'S' and c[2] == 64 for c in au['calls']) and (not au['hadPresets'] or any(c[0] == 'P' and c[2] == 55 for c in au['calls']))
     add(res, 'App', 'Piano hört Samples und Presets auf seiner Note vor', ok, str(au))
+
+    # delete in the note column clears the whole step; an erase sweep never writes OFF
+    dl = page.evaluate("""() => { const a = groovebox; a.ui.phraseId = 0x42; a.ensurePhrase(0x42); const ph = a.project.phrases[0x42];
+      Object.assign(ph[0], { n: 60, v: 0x40, i: 2, fx: [{ c: 'F', a: 0x20 }, null, null] }); a.go('phrase'); a.ui.phrase.row = 0; a.ui.phrase.col = 0;
+      a.screenInput({ type: 'del' }); const cleared = ph[0].n === null && ph[0].v === null && ph[0].i === null && !ph[0].fx.some(Boolean);
+      a.ui.phrase.row = 1; a.screenInput({ type: 'del', sweep: true }); const noOff = ph[1].n === null;
+      a.screenInput({ type: 'del' }); const off = ph[1].n === -1; a.go('song'); return { cleared, noOff, off }; }""")
+    add(res, 'App', 'Löschen: Notenspalte leert den Step, Wischen schreibt kein OFF', all(dl.values()), str(dl))
 
     # capture: notes played while stopped land in the phrase, timed in steps
     cap = page.evaluate("""async () => { const a = groovebox; a.player.stop(); a.ui.instId = 2; a.ui.phraseId = 0x40; a.ensurePhrase(0x40); a.go('inst');

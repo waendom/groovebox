@@ -62,7 +62,8 @@ export const song = {
       let cls = i === c.col ? 'h' : t.mute ? 'r' : 'd';
       if (perf && !t.mute) {
         const st = pl.trackState(i);
-        if (st.cue?.stop) { ch = ui.blink ? '■' : ' '; cls = 'a'; } else if (st.cue) { ch = ui.blink ? '▶' : ' '; cls = 'a'; } else if (st.now === 'stop') ch = '■'; else if (st.now === 'chain') { ch = '▶'; cls = 'a'; }
+        // small signs (▸ ▪): the full-size ▶ ■ crowd the track numbers
+        if (st.cue?.stop) { ch = ui.blink ? '▪' : ' '; cls = 'a'; } else if (st.cue) { ch = ui.blink ? '▸' : ' '; cls = 'a'; } else if (st.now === 'stop') ch = '▪'; else if (st.now === 'chain') { ch = '▸'; cls = 'a'; }
       }
       g.put(4 + i * 3, 2, ch, cls);
     });
@@ -70,7 +71,7 @@ export const song = {
       const r = c.top + i;
       const y = 3 + i;
       // the song position; in performance the rows the tracks play from (their own chains, or the song row)
-      if (perf ? pl.playing && perfRows.has(r) : ui.play && ui.play.mode === 'song' && ui.play.row === r) g.put(0, y, '▶', 'a');
+      if (perf ? pl.playing && perfRows.has(r) : ui.play && ui.play.mode === 'song' && ui.play.row === r) g.put(0, y, perf ? '▸' : '▶', 'a');
       if (app.player.cue === r) g.put(0, y, '▷', 'a');
       g.put(1, y, hex(r), r % 4 ? 'd' : '');
       for (let t = 0; t < 8; t++) {
@@ -80,8 +81,8 @@ export const song = {
         if (perf) {
           // the cell a track loops is marked ▶ (blinking ■ when it goes out), a waiting cell blinks ▶
           const st = pl.trackState(t);
-          if (st.cue?.row === r && st.cue.cid !== undefined) { if (ui.blink) g.put(3 + t * 3, y, '▶', 'a'); }
-          else if (st.live?.row === r && !st.live.stop) g.put(3 + t * 3, y, st.cue?.stop ? (ui.blink ? '■' : ' ') : '▶', 'a');
+          if (st.cue?.row === r && st.cue.cid !== undefined) { if (ui.blink) g.put(3 + t * 3, y, '▸', 'a'); }
+          else if (st.live?.row === r && !st.live.stop) g.put(3 + t * 3, y, st.cue?.stop ? (ui.blink ? '▪' : ' ') : '▸', 'a');
         }
       }
     }
@@ -267,7 +268,8 @@ export const chain = {
         } else row.t = clamp(row.t + { left: -1, right: 1, up: 12, down: -12 }[ev.dir], -48, 48);
         return true;
       case 'del':
-        if (c.col === 0) { if (row.p !== null) ui.last.phrase = row.p; row.p = null; } else row.t = 0;
+        // the phrase column clears the row (transpose too)
+        if (c.col === 0) { if (row.p !== null) ui.last.phrase = row.p; row.p = null; row.t = 0; } else row.t = 0;
         return true;
       case 'clone': case 'deepClone': {
         if (c.col !== 0 || row.p === null) return true;
@@ -474,8 +476,12 @@ export const phrase = {
         }
         return true;
       case 'del':
-        if (d.k === 'n') st.n = st.n === null ? NOTE_OFF : null;
-        else if (d.k) { if (d.k === 'v' && st.v !== null) ui.last.vol = st.v; st[d.k] = null; }
+        // the note column clears the whole step (volume, instrument, commands); on an empty step
+        // a single delete writes OFF, a sweep (EDIT+OPT held + arrows) never does
+        if (d.k === 'n') {
+          if (st.n === null && !st.v && st.i === null && !st.fx.some(Boolean)) { if (!ev.sweep) st.n = NOTE_OFF; }
+          else { if (st.v !== null) ui.last.vol = st.v; st.n = null; st.v = null; st.i = null; st.fx = [null, null, null]; }
+        } else if (d.k) { if (d.k === 'v' && st.v !== null) ui.last.vol = st.v; st[d.k] = null; }
         else { if (st.fx[d.f]) ui.last.fx = { ...st.fx[d.f] }; st.fx[d.f] = null; }
         return true;
       case 'clone':

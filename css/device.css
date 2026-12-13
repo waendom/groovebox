@@ -48,7 +48,7 @@
   text-shadow: var(--txt-shadow);
 }
 .tab[aria-current="true"] { background: var(--fg); color: var(--bg); text-shadow: none; }
-.tab--icon { flex: 0 0 auto; width: 38px; padding: 0; border-style: dashed; font: 32px/1 var(--font-pixel); }
+.tab--icon { flex: 0 0 auto; width: 38px; padding: 0; border-style: dashed; }
 .tab--icon svg { display: block; fill: currentColor; }
 
 /* ---------- screen window ---------- */

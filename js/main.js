@@ -700,7 +700,7 @@ function onInput(ev) {
     // chord already took the undo snapshot, so one undo brings the whole sweep back
     if (ERASE_VIEWS.includes(ui.screen) && !ui.sel) {
       screen.input?.(app, { type: 'move', dir: ev.dir, repeat: ev.repeat });
-      screen.input?.(app, { type: 'del' });
+      screen.input?.(app, { type: 'del', sweep: true });
       needsDraw = true; scheduleAutosave(); return;
     }
     ev = { ...ev, type: 'edit' };
@@ -916,6 +916,7 @@ screenEl.addEventListener('pointerdown', (e) => {
     dragging = true;
     if (enc.touch && enc.touch.c < 8) touch = { ...enc.touch, until: Infinity };
     drag = { id: e.pointerId, enc, x: e.clientX, y: e.clientY, start: enc.get() };
+  } else if (d.skipback !== undefined) { ui.samples.row = 3; app.skipBack();
   } else if (d.tool !== undefined) {
     // phrase tools: a tap chooses a tool, a second tap on it applies it
     const t = ui.tools, r = +d.tool;
