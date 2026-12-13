@@ -319,6 +319,13 @@ def app_checks(browser, base):
     ok = any(c[0] == 'S' and c[2] == 64 for c in au['calls']) and (not au['hadPresets'] or any(c[0] == 'P' and c[2] == 55 for c in au['calls']))
     add(res, 'App', 'Piano hört Samples und Presets auf seiner Note vor', ok, str(au))
 
+    # rehearsal: the piano sounds but writes nothing (step entry in PHRASE stays off)
+    rh = page.evaluate("""() => { const a = groovebox; a.ui.phraseId = 0x43; a.ensurePhrase(0x43); a.project.phrases[0x43][0].n = null;
+      a.go('phrase'); a.ui.phrase.row = 0; a.ui.phrase.col = 0; document.querySelector('[data-reh]').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 9 }));
+      const on = a.ui.rehearse; a.pianoDown(62); a.pianoUp(62); const untouched = a.project.phrases[0x43][0].n === null;
+      a.toggleRehearsal(); a.pianoDown(62); a.pianoUp(62); const written = a.project.phrases[0x43][0].n === 62; a.go('song'); return { on, untouched, written }; }""")
+    add(res, 'App', 'Rehearsal: Tasten klingen, schreiben nichts', all(rh.values()), str(rh))
+
     # delete in the note column clears the whole step; an erase sweep never writes OFF
     dl = page.evaluate("""() => { const a = groovebox; a.ui.phraseId = 0x42; a.ensurePhrase(0x42); const ph = a.project.phrases[0x42];
       Object.assign(ph[0], { n: 60, v: 0x40, i: 2, fx: [{ c: 'F', a: 0x20 }, null, null] }); a.go('phrase'); a.ui.phrase.row = 0; a.ui.phrase.col = 0;
@@ -328,7 +335,7 @@ def app_checks(browser, base):
     add(res, 'App', 'Löschen: Notenspalte leert den Step, Wischen schreibt kein OFF', all(dl.values()), str(dl))
 
     # capture: notes played while stopped land in the phrase, timed in steps
-    cap = page.evaluate("""async () => { const a = groovebox; a.player.stop(); a.ui.instId = 2; a.ui.phraseId = 0x40; a.ensurePhrase(0x40); a.go('inst');
+    cap = page.evaluate("""async () => { const a = groovebox; a.player.stop(); a.forgetCapture(); a.ui.instId = 2; a.ui.phraseId = 0x40; a.ensurePhrase(0x40); a.go('inst');
       const sd = a.engine.stepDur() * 1000; const wait = (ms) => new Promise((r) => setTimeout(r, ms));
       for (const [n, k] of [[60, 0], [63, 2], [67, 4]]) { if (k) await wait(sd * 2); a.pianoDown(n); a.pianoUp(n); }
       const got = a.captureNotes(); const ph = a.project.phrases[0x40];

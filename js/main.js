@@ -87,7 +87,7 @@ fitWindow();
 window.addEventListener('resize', () => {
   fitWindow();
   // the deck takes a lower drawing on short screens and another one in landscape; redraw on change
-  if (deckNeedsLayout(deckEl)) renderDeck(deckEl, ui.kbdBase, ui.rec);
+  if (deckNeedsLayout(deckEl)) renderDeck(deckEl, ui.kbdBase, ui.rec, ui.rehearse);
 });
 const deckEl = document.getElementById('deck');
 const menuBtn = document.querySelector('[data-menu]');
@@ -188,7 +188,7 @@ const app = {
     const v = vel ?? ui.last.vol / 0x7f;
     engine.drum(PREVIEW_TRACK, kitId, i, engine.now + 0.003, v);
     ui.flash[i] = performance.now();
-    if (fromPads) recordNote(kitId, 60 + i, Math.round(v * 0x7f), 'kit');
+    if (fromPads) { if (ui.rehearse) logNote(kitId, 60 + i, Math.round(v * 0x7f)); else recordNote(kitId, 60 + i, Math.round(v * 0x7f), 'kit'); }
     needsDraw = true;
   },
   audioReset() {
@@ -233,9 +233,15 @@ const app = {
     ui.rec = !ui.rec;
     recTake = false;
     lastRec = null;
-    renderDeck(deckEl, ui.kbdBase, ui.rec);
+    renderDeck(deckEl, ui.kbdBase, ui.rec, ui.rehearse);
     if (!ui.rec) app.msg('REC OFF');
     else app.msg(player.playing ? `REC INTO T${ui.track + 1}. REC×2: FROM NEXT BAR` : `ARMED T${ui.track + 1}: PLAY STARTS, REC×2 COUNT-IN`);
+  },
+  /** REH key: rehearsal on or off. The keys and pads still sound; nothing goes into a phrase. */
+  toggleRehearsal() {
+    ui.rehearse = !ui.rehearse;
+    renderDeck(deckEl, ui.kbdBase, ui.rec, ui.rehearse);
+    app.msg(ui.rehearse ? 'REHEARSAL: KEYS ONLY PLAY, NOTHING IS WRITTEN' : 'REHEARSAL OFF: KEYS WRITE AGAIN');
   },
   /** REC key: a tap arms or disarms; a quick second tap records after a count-in. */
   recTap() {
@@ -278,6 +284,8 @@ const app = {
       return s.id;
     } catch (e) { app.msg(`SKIP BACK NOT SAVED: ${String(e.message || e).toUpperCase().slice(0, 20)}`); return null; }
   },
+  /** Forget the notes kept for capture (tests). */
+  forgetCapture() { noteLog.length = 0; },
   /** Capture (Ableton style): the notes played in the last SKIP_SECONDS go into the phrase. */
   captureNotes() {
     const now = performance.now();
@@ -711,9 +719,9 @@ function onInput(ev) {
   if (PLAY_KEYS.includes(ev.type)) { playKey(ev.type); needsDraw = true; scheduleAutosave(); }
 }
 
-renderDeck(deckEl, ui.kbdBase, ui.rec);
+renderDeck(deckEl, ui.kbdBase, ui.rec, ui.rehearse);
 // the first drawing may come before the layout is final: check again once it is
-requestAnimationFrame(() => { if (deckNeedsLayout(deckEl)) renderDeck(deckEl, ui.kbdBase, ui.rec); });
+requestAnimationFrame(() => { if (deckNeedsLayout(deckEl)) renderDeck(deckEl, ui.kbdBase, ui.rec, ui.rehearse); });
 const input = createInput(deckEl, onInput, () => engine.unlock());
 
 // top bar: ? opens the help of the page, the three lines the menu; only by touch, never by arrows
@@ -733,11 +741,12 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (e.repeat) return;
+  if (e.code === 'KeyQ') { e.preventDefault(); app.toggleRehearsal(); return; }
   if (e.code === 'KeyR') { e.preventDefault(); if (input.held.has('select')) { input.use('select'); app.skipBack(); } else if (input.held.has('b')) { input.use('b'); app.captureNotes(); } else app.recTap(); return; }
   if (e.code === 'KeyC' || e.code === 'KeyV') {
     e.preventDefault();
     ui.kbdBase = clamp(ui.kbdBase + (e.code === 'KeyV' ? 12 : -12), 12, 108);
-    renderDeck(deckEl, ui.kbdBase, ui.rec);
+    renderDeck(deckEl, ui.kbdBase, ui.rec, ui.rehearse);
     app.msg(`KEYS ${noteName(keyboardC(ui.kbdBase))} TO ${noteName(keyboardC(ui.kbdBase) + 17)}`);
   }
 });
@@ -823,12 +832,13 @@ function pianoInstrument() {
 }
 function pianoDown(n) {
   engine.unlock();
+  const rehearse = ui.rehearse; // rehearsal: the keys sound, but neither step entry nor recording writes
   // in the sample and preset lists the piano plays the sound under the cursor, at the key's note
   if (!ui.menu.open && (ui.screen === 'samples' || ui.screen === 'presets') && SCREENS[ui.screen].input?.(app, { type: 'pianoNote', note: n })) { needsDraw = true; return; }
   const id = pianoInstrument();
   const inst = project.instruments[id];
-  const live = ui.rec && player.playing;
-  if (!live && ui.screen === 'phrase') { app.snapshot(); if (SCREENS.phrase.pianoNote(app, n)) scheduleAutosave(); }
+  const live = ui.rec && player.playing && !rehearse;
+  if (!live && !rehearse && ui.screen === 'phrase') { app.snapshot(); if (SCREENS.phrase.pianoNote(app, n)) scheduleAutosave(); }
   if (!inst) return;
   if (inst.type === 'kit') {
     const i = n - 60;
@@ -856,9 +866,11 @@ deckEl.addEventListener('pointerdown', (e) => {
   const key = e.target.closest('[data-note]');
   const oct = e.target.closest('[data-oct]');
   const rec = e.target.closest('[data-rec]');
-  if (!key && !oct && !rec) return;
+  const reh = e.target.closest('[data-reh]');
+  if (!key && !oct && !rec && !reh) return;
   e.preventDefault();
   engine.unlock();
+  if (reh) { app.toggleRehearsal(); return; }
   if (rec) {
     // SHIFT+REC: the last 20 s of audio as a sample; OPT+REC: the notes you just played into the phrase
     if (input.held.has('select')) { input.use('select'); app.skipBack(); return; }
@@ -868,7 +880,7 @@ deckEl.addEventListener('pointerdown', (e) => {
   }
   if (oct) {
     ui.kbdBase = clamp(ui.kbdBase + (oct.dataset.oct === 'up' ? 6 : -6), 12, 108);
-    renderDeck(deckEl, ui.kbdBase, ui.rec);
+    renderDeck(deckEl, ui.kbdBase, ui.rec, ui.rehearse);
     app.msg(`PIANO ${noteName(ui.kbdBase)} TO ${noteName(ui.kbdBase + 11)}${ui.kbdBase === HOME ? ' (HOME)' : ''}`);
     return;
   }

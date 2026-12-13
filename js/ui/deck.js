@@ -135,7 +135,7 @@ const PIANO_LABELS = ['A', 'W', 'S', 'E', 'D', 'F', 'T', 'G', 'Z', 'H', 'U', 'J'
 /** Lowest note the computer keys play: the C at or below the piano's first key. */
 export const keyboardC = (base) => Math.floor(base / 12) * 12;
 
-function piano(y0, base, rec, W = WIDTH, letters = false) {
+function piano(y0, base, rec, W = WIDTH, letters = false, reh = false) {
   const KH = 76, BH = 46, BW = 22;
   const x0 = 6, recW = 40, gap = 6, octW = 34;
   const keysX = x0 + recW + gap;
@@ -177,7 +177,9 @@ function piano(y0, base, rec, W = WIDTH, letters = false) {
       ${pixelBox(x, y, w, h)}
       <text x="${x + w / 2}" y="${y + h / 2 + 6}" text-anchor="middle" font-size="${size}">${label}</text>
     </g>`;
-  return btn(`data-rec="1" aria-label="Record" aria-pressed="${rec}"`, x0, y0, recW, KH, rec ? '●REC' : 'REC', 16, rec ? 'is-down' : '')
+  // REC above, REH (rehearsal: the keys only sound, nothing is written) below
+  return btn(`data-rec="1" aria-label="Record" aria-pressed="${rec}"`, x0, y0, recW, half, rec ? '●REC' : 'REC', 16, rec ? 'is-down' : '')
+    + btn(`data-reh="1" aria-label="Rehearsal: keys play without writing" aria-pressed="${reh}"`, x0, y0 + half + 4, recW, half, 'REH', 16, reh ? 'is-down' : '')
     + whiteSvg + frame + blackSvg
     + btn('data-oct="up" aria-label="Piano half an octave up"', octX, y0, octW, half, '+', 20)
     + btn('data-oct="down" aria-label="Piano half an octave down"', octX, y0 + half + 4, octW, half, '-', 20);
@@ -186,17 +188,17 @@ function piano(y0, base, rec, W = WIDTH, letters = false) {
 /** Landscape on a tablet or computer: D-pad left, keys right, a wider piano under the screen. */
 export const isWide = () => window.innerWidth > window.innerHeight && window.innerWidth >= 700;
 
-function renderWide(el, base, rec) {
+function renderWide(el, base, rec, reh) {
   el.dataset.mode = 'wide';
   const svg = (cls, w, h, body) => `<svg class="deck-part ${cls}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="xMidYMid meet">${body}</svg>`;
   el.innerHTML = svg('deck-dpad', 172, 172, dpad(86, 86, 26, 74))
     + svg('deck-keys', 212, 176, blockKey('b', 40, 10, 76, 74, 'OPTION', 'Y') + blockKey('a', 124, 10, 78, 74, 'EDIT', 'X')
       + chordBridge(112, 30, 16, 34) + blockKey('select', 8, 98, 90, 70, 'SHIFT', '⇧') + blockKey('start', 106, 98, 96, 70, 'PLAY', 'SPACE'))
-    + svg('deck-piano', 620, 86, piano(4, base, rec, 620, true));
+    + svg('deck-piano', 620, 86, piano(4, base, rec, 620, true, reh));
 }
 
-export function renderDeck(el, base = HOME, rec = false) {
-  if (isWide()) { renderWide(el, base, rec); return; }
+export function renderDeck(el, base = HOME, rec = false, reh = false) {
+  if (isWide()) { renderWide(el, base, rec, reh); return; }
   el.dataset.mode = 'tall';
   const L = layout(deckHeight(el));
   const { row1: r1, row2: r2 } = L;
@@ -208,7 +210,7 @@ export function renderDeck(el, base = HOME, rec = false) {
     ${chordBridge(294, r1.y + Math.round((r1.h - 34) / 2), 16, 34)}
     ${blockKey('select', 190, r2.y, 90, r2.h, 'SHIFT')}
     ${blockKey('start', 288, r2.y, 96, r2.h, 'PLAY')}
-    ${piano(L.pianoY, base, rec)}
+    ${piano(L.pianoY, base, rec, WIDTH, false, reh)}
   </svg>`;
 }
 
