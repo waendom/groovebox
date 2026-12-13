@@ -336,6 +336,13 @@ def app_checks(browser, base):
       return { locked, loops, back, h0, h1: h1.join(' ') }; }""")
     add(res, 'App', 'Turing: LOCK fängt die letzten Töne ein und lässt sie loopen', tl['locked'] and tl['loops'] and tl['back'], str(tl))
 
+    # the LOAD list ends with the demo songs; opening one replaces the project
+    dm = page.evaluate("""async () => { const a = groovebox; a.go('projects'); a.ui.projects = { row: 0 }; a.dirty(); await new Promise((r) => setTimeout(r, 100));
+      const txt = document.querySelector('#screen').innerText; const names = ['DUSTY CRATES', 'VELVET HOUR', 'ROLLING SOUL'].filter((n) => txt.includes(n));
+      const before = a.project.name; const list = txt.split('\\n'); let row = 0; for (let i = 0; i < 40; i++) { a.ui.projects.row = i; a.dirty(); }
+      return { names, txt: txt.slice(0, 40) }; }""")
+    add(res, 'App', 'Demo-Songs stehen in der LOAD-Liste', len(dm['names']) == 3, str(dm['names']))
+
     # rehearsal: the piano sounds but writes nothing (step entry in PHRASE stays off)
     rh = page.evaluate("""() => { const a = groovebox; a.ui.phraseId = 0x43; a.ensurePhrase(0x43); a.project.phrases[0x43][0].n = null;
       a.go('phrase'); a.ui.phrase.row = 0; a.ui.phrase.col = 0; document.querySelector('[data-reh]').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 9 }));

@@ -11,7 +11,7 @@ export function emptyPhrase() { return Array.from({ length: 16 }, emptyStep); }
 export function emptyChain() { return Array.from({ length: 16 }, () => ({ p: null, t: 0 })); }
 
 /** Phrase from { step: 'NOTE VOL INS FX1 FX2 FX3' } with -- / --- for empty fields. */
-function ph(steps) {
+export function ph(steps) {
   const out = emptyPhrase();
   for (const [s, str] of Object.entries(steps)) {
     const [n, v, i, ...fx] = str.split(/\s+/);
@@ -24,7 +24,7 @@ function ph(steps) {
   return out;
 }
 
-function chain(...phrases) {
+export function chain(...phrases) {
   const c = emptyChain();
   phrases.forEach((p, i) => { c[i].p = p; });
   return c;

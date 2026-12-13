@@ -10,6 +10,7 @@ import { makeProjectFile, readProjectFile, remapSamples, usedUserSamples, freeNa
 import { noiseBuffer } from '../js/audio/drums.js';
 import { Player, chainLength } from '../js/sequencer/player.js';
 import { createDemo } from '../js/state/demo.js';
+import { DEMOS } from '../js/state/demos.js';
 import { quantize, shiftDegrees, inKey, rng } from '../js/state/scale.js';
 import { clockTuring, turingNote, defaultTuring, previewTuring, setKnob, knobClock } from '../js/state/turing.js';
 import { writeTuring } from '../js/screens/turing.js';
@@ -600,6 +601,40 @@ function turingTest() {
   add(G, 'WRITE druckt die nächsten 16 Steps', written === prev && written > 0 ? 'ok' : 'fail', `${msg}; erwartet ${prev}`);
 }
 
+/* ---------- factory songs: they play, every track sounds, the mix stays clean ---------- */
+async function demosTest() {
+  const G = 'Demo-Songs';
+  for (const d of DEMOS.slice(0, 3)) {
+    // the whole arrangement through the sequencer: every track has to play notes
+    const p = d.make();
+    migrateProject(p);
+    const log = [];
+    const e = stubEngine(p, log);
+    const pl = new Player(p, e);
+    pl.start({ mode: 'song', row: 0 });
+    pl.stopClock();
+    const counts = Array(8).fill(0);
+    const orig = pl.playStep.bind(pl);
+    pl.playStep = (t, sd) => { const r = orig(t, sd); pl.events[pl.events.length - 1].notes.forEach((n, tr) => { if (n) counts[tr]++; }); return r; };
+    const rows = p.song.findIndex((r) => r.every((c) => c === null));
+    const len = rows * 4 * 16 * e.stepDur();
+    while (e.now < len) { pl.schedule(); e.now += 0.05; }
+    pl.worker?.terminate();
+    // 10 s of real sound with all effects
+    seed(5);
+    const p2 = d.make();
+    migrateProject(p2);
+    const { buf } = await renderSong(p2, 10);
+    const lv = inspect(buf);
+    let sum = 0, n = 0;
+    for (let c = 0; c < 2; c++) { const x = buf.getChannelData(c); for (let i = 0; i < x.length; i += 4) { sum += x[i] * x[i]; n++; } }
+    const rms = db(Math.sqrt(sum / n));
+    const silent = counts.map((c, i) => (c ? null : p.tracks[i].name)).filter(Boolean);
+    const ok = !lv.bad && lv.peak <= 1 && lv.peak > 0.05 && !silent.length && rms > -30;
+    add(G, d.name, ok ? 'ok' : 'fail', `${p.bpm} BPM, ${(len).toFixed(0)} s; Noten je Spur ${counts.join('/')}${silent.length ? ` (stumm: ${silent.join(', ')})` : ''}; Spitze ${db(lv.peak).toFixed(1)} dBFS, RMS ${rms.toFixed(1)} dBFS`);
+  }
+}
+
 function transferTest() {
   const G = 'Export und Import';
   seed(9);
@@ -686,7 +721,7 @@ export async function runOffline() {
     const res = await fetch(new URL('./baseline.json', import.meta.url), { cache: 'no-store' });
     if (res.ok) baseline = await res.json();
   } catch { /* no baseline */ }
-  const steps = [clickTests, () => instrumentRender(baseline), songTest, migrationTests, hintTests, clipperTest, mapTest, perfTest, toolsTest, turingTest, transferTest, loadTest];
+  const steps = [clickTests, () => instrumentRender(baseline), songTest, migrationTests, hintTests, clipperTest, mapTest, perfTest, toolsTest, turingTest, demosTest, transferTest, loadTest];
   for (const step of steps) {
     try { await step(); } catch (err) { add('Testlauf', step.name || 'Schritt', 'fail', `Abbruch: ${err.message}`); }
   }

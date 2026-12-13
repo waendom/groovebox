@@ -1,6 +1,7 @@
 // PROJECT (above SONG): name, tempo, swing, display, save / load / new / demo.  PROJECTS: saved list.
 import { Grid } from '../ui/grid.js';
 import { keyName, SCALES } from '../state/scale.js';
+import { DEMOS } from '../state/demos.js';
 import { rightPanel, info, hints, title } from '../ui/panel.js';
 import { clamp } from '../state/notes.js';
 import { storage } from '../state/storage.js';
@@ -16,7 +17,7 @@ const ABOUT = [
   'SONG KEY: EDIT+←→ ROOT, EDIT+↑↓ SCALE', 'LCD, VFD OR AMBER CRT',
   'SAVE THIS PROJECT IN THE BROWSER', 'OPEN A SAVED PROJECT',
   'SAVES THE SONG AND ITS SAMPLES AS A FILE', 'OPENS A SONG FILE, ADDS IT TO YOUR LIST',
-  'START AN EMPTY PROJECT', 'RELOAD THE NIGHT BUS DEMO',
+  'START AN EMPTY PROJECT', 'ONE OF THE DEMO SONGS, AT RANDOM',
   'KEPT = BROWSER KEEPS IT. EDIT ASKS AGAIN',
   'SOUND CRACKLES? EDIT RESTARTS THE AUDIO',
   'CHECKS SOUND, TIMING AND LOAD HERE',
@@ -52,7 +53,7 @@ export const project = {
     const g = new Grid();
     title(g, 'PROJECT');
     const vals = [null, p.bpm.toFixed(1), `${p.swing}%`, CLICK[p.rec.click], ['OFF', '1 BAR', '2 BARS'][p.rec.countIn] ?? 'OFF', p.rec.quant ? 'FINE' : 'STEP',
-      p.rec.launch ? 'CHAIN END' : 'NEXT BAR', keyName(p.key), p.skin.toUpperCase(), 'SAVE NOW', `${storage.projects().length} SAVED`, 'FILE WITH SAMPLES', 'OPEN A FILE', 'EMPTY SONG', 'NIGHT BUS',
+      p.rec.launch ? 'CHAIN END' : 'NEXT BAR', keyName(p.key), p.skin.toUpperCase(), 'SAVE NOW', `${storage.projects().length} SAVED + DEMOS`, 'FILE WITH SAMPLES', 'OPEN A FILE', 'EMPTY SONG', 'RANDOM',
       storageLabel(), 'RESTART ENGINE', 'EDIT OPENS'];
     ROWS.forEach((label, i) => {
       const y = 1 + i;
@@ -125,20 +126,29 @@ export const project = {
   },
 };
 
+/** Your saved songs (newest first), then the demo songs that come with the app. */
+function songList() {
+  return [...storage.projects(), ...DEMOS.map((d) => ({ name: d.name, factory: true, make: d.make }))];
+}
+
 export const projects = {
   help: {
-    about: 'PROJECTS SAVED IN THIS BROWSER, NEWEST FIRST.',
+    about: 'YOUR SONGS (NEWEST FIRST), THEN THE DEMO SONGS.',
     keys: [['UP/DOWN', 'CHOOSE'], ['A', 'OPEN'], ['A+B TWICE', 'DELETE'], ['B', 'BACK']],
   },
   render(app) {
-    const list = storage.projects();
+    const list = songList();
     const s = app.ui.projects;
     s.row = clamp(s.row, 0, Math.max(0, list.length - 1));
     const g = new Grid();
     title(g, 'PROJECT/LOAD');
-    if (!list.length) g.put(0, 2, 'NOTHING SAVED YET.', 'd').put(0, 3, 'USE SAVE IN PROJECT FIRST.', 'd');
-    list.slice(0, 16).forEach((x, i) => {
-      g.put(0, 2 + i, x.name.slice(0, 16), i === s.row ? 'i' : 'h').put(18, 2 + i, new Date(x.saved).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }), 'd');
+    s.top ??= 0;
+    if (s.row < s.top) s.top = s.row;
+    if (s.row > s.top + 15) s.top = s.row - 15;
+    list.slice(s.top, s.top + 16).forEach((x, k) => {
+      const i = s.top + k;
+      g.put(0, 2 + k, x.name.slice(0, 16), i === s.row ? 'i' : 'h')
+        .put(18, 2 + k, x.factory ? 'DEMO' : new Date(x.saved).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }), x.factory ? 'a' : 'd');
     });
     rightPanel(g, app, 'projects');
     info(g, app, [['OPENING REPLACES THE CURRENT PROJECT', 'd']]);
@@ -146,12 +156,13 @@ export const projects = {
     return g;
   },
   input(app, ev) {
-    const list = storage.projects();
+    const list = songList();
     const s = app.ui.projects;
     const it = list[s.row];
     if (ev.type === 'move' && (ev.dir === 'up' || ev.dir === 'down')) { s.row = clamp(s.row + (ev.dir === 'up' ? -1 : 1), 0, Math.max(0, list.length - 1)); return true; }
     if (ev.type === 'b') { app.go('project'); return true; }
-    if (ev.type === 'a' && it) { app.loadProject(it.name).then((ok) => { if (ok) { app.msg(`OPENED "${it.name}"`); app.go('song'); } }); return true; }
+    if (ev.type === 'a' && it) { app.loadProject(it.factory ? it.make() : it.name).then((ok) => { if (ok) { app.msg(`OPENED "${it.name}"`); app.go('song'); } }); return true; }
+    if (ev.type === 'del' && it?.factory) { app.msg('DEMO SONGS CANNOT BE DELETED'); return true; }
     if (ev.type === 'del' && it) {
       // a deleted song is gone for good: the first EDIT+OPT only asks
       if (s.confirm === it.name && performance.now() < s.until) { s.confirm = null; storage.deleteProject(it.name).then(() => app.msg(`DELETED "${it.name}"`)); }

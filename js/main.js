@@ -4,6 +4,7 @@ import { VIEWS, home, neighbour, hiddenViews, KIT_VIEWS } from './screens/map.js
 import { SCREENS } from './screens/index.js';
 import { renderMenu, menuInput, menuTap, menuState, helpState } from './screens/menu.js';
 import { createDemo, emptyProject, emptyChain, emptyPhrase } from './state/demo.js';
+import { randomDemo } from './state/demos.js';
 import { migrateProject } from './state/migrate.js';
 import { hex, clamp, noteName, NOTE_OFF } from './state/notes.js';
 import { FX_DEFS, slotValues } from './state/fxdefs.js';
@@ -27,8 +28,8 @@ const params = new URLSearchParams(location.search);
 if (params.has('sim')) root.classList.add('sim');
 if (params.has('test')) setStorageReadonly(true);
 
-/* ---------- project: last session, else the demo ---------- */
-const project = createDemo();
+/* ---------- project: last session, else one of the demo songs at random (?test and ?demo: NIGHT BUS) ---------- */
+const project = params.has('test') || params.has('demo') ? createDemo() : randomDemo();
 let restored = false;
 if (!params.has('demo')) {
   const saved = storage.loadAutosave();
@@ -123,7 +124,7 @@ const app = {
   /** which: 'demo' | 'new' | the name of a saved project | a project object (from a file) */
   async loadProject(which) {
     player.stop();
-    const fresh = typeof which === 'object' ? which : which === 'demo' ? createDemo() : which === 'new' ? emptyProject() : await storage.loadProject(which);
+    const fresh = typeof which === 'object' ? which : which === 'demo' ? (params.has('test') ? createDemo() : randomDemo()) : which === 'new' ? emptyProject() : await storage.loadProject(which);
     if (!fresh) { app.msg('PROJECT NOT FOUND'); return false; }
     migrateProject(fresh);
     clearTypeCache();
