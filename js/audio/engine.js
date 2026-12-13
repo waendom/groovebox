@@ -469,7 +469,7 @@ export class Engine {
   }
 
   /** Listen to a preset without loading it: a synth patch, a sampler, a kit or one drum voice. */
-  audition(obj, kind, note = 45) {
+  audition(obj, kind, note = kind === 'sampler' ? 60 : 45) {
     this.unlock();
     const t = this.ctx.currentTime + 0.02;
     const out = this.tracks[PREVIEW_TRACK];
@@ -486,7 +486,7 @@ export class Engine {
     this.auditionVoice = v;
     const play = () => {
       const t1 = this.ctx.currentTime + 0.02;
-      v.noteOn(kind === 'sampler' ? 60 : note, 0.9, t1, { glide: 0 });
+      v.noteOn(note, 0.9, t1, { glide: 0 });
       v.noteOff(t1 + (kind === 'sampler' ? 1.6 : 0.7));
     };
     if (kind === 'sampler' && !this.samples.ready(obj.sample)) this.samples.ensure(obj.sample).then(play); else play();
@@ -494,7 +494,8 @@ export class Engine {
   }
 
   /** Play a whole sample from the library once. */
-  auditionSample(id) {
+  /** note: a piano key; the sample plays at that pitch against its root note. */
+  auditionSample(id, note = null) {
     this.unlock();
     const go = () => {
       const buf = this.samples.buffer(this.ctx, id);
@@ -502,6 +503,7 @@ export class Engine {
       this.sampleSrc?.stop();
       const s = this.ctx.createBufferSource();
       s.buffer = buf;
+      if (note !== null) s.playbackRate.value = 2 ** ((note - (this.samples.info(id)?.root ?? 60)) / 12);
       s.connect(this.pv[1]);
       s.start(this.ctx.currentTime + 0.01, 0, Math.min(buf.duration, 8));
       this.sampleSrc = s;

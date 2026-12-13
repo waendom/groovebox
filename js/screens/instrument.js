@@ -408,7 +408,7 @@ export const sourceLabel = (app, src) => (src === 1 ? `TRACK ${app.ui.track + 1}
 export const samples = {
   help: {
     about: 'FACTORY SAMPLES (F) AND YOURS (U). SAMPLE THE MASTER, A TRACK OR THE INPUT.',
-    keys: [['UP/DOWN', 'CHOOSE'], ['PLAY', 'LISTEN'], ['A', 'USE IN THE SAMPLER'], ['A ON IMPORT', 'LOAD AN AUDIO FILE'],
+    keys: [['UP/DOWN', 'CHOOSE'], ['PLAY', 'LISTEN'], ['PIANO KEY', 'LISTEN AT THAT NOTE'], ['A', 'USE IN THE SAMPLER'], ['A ON IMPORT', 'LOAD AN AUDIO FILE'],
       ['A+←→ ON FROM', 'MASTER / TRACK / INPUT'], ['A ON LENGTH', 'RECORD, IN TIME'], ['A+B', 'DELETE YOUR SAMPLE'], ['B', 'BACK']],
   },
   render(app) {
@@ -463,6 +463,9 @@ export const samples = {
         return true;
       case 'play': case 'preview':
         if (e) { engine.auditionSample(e.id); return true; }
+        return false;
+      case 'pianoNote':
+        if (e) { engine.auditionSample(e.id, ev.note); return true; }
         return false;
       case 'a':
         if (s.row === 0) { app.requestImport(); return true; }
@@ -746,7 +749,7 @@ export const voice = {
 export const presets = {
   help: {
     about: 'FACTORY PRESETS (F) AND YOUR OWN (U). USER PRESETS ARE KEPT IN THIS BROWSER.',
-    keys: [['UP/DOWN', 'CHOOSE'], ['PLAY', 'LISTEN'], ['A', 'LOAD INTO INSTRUMENT'], ['A+B', 'DELETE USER PRESET'], ['B', 'BACK']],
+    keys: [['UP/DOWN', 'CHOOSE'], ['PLAY', 'LISTEN'], ['PIANO KEY', 'LISTEN AT THAT NOTE'], ['A', 'LOAD INTO INSTRUMENT'], ['A+B', 'DELETE USER PRESET'], ['B', 'BACK']],
   },
   render(app) {
     const s = app.ui.presets;
@@ -776,6 +779,7 @@ export const presets = {
       case 'move': if (ev.dir === 'up' || ev.dir === 'down') s.row = wrap(s.row + (ev.dir === 'up' ? -1 : 1), list.length); return true;
       case 'opt': if (ev.dir === 'up' || ev.dir === 'down') s.row = clamp(s.row + (ev.dir === 'up' ? -16 : 16), 0, list.length - 1); return true;
       case 'play': case 'preview': engine.audition(it.make(), s.cat); return true;
+      case 'pianoNote': if (s.cat === 'voice' || s.cat === 'kit') engine.audition(it.make(), s.cat); else engine.audition(it.make(), s.cat, ev.note); return true;
       case 'a':
         if (s.cat === 'voice') {
           const kitId = voiceKitId(app);

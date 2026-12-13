@@ -308,6 +308,17 @@ def app_checks(browser, base):
         else:
             add(res, 'Layout', f'{w}×{h}', not cut, detail)
 
+    # the piano auditions the sound under the cursor in the sample list and the preset list, at its note
+    au = page.evaluate("""() => { const a = groovebox, e = a.engine; const calls = [];
+      const keep = [e.auditionSample, e.audition];
+      e.auditionSample = (id, n) => calls.push(['S', id, n]); e.audition = (o, k, n) => calls.push(['P', k, n]);
+      a.go('samples'); a.ui.samples.row = 3; a.pianoDown(64); a.pianoUp(64);
+      a.ui.presets = { cat: 'synth', row: 1, top: 0, back: 'inst' }; a.go('presets'); const hadPresets = a.ui.screen === 'presets';
+      if (hadPresets) { a.pianoDown(55); a.pianoUp(55); }
+      [e.auditionSample, e.audition] = keep; a.go('song'); a.dirty(); return { calls, hadPresets }; }""")
+    ok = any(c[0] == 'S' and c[2] == 64 for c in au['calls']) and (not au['hadPresets'] or any(c[0] == 'P' and c[2] == 55 for c in au['calls']))
+    add(res, 'App', 'Piano hört Samples und Presets auf seiner Note vor', ok, str(au))
+
     add(res, 'App', 'Konsole ohne Fehler', not errors, '; '.join(errors[:5]) if errors else 'keine Fehlermeldungen')
     ctx.close()
     res += roundtrip(browser, base)

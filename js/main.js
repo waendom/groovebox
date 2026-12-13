@@ -194,6 +194,8 @@ const app = {
     SCREENS[id].enter?.(app, from);
   },
   closeMenu() { ui.menu.open = false; needsDraw = true; },
+  /** The piano keys (deck, computer keyboard, tests). */
+  pianoDown(n) { pianoDown(n); }, pianoUp(n) { pianoUp(n); },
   /** One input event straight to the current view (tests, keyboard). */
   screenInput(ev) { const r = SCREENS[ui.screen].input?.(app, ev); needsDraw = true; return r; },
   /** Performance mode of the song view: tracks play chains of their own instead of the row. */
@@ -695,6 +697,8 @@ function pianoInstrument() {
 }
 function pianoDown(n) {
   engine.unlock();
+  // in the sample and preset lists the piano plays the sound under the cursor, at the key's note
+  if (!ui.menu.open && (ui.screen === 'samples' || ui.screen === 'presets') && SCREENS[ui.screen].input?.(app, { type: 'pianoNote', note: n })) { needsDraw = true; return; }
   const id = pianoInstrument();
   const inst = project.instruments[id];
   const live = ui.rec && player.playing;
