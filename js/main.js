@@ -20,6 +20,7 @@ import { startRoll, stopRoll, padKitId } from './screens/drums.js';
 import { toggleFxSlot, openFxList, pickFx, bottomAction } from './screens/fx.js';
 import { useSample, currentInst, clearTypeCache } from './screens/instrument.js';
 import { instAt } from './screens/tracker.js';
+import { toggleLock } from './screens/turing.js';
 
 const root = document.documentElement;
 const params = new URLSearchParams(location.search);
@@ -928,6 +929,8 @@ screenEl.addEventListener('pointerdown', (e) => {
     dragging = true;
     if (enc.touch && enc.touch.c < 8) touch = { ...enc.touch, until: Infinity };
     drag = { id: e.pointerId, enc, x: e.clientX, y: e.clientY, start: enc.get() };
+  } else if (d.tmlock !== undefined) { ui.turing.row = 0; app.msg(toggleLock(app));
+  } else if (d.tmlen !== undefined) { project.turing[ui.track].len = +d.tmlen; ui.turing.row = 1;
   } else if (d.skipback !== undefined) { ui.samples.row = 3; app.skipBack();
   } else if (d.tool !== undefined) {
     // phrase tools: a tap chooses a tool, a second tap on it applies it

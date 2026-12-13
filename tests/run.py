@@ -319,6 +319,17 @@ def app_checks(browser, base):
     ok = any(c[0] == 'S' and c[2] == 64 for c in au['calls']) and (not au['hadPresets'] or any(c[0] == 'P' and c[2] == 55 for c in au['calls']))
     add(res, 'App', 'Piano hört Samples und Presets auf seiner Note vor', ok, str(au))
 
+    # TURING: LOCK freezes the notes just played (the loop repeats them), again goes back
+    tl = page.evaluate("""async () => { const a = groovebox; a.player.stop(); a.ui.track = 3; const tm = a.project.turing[3];
+      Object.assign(tm, { mode: 1, len: 4 }); a.go('turing'); a.ui.turing = { row: 0 }; a.ui.song.row = 2; a.player.start({ mode: 'song', row: 2 });
+      await new Promise((r) => setTimeout(r, 900)); document.querySelector('[data-tmlock]').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 7 }));
+      const locked = tm.knob === 100 && tm.rnd === 0; const h0 = a.player.tmHist[3].slice(-4).map((o) => o.n).join(' ');
+      await new Promise((r) => setTimeout(r, 4 * a.engine.stepDur() * 1000 + 120)); const h1 = a.player.tmHist[3].slice(-8).map((o) => o.n);
+      const loops = h1.slice(0, 4).join(' ') === h1.slice(4).join(' ');
+      a.screenInput({ type: 'a' }); const back = tm.knob === 80; a.player.stop(); tm.mode = 0; a.go('song');
+      return { locked, loops, back, h0, h1: h1.join(' ') }; }""")
+    add(res, 'App', 'Turing: LOCK fängt die letzten Töne ein und lässt sie loopen', tl['locked'] and tl['loops'] and tl['back'], str(tl))
+
     # rehearsal: the piano sounds but writes nothing (step entry in PHRASE stays off)
     rh = page.evaluate("""() => { const a = groovebox; a.ui.phraseId = 0x43; a.ensurePhrase(0x43); a.project.phrases[0x43][0].n = null;
       a.go('phrase'); a.ui.phrase.row = 0; a.ui.phrase.col = 0; document.querySelector('[data-reh]').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 9 }));

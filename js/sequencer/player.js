@@ -39,6 +39,7 @@ export class Player {
     this.arp = Array(8).fill(null); // running arpeggio per track
     this.passes = Array.from({ length: 8 }, () => new Map()); // how often each phrase started, per track (N command)
     this.rand = rng(1);
+    this.tmHist = Array.from({ length: 8 }, () => []); // last notes of each track's Turing machine
     // per track: null = follows the song, { cid, row, crow } = loops its own chain, { stop: true } = silent
     this.live = Array(8).fill(null);
     // per track, waiting for the next bar: { cid, row } = start that chain, { stop: true }, { song: true }
@@ -379,6 +380,7 @@ export class Player {
     const clock = step % (tm.div || 1) === 0;
     if (clock) clockTuring(tm, this.rand);
     const n = turingNote(tm, this.p.key);
+    if (clock) { const h = this.tmHist[tr]; h.push({ n, gate: turingGate(tm) }); if (h.length > 16) h.shift(); }
     if (tm.mode === 1) {
       // PITCH: the phrase keeps its rhythm, velocities and commands; the notes come from the register
       if (!st || st.n === null || st.n === NOTE_OFF) return { st, transpose: at.t };

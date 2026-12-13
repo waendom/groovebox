@@ -11,7 +11,7 @@ import { noiseBuffer } from '../js/audio/drums.js';
 import { Player, chainLength } from '../js/sequencer/player.js';
 import { createDemo } from '../js/state/demo.js';
 import { quantize, shiftDegrees, inKey, rng } from '../js/state/scale.js';
-import { clockTuring, turingNote, defaultTuring, previewTuring } from '../js/state/turing.js';
+import { clockTuring, turingNote, defaultTuring, previewTuring, setKnob, knobClock } from '../js/state/turing.js';
 import { writeTuring } from '../js/screens/turing.js';
 import { euclid, applyTool } from '../js/screens/tools.js';
 import { migrateProject, VERSION } from '../js/state/migrate.js';
@@ -573,6 +573,9 @@ function turingTest() {
   const G = 'Turing Machine';
   const seq = (tm, steps, key = { root: 0, scale: 0 }) => { const r = rng(7); const out = []; for (let i = 0; i < steps; i++) { clockTuring(tm, r); out.push(turingNote(tm, key)); } return out; };
   const period = (a) => { for (let p = 1; p <= a.length / 2; p++) if (a.every((x, i) => i < p || x === a[i - p])) return p; return 0; };
+  // the big knob: 5 o'clock locks, noon is random, 7 o'clock locks double
+  const kn = defaultTuring(0); setKnob(kn, 100); const k5 = kn.rnd === 0 && !kn.dbl; setKnob(kn, 0); const k12 = kn.rnd === 100; setKnob(kn, -100); const k7 = kn.rnd === 0 && kn.dbl === 1;
+  add(G, 'Großer Regler: 5 Uhr fest, 12 Uhr Zufall, 7 Uhr doppelt', k5 && k12 && k7 && knobClock(100) === '5:00' && knobClock(-100) === '7:00' && knobClock(0) === '12:00' ? 'ok' : 'fail', `${knobClock(-100)} / ${knobClock(0)} / ${knobClock(100)}`);
   const lock = seq({ ...defaultTuring(3), rnd: 0, len: 6 }, 48);
   const dbl = seq({ ...defaultTuring(3), rnd: 0, len: 6, dbl: 1 }, 48);
   const noise = seq({ ...defaultTuring(3), rnd: 100, len: 6 }, 48);

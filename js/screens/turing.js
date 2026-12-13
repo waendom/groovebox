@@ -1,27 +1,44 @@
-// TURING (map: T below PHRASE): a Turing machine per track, played like a MIDI input into it.
-// PITCH: the phrase keeps its rhythm and the register gives the notes. FREE: the register plays
-// rhythm and notes. Both go through the quantizer (song key or a key of its own). With REC armed
-// the notes are written into the phrase; WRITE prints the next 16 steps of the loop at once.
+// TURING (map: T below PHRASE): a Turing machine per track, laid out like the Music Thing module.
+// The big knob: 7 o'clock locks a loop twice as long, noon is random, 5 o'clock locks the loop,
+// in between it slips. LOCK turns it to 5 o'clock at once, so the notes you just heard repeat;
+// again it goes back. LEDs show the register, NOTES the last notes it played (the loop bright).
+// PITCH: the phrase keeps its rhythm and the register gives the notes; FREE: rhythm and notes.
+// With REC armed the notes are written into the phrase; WRITE prints the next 16 steps at once.
 import { Grid } from '../ui/grid.js';
 import { rightPanel, info, hints, title } from '../ui/panel.js';
 import { hex, clamp, noteName, NOTE_OFF } from '../state/notes.js';
 import { keyName, SCALES } from '../state/scale.js';
-import { TM_MODES, TM_DIVS, turingNote, turingGate, previewTuring, defaultTuring } from '../state/turing.js';
+import {
+  TM_MODES, TM_DIVS, TM_LENGTHS, turingNote, turingGate, previewTuring, defaultTuring,
+  setKnob, knobOf, knobClock, knobState,
+} from '../state/turing.js';
 import { emptyStep } from '../state/demo.js';
 
-const ROWS = ['MODE', 'RANDOM', 'LENGTH', 'LOOP', 'KEY', 'LOW NOTE', 'RANGE', 'CLOCK', 'INST', 'WRITE'];
+const ROWS = ['KNOB', 'LENGTH', 'MODE', 'KEY', 'LOW NOTE', 'RANGE', 'CLOCK', 'INST', 'WRITE'];
 const ABOUT = [
-  'OFF, PITCH (PHRASE RHYTHM) OR FREE', 'CHANCE THAT A BIT FLIPS. 0 % LOCKS THE LOOP', 'STEPS BEFORE THE LOOP CAN REPEAT',
-  'DOUBLE: LOCKED LOOP TWICE AS LONG', 'QUANTIZER: EDIT+←→ ROOT, EDIT+↑↓ SCALE', 'LOWEST NOTE. EDIT+↑↓ OCTAVE',
-  'OCTAVES ABOVE THE LOW NOTE', 'ONE NEW VALUE EVERY 1, 2 OR 4 STEPS', 'FREE MODE PLAYS THIS INSTRUMENT',
-  'PRINT THE NEXT 16 STEPS INTO THE PHRASE',
+  'EDIT+←→ TURN, EDIT+↑↓ NEXT MARK, EDIT LOCK', 'STEPS BEFORE THE LOOP REPEATS', 'OFF, PITCH (PHRASE RHYTHM) OR FREE',
+  'QUANTIZER: EDIT+←→ ROOT, EDIT+↑↓ SCALE', 'LOWEST NOTE. EDIT+↑↓ OCTAVE', 'OCTAVES ABOVE THE LOW NOTE',
+  'ONE NEW VALUE EVERY 1, 2 OR 4 STEPS', 'FREE MODE PLAYS THIS INSTRUMENT', 'PRINT THE NEXT 16 STEPS INTO THE PHRASE',
 ];
+// landmarks of the knob for EDIT+↑↓: 7, 9, 12, 3 and 5 o'clock
+const MARKS = [-100, -60, 0, 60, 100];
 
 const tmOf = (app) => {
   const p = app.project;
   p.turing ??= Array.from({ length: 8 }, (_, i) => defaultTuring(i));
   return p.turing[app.ui.track];
 };
+
+/** LOCK: to 5 o'clock (the notes just heard repeat); again: back to where the knob was. */
+export function toggleLock(app) {
+  const tm = tmOf(app);
+  const k = knobOf(tm);
+  if (k >= 97 && tm.prevKnob !== undefined) { setKnob(tm, tm.prevKnob); delete tm.prevKnob; return `UNLOCKED, KNOB AT ${knobClock(tm.knob)}`; }
+  if (k >= 97) { setKnob(tm, 50); return 'UNLOCKED, KNOB AT 2:30'; }
+  tm.prevKnob = k;
+  setKnob(tm, 100);
+  return `LOCKED: THE LAST ${tm.len} STEPS LOOP`;
+}
 
 /** WRITE: the next 16 steps of the loop into the track's phrase (one undo step). */
 export function writeTuring(app) {
@@ -42,38 +59,87 @@ export function writeTuring(app) {
   return `${n} NOTES WRITTEN INTO PHRASE ${hex(ui.phraseId)}`;
 }
 
+const pix = (x, y, cls = 'px') => `<rect class="${cls}" x="${Math.round(x / 2) * 2}" y="${Math.round(y / 2) * 2}" width="2" height="2"/>`;
+
+/** The big knob as pixel art: a ring, ticks at the marks, the pointer at the knob's angle. */
+function knobSvg(k, w) {
+  const cx = Math.round(w / 4) * 2, cy = 58, R = 36;
+  let s = '';
+  for (let a = 0; a < 360; a += 4) s += pix(cx + R * Math.sin((a * Math.PI) / 180), cy - R * Math.cos((a * Math.PI) / 180), 'px-d');
+  for (let a = 0; a < 360; a += 6) s += pix(cx + (R - 4) * Math.sin((a * Math.PI) / 180), cy - (R - 4) * Math.cos((a * Math.PI) / 180));
+  for (const m of MARKS) {
+    const a = (m * 1.5 * Math.PI) / 180;
+    for (let r = R + 4; r <= R + 8; r += 2) s += pix(cx + r * Math.sin(a), cy - r * Math.cos(a));
+  }
+  const a = (k * 1.5 * Math.PI) / 180;
+  for (let r = 0; r <= R - 8; r += 2) { s += pix(cx + r * Math.sin(a), cy - r * Math.cos(a), 'px-a'); s += pix(cx + r * Math.sin(a) + 2, cy - r * Math.cos(a), 'px-a'); }
+  return s;
+}
+
+/** The last notes as a tiny roll: one bar per step, height by pitch; the loop's part bright. */
+function notesSvg(hist, len, low, span, w, h) {
+  let s = '';
+  const n = hist.length;
+  hist.forEach((o, i) => {
+    const x = Math.round((i * w) / 16 / 2) * 2;
+    const y = Math.round(((1 - (o.n - low) / Math.max(1, span)) * (h - 6)) / 2) * 2;
+    const cls = i >= n - len ? 'px' : 'px-d';
+    for (let xx = 0; xx < 6; xx += 2) s += `<rect class="${cls}" x="${x + xx}" y="${Math.max(0, Math.min(h - 4, y))}" width="2" height="${o.gate ? 4 : 2}"/>`;
+  });
+  return s;
+}
+
 export const turing = {
   help: {
-    about: 'TURING MACHINE OF THE TRACK: A LOOPING RANDOM SEQUENCE, STEERED BY RANDOM AND LENGTH.',
-    keys: [['UP/DOWN', 'CHOOSE'], ['A+ARROWS', 'CHANGE VALUE'], ['A ON MODE', 'OFF / PITCH / FREE'], ['A ON WRITE', 'PRINT INTO PHRASE'],
-      ['REC', 'RECORDS IT LIKE A KEYBOARD'], ['B+LEFT/RIGHT', 'PREV/NEXT TRACK'], ['A+B ON KEY', 'BACK TO THE SONG KEY']],
+    about: 'TURING MACHINE OF THE TRACK. TURN THE BIG KNOB; LOCK WHAT YOU LIKE.',
+    keys: [['UP/DOWN', 'CHOOSE'], ['A ON KNOB', 'LOCK THE LAST NOTES / BACK'], ['A+LEFT/RIGHT', 'TURN, CHANGE VALUE'], ['A+UP/DOWN', 'KNOB: NEXT MARK'],
+      ['A ON MODE', 'OFF / PITCH / FREE'], ['A ON WRITE', 'PRINT INTO PHRASE'], ['REC', 'RECORDS IT LIKE A KEYBOARD'],
+      ['B+LEFT/RIGHT', 'PREV/NEXT TRACK'], ['A+B ON KEY', 'BACK TO THE SONG KEY']],
   },
   render(app) {
     const { project: p, ui } = app;
     const tm = tmOf(app);
     const c = ui.turing ??= { row: 0 };
+    c.row = clamp(c.row, 0, ROWS.length - 1);
     const g = new Grid();
+    const k = knobOf(tm);
     title(g, 'TURING', `T${ui.track + 1} ${p.tracks[ui.track].name}`);
-    const key = tm.key ?? p.key;
-    const vals = [TM_MODES[tm.mode], `${tm.rnd}%`, `${tm.len} STEPS`, tm.dbl ? 'DOUBLE' : 'NORMAL',
-      `${keyName(key)}${tm.key ? '' : ' (SONG)'}`, noteName(tm.low), `${tm.range} OCT`, `EVERY ${tm.div}`,
-      tm.inst === null ? 'TRACK' : hex(tm.inst), `16 STEPS → PHRASE ${hex(ui.phraseId)}`];
-    ROWS.forEach((label, i) => {
-      const y = 1 + i, cur = c.row === i;
-      g.put(0, y, label, cur ? 'h' : 'd').put(9, y, vals[i], cur ? 'i' : i === 0 && tm.mode ? 'a' : 'h');
+    // the big knob (drag it to turn) with its marks
+    g.gfx(0, 1, 13, 7, knobSvg(k, 13 * 8));
+    g.put(0, 7, '7', 'd').put(5, 1, '12', 'd').put(12, 7, '5', 'd').put(0, 2, '×2', 'd').put(10, 2, 'LCK', 'd');
+    g.enc(2, 2, 9, 5, { label: 'Big knob', get: () => knobOf(tm) + 100, set: (v) => setKnob(tm, v - 100), max: 200, fmt: () => knobClock(knobOf(tm)) });
+    g.put(0, 8, `${knobClock(k)} ${knobState(k)}`.padEnd(17), c.row === 0 ? 'i' : 'h');
+    const locked = k >= 97;
+    g.put(18, 8, locked ? '[UNLOCK]' : ' [LOCK] ', locked ? 'i a' : 'a');
+    g.zone(18, 8, 8, 1, 'Lock the last notes', 'data-tmlock="1"');
+    // the length switch
+    g.put(15, 1, 'LENGTH', c.row === 1 ? 'h' : 'd');
+    TM_LENGTHS.forEach((L, i) => {
+      const x = 15 + (i % 4) * 3, y = 3 + Math.floor(i / 4) * 2;
+      const on = tm.len === L;
+      g.put(x, y, String(L).padStart(2), on ? (c.row === 1 ? 'i' : 'i a') : 'd');
+      g.zone(x, y, 2, 1, `Length ${L}`, `data-tmlen="${L}"`);
     });
-    // the register: bit 0 left; the bits inside LENGTH loop, the others only delay
-    g.put(0, 12, 'REGISTER', 'd');
-    for (let b = 0; b < 16; b++) g.put(9 + b, 12, (tm.reg >> b) & 1 ? '■' : '·', b < tm.len ? (b === 0 ? 'a' : 'h') : 'd');
-    const n = turingNote(tm, p.key);
-    g.put(0, 13, 'NOW', 'd').put(9, 13, noteName(n), 'h').put(14, 13, turingGate(tm) ? 'GATE ON' : 'GATE OFF', turingGate(tm) ? 'a' : 'd');
-    // what WRITE would print: notes on clocks with a gate
-    g.put(0, 15, 'NEXT 16', 'd');
-    previewTuring(tm, p.key, 16).forEach((o, i) => g.put(9 + i, 15, !o.clock ? ' ' : (tm.mode === 1 || o.gate) ? '■' : '·', o.gate || tm.mode === 1 ? 'h' : 'd'));
+    // LEDs: the register, bit 0 left; inside the length they loop
+    for (let b = 0; b < 16; b++) g.put(b, 9, (tm.reg >> b) & 1 ? '●' : '○', b < tm.len ? ((tm.reg >> b) & 1 ? 'a' : 'h') : 'd');
+    // the last notes it played (or, when stopped, the next ones)
+    const hist = app.player.playing ? app.player.tmHist?.[ui.track] ?? [] : [];
+    const show = hist.length ? hist : previewTuring(tm, p.key, 16).filter((o) => o.clock);
+    g.put(17, 9, hist.length ? 'LAST NOTES' : 'NEXT NOTES', 'd');
+    g.gfx(0, 10, 16, 2, notesSvg(show.slice(-16), hist.length ? tm.len : 16, tm.low, tm.range * 12, 16 * 8, 2 * 17));
+    g.put(17, 10, noteName(turingNote(tm, p.key)), 'h').put(22, 10, turingGate(tm) ? 'GATE' : '', 'a');
+    // the other settings
+    const key = tm.key ?? p.key;
+    const vals = [null, null, TM_MODES[tm.mode], `${keyName(key)}${tm.key ? '' : ' (SONG)'}`, noteName(tm.low), `${tm.range} OCT`,
+      `EVERY ${tm.div}`, tm.inst === null ? 'TRACK' : hex(tm.inst), `16 STEPS → PHRASE ${hex(ui.phraseId)}`];
+    for (let i = 2; i < ROWS.length; i++) {
+      const y = 10 + i, cur = c.row === i;
+      g.put(0, y, ROWS[i], cur ? 'h' : 'd').put(9, y, vals[i], cur ? 'i' : i === 2 && tm.mode ? 'a' : 'h');
+    }
     rightPanel(g, app, 'turing');
     info(g, app, [[ABOUT[c.row], 'd']]);
-    hints(g, c.row === 0 ? [['A', 'MODE'], ['B+←→', 'TRACK'], ['SHIFT+↑', 'PHRASE']]
-      : c.row === 9 ? [['A', 'WRITE'], ['REC', 'RECORD LIVE']] : [['A+←→', 'CHANGE'], ['A+↑↓', '×10'], ['B+←→', 'TRACK']]);
+    hints(g, c.row === 0 ? [['A', locked ? 'UNLOCK' : 'LOCK'], ['A+←→', 'TURN'], ['A+↑↓', 'MARK']]
+      : c.row === 8 ? [['A', 'WRITE'], ['REC', 'RECORD LIVE']] : c.row === 2 ? [['A', 'MODE'], ['B+←→', 'TRACK']] : [['A+←→', 'CHANGE'], ['B+←→', 'TRACK']]);
     return g;
   },
   input(app, ev) {
@@ -88,21 +154,25 @@ export const turing = {
         if (ev.dir === 'left' || ev.dir === 'right') { app.setTrack((ui.track + (ev.dir === 'left' ? 7 : 1)) % 8); return true; }
         return false;
       case 'edit': {
-        const d = { left: -1, right: 1, up: 10, down: -10 }[ev.dir];
-        const s = Math.sign(d);
-        if (c.row === 0) tm.mode = clamp(tm.mode + s, 0, 2);
-        if (c.row === 1) tm.rnd = clamp(tm.rnd + d, 0, 100);
-        if (c.row === 2) tm.len = clamp(tm.len + s, 2, 16);
-        if (c.row === 3) tm.dbl = tm.dbl ? 0 : 1;
-        if (c.row === 4) {
+        const lr = ev.dir === 'left' || ev.dir === 'right';
+        const s = ev.dir === 'left' || ev.dir === 'down' ? -1 : 1;
+        if (c.row === 0) {
+          delete tm.prevKnob;
+          const k = knobOf(tm);
+          if (lr) setKnob(tm, k + s * 5);
+          else setKnob(tm, s > 0 ? MARKS.find((m) => m > k) ?? 100 : [...MARKS].reverse().find((m) => m < k) ?? -100);
+        }
+        if (c.row === 1) tm.len = TM_LENGTHS[clamp(TM_LENGTHS.indexOf(tm.len) + s, 0, TM_LENGTHS.length - 1)] ?? 8;
+        if (c.row === 2) tm.mode = clamp(tm.mode + s, 0, 2);
+        if (c.row === 3) {
           tm.key ??= { ...(p.key ?? { root: 0, scale: 0 }) };
-          if (ev.dir === 'left' || ev.dir === 'right') tm.key.root = (tm.key.root + s + 12) % 12;
+          if (lr) tm.key.root = (tm.key.root + s + 12) % 12;
           else tm.key.scale = (tm.key.scale + s + SCALES.length) % SCALES.length;
         }
-        if (c.row === 5) tm.low = clamp(tm.low + (Math.abs(d) > 1 ? s * 12 : s), 12, 96);
-        if (c.row === 6) tm.range = clamp(tm.range + s, 1, 4);
-        if (c.row === 7) tm.div = TM_DIVS[clamp(TM_DIVS.indexOf(tm.div) + s, 0, TM_DIVS.length - 1)];
-        if (c.row === 8) {
+        if (c.row === 4) tm.low = clamp(tm.low + (lr ? s : s * 12), 12, 96);
+        if (c.row === 5) tm.range = clamp(tm.range + s, 1, 4);
+        if (c.row === 6) tm.div = TM_DIVS[clamp(TM_DIVS.indexOf(tm.div) + s, 0, TM_DIVS.length - 1)];
+        if (c.row === 7) {
           const ids = Object.keys(p.instruments).map(Number).sort((a, b) => a - b);
           const i = tm.inst === null ? -1 : ids.indexOf(tm.inst);
           const j = i + s;
@@ -112,13 +182,14 @@ export const turing = {
       }
       case 'a':
       case 'aDouble':
-        if (c.row === 0) { tm.mode = (tm.mode + 1) % 3; app.msg(`T${ui.track + 1} TURING ${TM_MODES[tm.mode]}`); return true; }
-        if (c.row === 9) { app.msg(writeTuring(app)); return true; }
+        if (c.row === 0) { app.msg(toggleLock(app)); return true; }
+        if (c.row === 2) { tm.mode = (tm.mode + 1) % 3; app.msg(`T${ui.track + 1} TURING ${TM_MODES[tm.mode]}`); return true; }
+        if (c.row === 8) { app.msg(writeTuring(app)); return true; }
         return true;
       case 'del':
-        if (c.row === 4) { tm.key = null; app.msg('TURING FOLLOWS THE SONG KEY'); return true; }
-        if (c.row === 0) { tm.mode = 0; return true; }
-        if (c.row === 8) { tm.inst = null; return true; }
+        if (c.row === 3) { tm.key = null; app.msg('TURING FOLLOWS THE SONG KEY'); return true; }
+        if (c.row === 2) { tm.mode = 0; return true; }
+        if (c.row === 7) { tm.inst = null; return true; }
         return true;
       default: return false;
     }
