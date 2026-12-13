@@ -5,6 +5,7 @@
 import { Grid } from '../ui/grid.js';
 import { VIEWS, home, neighbour, viewPath, hiddenViews } from './map.js';
 import { keyText } from '../ui/panel.js';
+import { MANUAL } from './manual.js';
 
 export const GLOBAL = [
   ['SHIFT+ARROW', 'CHANGE VIEW'], ['PLAY', 'PLAY / STOP'], ['SHIFT+PLAY', 'PLAY SONG'],
@@ -58,6 +59,31 @@ export function renderMenu(app, screen, screenId) {
   const perfHere = app.ui.perf && here === 'song';
   const head = m.level === 'map' || m.level === 'keys' ? ' MENU ' : ' HELP ';
   g.put(0, 0, head, 'i').put(7, 0, perfHere ? 'SONG/PERFORM' : viewPath(screenId), 'h');
+  // the help window has two tabs: this page's keys, and the manual
+  if (m.via === 'help') {
+    const onMan = m.level === 'manual' || m.level === 'manpage';
+    g.put(0, 1, ' THIS PAGE ', onMan ? 'd' : 'i').put(12, 1, ' MANUAL ', onMan ? 'i' : 'd');
+    g.zone(0, 1, 11, 1, 'Help for this page', 'data-item="tabhelp"').zone(12, 1, 8, 1, 'Manual', 'data-item="tabman"');
+  }
+  if (m.level === 'manual') {
+    MANUAL.forEach((c, i) => {
+      const y = 3 + i;
+      g.put(1, y, '▸', 'a').put(3, y, c.title, m.mcat === i ? 'i' : 'h');
+      g.zone(1, y, 24, 1, c.title, `data-item="man${i}"`);
+    });
+    g.put(0, 20, 'EDIT', 'a').put(5, 20, 'READ', 'd').put(11, 20, 'OPT', 'a').put(15, 20, 'CLOSE', 'd').put(22, 20, '←', 'a').put(24, 20, 'PAGE HELP', 'd');
+    g.zone(11, 20, 9, 1, 'Close', 'data-item="back"');
+    return g;
+  }
+  if (m.level === 'manpage') {
+    const pages = manualPages(m.mcat);
+    m.mpage = Math.max(0, Math.min(pages.length - 1, m.mpage ?? 0));
+    g.put(0, 2, MANUAL[m.mcat].title, 'a').put(30, 2, `PAGE ${m.mpage + 1}/${pages.length}`, 'd');
+    pages[m.mpage].forEach((l, i) => g.put(0, 3 + i, l));
+    g.put(0, 20, '◀ PREV', m.mpage ? 'a' : 'd').put(8, 20, 'NEXT ▶', m.mpage < pages.length - 1 ? 'a' : 'd').put(16, 20, 'OPT', 'a').put(20, 20, 'CONTENTS', 'd');
+    g.zone(0, 20, 6, 1, 'Previous page', 'data-item="mprev"').zone(8, 20, 6, 1, 'Next page', 'data-item="mnext"').zone(16, 20, 12, 1, 'Contents', 'data-item="back"');
+    return g;
+  }
 
   if (m.level === 'map') {
     // one line per SELECT+arrow step
@@ -114,12 +140,31 @@ export function renderMenu(app, screen, screenId) {
   let x = 0;
   if (canOpen) { g.put(0, 20, 'EDIT', 'a').put(5, 20, 'MORE', 'd'); x = 11; }
   g.put(x, 20, 'OPT', 'a').put(x + 4, 20, 'BACK', 'd');
+  if (m.via === 'help' && m.level === 'help') g.put(x + 10, 20, '→', 'a').put(x + 12, 20, 'MANUAL', 'd');
   g.zone(x, 20, 8, 1, 'Back', 'data-item="back"');
   return g;
 }
 
+/** A manual category as pages of 16 lines (paragraphs wrapped, a blank line between them). */
+export function manualPages(i) {
+  const lines = [];
+  MANUAL[i].text.split('\n').forEach((para, k) => { if (k) lines.push(''); lines.push(...wrapText(para, 42)); });
+  const pages = [];
+  for (let s = 0; s < lines.length; s += 16) {
+    let page = lines.slice(s, s + 16);
+    while (page.length && page[0] === '') page = page.slice(1);
+    pages.push(page);
+  }
+  return pages.length ? pages : [['']];
+}
+
 function open(app, what) {
   const m = app.ui.menu;
+  if (what === 'tabhelp') { m.level = 'help'; return; }
+  if (what === 'tabman') { m.level = 'manual'; m.mcat ??= 0; return; }
+  if (what.startsWith?.('man') && what !== 'manual') { m.mcat = +what.slice(3); m.level = 'manpage'; m.mpage = 0; return; }
+  if (what === 'mprev') { m.mpage = Math.max(0, (m.mpage ?? 0) - 1); return; }
+  if (what === 'mnext') { m.mpage = Math.min(manualPages(m.mcat).length - 1, (m.mpage ?? 0) + 1); return; }
   if (what === 'undo') { app.closeMenu(); app.undo(); return; }
   if (what === 'keys') { m.level = what; m.cur = what; return; }
   if (what === 'more') { if (m.level === 'help') m.level = 'more'; return; }
@@ -131,7 +176,8 @@ function open(app, what) {
 function back(app) {
   const m = app.ui.menu;
   if (m.level === 'more') m.level = 'help';
-  else if (m.level === 'help' && m.via === 'help') app.closeMenu();
+  else if (m.level === 'manpage') m.level = 'manual';
+  else if ((m.level === 'help' || m.level === 'manual') && m.via === 'help') app.closeMenu();
   else if (m.level !== 'map') m.level = 'map';
   else app.closeMenu();
 }
@@ -142,8 +188,19 @@ export function menuTap(app, what) { open(app, what); }
 export function menuInput(app, ev) {
   const m = app.ui.menu;
   if (ev.type === 'b') { back(app); return true; }
+  if (m.level === 'manual') {
+    if (ev.type === 'move' && (ev.dir === 'up' || ev.dir === 'down')) m.mcat = (m.mcat + (ev.dir === 'up' ? MANUAL.length - 1 : 1)) % MANUAL.length;
+    if (ev.type === 'move' && ev.dir === 'left') m.level = 'help';
+    if (ev.type === 'a' || ev.type === 'aDouble' || (ev.type === 'move' && ev.dir === 'right')) { m.level = 'manpage'; m.mpage = 0; }
+    return true;
+  }
+  if (m.level === 'manpage') {
+    if (ev.type === 'move') open(app, ev.dir === 'left' || ev.dir === 'up' ? 'mprev' : 'mnext');
+    return true;
+  }
   if (m.level !== 'map') {
     if (ev.type === 'a' && m.level === 'help') open(app, 'more');
+    if (ev.type === 'move' && ev.dir === 'right' && m.via === 'help' && m.level === 'help') { m.level = 'manual'; m.mcat ??= 0; }
     return true;
   }
   if (ev.type === 'move' || ev.type === 'nav') {

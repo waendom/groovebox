@@ -536,7 +536,7 @@ function draw() {
   const g = ui.menu.open ? renderMenu(app, screen, ui.screen) : screen.render(app);
   screenEl.innerHTML = g.html(); // pointer capture sits on the screen element, so drags survive redraws
   encs = g.encs;
-  const helpOpen = ui.menu.open && (ui.menu.level === 'help' || ui.menu.level === 'more') && ui.menu.via === 'help';
+  const helpOpen = ui.menu.open && ui.menu.via === 'help';
   menuBtn.setAttribute('aria-current', String(ui.menu.open && !helpOpen));
   helpBtn.setAttribute('aria-current', String(helpOpen));
   needsDraw = false;
