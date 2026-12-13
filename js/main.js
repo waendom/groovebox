@@ -709,6 +709,15 @@ screenEl.addEventListener('pointerdown', (e) => {
     dragging = true;
     if (enc.touch && enc.touch.c < 8) touch = { ...enc.touch, until: Infinity };
     drag = { id: e.pointerId, enc, x: e.clientX, y: e.clientY, start: enc.get() };
+  } else if (d.perfgrid !== undefined || d.perfrows !== undefined) {
+    // performance mode: one zone over the song cells, one over the row numbers
+    const r = z.getBoundingClientRect();
+    ui.song.row = clamp(+(d.perfgrid ?? d.perfrows) + Math.floor(((e.clientY - r.top) / r.height) * 16), 0, 63);
+    if (d.perfgrid !== undefined) {
+      ui.song.col = clamp(Math.floor(((e.clientX - r.left) / r.width) * 8), 0, 7);
+      ui.track = ui.song.col;
+      SCREENS.song.input(app, { type: 'a' });
+    } else playKey('cue');
   } else if (d.go) { ui.menu.open = false; if (d.go === 'undo') app.undo(); else app.goView(d.go); }
   else if (d.item) { menuTap(app, d.item); needsDraw = true; }
   else if (d.close) app.closeMenu();

@@ -62,7 +62,7 @@ export const song = {
     about: 'ARRANGEMENT: 8 TRACKS, ONE CHAIN PER TRACK AND ROW. AN EMPTY ROW LOOPS BACK.',
     keys: [['A', 'INSERT LAST CHAIN'], ['A A', 'NEW UNUSED CHAIN'], ['A+ARROWS', 'CHANGE CHAIN NUMBER'],
       ['A+B', 'DELETE'], ['B+UP/DOWN', 'JUMP 16 ROWS'], ['B+LEFT/RIGHT', 'SOLO TRACKS TO ONE SIDE'],
-      ['START / LEFT+START', 'PLAY / QUEUE ROW'], ['SEL+B, THEN A', 'CLONE (EDIT×2: DEEP)'], ['SEL+LEFT', 'PERFORM MODE ON/OFF']],
+      ['START / LEFT+START', 'PLAY / QUEUE ROW'], ['SEL+B, THEN A', 'CLONE (EDIT×2: DEEP)'], ['SEL+LEFT', 'PERFORM MODE ON/OFF'], ['TAP CELL / ROW', 'PERFORM: LAUNCH']],
   },
   render(app) {
     const { project: p, ui } = app;
@@ -103,6 +103,11 @@ export const song = {
           else if (st.live?.row === r && !st.live.stop) g.put(3 + t * 3, y, '▶', 'a');
         }
       }
+    }
+    if (perf) {
+      // touch: a cell launches its chain, a row number the whole row (the position is read from the tap)
+      g.zone(3, 3, 24, 16, 'Launch the chain of a cell', `data-perfgrid="${c.top}"`);
+      g.zone(0, 3, 3, 16, 'Launch a whole row', `data-perfrows="${c.top}"`);
     }
     rightPanel(g, app, 'song');
     const v = p.song[c.row][c.col];

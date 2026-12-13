@@ -166,6 +166,25 @@ def app_checks(browser, base):
     chord('[data-key=select]', '[data-key=start]')
     page.wait_for_function("() => groovebox.player.live.every((x) => x === null)", timeout=4000)
     psteps.append(('SEL+START: alle Spuren zurück im Song', page.evaluate("() => groovebox.player.playing"), 'Wiedergabe läuft weiter'))
+    # tapping (while playing): a cell launches its chain, a row number the whole row, both from the next bar
+    box = page.locator('.zone[data-perfgrid]').bounding_box()
+    top = page.evaluate("() => groovebox.ui.song.top")
+    k = page.evaluate(f"() => {{ for (let i = 0; i < 16; i++) if (groovebox.project.song[{top} + i][5] !== null) return i; return -1; }}")
+    want = page.evaluate(f"() => groovebox.project.song[{top + k}][5]")
+    page.mouse.click(box['x'] + box['width'] * 5.5 / 8, box['y'] + box['height'] * (k + 0.5) / 16)
+    try:
+        page.wait_for_function(f"() => groovebox.player.live[5] && groovebox.player.live[5].cid === {want}", timeout=4000); ok = True
+    except Exception:
+        ok = False
+    psteps.append(('Zelle antippen startet ihre Chain zum Takt', ok, f'Zeile {top + k:02X}, Spur 6, Chain {want:02X}'))
+    rbox = page.locator('.zone[data-perfrows]').bounding_box()
+    row = top + (k + 1) % 16
+    page.mouse.click(rbox['x'] + rbox['width'] / 2, rbox['y'] + rbox['height'] * (((k + 1) % 16) + 0.5) / 16)
+    try:
+        page.wait_for_function(f"() => groovebox.project.song[{row}].every((c, t) => {{ const L = groovebox.player.live[t]; return c === null ? (L && L.stop) : (L && L.cid === c); }})", timeout=4000); ok = True
+    except Exception:
+        ok = False
+    psteps.append(('Zeilennummer antippen startet die ganze Zeile zum Takt', ok, f'Zeile {row:02X}'))
     page.evaluate("() => { groovebox.go('chain'); }"); time.sleep(0.2)
     psteps.append(('Ansichtswechsel stoppt nichts', page.evaluate("() => groovebox.player.playing"), ''))
     page.evaluate("() => { groovebox.player.stop(); groovebox.go('song'); groovebox.ui.perf = false; groovebox.dirty(); }")
