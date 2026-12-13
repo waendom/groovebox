@@ -1,3 +1,4 @@
+import { defaultTuring } from './turing.js';
 // Bring stored data up to date. v3: per-track effect slots replace the two global buses,
 // drum pads and synth outputs route to FX or DRY, recording settings, samplers.
 import { defaultFx, defaultSlots, FX_DEFS, fxSlot, CHANNELS } from './fxdefs.js';
@@ -46,6 +47,7 @@ export function migrateProject(p) {
   p.rec = { click: 1, countIn: 1, quant: 0, motion: 1, launch: 0, ...(p.rec ?? {}) };
   p.key = { root: 0, scale: 0, ...(p.key ?? {}) };
   if (!Number.isInteger(p.seed)) p.seed = 1;
+  p.turing = Array.from({ length: 8 }, (_, i) => ({ ...defaultTuring(i), ...(p.turing?.[i] ?? {}) }));
   p.input ??= { monitor: 1 };
   p.motion ??= {};
   p.v = VERSION;

@@ -12,7 +12,7 @@ export const GLOBAL = [
   ['SHIFT+B', 'SELECT'], ['SHIFT+A', 'PASTE'], ['A+B', 'DELETE'],
   ['A+B HOLD+ARROW', 'DELETE ALONG THE WAY'], ['REC', 'ARM LIVE RECORDING'], ['REC REC', 'RECORD AFTER COUNT-IN'],
 ];
-const LABEL = { song: 'SONG', chain: 'CHAIN', phrase: 'PHRASE', inst: 'INST', project: 'PROJECT', mixer: 'MIXER', fx: 'FX', mods: 'MODS', pads: 'PADS', voice: 'DRUMSYN' };
+const LABEL = { song: 'SONG', chain: 'CHAIN', phrase: 'PHRASE', inst: 'INST', project: 'PROJECT', mixer: 'MIXER', fx: 'FX', mods: 'MODS', pads: 'PADS', voice: 'DRUMSYN', turing: 'TURING' };
 const COLX = [1, 10, 18, 26, 34];
 const yOf = (r) => 4 + r * 2;
 const LIST = ['keys', 'undo'];
@@ -60,6 +60,7 @@ export function renderMenu(app, screen, screenId) {
     // one line per SELECT+arrow step
     g.put(14, yOf(0), '────').put(23, yOf(0), '───').put(32, yOf(0), '─');
     const kitCol = !hiddenViews(app).length;
+    g.put(COLX[3] + 1, yOf(0) + 1, '│', 'd');
     for (const c of [1, 4]) for (const r of [-1, 0, 1]) if (c === 1 || r < 0 || kitCol) g.put(COLX[c] + 1, yOf(r) + 1, '│', 'd');
     const hidden = hiddenViews(app);
     for (const [id, v] of Object.entries(VIEWS)) {

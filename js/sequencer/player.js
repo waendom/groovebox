@@ -8,6 +8,7 @@
 // of the next phrase), or for the end of the track's chain, and lands on the same clock as notes.
 import { NOTE_OFF } from '../state/notes.js';
 import { shiftDegrees, rng } from '../state/scale.js';
+import { clockTuring, turingNote, turingGate, turingVel } from '../state/turing.js';
 
 /** Ticks per step: the grid of the arpeggio (A command). */
 export const TICKS = 6;
@@ -281,8 +282,11 @@ export class Player {
       ev.chains[tr] = at.cid;
       ev.crows[tr] = at.crow;
       const ph = this.p.phrases[at.p];
-      const st = ph?.[step];
-      if (st) ev.notes[tr] = this.trigger(tr, st, at.t, t, sd, at.p);
+      let st = ph?.[step], transpose = at.t;
+      // Turing machine of this track: PITCH gives the phrase's notes its pitches, FREE plays on its own
+      const tm = this.p.turing?.[tr];
+      if (tm?.mode) ({ st, transpose } = this.turingStep(tr, tm, st, step, at, t));
+      if (st) ev.notes[tr] = this.trigger(tr, st, transpose, t, sd, at.p);
       if (this.arp[tr]) this.runArp(tr, t, sd);
       // recorded knob movements (motion lanes) of this phrase, applied to this track's effects
       const mo = this.p.motion?.[at.p];
@@ -368,6 +372,27 @@ export class Player {
     // A: an arpeggio runs from this note on, until the next note, an OFF or A with speed 0
     this.arp[tr] = arp !== null && arp & 15 ? { base: n, shape: arp >> 4, ticks: arp & 15, k: 0, tick: 0, vel, voice: v } : null;
     return { n, vel };
+  }
+
+  /** Clock the track's Turing machine and say what this step plays (st with its note, no transpose). */
+  turingStep(tr, tm, st, step, at, t) {
+    const clock = step % (tm.div || 1) === 0;
+    if (clock) clockTuring(tm, this.rand);
+    const n = turingNote(tm, this.p.key);
+    if (tm.mode === 1) {
+      // PITCH: the phrase keeps its rhythm, velocities and commands; the notes come from the register
+      if (!st || st.n === null || st.n === NOTE_OFF) return { st, transpose: at.t };
+      this.onTuring?.({ tr, pid: at.p, step, n, mode: 1, time: t });
+      return { st: { ...st, n }, transpose: 0 };
+    }
+    // FREE: bit 0 is the gate; on a clock without gate the note stops
+    if (!clock) return { st: null, transpose: 0 };
+    const fx = st?.fx ?? [null, null, null];
+    const gate = turingGate(tm);
+    const inst = tm.inst ?? this.lastInst[tr] ?? st?.i ?? null;
+    const v = turingVel(tm);
+    this.onTuring?.({ tr, pid: at.p, step, n: gate ? n : NOTE_OFF, v, inst, mode: 2, time: t });
+    return { st: gate ? { n, v, i: inst, fx } : { n: NOTE_OFF, v: null, i: null, fx }, transpose: 0 };
   }
 
   /** The arpeggio's next notes inside this step, on the tick grid (TICKS per step). */

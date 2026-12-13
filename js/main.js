@@ -363,6 +363,17 @@ function recordNote(instId, n, vol, kind) {
   return rec;
 }
 
+/** The Turing machine of the current track plays into the phrase while REC is armed (after the count-in). */
+player.onTuring = (x) => {
+  if (!ui.rec || x.tr !== ui.track || x.time < (player.countInEnd ?? 0) - engine.stepDur() / 2) return;
+  const st = project.phrases[x.pid]?.[x.step];
+  if (!st) return;
+  if (!recTake) { app.snapshot(); recTake = true; }
+  if (x.mode === 1) st.n = x.n;
+  else if (x.n === NOTE_OFF) { st.n = NOTE_OFF; st.v = null; st.i = null; } else { st.n = x.n; st.v = x.v; st.i = x.inst ?? ui.last.inst; }
+  scheduleAutosave();
+};
+
 function recordRelease(rec) {
   if (!rec || rec.kind === 'kit' || rec !== lastRec || !ui.rec || !player.playing) return;
   const pos = recPosition();

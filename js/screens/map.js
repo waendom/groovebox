@@ -14,6 +14,7 @@ export const VIEWS = {
   mods: { r: -1, c: 4, code: 'M', name: 'MODS' },
   pads: { r: 1, c: 4, code: 'L', name: 'LIVE PADS' },
   voice: { r: 2, c: 4, code: 'D', name: 'DRUM SYNTH' },
+  turing: { r: 1, c: 3, code: 'T', name: 'TURING' },
 };
 
 /** Sub-views are opened with EDIT and closed with OPT; the mini-map shows their parent. */

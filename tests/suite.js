@@ -10,7 +10,9 @@ import { makeProjectFile, readProjectFile, remapSamples, usedUserSamples, freeNa
 import { noiseBuffer } from '../js/audio/drums.js';
 import { Player, chainLength } from '../js/sequencer/player.js';
 import { createDemo } from '../js/state/demo.js';
-import { quantize, shiftDegrees, inKey } from '../js/state/scale.js';
+import { quantize, shiftDegrees, inKey, rng } from '../js/state/scale.js';
+import { clockTuring, turingNote, defaultTuring, previewTuring } from '../js/state/turing.js';
+import { writeTuring } from '../js/screens/turing.js';
 import { euclid, applyTool } from '../js/screens/tools.js';
 import { migrateProject, VERSION } from '../js/state/migrate.js';
 import { CHANNELS } from '../js/state/fxdefs.js';
@@ -391,8 +393,9 @@ function mapTest() {
     ['song', 'right', 'chain'], ['phrase', 'right', 'inst'], ['inst', 'up', 'mods'], ['inst', 'down', 'pads'], ['pads', 'down', 'voice'],
     ['voice', 'up', 'pads'], ['pads', 'up', 'inst'], ['chain', 'up', null], ['module', 'down', 'pads'],
     // left and right always go on to the nearest view that way
-    ['mixer', 'right', 'chain'], ['fx', 'right', 'chain'], ['project', 'right', 'chain'], ['pads', 'left', 'phrase'],
-    ['voice', 'left', 'phrase'], ['mods', 'left', 'phrase'], ['inst', 'right', null], ['mixer', 'left', null]];
+    ['mixer', 'right', 'chain'], ['fx', 'right', 'chain'], ['project', 'right', 'chain'], ['pads', 'left', 'turing'],
+    ['voice', 'left', 'turing'], ['mods', 'left', 'phrase'], ['inst', 'right', null], ['mixer', 'left', null],
+    ['phrase', 'down', 'turing'], ['turing', 'up', 'phrase'], ['turing', 'left', 'chain'], ['turing', 'right', 'pads']];
   const bad = paths.filter(([a, d, b]) => neighbour(a, d) !== b).map(([a, d, b]) => `${a}+${d} → ${neighbour(a, d)} statt ${b}`);
   add(G, `SELECT-Wege (${paths.length})`, bad.length ? 'fail' : 'ok', bad.length ? bad.join('; ') : 'alle Wege wie im Plan');
 }
@@ -488,7 +491,7 @@ function perfTest() {
 /* ---------- production tools: key, chance, nth pass, random, arpeggio, phrase tools ---------- */
 
 /** One phrase on track 1 (synth 02), looped for `bars` bars; returns the note-ons and the step length. */
-function runPhrase(steps, bars, key = { root: 0, scale: 0 }, seed = 1) {
+function runPhrase(steps, bars, key = { root: 0, scale: 0 }, seed = 1, mod = null) {
   const p = createDemo();
   migrateProject(p);
   p.key = key; p.seed = seed; p.swing = 50; // straight steps: the tick grid is checked exactly
@@ -498,6 +501,7 @@ function runPhrase(steps, bars, key = { root: 0, scale: 0 }, seed = 1) {
   p.phrases[0xf0] = Array.from({ length: 16 }, () => ({ n: null, v: null, i: null, fx: [null, null, null] }));
   steps.forEach(([i, st]) => { p.phrases[0xf0][i] = { n: null, v: null, i: 2, fx: [null, null, null], ...st }; });
   p.song[0][0] = 0xf0;
+  mod?.(p);
   const log = [];
   const e = stubEngine(p, log);
   const pl = new Player(p, e);
@@ -563,6 +567,34 @@ function toolsTest() {
   const eu = ph.map((st) => (st.n !== null ? 'x' : '.')).join('');
   add(G, 'Phrasen-Werkzeuge', e5 === 'x..x..x..x..x...' && fit === '60 65' && rev && eu === 'x...x...x...x...' ? 'ok' : 'fail',
     `Euklid 5: ${e5}; Tonart: ${fit}; umgekehrt ${rev}; Euklid 4 in der Phrase: ${eu}`);
+}
+
+function turingTest() {
+  const G = 'Turing Machine';
+  const seq = (tm, steps, key = { root: 0, scale: 0 }) => { const r = rng(7); const out = []; for (let i = 0; i < steps; i++) { clockTuring(tm, r); out.push(turingNote(tm, key)); } return out; };
+  const period = (a) => { for (let p = 1; p <= a.length / 2; p++) if (a.every((x, i) => i < p || x === a[i - p])) return p; return 0; };
+  const lock = seq({ ...defaultTuring(3), rnd: 0, len: 6 }, 48);
+  const dbl = seq({ ...defaultTuring(3), rnd: 0, len: 6, dbl: 1 }, 48);
+  const noise = seq({ ...defaultTuring(3), rnd: 100, len: 6 }, 48);
+  const am = { root: 9, scale: 2 };
+  const inK = seq({ ...defaultTuring(5), rnd: 50, len: 16, key: am }, 64).every((n) => inKey(n, am));
+  const pLock = period(lock.slice(16)), pDbl = period(dbl.slice(16)), pNoise = period(noise.slice(16));
+  add(G, 'Register: 0 % loopt, DOUBLE doppelt so lang, 100 % zufällig, Quantizer', pLock && 6 % pLock === 0 && pDbl && 12 % pDbl === 0 && pDbl > 6 && pNoise === 0 && inK ? 'ok' : 'fail',
+    `Periode bei 6 Steps: ${pLock}, DOUBLE: ${pDbl}, 100 %: ${pNoise || 'keine'}, alle Noten in A-Moll: ${inK}`);
+  // in the player: PITCH keeps the phrase rhythm, FREE plays on gates
+  const pitch = runPhrase([[0, { n: 60 }], [4, { n: 60 }], [8, { n: 60 }], [12, { n: 60 }]], 2, am, 1, (p) => { p.turing[0] = { ...defaultTuring(0), mode: 1, rnd: 0, len: 4 }; });
+  const free = runPhrase([], 2, am, 1, (p) => { p.turing[0] = { ...defaultTuring(0), mode: 2, rnd: 0, len: 8, inst: 2 }; });
+  const okP = pitch.ons.length === 8 && pitch.ons.every((o) => inKey(o.n, am)) && new Set(pitch.ons.map((o) => o.n)).size > 1;
+  const okF = free.ons.length > 0 && free.ons.length < 32 && free.ons.every((o) => inKey(o.n, am));
+  add(G, 'PITCH: Rhythmus der Phrase, FREE: eigene Gates', okP && okF ? 'ok' : 'fail', `PITCH ${pitch.ons.length} Noten (${[...new Set(pitch.ons.map((o) => o.n))].join(' ')}), FREE ${free.ons.length} von 32 Steps`);
+  // WRITE prints the next 16 steps of the loop into the phrase
+  const ph = Array.from({ length: 16 }, () => ({ n: null, v: null, i: null, fx: [null, null, null] }));
+  const fake = { project: { phrases: { 3: ph }, key: am, tracks: [], turing: [{ ...defaultTuring(0), mode: 2, rnd: 0, len: 8, inst: 2 }] },
+    ui: { track: 0, phraseId: 3, last: { inst: 2 } } };
+  const msg = writeTuring(fake);
+  const written = ph.filter((st) => st.n !== null && st.n >= 0).length;
+  const prev = previewTuring(fake.project.turing[0], am, 16).filter((o) => o.gate).length;
+  add(G, 'WRITE druckt die nächsten 16 Steps', written === prev && written > 0 ? 'ok' : 'fail', `${msg}; erwartet ${prev}`);
 }
 
 function transferTest() {
@@ -651,7 +683,7 @@ export async function runOffline() {
     const res = await fetch(new URL('./baseline.json', import.meta.url), { cache: 'no-store' });
     if (res.ok) baseline = await res.json();
   } catch { /* no baseline */ }
-  const steps = [clickTests, () => instrumentRender(baseline), songTest, migrationTests, hintTests, clipperTest, mapTest, perfTest, toolsTest, transferTest, loadTest];
+  const steps = [clickTests, () => instrumentRender(baseline), songTest, migrationTests, hintTests, clipperTest, mapTest, perfTest, toolsTest, turingTest, transferTest, loadTest];
   for (const step of steps) {
     try { await step(); } catch (err) { add('Testlauf', step.name || 'Schritt', 'fail', `Abbruch: ${err.message}`); }
   }
