@@ -130,8 +130,11 @@ def app_checks(browser, base):
 
     # navigation: SELECT paths on the deck and the menu map
     nsteps = []
-    page.evaluate("() => { groovebox.go('inst'); groovebox.dirty(); }")
-    chord('[data-key=select]', '[data-key=down]'); nsteps.append(('INST + SEL+↓ → PADS', st()['screen'] == 'pads'))
+    page.evaluate("() => { groovebox.ui.instId = 2; groovebox.go('inst'); groovebox.dirty(); }")
+    chord('[data-key=select]', '[data-key=down]'); nsteps.append(('INST mit Synth: SEL+↓ geht nicht zu PADS', st()['screen'] != 'pads'))
+    nsteps.append(('ohne Kit kein L und D auf der Mini-Karte', all(c not in page.inner_text('#screen').split('\n')[16][38:41] for c in 'L') and 'D' not in page.inner_text('#screen').split('\n')[17][38:41]))
+    page.evaluate("() => { groovebox.ui.instId = 1; groovebox.go('inst'); groovebox.dirty(); }")
+    chord('[data-key=select]', '[data-key=down]'); nsteps.append(('INST mit Kit + SEL+↓ → PADS', st()['screen'] == 'pads'))
     chord('[data-key=select]', '[data-key=down]'); nsteps.append(('PADS + SEL+↓ → DRUM SYNTH', st()['screen'] == 'voice'))
     chord('[data-key=select]', '[data-key=up]'); nsteps.append(('DRUM SYNTH + SEL+↑ → PADS', st()['screen'] == 'pads'))
     # left and right always go on, to the nearest view that way
@@ -169,6 +172,16 @@ def app_checks(browser, base):
     page.locator('[data-menu]').click(); time.sleep(0.2)
     nsteps.append(('Menü-Taste schließt', not page.evaluate("() => groovebox.ui.menu.open")))
     nsteps = [(n[0], n[1]) for n in nsteps]
+    # regression: the only drum kit turned into a sampler froze the app (the pads view threw while drawing)
+    fr = page.evaluate("""async () => { const a = groovebox; a.ui.instId = 1; a.go('inst'); a.ui.inst.row = 0;
+      SCREENS_INPUT({ type: 'edit', dir: 'right' }); const kit = { type: a.project.instruments[1].type };
+      a.goView('pads'); const blocked = a.ui.screen !== 'pads';
+      a.go('pads'); a.dirty(); await new Promise((r) => setTimeout(r, 400)); const back = a.ui.screen;
+      const t0 = performance.now(); let frames = 0; await new Promise((r) => { const f = () => { frames++; if (performance.now() - t0 < 300) requestAnimationFrame(f); else r(); }; requestAnimationFrame(f); });
+      a.dirty(); await new Promise((r) => setTimeout(r, 100)); const drawn = document.querySelector('#screen').innerText.includes('INST');
+      a.go('inst'); a.ui.inst.row = 0; SCREENS_INPUT({ type: 'edit', dir: 'left' }); const restored = a.project.instruments[1].type;
+      a.go('song'); a.dirty(); return { blocked, back, frames, drawn, now: kit.type, restored }; }""".replace('SCREENS_INPUT', 'a.screenInput'))
+    nsteps.append(('Kit → Sampler: PADS gesperrt, App läuft weiter', fr['now'] == 'sampler' and fr['blocked'] and fr['back'] == 'inst' and fr['drawn'] and fr['restored'] == 'kit'))
     failed = [n for n, ok in nsteps if not ok]
     add(res, 'App', f'Navigationskarte und Menü ({len(nsteps)} Schritte)', not failed, ('fehlgeschlagen: ' + ', '.join(failed)) if failed else 'alle Wege wie im Plan')
 

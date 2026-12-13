@@ -639,7 +639,8 @@ export function voiceKitId(app) {
   const p = app.project;
   if (p.instruments[app.ui.voiceKit]?.type === 'kit') return app.ui.voiceKit;
   if (p.instruments[app.ui.instId]?.type === 'kit') return app.ui.instId;
-  return Number(Object.keys(p.instruments).find((k) => p.instruments[k].type === 'kit') ?? 1);
+  const any = Object.keys(p.instruments).find((k) => p.instruments[k].type === 'kit');
+  return any === undefined ? null : Number(any);
 }
 function audition(app, kitId) {
   if (performance.now() - lastAudition < 140) return;

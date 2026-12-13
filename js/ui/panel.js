@@ -1,5 +1,5 @@
 // Shared screen furniture: right status column (cols 30-41), info line (19), key hints (20).
-import { VIEWS, home } from '../screens/map.js';
+import { VIEWS, home, hiddenViews } from '../screens/map.js';
 import { hex, noteName } from '../state/notes.js';
 
 const X = 30;
@@ -54,7 +54,9 @@ export function rightPanel(g, app, screenId) {
   // mini-map: single letters like the M8 (rows -1..2, columns 0..4); the view you are in is inverse
   const here = home(screenId);
   const perfHere = ui.perf && here === 'song';
+  const hidden = hiddenViews(app);
   for (const [id, v] of Object.entries(VIEWS)) {
+    if (hidden.includes(id) && id !== here) continue;
     const cls = id === here && !perfHere ? 'i' : v.soon ? 'd' : v.r === VIEWS[here].r ? '' : 'd';
     g.put(X + 1 + v.c * 2, 15 + v.r, v.code, cls);
     // the map can be tapped to go there, like the menu's list of views (S also ends PERFORM)

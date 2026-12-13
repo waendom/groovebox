@@ -14,10 +14,13 @@ const BAR_X = [5, 9, 14, 19, 25];
 const centre = (s, w) => { const l = Math.floor((w - s.length) / 2); return ' '.repeat(l) + s + ' '.repeat(w - s.length - l); };
 
 /** The kit the pads play: the current instrument if it is a kit, else the first kit. */
+/** The kit the pads play: the instrument of INST when it is a drum kit, else the last kit shown here. */
 export function padKitId(app) {
   const p = app.project;
   if (p.instruments[app.ui.instId]?.type === 'kit') return app.ui.instId;
-  return Number(Object.keys(p.instruments).find((k) => p.instruments[k].type === 'kit') ?? 1);
+  if (p.instruments[app.ui.voiceKit]?.type === 'kit') return app.ui.voiceKit;
+  const any = Object.keys(p.instruments).find((k) => p.instruments[k].type === 'kit');
+  return any === undefined ? null : Number(any);
 }
 
 export function startRoll(app, i) {

@@ -1,6 +1,6 @@
 // Boot: project state, audio, sequencer, buttons, piano and live recording, menu, autosave,
 // touch on the screen and the redraw loop.
-import { VIEWS, home, neighbour } from './screens/map.js';
+import { VIEWS, home, neighbour, hiddenViews, KIT_VIEWS } from './screens/map.js';
 import { SCREENS } from './screens/index.js';
 import { renderMenu, menuInput, menuTap, menuState, helpState } from './screens/menu.js';
 import { createDemo, emptyProject, emptyChain, emptyPhrase } from './state/demo.js';
@@ -185,6 +185,7 @@ const app = {
     app.msg('AUDIO ENGINE RESTARTED');
   },
   goView(id) {
+    if (KIT_VIEWS.includes(id) && hiddenViews(app).includes(id)) { app.msg('PADS AND DRUM SYNTH NEED A DRUM KIT IN INST'); return; }
     if (!SCREENS[id]) { app.msg(VIEWS[id]?.soon ? `${VIEWS[id].name} COMES IN A LATER VERSION` : 'NO SUCH VIEW'); return; }
     if (id === 'cables' && project.instruments[ui.instId]?.type !== 'synth') { app.msg('ONLY SYNTHS HAVE CABLES'); return; }
     const from = ui.screen;
@@ -193,6 +194,8 @@ const app = {
     SCREENS[id].enter?.(app, from);
   },
   closeMenu() { ui.menu.open = false; needsDraw = true; },
+  /** One input event straight to the current view (tests, keyboard). */
+  screenInput(ev) { const r = SCREENS[ui.screen].input?.(app, ev); needsDraw = true; return r; },
   /** Performance mode of the song view: tracks play chains of their own instead of the row. */
   togglePerf() {
     ui.perf = !ui.perf;
@@ -448,6 +451,9 @@ function pianoKeyFor(n) {
   return n >= base && n < base + 12 ? n : base + ((((n - base) % 12) + 12) % 12);
 }
 function frame(now) {
+  requestAnimationFrame(frame);
+  // a drum kit view whose kit is gone (type changed to sampler or synth) falls back to INST
+  if (KIT_VIEWS.includes(home(ui.screen)) && hiddenViews(app).includes(home(ui.screen)) && padKitId(app) === null) { app.go('inst'); needsDraw = true; }
   // performance: every track left the rotation, so playback ends with the bar
   if (player.playing && player.outAt !== null && engine.now >= player.outAt) {
     player.stop(); ui.mon.fill(null); app.msg('PERFORM: ALL TRACKS OUT, STOPPED');
@@ -477,9 +483,17 @@ function frame(now) {
   const t = engine.now;
   const animating = player.playing || ui.resampling || engine.hits.some((x) => x.time >= 0 && t - x.time < 1)
     || Object.values(ui.flash).some((f) => now - f < 200) || (ui.msg && now < ui.msg.until + 60) || ui.clipUntil > now - 60;
-  if (needsDraw || (animating && now - lastDraw > 45)) draw();
+  if (needsDraw || (animating && now - lastDraw > 45)) safeDraw();
   drawScope();
-  requestAnimationFrame(frame);
+}
+/** A view that fails to draw must not stop the app: report it and go to a view that works. */
+function safeDraw() {
+  try { draw(); } catch (err) {
+    console.error(err);
+    needsDraw = false;
+    const back = ui.screen === 'song' ? null : (home(ui.screen) === 'song' ? 'song' : 'inst');
+    if (back && back !== ui.screen) { ui.menu.open = false; app.go(back); app.msg(`VIEW FAILED (${String(err.message).slice(0, 18).toUpperCase()}), BACK IN ${back.toUpperCase()}`); needsDraw = true; }
+  }
 }
 
 /** Which channel the oscilloscope shows: the FX channel in the FX views, else the current track. */
@@ -578,7 +592,7 @@ function onInput(ev) {
     // performance mode is the F left of SONG: SELECT+LEFT on SONG goes there, SELECT+RIGHT back
     if (ui.screen === 'song' && ev.dir === 'left') { if (!ui.perf) app.togglePerf(); else app.msg('PERFORM. SEL+→ BACK TO SONG'); return; }
     if (ui.screen === 'song' && ev.dir === 'right' && ui.perf) { app.togglePerf(); return; }
-    let target = neighbour(ui.screen, ev.dir);
+    let target = neighbour(ui.screen, ev.dir, hiddenViews(app));
     // while PERFORM is on, its F is the leftmost column: PROJECT, MIXER and FX reach it with LEFT
     if (!target && ui.perf && ev.dir === 'left' && VIEWS[home(ui.screen)]?.c === 1) target = 'song';
     if (target) app.goView(target);

@@ -19,6 +19,9 @@ export const VIEWS = {
 /** Sub-views are opened with EDIT and closed with OPT; the mini-map shows their parent. */
 export const PARENT = { module: 'inst', cables: 'inst', presets: 'inst', samples: 'inst', fxhelp: 'phrase', projects: 'project', fxlist: 'fx' };
 export const home = (id) => PARENT[id] ?? id;
+/** LIVE PADS and DRUM SYNTH belong to a drum kit: without one on INST they leave the map. */
+export const KIT_VIEWS = ['pads', 'voice'];
+export const hiddenViews = (app) => (app.project.instruments[app.ui.instId]?.type === 'kit' ? [] : KIT_VIEWS);
 
 /** Title of a view; a sub-view shows its path, like INST/MODULE. */
 const SUB_NAMES = { module: 'MODULE', cables: 'CABLES', presets: 'PRESETS', samples: 'SAMPLES', fxhelp: 'COMMANDS', projects: 'PROJECTS', fxlist: 'FX LIST' };
@@ -35,10 +38,10 @@ const D = { up: [-1, 0], down: [1, 0], left: [0, -1], right: [0, 1] };
  * Left and right always go on: to the nearest column that way, and in it to the closest row
  * (MIXER right goes to CHAIN, PADS left to PHRASE), so no detour up first.
  */
-export function neighbour(id, dir) {
+export function neighbour(id, dir, hidden = []) {
   const v = VIEWS[home(id)];
   const [dr, dc] = D[dir];
-  const all = Object.entries(VIEWS);
+  const all = Object.entries(VIEWS).filter(([k]) => !hidden.includes(k));
   if (!dc) {
     const hit = all.find(([, x]) => x.r === v.r + dr && x.c === v.c);
     return hit ? hit[0] : null;

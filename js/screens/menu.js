@@ -3,7 +3,7 @@
 // (helpState); both open only by touch, never with the arrows.
 // The view you are in is inverse everywhere; the menu cursor is a [ ] frame, never inverse.
 import { Grid } from '../ui/grid.js';
-import { VIEWS, home, neighbour, viewPath } from './map.js';
+import { VIEWS, home, neighbour, viewPath, hiddenViews } from './map.js';
 import { keyText } from '../ui/panel.js';
 
 export const GLOBAL = [
@@ -59,8 +59,11 @@ export function renderMenu(app, screen, screenId) {
   if (m.level === 'map') {
     // one line per SELECT+arrow step
     g.put(14, yOf(0), '────').put(23, yOf(0), '───').put(32, yOf(0), '─');
-    for (const c of [1, 4]) for (const r of [-1, 0, 1]) g.put(COLX[c] + 1, yOf(r) + 1, '│', 'd');
+    const kitCol = !hiddenViews(app).length;
+    for (const c of [1, 4]) for (const r of [-1, 0, 1]) if (c === 1 || r < 0 || kitCol) g.put(COLX[c] + 1, yOf(r) + 1, '│', 'd');
+    const hidden = hiddenViews(app);
     for (const [id, v] of Object.entries(VIEWS)) {
+      if (hidden.includes(id)) continue;
       const x = COLX[v.c], y = yOf(v.r), l = LABEL[id];
       g.put(x, y, l, id === here && !perfHere ? 'i' : v.soon ? 'd' : '');
       if (id === m.cur) g.put(x - 1, y, '[', 'a').put(x + l.length, y, ']', 'a');
@@ -143,7 +146,7 @@ export function menuInput(app, ev) {
     const i = LIST.indexOf(m.cur);
     if (i < 0) {
       // on the map: the arrows walk it like SELECT+arrow; below the map the list starts
-      const n = neighbour(m.cur, ev.dir);
+      const n = neighbour(m.cur, ev.dir, hiddenViews(app));
       if (n) { m.cur = n; m.mapCur = n; } else if (ev.dir === 'down') m.cur = LIST[0];
     } else if (ev.dir === 'up') m.cur = i > 0 ? LIST[i - 1] : m.mapCur;
     else if (ev.dir === 'down') m.cur = LIST[Math.min(LIST.length - 1, i + 1)];
