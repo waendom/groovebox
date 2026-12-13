@@ -4,5 +4,6 @@ import { pads } from './drums.js';
 import { fx, fxlist, mixer } from './fx.js';
 import { project, projects } from './project.js';
 import { mods } from './mods.js';
+import { phtools } from './tools.js';
 
-export const SCREENS = { pads, song, chain, phrase, fxhelp, inst, cables, module, voice, presets, samples, mods, fx, fxlist, mixer, project, projects };
+export const SCREENS = { pads, song, chain, phrase, fxhelp, inst, cables, module, voice, presets, samples, mods, fx, fxlist, mixer, project, projects, phtools };

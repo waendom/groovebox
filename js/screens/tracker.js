@@ -339,7 +339,7 @@ export const phrase = {
     about: '16 STEPS OF ONE TRACK: NOTE, VOLUME, INSTRUMENT AND 3 FX COMMANDS.',
     keys: [['A', 'INSERT LAST VALUE'], ['A A', 'NEW INSTRUMENT (I COLUMN)'], ['A+LEFT/RIGHT', 'NOTE ±1, VALUE ±1'],
       ['A+UP/DOWN', 'OCTAVE, VALUE ±10, FX LIST'], ['A+B', 'DELETE (ON EMPTY NOTE: OFF)'], ['B+UP/DOWN', 'PREV/NEXT PHRASE IN CHAIN'],
-      ['B+LEFT/RIGHT', 'PREV/NEXT TRACK'], ['PIANO / PLAY', 'WRITE NOTE / LOOP PHRASE']],
+      ['B+LEFT/RIGHT', 'PREV/NEXT TRACK'], ['PIANO / PLAY', 'WRITE NOTE / LOOP PHRASE'], ['B (TAP)', 'PHRASE TOOLS']],
   },
   render(app) {
     const { project: p, ui } = app;
@@ -479,6 +479,10 @@ export const phrase = {
         else { if (st.fx[d.f]) ui.last.fx = { ...st.fx[d.f] }; st.fx[d.f] = null; }
         return true;
       case 'clone':
+      case 'b':
+        // an OPT tap (not part of a combination) opens the tools for the whole phrase
+        app.goView('phtools');
+        return true;
       case 'deepClone':
         if (d.k === 'i' && st.i !== null && p.instruments[st.i]) {
           const id = cloneInstrument(p, st.i);

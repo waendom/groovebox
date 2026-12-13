@@ -7,6 +7,13 @@
 // its own, or stop, and join the song again. Every such change waits for the next bar (the start
 // of the next phrase), or for the end of the track's chain, and lands on the same clock as notes.
 import { NOTE_OFF } from '../state/notes.js';
+import { shiftDegrees, rng } from '../state/scale.js';
+
+/** Ticks per step: the grid of the arpeggio (A command). */
+export const TICKS = 6;
+/** Arpeggio shapes (A command, high digit 0-7; 8-F play the same shape up and down). */
+export const ARP_SHAPES = [[0, 12], [0, 4, 7], [0, 3, 7], [0, 5, 7], [0, 4, 7, 11], [0, 3, 7, 10], [0, 4, 7, 10], 'KEY'];
+export const ARP_NAMES = ['OCT', 'MAJ', 'MIN', 'SUS4', 'MAJ7', 'MIN7', 'DOM7', 'KEY 1-3-5'];
 
 const LOOKAHEAD = 0.12;
 const LOOKAHEAD_HIDDEN = 1.2; // screen off: page timers may only run once a second
@@ -28,6 +35,9 @@ export class Player {
     this.cue = null;
     this.lastInst = Array(8).fill(null);
     this.curVoice = Array(8).fill(null);
+    this.arp = Array(8).fill(null); // running arpeggio per track
+    this.passes = Array.from({ length: 8 }, () => new Map()); // how often each phrase started, per track (N command)
+    this.rand = rng(1);
     // per track: null = follows the song, { cid, row, crow } = loops its own chain, { stop: true } = silent
     this.live = Array(8).fill(null);
     // per track, waiting for the next bar: { cid, row } = start that chain, { stop: true }, { song: true }
@@ -95,6 +105,9 @@ export class Player {
     this.jump = null;
     this.outAt = null;
     this.lastInst.fill(null);
+    this.arp.fill(null);
+    this.passes.forEach((m) => m.clear());
+    this.rand = rng(this.p.seed ?? 1); // same song, same random choices on every play
     this.curVoice.fill(null);
     this.events = [];
     this.playing = true;
@@ -262,13 +275,15 @@ export class Player {
     if (step % 4 === 0 && this.clickOn?.()) this.e.click(t, step === 0);
     for (let tr = 0; tr < 8; tr++) {
       const at = this.phraseAt(tr);
-      if (!at) continue;
+      if (!at) { this.arp[tr] = null; continue; }
+      if (step === 0) this.passes[tr].set(at.p, (this.passes[tr].get(at.p) ?? 0) + 1);
       ev.phrases[tr] = at.p;
       ev.chains[tr] = at.cid;
       ev.crows[tr] = at.crow;
       const ph = this.p.phrases[at.p];
       const st = ph?.[step];
-      if (st) ev.notes[tr] = this.trigger(tr, st, at.t, t, sd);
+      if (st) ev.notes[tr] = this.trigger(tr, st, at.t, t, sd, at.p);
+      if (this.arp[tr]) this.runArp(tr, t, sd);
       // recorded knob movements (motion lanes) of this phrase, applied to this track's effects
       const mo = this.p.motion?.[at.p];
       if (mo) for (const k in mo) { const v = mo[k]?.[step]; if (v !== null && v !== undefined) this.e.motionValue(tr, k, v, t); }
@@ -277,7 +292,19 @@ export class Player {
   }
 
   /** Play one phrase step on one track. Returns {n, vel} for the monitor, or undefined. */
-  trigger(tr, st, transpose, t, sd) {
+  trigger(tr, st, transpose, t, sd, phraseId = null) {
+    // C (chance) and N (every n-th pass) decide first whether this step plays at all
+    let rnd = 0, arp = null;
+    for (const f of st.fx) {
+      if (!f) continue;
+      if (f.c === 'C' && this.rand() * 255 >= f.a) return undefined;
+      if (f.c === 'N' && f.a >> 4 && f.a & 15) {
+        const pass = this.passes[tr].get(phraseId) ?? 1;
+        if (((pass - 1) % (f.a >> 4)) + 1 !== (f.a & 15)) return undefined;
+      }
+      if (f.c === 'Z') rnd = f.a;
+      if (f.c === 'A') arp = f.a;
+    }
     let delay = 0, retrig = 1, kill = null, glide = null, slide = 0, cutoff = null, pan = null, vib = null;
     for (const f of st.fx) {
       if (!f) continue;
@@ -296,10 +323,12 @@ export class Player {
     if (st.i !== null) this.lastInst[tr] = st.i;
     const instId = this.lastInst[tr];
     const inst = this.p.instruments[instId];
-    const vel = st.v !== null ? st.v / 0x7f : 1;
+    let vel = st.v !== null ? st.v / 0x7f : 1;
+    // Z: random velocity, ± low digit × 8
+    if (rnd & 15 && st.n !== null && st.n !== NOTE_OFF) vel = Math.min(1, Math.max(0.05, vel + (this.rand() * 2 - 1) * ((rnd & 15) * 8) / 0x7f));
     const cur = this.curVoice[tr];
 
-    if (st.n === NOTE_OFF) { cur?.noteOff(time); return { n: NOTE_OFF, vel: 0 }; }
+    if (st.n === NOTE_OFF) { cur?.noteOff(time); this.arp[tr] = null; return { n: NOTE_OFF, vel: 0 }; }
 
     if (st.n === null || !inst) {
       if (cur) {
@@ -312,7 +341,9 @@ export class Player {
       return undefined;
     }
 
-    const n = st.n + transpose;
+    let n = st.n + transpose;
+    // Z: random note, ± high digit steps of the song's key (drum kits keep their pad)
+    if (rnd >> 4 && inst.type !== 'kit') n = shiftDegrees(n, Math.floor(this.rand() * ((rnd >> 4) * 2 + 1)) - (rnd >> 4), this.p.key);
     if (inst.type === 'kit') {
       const padIdx = n - 60;
       if (padIdx < 0 || padIdx > 15) return undefined;
@@ -334,7 +365,34 @@ export class Player {
     if (slide) v.slide(slide, time, sd);
     if (kill !== null) v.noteOff(time + kill);
     this.e.hit(tr, time, vel);
+    // A: an arpeggio runs from this note on, until the next note, an OFF or A with speed 0
+    this.arp[tr] = arp !== null && arp & 15 ? { base: n, shape: arp >> 4, ticks: arp & 15, k: 0, tick: 0, vel, voice: v } : null;
     return { n, vel };
+  }
+
+  /** The arpeggio's next notes inside this step, on the tick grid (TICKS per step). */
+  runArp(tr, t, sd) {
+    const A = this.arp[tr];
+    if (this.curVoice[tr] !== A.voice) { this.arp[tr] = null; return; }
+    for (let k = 0; k < TICKS; k++) {
+      const g = A.tick++;
+      if (g === 0 || g % A.ticks) continue; // tick 0 is the note itself
+      A.k++;
+      A.voice.noteOn(this.arpNote(A), A.vel, t + (k * sd) / TICKS, { glide: 0 });
+    }
+  }
+
+  arpNote(A) {
+    const s = A.shape & 7;
+    const shape = ARP_SHAPES[s];
+    const offs = shape === 'KEY' ? null : shape;
+    const len = offs ? offs.length : 3;
+    // 8-F: up and down without repeating the ends
+    const cycle = A.shape >= 8 && len > 2 ? [...Array(len).keys(), ...Array.from({ length: len - 2 }, (_, i) => len - 2 - i)] : [...Array(len).keys()];
+    const i = cycle[A.k % cycle.length];
+    if (offs) return A.base + offs[i];
+    const key = this.p.key?.scale ? this.p.key : { root: 0, scale: 1 }; // no key set: a major triad
+    return shiftDegrees(A.base, i * 2, key);
   }
 
   /** Step being heard now (for the UI). */

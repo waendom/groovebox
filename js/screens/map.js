@@ -17,14 +17,14 @@ export const VIEWS = {
 };
 
 /** Sub-views are opened with EDIT and closed with OPT; the mini-map shows their parent. */
-export const PARENT = { module: 'inst', cables: 'inst', presets: 'inst', samples: 'inst', fxhelp: 'phrase', projects: 'project', fxlist: 'fx' };
+export const PARENT = { module: 'inst', cables: 'inst', presets: 'inst', samples: 'inst', fxhelp: 'phrase', projects: 'project', fxlist: 'fx', phtools: 'phrase' };
 export const home = (id) => PARENT[id] ?? id;
 /** LIVE PADS and DRUM SYNTH belong to a drum kit: without one on INST they leave the map. */
 export const KIT_VIEWS = ['pads', 'voice'];
 export const hiddenViews = (app) => (app.project.instruments[app.ui.instId]?.type === 'kit' ? [] : KIT_VIEWS);
 
 /** Title of a view; a sub-view shows its path, like INST/MODULE. */
-const SUB_NAMES = { module: 'MODULE', cables: 'CABLES', presets: 'PRESETS', samples: 'SAMPLES', fxhelp: 'COMMANDS', projects: 'PROJECTS', fxlist: 'FX LIST' };
+const SUB_NAMES = { module: 'MODULE', cables: 'CABLES', presets: 'PRESETS', samples: 'SAMPLES', fxhelp: 'COMMANDS', projects: 'PROJECTS', fxlist: 'FX LIST', phtools: 'TOOLS' };
 const SHORT = { inst: 'INST', phrase: 'PHRASE', project: 'PROJECT', fx: 'FX' };
 export function viewPath(id) {
   const parent = PARENT[id];

@@ -10,6 +10,8 @@ import { makeProjectFile, readProjectFile, remapSamples, usedUserSamples, freeNa
 import { noiseBuffer } from '../js/audio/drums.js';
 import { Player, chainLength } from '../js/sequencer/player.js';
 import { createDemo } from '../js/state/demo.js';
+import { quantize, shiftDegrees, inKey } from '../js/state/scale.js';
+import { euclid, applyTool } from '../js/screens/tools.js';
 import { migrateProject, VERSION } from '../js/state/migrate.js';
 import { CHANNELS } from '../js/state/fxdefs.js';
 import { SCREENS } from '../js/screens/index.js';
@@ -401,7 +403,7 @@ function mapTest() {
 function stubEngine(p, log) {
   let now = 0;
   const voices = new Map();
-  const voice = (tr) => ({ noteOn() {}, noteOff: (t) => log.push({ off: tr, t }), setCutoff() {}, pan() {}, vibrato() {}, slide() {} });
+  const voice = (tr) => ({ noteOn: (n, v, t) => log.push({ on: tr, n, v, t }), noteOff: (t) => log.push({ off: tr, t }), setCutoff() {}, pan() {}, vibrato() {}, slide() {} });
   return {
     get now() { return now; }, set now(v) { now = v; },
     stepDur: () => 60 / p.bpm / 4, grid: null, unlock() {}, resyncFx() {}, click() {}, drum() {}, hit() {},
@@ -481,6 +483,86 @@ function perfTest() {
   if (r3.steps.some((x) => outAt !== null && x.t >= outAt && x.ch.some((c) => c !== undefined))) errs3.push('nach dem Ende spielt noch etwas');
   add(G, 'SEL+START: Spuren spielen ihre Chain zu Ende, dann endet die Wiedergabe', errs3.length ? 'fail' : 'ok',
     errs3.length ? errs3.join('; ') : `Ausstieg am Chain-Ende (Takt ${ends.join(' ')}), Wiedergabe endet bei Takt ${Math.round(outAt / r3.bar)}`);
+}
+
+/* ---------- production tools: key, chance, nth pass, random, arpeggio, phrase tools ---------- */
+
+/** One phrase on track 1 (synth 02), looped for `bars` bars; returns the note-ons and the step length. */
+function runPhrase(steps, bars, key = { root: 0, scale: 0 }, seed = 1) {
+  const p = createDemo();
+  migrateProject(p);
+  p.key = key; p.seed = seed; p.swing = 50; // straight steps: the tick grid is checked exactly
+  p.song = p.song.map((r) => r.map(() => null));
+  p.chains[0xf0] = Array.from({ length: 16 }, () => ({ p: null, t: 0 }));
+  p.chains[0xf0][0] = { p: 0xf0, t: 0 };
+  p.phrases[0xf0] = Array.from({ length: 16 }, () => ({ n: null, v: null, i: null, fx: [null, null, null] }));
+  steps.forEach(([i, st]) => { p.phrases[0xf0][i] = { n: null, v: null, i: 2, fx: [null, null, null], ...st }; });
+  p.song[0][0] = 0xf0;
+  const log = [];
+  const e = stubEngine(p, log);
+  const pl = new Player(p, e);
+  pl.start({ mode: 'song', row: 0 });
+  pl.stopClock();
+  const bar = 16 * e.stepDur();
+  while (e.now < bars * bar) { pl.schedule(); e.now += 0.05; }
+  pl.worker?.terminate();
+  return { ons: log.filter((l) => l.on === 0 && l.t < bars * bar - 1e-9), sd: e.stepDur(), bar };
+}
+
+function toolsTest() {
+  const G = 'Produktionswerkzeuge';
+  // key: A minor
+  const am = { root: 9, scale: 2 };
+  const q = [60, 61, 63, 66, 68, 70].map((n) => quantize(n, am)).join(' ');
+  const sh = [1, 2, -1, -7].map((d) => shiftDegrees(57, d, am)).join(' ');
+  add(G, 'Quantizer A-Moll', q === '60 60 62 65 67 69' && sh === '59 60 55 45' ? 'ok' : 'fail', `snap ${q}; A3 ±Stufen ${sh}`);
+
+  // C: chance; same seed gives the same result
+  const all16 = (fx) => Array.from({ length: 16 }, (_, i) => [i, { n: 60, fx: [fx, null, null] }]);
+  const c80 = runPhrase(all16({ c: 'C', a: 0x80 }), 8).ons.length;
+  const c80b = runPhrase(all16({ c: 'C', a: 0x80 }), 8).ons.length;
+  const c00 = runPhrase(all16({ c: 'C', a: 0x00 }), 2).ons.length;
+  const cff = runPhrase(all16({ c: 'C', a: 0xff }), 2).ons.length;
+  const okC = c80 > 128 * 0.35 && c80 < 128 * 0.65 && c80 === c80b && c00 === 0 && cff === 32;
+  add(G, 'C (Chance)', okC ? 'ok' : 'fail', `C80: ${c80} von 128 (wiederholt ${c80b}), C00: ${c00}, CFF: ${cff} von 32`);
+
+  // N: plays on pass k of every n
+  const n21 = runPhrase([[0, { n: 60, fx: [{ c: 'N', a: 0x21 }, null, null] }]], 6);
+  const n32 = runPhrase([[0, { n: 60, fx: [{ c: 'N', a: 0x32 }, null, null] }]], 6);
+  const bars = (r) => r.ons.map((o) => Math.round(o.t / r.bar) + 1).join(',');
+  add(G, 'N (jede n-te Wiederholung)', bars(n21) === '1,3,5' && bars(n32) === '2,5' ? 'ok' : 'fail', `N21 in Takt ${bars(n21)}, N32 in Takt ${bars(n32)}`);
+
+  // Z: random notes stay in the key and within the range; random velocities within ±8×low digit
+  const z = runPhrase(all16({ c: 'Z', a: 0x32 }), 4, am);
+  const offKey = z.ons.filter((o) => !inKey(o.n, am)).length;
+  const range = z.ons.every((o) => o.n >= shiftDegrees(60, -3, am) && o.n <= shiftDegrees(60, 3, am));
+  const vels = z.ons.map((o) => o.v);
+  const velOk = vels.every((v) => Math.abs(v - 1) <= 16 / 127 + 1e-9) && new Set(vels).size > 3;
+  const kinds = new Set(z.ons.map((o) => o.n)).size;
+  add(G, 'Z (Zufall in der Tonart)', !offKey && range && velOk && kinds >= 4 ? 'ok' : 'fail', `${z.ons.length} Noten, ${kinds} verschiedene, ${offKey} außerhalb der Tonart`);
+
+  // A: arpeggio on the tick grid; 13 = major every 3 ticks (half a step), 93 = the same up and down
+  const a13 = runPhrase([[0, { n: 60, fx: [{ c: 'A', a: 0x13 }, null, null] }]], 1).ons.slice(0, 6);
+  const a93 = runPhrase([[0, { n: 60, fx: [{ c: 'A', a: 0x93 }, null, null] }]], 1).ons.slice(0, 6);
+  const sd = runPhrase([], 0).sd;
+  const gaps = a13.slice(1).map((o, i) => o.t - a13[i].t);
+  const okA = a13.map((o) => o.n).join(' ') === '60 64 67 60 64 67' && gaps.every((g) => Math.abs(g - sd / 2) < 1e-9)
+    && a93.map((o) => o.n).join(' ') === '60 64 67 64 60 64';
+  add(G, 'A (Arpeggio im Tick-Raster)', okA ? 'ok' : 'fail', `A13 ${a13.map((o) => o.n).join(' ')} alle ${(gaps[0] / sd * 6).toFixed(0)}/6 Step; A93 ${a93.map((o) => o.n).join(' ')}`);
+
+  // phrase tools
+  const e5 = euclid(5).map((h) => (h ? 'x' : '.')).join('');
+  const fake = { project: { phrases: { 1: Array.from({ length: 16 }, (_, i) => ({ n: i === 0 ? 61 : i === 3 ? 66 : null, v: null, i: null, fx: [null, null, null] })) }, key: am, seed: 1 },
+    ui: { phraseId: 1, last: { note: 57, inst: 2 }, tools: { hits: 4, rot: 0, amount: 4 } } };
+  const ph = fake.project.phrases[1];
+  applyTool(fake, 4);
+  const fit = `${ph[0].n} ${ph[3].n}`;
+  applyTool(fake, 2);
+  const rev = ph[15].n === 60 && ph[12].n === 65;
+  applyTool(fake, 0);
+  const eu = ph.map((st) => (st.n !== null ? 'x' : '.')).join('');
+  add(G, 'Phrasen-Werkzeuge', e5 === 'x..x..x..x..x...' && fit === '60 65' && rev && eu === 'x...x...x...x...' ? 'ok' : 'fail',
+    `Euklid 5: ${e5}; Tonart: ${fit}; umgekehrt ${rev}; Euklid 4 in der Phrase: ${eu}`);
 }
 
 function transferTest() {
@@ -569,7 +651,7 @@ export async function runOffline() {
     const res = await fetch(new URL('./baseline.json', import.meta.url), { cache: 'no-store' });
     if (res.ok) baseline = await res.json();
   } catch { /* no baseline */ }
-  const steps = [clickTests, () => instrumentRender(baseline), songTest, migrationTests, hintTests, clipperTest, mapTest, perfTest, transferTest, loadTest];
+  const steps = [clickTests, () => instrumentRender(baseline), songTest, migrationTests, hintTests, clipperTest, mapTest, perfTest, toolsTest, transferTest, loadTest];
   for (const step of steps) {
     try { await step(); } catch (err) { add('Testlauf', step.name || 'Schritt', 'fail', `Abbruch: ${err.message}`); }
   }

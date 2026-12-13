@@ -44,6 +44,8 @@ export function migrateProject(p) {
   delete p.bus;
   for (const inst of Object.values(p.instruments ?? {})) migrateInst(inst);
   p.rec = { click: 1, countIn: 1, quant: 0, motion: 1, launch: 0, ...(p.rec ?? {}) };
+  p.key = { root: 0, scale: 0, ...(p.key ?? {}) };
+  if (!Number.isInteger(p.seed)) p.seed = 1;
   p.input ??= { monitor: 1 };
   p.motion ??= {};
   p.v = VERSION;

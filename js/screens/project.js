@@ -1,5 +1,6 @@
 // PROJECT (above SONG): name, tempo, swing, display, save / load / new / demo.  PROJECTS: saved list.
 import { Grid } from '../ui/grid.js';
+import { keyName, SCALES } from '../state/scale.js';
 import { rightPanel, info, hints, title } from '../ui/panel.js';
 import { clamp } from '../state/notes.js';
 import { storage } from '../state/storage.js';
@@ -7,11 +8,12 @@ import { wrap } from './common.js';
 
 const SKINS = ['lcd', 'vfd', 'crt'];
 const CHARS = ' ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.#';
-const ROWS = ['NAME', 'TEMPO', 'SWING', 'CLICK', 'COUNT-IN', 'QUANTIZE', 'LAUNCH', 'DISPLAY', 'SAVE', 'LOAD', 'EXPORT', 'IMPORT', 'NEW', 'DEMO', 'STORAGE', 'AUDIO', 'SELF TEST'];
+const ROWS = ['NAME', 'TEMPO', 'SWING', 'CLICK', 'COUNT-IN', 'QUANTIZE', 'LAUNCH', 'KEY', 'DISPLAY', 'SAVE', 'LOAD', 'EXPORT', 'IMPORT', 'NEW', 'DEMO', 'STORAGE', 'AUDIO', 'SELF TEST'];
 const ABOUT = [
   'NAME OF THE SONG (USED WHEN SAVING)', 'TEMPO IN BPM', 'SHIFTS EVERY SECOND STEP',
   'CLICK: OFF, WHILE REC IS ARMED, OR ALWAYS', 'BARS OF CLICKS FIRST. REC×2 STARTS WITH IT',
-  'STEP SNAPS NOTES. FINE KEEPS FEEL (D CMD)', 'PERFORM: START AT NEXT BAR OR CHAIN END', 'LCD, VFD OR AMBER CRT',
+  'STEP SNAPS NOTES. FINE KEEPS FEEL (D CMD)', 'PERFORM: START AT NEXT BAR OR CHAIN END',
+  'SONG KEY: EDIT+←→ ROOT, EDIT+↑↓ SCALE', 'LCD, VFD OR AMBER CRT',
   'SAVE THIS PROJECT IN THE BROWSER', 'OPEN A SAVED PROJECT',
   'SAVES THE SONG AND ITS SAMPLES AS A FILE', 'OPENS A SONG FILE, ADDS IT TO YOUR LIST',
   'START AN EMPTY PROJECT', 'RELOAD THE NIGHT BUS DEMO',
@@ -50,10 +52,10 @@ export const project = {
     const g = new Grid();
     title(g, 'PROJECT');
     const vals = [null, p.bpm.toFixed(1), `${p.swing}%`, CLICK[p.rec.click], ['OFF', '1 BAR', '2 BARS'][p.rec.countIn] ?? 'OFF', p.rec.quant ? 'FINE' : 'STEP',
-      p.rec.launch ? 'CHAIN END' : 'NEXT BAR', p.skin.toUpperCase(), 'SAVE NOW', `${storage.projects().length} SAVED`, 'FILE WITH SAMPLES', 'OPEN A FILE', 'EMPTY SONG', 'NIGHT BUS',
+      p.rec.launch ? 'CHAIN END' : 'NEXT BAR', keyName(p.key), p.skin.toUpperCase(), 'SAVE NOW', `${storage.projects().length} SAVED`, 'FILE WITH SAMPLES', 'OPEN A FILE', 'EMPTY SONG', 'NIGHT BUS',
       storageLabel(), 'RESTART ENGINE', 'EDIT OPENS'];
     ROWS.forEach((label, i) => {
-      const y = 2 + i;
+      const y = 1 + i;
       const cur = c.row === i;
       g.put(0, y, label, cur ? 'h' : 'd');
       if (i === 0) {
@@ -69,7 +71,7 @@ export const project = {
       else if (ui.saveError) info(g, app, [['AUTOSAVE FAILED: EXPORT YOUR SONG', 'r']]);
       else info(g, app, [[ui.savedAt ? `AUTOSAVED ${new Date(ui.savedAt).toTimeString().slice(0, 5)}. ` : 'AUTOSAVE ON. ', 'd'], ['EDIT: ASK TO KEEP', 'd']]);
     } else info(g, app, [[ABOUT[c.row], 'd']]);
-    hints(g, c.row === 0 ? [['←→', 'POSITION'], ['A+↑↓', 'LETTER']] : c.row < R.SAVE ? [['A+←→', 'CHANGE']] : [['A', c.row === R.NEW || c.row === R.DEMO ? 'TWICE TO CONFIRM' : 'DO IT']]);
+    hints(g, c.row === 0 ? [['←→', 'POSITION'], ['A+↑↓', 'LETTER']] : c.row === R.KEY ? [['A+←→', 'ROOT'], ['A+↑↓', 'SCALE']] : c.row < R.SAVE ? [['A+←→', 'CHANGE']] : [['A', c.row === R.NEW || c.row === R.DEMO ? 'TWICE TO CONFIRM' : 'DO IT']]);
     return g;
   },
   input(app, ev) {
@@ -94,6 +96,10 @@ export const project = {
       if (c.row === R['COUNT-IN']) p.rec.countIn = clamp(p.rec.countIn + Math.sign(d), 0, 2);
       if (c.row === R.QUANTIZE) p.rec.quant = p.rec.quant ? 0 : 1;
       if (c.row === R.LAUNCH) p.rec.launch = p.rec.launch ? 0 : 1;
+      if (c.row === R.KEY) {
+        if (ev.dir === 'left' || ev.dir === 'right') p.key.root = wrap(p.key.root + d, 12);
+        else p.key.scale = wrap(p.key.scale + (ev.dir === 'up' ? 1 : -1), SCALES.length);
+      }
       if (c.row === R.DISPLAY) { p.skin = SKINS[wrap(SKINS.indexOf(p.skin) + Math.sign(d), 3)]; app.applySkin(); }
       return true;
     }

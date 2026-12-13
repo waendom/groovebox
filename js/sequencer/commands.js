@@ -1,5 +1,6 @@
 // Effect commands for the three FX columns of a phrase. Order = cycle order for A+up/down.
 import { conv } from '../state/schema.js';
+import { ARP_NAMES } from './player.js';
 
 const hz = (v) => (v < 1000 ? `${Math.round(v)} HZ` : `${(v / 1000).toFixed(1)} KHZ`);
 
@@ -15,5 +16,9 @@ export const COMMANDS = {
   E: { name: 'FX ON/OFF', help: (a) => `TRACK FX ${(a >> 4) & 1 ? 'B' : 'A'} ${['OFF', 'ON', 'RESTART'][Math.min(2, a & 15)]}` },
   X: { name: 'FX A CTRL 1', help: (a) => `SET CONTROL 1 OF FX A TO ${a.toString(16).toUpperCase().padStart(2, '0')}` },
   Y: { name: 'FX B CTRL 1', help: (a) => `SET CONTROL 1 OF FX B TO ${a.toString(16).toUpperCase().padStart(2, '0')}` },
+  C: { name: 'CHANCE', help: (a) => `PLAY THIS STEP WITH ${Math.round((a / 255) * 100)}% CHANCE` },
+  N: { name: 'NTH PASS', help: (a) => (a >> 4 && a & 15 ? `PLAY ON PASS ${a & 15} OF EVERY ${a >> 4}` : 'HIGH DIGIT: EVERY N, LOW: WHICH PASS') },
+  Z: { name: 'RANDOM', help: (a) => `RANDOM NOTE ±${a >> 4} KEY STEPS, VEL ±${(a & 15) * 8}` },
+  A: { name: 'ARPEGGIO', help: (a) => (a & 15 ? `ARP ${ARP_NAMES[(a >> 4) & 7]}${a >> 4 >= 8 ? ' UP/DN' : ''} EVERY ${a & 15}/6 STEP` : 'ARPEGGIO OFF') },
 };
 export const COMMAND_ORDER = Object.keys(COMMANDS);

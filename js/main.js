@@ -784,6 +784,10 @@ screenEl.addEventListener('pointerdown', (e) => {
     dragging = true;
     if (enc.touch && enc.touch.c < 8) touch = { ...enc.touch, until: Infinity };
     drag = { id: e.pointerId, enc, x: e.clientX, y: e.clientY, start: enc.get() };
+  } else if (d.tool !== undefined) {
+    // phrase tools: a tap chooses a tool, a second tap on it applies it
+    const t = ui.tools, r = +d.tool;
+    if (t.row === r) { app.snapshot(); SCREENS.phtools.input(app, { type: 'a' }); } else t.row = r;
   } else if (d.songgrid !== undefined) {
     // song view: one zone over the cells; the tap puts the cursor there
     const r = z.getBoundingClientRect();
