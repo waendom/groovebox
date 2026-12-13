@@ -86,3 +86,21 @@
 [data-rec].is-down .k-fill { fill: var(--alert); }
 [data-rec].is-down text { fill: var(--bg); }
 [data-skin="vfd"] .deck text.k-inv, [data-skin="crt"] .deck text.k-inv { fill: var(--fg); }
+
+/* ---------- landscape on tablets and computers (html.wide, set by main.js) ----------
+   The same parts in a row: D-pad left, keys right, the screen in the middle (scaled up as far as
+   it fits) and a wider piano under it. Bigger targets, short ways for mouse and fingers. */
+.deck text.k-sub { fill: var(--dim); }
+.deck text.k-inv.k-sub { fill: var(--bg); opacity: .75; }
+.wide .device {
+  max-width: none; display: grid; align-items: center; justify-items: center;
+  grid-template-columns: minmax(200px, 1fr) auto minmax(200px, 1fr);
+  grid-template-rows: auto auto; align-content: center; row-gap: 14px;
+}
+.wide .head { grid-column: 2; grid-row: 1; align-self: end; }
+.wide .deck { display: contents; }
+.wide .deck-part { display: block; overflow: visible; filter: var(--ink-shadow); }
+.wide .deck-dpad { grid-column: 1; grid-row: 1; width: min(300px, 86%); height: auto; }
+.wide .deck-keys { grid-column: 3; grid-row: 1; width: min(340px, 86%); height: auto; }
+.wide .deck-piano { grid-column: 1 / 4; grid-row: 2; width: min(760px, 70vw); height: auto; align-self: start; }
+.wide .statusbar { display: none; }

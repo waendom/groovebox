@@ -18,9 +18,11 @@
 import { setKeyDown } from '../ui/deck.js';
 
 const DIRS = ['up', 'down', 'left', 'right'];
+// computer keyboard, by key position (e.code): left Shift = SHIFT, the key labelled Y on QWERTZ
+// (Z on QWERTY) = OPTION, X = EDIT, Space = PLAY, arrows = arrows
 const KEYMAP = {
   ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',
-  x: 'a', X: 'a', z: 'b', Z: 'b', y: 'b', Y: 'b', Shift: 'select', Enter: 'start', ' ': 'start',
+  KeyX: 'a', KeyZ: 'b', ShiftLeft: 'select', Space: 'start',
 };
 const DOUBLE_MS = 320;
 
@@ -145,13 +147,13 @@ export function createInput(deckEl, emit, onGesture) {
   deckEl.addEventListener('contextmenu', (e) => e.preventDefault());
 
   window.addEventListener('keydown', (e) => {
-    const k = KEYMAP[e.key];
-    if (!k) return;
+    const k = KEYMAP[e.code];
+    if (!k || e.ctrlKey || e.metaKey || e.altKey) return;
     e.preventDefault();
     onGesture();
     if (!e.repeat) press(k);
   });
-  window.addEventListener('keyup', (e) => { const k = KEYMAP[e.key]; if (k) release(k); });
+  window.addEventListener('keyup', (e) => { const k = KEYMAP[e.code]; if (k) release(k); });
   window.addEventListener('blur', () => [...held].forEach(release));
 
   /** A held key took part in something outside the deck (SHIFT+REC): its release does nothing. */

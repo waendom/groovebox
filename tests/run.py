@@ -336,6 +336,51 @@ def app_checks(browser, base):
     add(res, 'App', 'Konsole ohne Fehler', not errors, '; '.join(errors[:5]) if errors else 'keine Fehlermeldungen')
     ctx.close()
     res += roundtrip(browser, base)
+    res += wide_checks(browser, base)
+    return res
+
+
+def wide_checks(browser, base):
+    """Landscape on tablet and computer, and the computer keyboard."""
+    res = []
+    for w, h in [(1280, 800), (1024, 768), (1920, 1080)]:
+        ctx = browser.new_context(viewport={'width': w, 'height': h})
+        page = ctx.new_page()
+        page.goto(base + '/?test'); page.wait_for_function("() => window.groovebox", timeout=15000); time.sleep(0.6)
+        L = page.evaluate("""() => { const r = (s) => document.querySelector(s).getBoundingClientRect();
+          const H = r('.head'), D = r('.deck-dpad'), K = r('.deck-keys'), P = r('.deck-piano'), T = r('.topbar'), W = r('.window'), de = document.documentElement;
+          return { wide: de.classList.contains('wide'), zoom: +document.querySelector('.head').style.zoom, ok: D.right <= H.left && K.left >= H.right && P.top >= H.bottom - 1,
+            bar: Math.abs(T.left - W.left) < 1.5 && Math.abs(T.right - W.right) < 1.5, sw: de.scrollWidth, sh: de.scrollHeight }; }""")
+        cut = []
+        if not L['wide']: cut.append('kein Querformat')
+        if not L['ok']: cut.append('Teile überlappen')
+        if not L['bar']: cut.append('obere Leiste nicht bildschirmbreit')
+        if L['sw'] > w + 1 or L['sh'] > h + 1: cut.append(f"Seite {L['sw']}×{L['sh']}")
+        if L['zoom'] < 1.2: cut.append(f"Bildschirm nur {L['zoom']:.2f}×")
+        add(res, 'Querformat', f'{w}×{h}', not cut, (', '.join(cut) + '; ' if cut else '') + f"Bildschirm {L['zoom']:.2f}× vergrößert")
+        if w == 1280:
+            ks = []
+            page.evaluate("() => { const a = groovebox; a.go('song'); a.ui.perf = false; a.dirty(); }")
+            page.keyboard.down('ShiftLeft'); page.keyboard.press('ArrowRight'); page.keyboard.up('ShiftLeft'); time.sleep(0.1)
+            ks.append(('LShift+→ wechselt die Ansicht', page.evaluate("() => groovebox.ui.screen") == 'chain'))
+            page.evaluate("() => { const a = groovebox; a.ui.phraseId = 0x41; a.ensurePhrase(0x41); a.project.phrases[0x41][0].n = null; a.go('phrase'); a.ui.phrase.row = 0; a.ui.phrase.col = 0; a.dirty(); }")
+            page.keyboard.press('KeyA'); time.sleep(0.1)
+            ks.append(('A spielt C und schreibt sie in die Phrase', page.evaluate("() => groovebox.project.phrases[0x41][0].n") == 60))
+            page.keyboard.press('KeyV'); page.evaluate("() => { groovebox.ui.phrase.row = 1; }"); page.keyboard.press('KeyW'); time.sleep(0.1)
+            ks.append(('V eine Oktave hoch, W ist dann C#5', page.evaluate("() => groovebox.project.phrases[0x41][1].n") == 73))
+            page.keyboard.press('KeyC')
+            page.keyboard.press('Space'); time.sleep(0.3)
+            playing = page.evaluate("() => groovebox.player.playing")
+            page.keyboard.press('Space'); time.sleep(0.2)
+            ks.append(('Leertaste startet und stoppt', playing and not page.evaluate("() => groovebox.player.playing")))
+            page.evaluate("() => { const a = groovebox; a.go('song'); a.ui.song.row = 0; a.ui.song.col = 0; a.project.song[0][0] = null; a.dirty(); }")
+            page.keyboard.press('KeyX'); time.sleep(0.1)
+            ks.append(('X ist EDIT', page.evaluate("() => groovebox.project.song[0][0]") is not None))
+            page.keyboard.down('KeyZ'); page.keyboard.press('KeyX'); page.keyboard.up('KeyZ'); time.sleep(0.1)
+            ks.append(('Y+X (QWERTZ) löscht', page.evaluate("() => groovebox.project.song[0][0]") is None))
+            failed = [n for n, ok in ks if not ok]
+            add(res, 'Querformat', f'Tastatur ({len(ks)} Schritte)', not failed, ('fehlgeschlagen: ' + ', '.join(failed)) if failed else 'Shift, Pfeile, Y, X, Leertaste und Klaviatur wie geplant')
+        ctx.close()
     return res
 
 

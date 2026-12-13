@@ -13,7 +13,7 @@ import { usedUserSamples, makeProjectFile, readProjectFile, remapSamples, freeNa
 import { Engine, PREVIEW_TRACK, SKIP_SECONDS } from './audio/engine.js';
 import { Player } from './sequencer/player.js';
 import { createInput } from './input/buttons.js';
-import { renderDeck, deckNeedsLayout, setNoteDown, setNotePlaying, HOME } from './ui/deck.js';
+import { renderDeck, deckNeedsLayout, setNoteDown, setNotePlaying, HOME, isWide, PIANO_CODES, keyboardC } from './ui/deck.js';
 import { Scope } from './ui/scope.js';
 import { MASTER_CH, INPUT_CH } from './state/fxdefs.js';
 import { startRoll, stopRoll, padKitId } from './screens/drums.js';
@@ -62,9 +62,23 @@ const screenEl = document.getElementById('screen');
 // The text screen is 42 x 21 cells of 8 x 17 px (350 px with its frame). On phones narrower than
 // that (320 px) the window is zoomed down to fit instead of being cut off at the sides.
 const windowEl = screenEl.closest('.window');
+const headEl = screenEl.closest('.head');
+// Landscape on a tablet or computer (html.wide): the screen with its top bar is scaled up as far
+// as it fits between the D-pad and the keys and above the piano, so targets get bigger.
 function fitWindow() {
   if (!windowEl) return;
+  const wide = isWide();
+  document.documentElement.classList.toggle('wide', wide);
   windowEl.style.zoom = '';
+  headEl.style.zoom = '';
+  if (wide) {
+    const w = headEl.offsetWidth, h = headEl.offsetHeight;
+    const roomW = window.innerWidth - 2 * Math.max(200, window.innerWidth * 0.2);
+    const pianoH = (Math.min(760, window.innerWidth * 0.7) * 86) / 620;
+    const roomH = window.innerHeight - pianoH - 48;
+    headEl.style.zoom = String(Math.max(0.5, Math.min(3, roomW / w, roomH / h))); // a phone held sideways gets a smaller screen
+    return;
+  }
   const room = document.documentElement.clientWidth - 6;
   const need = windowEl.offsetWidth;
   if (need > room) windowEl.style.zoom = String(Math.max(0.5, room / need));
@@ -72,7 +86,7 @@ function fitWindow() {
 fitWindow();
 window.addEventListener('resize', () => {
   fitWindow();
-  // the deck takes a lower drawing on short screens; redraw it only when that height changes
+  // the deck takes a lower drawing on short screens and another one in landscape; redraw on change
   if (deckNeedsLayout(deckEl)) renderDeck(deckEl, ui.kbdBase, ui.rec);
 });
 const deckEl = document.getElementById('deck');
@@ -703,6 +717,39 @@ requestAnimationFrame(() => { if (deckNeedsLayout(deckEl)) renderDeck(deckEl, ui
 const input = createInput(deckEl, onInput, () => engine.unlock());
 
 // top bar: ? opens the help of the page, the three lines the menu; only by touch, never by arrows
+/* ---------- computer keyboard: piano by position like the DAWs, R = REC, C/V = octave, Esc = close ---------- */
+const kbdHeld = new Map();
+window.addEventListener('keydown', (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.code === 'Escape' && ui.menu.open) { app.closeMenu(); return; }
+  const i = PIANO_CODES.indexOf(e.code);
+  if (i >= 0) {
+    e.preventDefault();
+    if (e.repeat || kbdHeld.has(e.code)) return;
+    const n = keyboardC(ui.kbdBase) + i;
+    kbdHeld.set(e.code, n);
+    setNoteDown(deckEl, n, true);
+    pianoDown(n);
+    return;
+  }
+  if (e.repeat) return;
+  if (e.code === 'KeyR') { e.preventDefault(); if (input.held.has('select')) { input.use('select'); app.skipBack(); } else if (input.held.has('b')) { input.use('b'); app.captureNotes(); } else app.recTap(); return; }
+  if (e.code === 'KeyC' || e.code === 'KeyV') {
+    e.preventDefault();
+    ui.kbdBase = clamp(ui.kbdBase + (e.code === 'KeyV' ? 12 : -12), 12, 108);
+    renderDeck(deckEl, ui.kbdBase, ui.rec);
+    app.msg(`KEYS ${noteName(keyboardC(ui.kbdBase))} TO ${noteName(keyboardC(ui.kbdBase) + 17)}`);
+  }
+});
+window.addEventListener('keyup', (e) => {
+  const n = kbdHeld.get(e.code);
+  if (n === undefined) return;
+  kbdHeld.delete(e.code);
+  setNoteDown(deckEl, n, false);
+  pianoUp(n);
+});
+window.addEventListener('blur', () => { for (const [code, n] of kbdHeld) { setNoteDown(deckEl, n, false); pianoUp(n); kbdHeld.delete(code); } });
+
 menuBtn.addEventListener('click', () => {
   engine.unlock();
   if (ui.menu.open && ui.menu.via !== 'help') app.closeMenu();

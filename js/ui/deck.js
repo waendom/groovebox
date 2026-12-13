@@ -6,7 +6,8 @@
 // left and the octave shift (+ above, - below) on the right.
 
 const P = 2;           // pixel size of the control graphics
-const W = 390;         // drawing width of the whole deck
+const WIDTH = 390;     // drawing width of the whole deck
+const W = WIDTH;
 const H_FULL = 330, H_MIN = 240; // drawing height: full on tall screens, compact on short ones
 
 /**
@@ -95,11 +96,12 @@ function dpad(cx, cy, a, r) {
 }
 
 /** One big key of the right-hand block, labelled with its name only. */
-function blockKey(key, x, y, w, h, label) {
+function blockKey(key, x, y, w, h, label, sub = '') {
   return `<g data-key="${key}" role="button" aria-label="${label}">
       ${rect(x - 4, y - 4, w + 8, h + 8, 'k-hit')}
       ${pixelBox(x, y, w, h)}
-      <text x="${x + w / 2}" y="${y + h / 2 + 6}" text-anchor="middle" font-size="16">${label}</text>
+      <text x="${x + w / 2}" y="${y + h / 2 + (sub ? 0 : 6)}" text-anchor="middle" font-size="16">${label}</text>
+      ${sub ? `<text class="k-sub" x="${x + w / 2}" y="${y + h / 2 + 20}" text-anchor="middle" font-size="16">${sub}</text>` : ''}
     </g>`;
 }
 
@@ -127,7 +129,13 @@ export function shadeOf(n) {
   return Math.min(5, Math.ceil(d / 6));
 }
 
-function piano(y0, base, rec) {
+/** The computer keys of the piano (by position, like the DAWs): A W S E D F T G Z H U J K O L P Ö Ä on QWERTZ. */
+export const PIANO_CODES = ['KeyA', 'KeyW', 'KeyS', 'KeyE', 'KeyD', 'KeyF', 'KeyT', 'KeyG', 'KeyY', 'KeyH', 'KeyU', 'KeyJ', 'KeyK', 'KeyO', 'KeyL', 'KeyP', 'Semicolon', 'Quote'];
+const PIANO_LABELS = ['A', 'W', 'S', 'E', 'D', 'F', 'T', 'G', 'Z', 'H', 'U', 'J', 'K', 'O', 'L', 'P', 'Ö', 'Ä'];
+/** Lowest note the computer keys play: the C at or below the piano's first key. */
+export const keyboardC = (base) => Math.floor(base / 12) * 12;
+
+function piano(y0, base, rec, W = WIDTH, letters = false) {
   const KH = 76, BH = 46, BW = 22;
   const x0 = 6, recW = 40, gap = 6, octW = 34;
   const keysX = x0 + recW + gap;
@@ -143,15 +151,19 @@ function piano(y0, base, rec) {
   notes.forEach((n) => {
     if (isBlack(n)) {
       const bx = Math.round(wx - BW / 2);
-      blackSvg += `<g data-note="${n}" class="bk" role="button" aria-label="Note ${n}">${rect(bx, y0, BW, BH, 'k-black')}${shade(bx, y0, BW, BH, n)}${rect(bx + 6, y0 + BH - 14, BW - 12, 8, 'k-play')}</g>`;
+      const kc = n - keyboardC(base);
+      const letter = letters && kc >= 0 && kc < PIANO_LABELS.length ? `<text class="k-inv k-sub" x="${bx + BW / 2}" y="${y0 + 18}" text-anchor="middle" font-size="16">${PIANO_LABELS[kc]}</text>` : '';
+      blackSvg += `<g data-note="${n}" class="bk" role="button" aria-label="Note ${n}">${rect(bx, y0, BW, BH, 'k-black')}${shade(bx, y0, BW, BH, n)}${rect(bx + 6, y0 + BH - 14, BW - 12, 8, 'k-play')}${letter}</g>`;
       return;
     }
     const x = Math.round(wx);
     const w = Math.round(wx + WW) - x;
+    const kc = n - keyboardC(base);
+    const letter = letters && kc >= 0 && kc < PIANO_LABELS.length ? `<text class="k-sub" x="${x + w / 2 + 1}" y="${y0 + 18}" text-anchor="middle" font-size="16">${PIANO_LABELS[kc]}</text>` : '';
     const label = n % 12 === 0 ? `<text class="${shadeOf(n) >= 3 ? 'k-inv' : ''}" x="${x + w / 2 + 1}" y="${y0 + KH - 7}" text-anchor="middle" font-size="16">C${Math.floor(n / 12) - 1}</text>` : '';
     whiteSvg += `<g data-note="${n}" role="button" aria-label="Note ${n}">
         ${rect(x, y0, w, KH, 'k-fill')}${shade(x, y0, w, KH, n)}
-        ${rect(x, y0, P, KH, 'k-line')}${label}
+        ${rect(x, y0, P, KH, 'k-line')}${label}${letter}
         ${rect(Math.round(x + 1 + (w - Math.round(w * 0.42)) / 2), y0 + KH - 7, Math.round(w * 0.42), 4, 'k-play')}
       </g>`;
     wx += WW;
@@ -171,7 +183,21 @@ function piano(y0, base, rec) {
     + btn('data-oct="down" aria-label="Piano half an octave down"', octX, y0 + half + 4, octW, half, '-', 20);
 }
 
+/** Landscape on a tablet or computer: D-pad left, keys right, a wider piano under the screen. */
+export const isWide = () => window.innerWidth > window.innerHeight && window.innerWidth >= 700;
+
+function renderWide(el, base, rec) {
+  el.dataset.mode = 'wide';
+  const svg = (cls, w, h, body) => `<svg class="deck-part ${cls}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="xMidYMid meet">${body}</svg>`;
+  el.innerHTML = svg('deck-dpad', 172, 172, dpad(86, 86, 26, 74))
+    + svg('deck-keys', 212, 176, blockKey('b', 40, 10, 76, 74, 'OPTION', 'Y') + blockKey('a', 124, 10, 78, 74, 'EDIT', 'X')
+      + chordBridge(112, 30, 16, 34) + blockKey('select', 8, 98, 90, 70, 'SHIFT', '⇧') + blockKey('start', 106, 98, 96, 70, 'PLAY', 'SPACE'))
+    + svg('deck-piano', 620, 86, piano(4, base, rec, 620, true));
+}
+
 export function renderDeck(el, base = HOME, rec = false) {
+  if (isWide()) { renderWide(el, base, rec); return; }
+  el.dataset.mode = 'tall';
   const L = layout(deckHeight(el));
   const { row1: r1, row2: r2 } = L;
   el.dataset.h = L.H;
@@ -188,7 +214,9 @@ export function renderDeck(el, base = HOME, rec = false) {
 
 /** True when the deck box now wants another drawing height (after a resize). */
 export function deckNeedsLayout(el) {
-  return String(deckHeight(el)) !== el.dataset.h;
+  const wide = isWide();
+  if ((wide ? 'wide' : 'tall') !== el.dataset.mode) return true;
+  return !wide && String(deckHeight(el)) !== el.dataset.h;
 }
 
 export function setKeyDown(el, key, down) {
