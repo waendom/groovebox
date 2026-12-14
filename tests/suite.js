@@ -18,7 +18,8 @@ import { euclid, applyTool } from '../js/screens/tools.js';
 import { migrateProject, VERSION } from '../js/state/migrate.js';
 import { CHANNELS, fxSlot } from '../js/state/fxdefs.js';
 import { MACRY_MODELS, FM_ALGOS } from '../js/state/schema.js';
-import { FM_PRESETS, macryPreset, fmPreset, synthPreset } from '../js/state/presets.js';
+import { modSlot } from '../js/state/mods.js';
+import { FM_PRESETS, macryPreset, fmPreset, synthPreset, kitPreset } from '../js/state/presets.js';
 import { SCREENS } from '../js/screens/index.js';
 import { keyText } from '../js/ui/panel.js';
 import { PARAM_HINTS } from '../js/ui/params.js';
@@ -695,13 +696,18 @@ async function newInstTest() {
   // (after the first second: the engine fades in when it starts)
   const h1 = await renderInst(fmPreset('E.PIANO'), 48, 2.2, 1.0), h2 = await renderInst(fmPreset('E.PIANO'), 48, 2.2, 1.1731);
   const r1 = rmsOf(h1, 1.01, 1.25), r2 = rmsOf(h2, 1.1831, 1.4231);
+  // CUTOFF and RESO of the FM SYNTH: lower cutoff, darker sound; a CUTOFF modulator opens it again
+  const brightOf = (d) => { let x = 0, y = 0; for (let i = Math.floor(0.06 * SR); i < 0.3 * SR; i++) { x += d[i] * d[i]; y += (d[i] - d[i - 1]) ** 2; } return Math.sqrt(y / x); };
+  const fmOpen = fmPreset('FM BELL'), fmDark = fmPreset('FM BELL'); fmDark.p.cutoff = 80;
+  const fmEnv = fmPreset('FM BELL'); fmEnv.p.cutoff = 80; fmEnv.mods = [modSlot('ahd', 'cutoff', 255, { a: 10, h: 200, d: 200 }), modSlot(), modSlot(), modSlot()];
+  const bO = brightOf(await renderInst(fmOpen, 48)), bD = brightOf(await renderInst(fmDark, 48)), bE = brightOf(await renderInst(fmEnv, 48));
+  add(G, 'FM SYNTH: CUTOFF dunkelt ab, CUTOFF-Modulation öffnet wieder', bD < bO * 0.6 && bE > bD * 1.5 ? 'ok' : 'fail', `FM BELL: Helligkeit offen ${bO.toFixed(3)}, CUTOFF 50 ${bD.toFixed(3)}, mit AHD +100 % ${bE.toFixed(3)}`);
   add(G, 'FM SYNTH: jeder Anschlag klingt gleich (Key Sync)', Math.abs(20 * Math.log10(r2 / r1)) < 0.3 ? 'ok' : 'fail', `${(20 * Math.log10(r1)).toFixed(2)} dB / ${(20 * Math.log10(r2)).toFixed(2)} dB`);
 }
 
 /** MODS: a volume modulator shapes the level (at +100% down to silence), minus ducks, 0 does nothing. */
 async function modsTest() {
   const G = 'Modulation';
-  const { modSlot } = await import('../js/state/mods.js');
   const withMod = (type, dest, amt, vals) => { const i = synthPreset('INIT'); i.mods = [modSlot(type, dest, amt, vals), modSlot(), modSlot(), modSlot()]; return i; };
   const env = { a: 40, d: 120, s: 0, r: 60 };
   const lvl = async (inst) => { const d = await renderInst(inst, 48); return 20 * Math.log10(Math.max(1e-6, rmsOf(d, 0.3, 0.6))); };
@@ -713,12 +719,33 @@ async function modsTest() {
   add(G, 'ADSR auf VOLUME formt die Lautstärke (+100 % bis Stille, +50 % halb, 0 % nichts)', ok ? 'ok' : 'fail',
     `ohne ${base.toFixed(1)} dB, 0 % ${zero.toFixed(1)}, +50 % ${half.toFixed(1)}, +100 % ${full.toFixed(1)} dB (nach dem Decay, Sustain 0)`);
   // square LFO, restarted by the note, 12 steps long: up for the first half, then down
+  // two VOLUME modulators multiply: two ADSRs at +100% with sustain 50% give a quarter (-12 dB)
+  const two = synthPreset('INIT');
+  two.mods = [modSlot('adsr', 'volume', 255, { ...env, s: 128 }), modSlot('adsr', 'volume', 255, { ...env, s: 128 }), modSlot(), modSlot()];
+  const one = synthPreset('INIT'); one.mods = [modSlot('adsr', 'volume', 255, { ...env, s: 128 }), modSlot(), modSlot(), modSlot()];
+  const l1 = await lvl(one), l2 = await lvl(two);
+  add(G, 'Zwei VOLUME-Modulatoren multiplizieren sich', Math.abs(l1 - base + 6) < 1 && Math.abs(l2 - base + 12) < 1.5 ? 'ok' : 'fail',
+    `einer (Sustain 50 %) ${(l1 - base).toFixed(1)} dB, zwei ${(l2 - base).toFixed(1)} dB (erwartet -6 / -12)`);
   const lfo = await renderInst(withMod('lfo', 'volume', 255, { rate: 9, shape: 4, trig: 1 }), 48);
   const b2 = rmsOf(lfo, 0.15, 0.45), a = Math.max(1e-6, rmsOf(lfo, 0.6, 0.7));
   const cut = await renderInst(withMod('ahd', 'cutoff', 0, { a: 10, h: 200, d: 200 }), 48), plain = await renderInst(withMod('off', 'cutoff', 128, {}), 48);
   const bright = (d) => { let x = 0, y = 0; for (let i = Math.floor(0.06 * SR); i < 0.3 * SR; i++) { x += d[i] * d[i]; y += (d[i] - d[i - 1]) ** 2; } return Math.sqrt(y / x); };
   add(G, 'LFO auf VOLUME (Tremolo) und AHD auf CUTOFF wirken', Math.abs(20 * Math.log10(a / b2)) > 6 && bright(cut) < bright(plain) * 0.6 ? 'ok' : 'fail',
     `Tremolo ${(20 * Math.log10(a / b2)).toFixed(1)} dB zwischen zwei Phasen, Helligkeit ${bright(plain).toFixed(3)} → ${bright(cut).toFixed(3)} mit AHD −100 % auf CUTOFF`);
+}
+
+/** Drum kit FILTER (INST): a lower CUT makes every pad darker; at FF nothing changes. */
+async function kitFilterTest() {
+  const G = 'Neue Instrumente';
+  const render = async (cut) => {
+    const p = project(); const k = kitPreset('909 KIT'); k.p = { cutoff: cut, reso: 0 }; p.instruments[0x30] = k; migrateProject(p);
+    const { off, e } = await engineFor(p, 0.6);
+    e.drum(0, 0x30, 2, 0.05, 0.9); // the snare: plenty of highs
+    return (await off.startRendering()).getChannelData(0);
+  };
+  const br = (d) => { let x = 0, y = 0; for (let i = Math.floor(0.05 * SR); i < 0.3 * SR; i++) { x += d[i] * d[i]; y += (d[i] - d[i - 1]) ** 2; } return Math.sqrt(y / Math.max(x, 1e-12)); };
+  const open = br(await render(255)), dark = br(await render(90));
+  add(G, 'Drumkit: FILTER CUT dunkelt alle Pads ab', dark < open * 0.5 ? 'ok' : 'fail', `Helligkeit Snare bei FF ${open.toFixed(3)}, bei 5A ${dark.toFixed(3)}`);
 }
 
 /** Stop: tape hiss of CASSETTE goes silent, effects fade out instead of hissing on. */
@@ -854,7 +881,7 @@ export async function runOffline() {
     const res = await fetch(new URL('./baseline.json', import.meta.url), { cache: 'no-store' });
     if (res.ok) baseline = await res.json();
   } catch { /* no baseline */ }
-  const steps = [clickTests, () => instrumentRender(baseline), songTest, migrationTests, hintTests, clipperTest, mapTest, perfTest, toolsTest, turingTest, tableTest, demosTest, newInstTest, modsTest, fxStopTest, transferTest, loadTest];
+  const steps = [clickTests, () => instrumentRender(baseline), songTest, migrationTests, hintTests, clipperTest, mapTest, perfTest, toolsTest, turingTest, tableTest, demosTest, newInstTest, kitFilterTest, modsTest, fxStopTest, transferTest, loadTest];
   for (const step of steps) {
     try { await step(); } catch (err) { add('Testlauf', step.name || 'Schritt', 'fail', `Abbruch: ${err.message}`); }
   }

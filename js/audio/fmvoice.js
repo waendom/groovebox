@@ -5,7 +5,7 @@
 // Pitch is a cents offset into every operator's detune, so glide, slide and vibrato move all of
 // them together; because the detune also scales the frequency modulation, the index (and so the
 // timbre) stays the same across the keyboard.
-import { conv, FM_WIRING, FM_RATIOS } from '../state/schema.js';
+import { conv, FM_WIRING, FM_RATIOS, lowpassHz, lowpassQ } from '../state/schema.js';
 import { ModBank } from './mods.js';
 import { SMOOTH, LineParam, EnvParam } from './smooth.js';
 import { F0 } from './macry.js';
@@ -38,9 +38,8 @@ export class FmVoice {
     this.vel = g(1); this.velP = new LineParam(this.vel.gain, 1);
     this.panner = ctx.createStereoPanner(); this.all.push(this.panner);
     this.vol = g(); this.modVca = g(1);
-    // a gentle low pass, open by default; only the F command and MODS move it
+    // a low pass after the operators (CUTOFF, RESO; open by default), moved by F and the MODS
     this.filter = ctx.createBiquadFilter(); this.all.push(this.filter); this.filter.type = 'lowpass';
-    this.filter.frequency.value = Math.min(18000, ctx.sampleRate / 2 - 100); this.filter.Q.value = 0.5;
     this.mix.connect(this.filter).connect(this.env).connect(this.vel).connect(this.panner).connect(this.vol).connect(this.modVca);
     this.modVca.connect(this.sends[p.route ?? 0] ?? this.sends[0]);
     this.cur = null;
@@ -124,6 +123,8 @@ export class FmVoice {
     if (p.algo !== this.algo) { this.build(); return; }
     this.panner.pan.value = (p.pan - 128) / 128;
     this.vol.gain.value = conv.level(p.vol);
+    this.filter.frequency.value = Math.min(lowpassHz(p.cutoff ?? 255), this.ctx.sampleRate / 2 - 100);
+    this.filter.Q.value = lowpassQ(p.reso ?? 0);
     const c = this.cur;
     if (!c) return;
     const ratio = (k) => FM_RATIOS[p[`r${k}`]] ?? 1;

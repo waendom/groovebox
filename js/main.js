@@ -568,6 +568,7 @@ function frame(now) {
   // the F of the performance mode blinks on the maps
   const phase = Math.floor(now / 420) % 2;
   if (ui.skipNew && ui.screen === 'skip') ui.skipNew = false; // seen, however the page was reached
+  if (player.playing !== wakeWanted) holdScreen(player.playing); // screen stays on while playing
   // the drum kit the cursor highlights is the one L and D show, until another kit is highlighted
   if (project.instruments[ui.instId]?.type === 'kit') ui.voiceKit = ui.instId;
   if ((ui.perf || ui.skipNew) && phase !== blinkPhase) needsDraw = true;
@@ -1042,6 +1043,25 @@ const endDrag = (e) => {
 };
 screenEl.addEventListener('pointerup', endDrag);
 screenEl.addEventListener('pointercancel', endDrag);
+
+/* ---------- screen stays on while playing ---------- */
+// A dark screen stops the song (see goToSleep), so while the player runs the app holds a screen
+// wake lock and the phone does not dim or switch the screen off by itself. When playback stops
+// the lock is let go. The browser drops it on its own when the page is hidden; it can also refuse
+// one (battery saver), then the screen behaves as before.
+let wakeLock = null, wakeWanted = false;
+async function holdScreen(on) {
+  wakeWanted = on;
+  if (!on) { const l = wakeLock; wakeLock = null; l?.release().catch(() => {}); return; }
+  if (wakeLock || !navigator.wakeLock || document.hidden) return;
+  try {
+    const l = await navigator.wakeLock.request('screen');
+    if (!wakeWanted) { l.release().catch(() => {}); return; }
+    wakeLock = l;
+    l.addEventListener('release', () => { if (wakeLock === l) wakeLock = null; });
+  } catch { /* refused: the screen may dim as usual */ }
+}
+app.screenHeld = () => !!wakeLock;
 
 /* ---------- screen off, background, interruptions ---------- */
 // Screen dark, app in the background, a call: playback stops and the engine goes to sleep (silent

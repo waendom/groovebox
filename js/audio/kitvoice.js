@@ -3,6 +3,10 @@
 // oscillator of each hit.
 import { playDrum } from './drums.js';
 import { ModBank } from './mods.js';
+import { lowpassHz } from '../state/schema.js';
+
+// the kit's own filter (INST, row FILTER): FF = 18 kHz, the open filter it always had
+const kitQ = (b) => 0.7 + (b / 255) * 19.3;
 
 export class KitVoice {
   constructor(engine, inst, sends) {
@@ -17,7 +21,10 @@ export class KitVoice {
     this.dispose();
     const ctx = this.ctx;
     const mods = this.inst.mods ?? [];
-    const needsFilter = mods.some((m) => m.type !== 'off' && (m.dest === 'cutoff' || m.dest === 'reso'));
+    const f = this.inst.p ?? {};
+    // a filter only when something uses it: the kit's FILTER row or a CUTOFF/RESO modulator
+    const needsFilter = (f.cutoff ?? 255) < 255 || (f.reso ?? 0) > 0 || mods.some((m) => m.type !== 'off' && (m.dest === 'cutoff' || m.dest === 'reso'));
+    this.hasFilter = needsFilter;
     this.all = [];
     // one chain per route (FX, DRY): [filter] -> pan -> modulated level -> the track's input
     this.chains = [0, 1].map((r) => {
@@ -27,8 +34,8 @@ export class KitVoice {
       if (needsFilter) {
         filter = ctx.createBiquadFilter();
         filter.type = 'lowpass';
-        filter.frequency.value = Math.min(18000, ctx.sampleRate / 2 - 100);
-        filter.Q.value = 0.7;
+        filter.frequency.value = Math.min(lowpassHz(f.cutoff ?? 255), ctx.sampleRate / 2 - 100);
+        filter.Q.value = kitQ(f.reso ?? 0);
         node.connect(filter);
         node = filter;
       }
@@ -59,7 +66,18 @@ export class KitVoice {
 
   noteOn() {}
   noteOff(t) { this.modBank?.noteOff(t); }
-  update() {}
+  /** The kit's FILTER row changed: new values, or a new bus when the filter comes or goes. */
+  update() {
+    const f = this.inst.p ?? {};
+    const needs = (f.cutoff ?? 255) < 255 || (f.reso ?? 0) > 0 || (this.inst.mods ?? []).some((m) => m.type !== 'off' && (m.dest === 'cutoff' || m.dest === 'reso'));
+    if (needs !== this.hasFilter) { this.build(); return; }
+    const t = this.ctx.currentTime;
+    for (const c of this.chains) {
+      if (!c.filter) continue;
+      c.filter.frequency.setTargetAtTime(Math.min(lowpassHz(f.cutoff ?? 255), this.ctx.sampleRate / 2 - 100), t, 0.01);
+      c.filter.Q.setTargetAtTime(kitQ(f.reso ?? 0), t, 0.01);
+    }
+  }
   retime() { this.modBank?.retime(); }
 
   dispose() {

@@ -80,6 +80,7 @@ export class ModBank {
 
   build() {
     this.units = this.slots.map((s, i) => (s && s.type !== 'off' ? this.make(s, i) : null));
+    this.volumeChain();
     // MOD AMT: modulator i scales the depth of the next one (1 > 2 > 3 > 4 > 1)
     this.units.forEach((u, i) => {
       if (!u || this.slots[i].dest !== 'modamt') return;
@@ -111,7 +112,8 @@ export class ModBank {
     const scale = MOD_SCALE[s.dest] ?? 0;
     u.out.gain.value = scale * amtOf(s.amt);
     if (s.dest === 'pitch') this.pitchOuts.push(u.out);
-    if (s.dest !== 'modamt') for (const prm of this.targets[s.dest] ?? []) u.out.connect(prm);
+    // VOLUME goes through volumeChain() (the modulators multiply); the rest adds to its targets
+    if (s.dest !== 'modamt' && s.dest !== 'volume') for (const prm of this.targets[s.dest] ?? []) u.out.connect(prm);
 
     switch (s.type) {
       case 'ahd': case 'adsr': case 'drum': case 'trig': case 'track':
@@ -124,6 +126,27 @@ export class ModBank {
       default:
     }
     return u;
+  }
+
+  /**
+   * All VOLUME modulators together set one level: each gives 1 + its output (1 - a + a*x for a
+   * plus amount, 1 - |a|*x for a minus one), and these levels multiply, one gain stage after the
+   * other. So two modulators at +100% shape the sound like two VCAs in a row, and nothing can
+   * add up past 1 or below 0. The product replaces the target's own level of 1.
+   */
+  volumeChain() {
+    const vol = this.units.filter((u, i) => u && this.slots[i].dest === 'volume');
+    const targets = this.targets.volume ?? [];
+    if (!vol.length || !targets.length) return;
+    let node = this.cs(1);
+    for (const u of vol) {
+      const stage = this.g(1); // its gain: 1 + the modulator's output
+      u.out.connect(stage.gain);
+      node.connect(stage);
+      node = stage;
+    }
+    const minusOne = this.cs(-1);
+    for (const prm of targets) { node.connect(prm); minusOne.connect(prm); }
   }
 
   period(s) { return MOD_RATES[s.p.rate] * this.e.stepDur(); }

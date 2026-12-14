@@ -13,7 +13,7 @@ import { filterGraph, envGraph, waveGraph, sampleGraph } from '../ui/graphs.js';
 import { hex, clamp } from '../state/notes.js';
 import {
   MODULES, WAVES, FILTER_MODES, ROUTES, DRUM_MODELS, DRUM_PARAMS, DRUM_LAYOUT, DRUM_ROW_NAMES, SAMPLER_PARAMS, SLICE_COUNTS, portType,
-  MACRY_PARAMS, MACRY_ABOUT, FM_PARAMS, FM_ALGOS, FM_WIRING,
+  MACRY_PARAMS, MACRY_ABOUT, FM_PARAMS, FM_ALGOS, FM_WIRING, KIT_FILTER,
 } from '../state/schema.js';
 import { encoder } from '../ui/knob.js';
 import {
@@ -187,13 +187,20 @@ export const inst = {
     if (PARAM_TYPES[obj.type]) return renderParamInst(app, g, obj, PARAM_TYPES[obj.type]);
     const isKit = obj.type === 'kit';
     const items = isKit ? obj.pads : obj.modules;
-    const sel = c.row - 3;
-    if (sel >= 0) { if (sel < c.top) c.top = sel; if (sel >= c.top + VISIBLE) c.top = sel - VISIBLE + 1; } else c.top = 0;
-    if (isKit) g.put(3, 4, 'VOICE', 'd').put(9, 4, 'MODEL', 'd').put(15, 4, 'LEVEL', 'd').put(24, 4, 'RT', 'd').put(27, 4, 'CH', 'd');
-    else g.put(3, 4, 'MODULE', 'd').put(12, 4, 'SETTING', 'd');
-    for (let i = 0; i < VISIBLE; i++) {
+    // a kit has one more row before its pads: FILTER (cut and resonance over all pads)
+    const first = isKit ? 4 : 3, top = isKit ? 6 : 5, VIS = isKit ? VISIBLE - 1 : VISIBLE;
+    const sel = c.row - first;
+    if (sel >= 0) { if (sel < c.top) c.top = sel; if (sel >= c.top + VIS) c.top = sel - VIS + 1; } else c.top = 0;
+    if (isKit) {
+      const f = obj.p ?? { cutoff: 255, reso: 0 };
+      const on = c.row === 3;
+      g.put(0, 4, 'FILTER', on ? 'h' : 'd');
+      KIT_FILTER.forEach((d, k) => g.put(9 + k * 11, 4, `${d.label} ${d.fmt(f[d.k] ?? d.def)}`, on && c.col === k ? 'i' : (f[d.k] ?? d.def) !== d.def ? 'a' : ''));
+      g.put(3, 5, 'VOICE', 'd').put(9, 5, 'MODEL', 'd').put(15, 5, 'LEVEL', 'd').put(24, 5, 'RT', 'd').put(27, 5, 'CH', 'd');
+    } else g.put(3, 4, 'MODULE', 'd').put(12, 4, 'SETTING', 'd');
+    for (let i = 0; i < VIS; i++) {
       const idx = c.top + i;
-      const y = 5 + i;
+      const y = top + i;
       const it = items[idx];
       if (!it) break;
       const cur = idx === sel;
@@ -210,11 +217,14 @@ export const inst = {
         g.put(12, y, it.off ? 'BYPASSED' : summary(it).slice(0, 16), it.off ? 'd' : '');
       }
     }
-    if (c.top + VISIBLE < items.length) g.put(29, 18, '▼', 'd');
-    if (c.top > 0) g.put(29, 5, '▲', 'd');
+    if (c.top + VIS < items.length) g.put(29, 18, '▼', 'd');
+    if (c.top > 0) g.put(29, top, '▲', 'd');
     rightPanel(g, app, 'inst');
     if (c.row < 3) headerInfo(app, g, obj);
-    else if (isKit) {
+    else if (isKit && c.row === 3) {
+      info(g, app, [['ONE LOW PASS FOR ALL PADS', 'd']]);
+      hints(g, [['A+←→', '±1'], ['A+↑↓', '±16'], ['A', 'PLAY PAD']]);
+    } else if (isKit) {
       const pad = obj.pads[sel];
       if (c.col === 3) info(g, app, [['ROUTE: FX = THROUGH THE TRACK FX, DR = DRY', 'd']]);
       else info(g, app, [[`PAD ${sel + 1} ${pad.name}`, 'h'], [`  ${DRUM_MODELS[pad.model]}  NOTE ${['C-', 'C#', 'D-', 'D#', 'E-', 'F-', 'F#', 'G-', 'G#', 'A-', 'A#', 'B-'][sel % 12]}${4 + Math.floor(sel / 12)}`, 'd']]);
@@ -266,8 +276,22 @@ export const inst = {
     if (PARAM_TYPES[obj.type]) return paramInstInput(app, ev, obj, PARAM_TYPES[obj.type]);
     const isKit = obj.type === 'kit';
     const count = isKit ? 16 : obj.modules.length;
-    const rows = 3 + count;
-    const sel = c.row - 3;
+    const first = isKit ? 4 : 3; // a kit's FILTER row sits before its pads
+    const rows = first + count;
+    const sel = c.row - first;
+    if (isKit && c.row === 3) {
+      // FILTER: cut and resonance of the kit's own low pass, over all pads
+      const f = (obj.p ??= { cutoff: 255, reso: 0 });
+      if (ev.type === 'move' && (ev.dir === 'left' || ev.dir === 'right')) { c.col = ev.dir === 'left' ? 0 : 1; return true; }
+      if (ev.type === 'edit') {
+        const d = KIT_FILTER[c.col ? 1 : 0];
+        f[d.k] = clamp((f[d.k] ?? d.def) + STEP[ev.dir], 0, 255);
+        engine.paramChanged(ui.instId);
+        return true;
+      }
+      if (ev.type === 'a') { app.hitPad(ui.instId, ui.pad ?? 0); return true; }
+      if (ev.type === 'del') { const d = KIT_FILTER[c.col ? 1 : 0]; f[d.k] = d.def; engine.paramChanged(ui.instId); return true; }
+    }
     switch (ev.type) {
       case 'move':
         if (ev.dir === 'up' || ev.dir === 'down') { c.row = wrap(c.row + (ev.dir === 'up' ? -1 : 1), rows); return true; }
@@ -282,7 +306,7 @@ export const inst = {
           if (c.col === 0) openPresets(app, cat); else savePreset(app, cat, obj);
           return true;
         }
-        if (c.row >= 3 && isKit) {
+        if (c.row >= first && isKit) {
           if (c.col === 0) { ui.pad = sel; ui.voiceKit = ui.instId; app.goView('voice'); } else app.hitPad(ui.instId, sel);
           return true;
         }
@@ -290,7 +314,7 @@ export const inst = {
         return true;
       case 'edit':
         if (c.row === 1) { editName(obj, ui, ev.dir); return true; }
-        if (c.row >= 3 && isKit) {
+        if (c.row >= first && isKit) {
           const pad = obj.pads[sel];
           const s = Math.sign(STEP[ev.dir]);
           if (c.col === 1) pad.model = wrap(pad.model + s, DRUM_MODELS.length);
@@ -317,7 +341,7 @@ export const inst = {
 function rowCount(obj) {
   if (obj.type === 'sampler') return 4 + SAMPLER_PARAMS.length;
   if (PARAM_TYPES[obj.type]) return 3 + PARAM_TYPES[obj.type].length;
-  return 3 + (obj.type === 'kit' ? 16 : obj.modules.length);
+  return obj.type === 'kit' ? 4 + 16 : 3 + obj.modules.length;
 }
 
 function headerInfo(app, g, obj) {
@@ -345,7 +369,7 @@ function renderParamInst(app, g, obj, defs) {
   if (c.top + PVISIBLE < defs.length) g.put(29, 17, '▼', 'd');
   if (c.top > 0) g.put(29, 5, '▲', 'd');
   // FM: which operators modulate which, in one line
-  if (obj.type === 'fm') {
+  if (obj.type === 'fm' && c.top === 0) {
     const w = FM_WIRING[obj.p.algo];
     g.put(16, 5, (w.mods.map(([m, t]) => `${m}>${t}`).join(' ') || 'NO MODULATION').slice(0, 13), 'd');
   }

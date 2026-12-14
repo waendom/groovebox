@@ -185,10 +185,17 @@ export const FM_PARAMS = [
   p('mdec', 'MOD DEC', 150, (b) => ms(conv.time(b) * 2)), p('msus', 'MOD SUST', 80, pct),
   p('a', 'ATTACK', 0, (b) => ms(conv.time(b))), p('d', 'DECAY', 170, (b) => ms(conv.time(b))),
   p('s', 'SUSTAIN', 160, pct), p('r', 'RELEASE', 90, (b) => ms(conv.time(b))),
+  // a low pass after the operators: wide open by default; CUTOFF modulation starts from here
+  p('cutoff', 'CUTOFF', 255, (b) => hz(Math.min(18000, conv.cutoff(b)))), p('reso', 'RESO', 0, pct),
   p('tune', 'TUNE', 24, (b) => signed(b, 24, 'ST'), 48), p('glide', 'GLIDE', 0, (b) => ms(b * 4)),
   p('vol', 'VOLUME', 200, conv.db), p('pan', 'PAN', 128, (b) => (b === 128 ? 'C' : b < 128 ? `L${128 - b}` : `R${b - 128}`)),
   en('route', 'ROUTE', ROUTES),
 ];
+/** Base cutoff and resonance of the FM SYNTH and the drum kit bus (18 kHz at FF: the old open filter). */
+export const lowpassHz = (b) => Math.min(18000, conv.cutoff(b));
+export const lowpassQ = (b) => 0.5 + (b / 255) * 19.5;
+// the drum kit's own filter over all pads (INST, row FILTER)
+export const KIT_FILTER = [p('cutoff', 'CUT', 255, (b) => hz(lowpassHz(b))), p('reso', 'RES', 0, pct)];
 
 /* ---------------- master and project ---------------- */
 export const MASTER_PARAMS = [

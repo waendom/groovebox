@@ -498,6 +498,25 @@ def app_checks(browser, base):
     sl['back'] = page.evaluate("() => groovebox.engine.ctx?.state ?? 'none'")
     add(res, 'App', 'Bildschirm dunkel: Wiedergabe stoppt, Audio wird ganz beendet, Tippen startet neu', sl['was'] and sl['stopped'] and sl['gone'] and sl['back'] == 'running', str(sl))
 
+    # the screen stays on while the song plays (wake lock), and is let go when it stops
+    wl = page.evaluate("""async () => { const a = groovebox; const log = [];
+      Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: async (type) => { log.push('req ' + type);
+        const s = new EventTarget(); s.release = async () => { log.push('release'); s.dispatchEvent(new Event('release')); }; return s; } } });
+      const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      a.engine.unlock(); a.player.start({ mode: 'song', row: 0 }); await frame(); await frame(); const held = a.screenHeld();
+      a.player.stop(); await frame(); await frame(); return { held, after: a.screenHeld(), log: log.join(', ') }; }""")
+    add(res, 'App', 'Bildschirm bleibt beim Abspielen an (Wake Lock), nach Stopp freigegeben', wl['held'] and not wl['after'] and wl['log'] == 'req screen, release', str(wl))
+
+    # drum kit: FILTER row in INST (before the pads) sets the kit's own low pass
+    kf = page.evaluate("""async () => { const a = groovebox, p = a.project; const id = Number(Object.keys(p.instruments).find((k) => p.instruments[k].type === 'kit'));
+      const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      a.ui.instId = id; a.go('inst'); a.ui.inst.row = 3; a.ui.inst.col = 0; a.screenInput({ type: 'edit', dir: 'down' });
+      const cut = p.instruments[id].p.cutoff; a.ui.inst.row = 4; a.ui.inst.col = 2; const lvl0 = p.instruments[id].pads[0].p.level; a.screenInput({ type: 'edit', dir: 'right' });
+      const padEdited = p.instruments[id].pads[0].p.level === lvl0 + 1; p.instruments[id].pads[0].p.level = lvl0; p.instruments[id].p.cutoff = 255;
+      a.ui.inst.row = 3; a.dirty(); await frame(); const txt = document.querySelector('#screen').innerText; a.go('song');
+      return { cut, padEdited, row: txt.includes('FILTER') && txt.includes('CUT') && txt.includes('RES') }; }""")
+    add(res, 'App', 'Drumkit: Zeile FILTER vor den Pads (CUT, RES), Pads weiter bearbeitbar', kf['cut'] == 255 - 16 and kf['padEdited'] and kf['row'], str(kf))
+
     add(res, 'App', 'Konsole ohne Fehler', not errors, '; '.join(errors[:5]) if errors else 'keine Fehlermeldungen')
     ctx.close()
     res += roundtrip(browser, base)

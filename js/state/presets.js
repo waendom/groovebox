@@ -189,7 +189,7 @@ const pad = (name, model, values, bus = 0, choke = 0) => ({
   name, model: M(model), route: 0, choke, p: { ...defaults(DRUM_PARAMS), wave: WAVE_OF[model] ?? 0, ...values },
 });
 const P = (name, model, units, bus, choke) => pad(name, model, dv(units), bus, choke);
-const kit = (name, tag, pads) => ({ type: 'kit', name, tag, pads });
+const kit = (name, tag, pads) => ({ type: 'kit', name, tag, pads, p: { cutoff: 255, reso: 0 } });
 
 
 /* ---------------- well-known drum sounds, synthesised (no samples) ---------------- */

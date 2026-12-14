@@ -43,6 +43,7 @@ line numbers: they drift. Keep this file up to date when a file, view or concept
 | Mini piano (which instrument, audition, step entry) | `function pianoInstrument`, `function pianoDown` |
 | Touch on the screen: zones (`data-*`), encoders, drags | `touch on the screen:` → `screenEl.addEventListener('pointerdown'`, `function turn` |
 | Screen off / background → stop, engine.sleep() | `function goToSleep` |
+| Screen stays on while playing (wake lock) | `function holdScreen` (called from `frame`) |
 
 ## Input: `js/input/buttons.js`
 
@@ -98,11 +99,11 @@ mini map, `info` line 19, `hints` line 20), `js/ui/params.js` (`paramRows`, `edi
 | FX slots per channel, fade on stop | `applySlot(`, `fxTransport(` ; effect implementations `fx.js` (`createFx`, kit `k.selfNoise()` gates hiss/crackle), catalogue `js/state/fxdefs.js` |
 | Voice per track × instrument | `voice(track, instId)` → `VOICE_OF` map (sampler, kit, macry, fm; else synth) |
 | Modular synth | `voice.js` (`SynthVoice`), modules schema `js/state/schema.js` `MODULES` |
-| Drum kit / drum synthesis | `kitvoice.js`, `drums.js` (`playDrum`, `noiseBuffer`) |
+| Drum kit / drum synthesis | `kitvoice.js` (bus filter from `inst.p.cutoff/reso`, INST row FILTER = row 3, pads from row 4), `drums.js` (`playDrum`, `noiseBuffer`) |
 | Sampler / sample library / skip back slot | `sampler.js`, `samples.js` (`SKIP_ID`, `setSkip`) |
 | MacrySyn (Plaits-like models) | `macry.js` (`buildModel`, `update`) ; params `MACRY_PARAMS` |
 | FM SYNTH (4 ops, key sync, block-aligned note start) | `fmvoice.js` (`makeOps`) ; params `FM_PARAMS`, `FM_WIRING`, `FM_RATIOS` |
-| Modulators (env, LFO, trig) | `mods.js` (`ModBank`: `make(` wires a slot, VOLUME uses `u.bias` so + shapes the level and − ducks; others add to the param) ; definitions, ranges `MOD_SCALE` in `js/state/mods.js` ; page `js/screens/mods.js` |
+| Modulators (env, LFO, trig) | `mods.js` (`ModBank`: `make(` wires a slot, VOLUME: `u.bias` (+ shapes, − ducks) and `volumeChain()` (volume modulators multiply); others add to the param) ; definitions, ranges `MOD_SCALE` in `js/state/mods.js` ; page `js/screens/mods.js` |
 | Click-free envelopes | `smooth.js` (`EnvParam`, `LineParam`) |
 | Worklets (crusher, tap, skip back ring buffer) | `worklet.js` |
 | Previews / auditions | `engine.js` `preview(`, `audition(`, `auditionSample(` |

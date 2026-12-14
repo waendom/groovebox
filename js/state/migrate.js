@@ -11,7 +11,7 @@ export function migrateInst(inst) {
   if (!inst) return inst;
   if (!Array.isArray(inst.mods) || inst.mods.length !== 4) inst.mods = defaultMods();
   inst.mods = inst.mods.map((m) => (m && m.p ? { ...modSlot(m.type, m.dest, m.amt), ...m, p: { ...modSlot().p, ...m.p } } : modSlot()));
-  if (inst.type === 'kit') for (const pad of inst.pads ?? []) migratePad(pad);
+  if (inst.type === 'kit') { for (const pad of inst.pads ?? []) migratePad(pad); inst.p = { cutoff: 255, reso: 0, ...(inst.p ?? {}) }; }
   if (inst.type === 'macry') inst.p = { ...defaults(MACRY_PARAMS), ...(inst.p ?? {}) };
   if (inst.type === 'fm') inst.p = { ...defaults(FM_PARAMS), ...(inst.p ?? {}) };
   if (inst.type === 'synth') {
