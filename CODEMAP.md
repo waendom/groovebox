@@ -66,7 +66,7 @@ Map (letters, positions, SHIFT+arrow neighbours, hidden views): `js/screens/map.
 | P | `phrase`, `fxhelp` | `tracker.js` | columns `const COLS`, step clear on `del`, B marker for ticks |
 | (OPT tap in phrase) | `phtools` | `tools.js` | euclid, rotate, reverse, humanize, fit to key |
 | T (below P) | `turing` | `turing.js` | knob zone `g.enc(2, 2, 9, 5`, receiver `trackInst`/`nextReceiver`, mute `tmMuted` |
-| I | `inst`, `presets`, `samples`, `cables`, `module` | `instrument.js` | types `TYPES`, param-list types `PARAM_TYPES` (`renderParamInst`), sampler `renderSampler`, presets `openPresets`/`FACTORY` |
+| I | `inst`, `presets`, `samples`, `cables`, `module` | `instrument.js` | types `TYPES`, param-list types `PARAM_TYPES` (`renderParamInst`), sampler `renderSampler`, presets `openPresets`/`FACTORY`; `c.row` is clamped to `rowCount(obj)` in render and input (the row stays when the instrument changes) |
 | M (above I) | `mods` | `mods.js` | |
 | B (right of I) | `table` | `table.js` | step magnifier, `TABLE_SPEEDS` |
 | S (below I, after skip back) | `skip` | `skipback.js` | blink flag `ui.skipNew` |
@@ -115,6 +115,7 @@ mini map, `info` line 19, `hints` line 20), `js/ui/params.js` (`paramRows`, `edi
 `turing.js`, `scale.js` (keys, quantize, `rng`), `notes.js` (`hex`, `clamp`, `noteName`), `demos.js` (factory songs), `motion.js`.
 
 ## Rules that bite
+- A view that throws while drawing: `safeDraw()` in main.js sends it to INST (or SONG when INST itself fails, cursor reset). A view must never trust a cursor row that was set for another instrument or phrase.
 
 - Screen is 42×21 cells; right panel from col 30; info line 19, hints line 20. Param labels ≤ 8 chars, values from x=9.
 - Pixel font `assets/fonts/unifont-subset.woff` has no `±`, `»`, `☰`, umlauts (Ö/Ä fall back). Check new glyphs with fontTools.

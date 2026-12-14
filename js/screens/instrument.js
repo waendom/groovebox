@@ -179,6 +179,8 @@ export const inst = {
       hints(g, [['A+←→', 'TYPE'], ['A', 'SYNTH'], ['B+←→', 'INST']]);
       return g;
     }
+    // the cursor row stays when the instrument changes (phrase cursor, OPT, MODS): keep it inside this one's rows
+    c.row = clamp(c.row, 0, rowCount(obj) - 1);
     title(g, 'INST', `${hex(ui.instId)} ${TYPE_NAMES[obj.type]}`);
     typeRow(g, 1, obj, c.row === 0);
     nameRow(g, 2, obj.name, c.char, c.row === 1);
@@ -195,7 +197,7 @@ export const inst = {
       const f = obj.p ?? { cutoff: 255, reso: 0 };
       const on = c.row === 3;
       g.put(0, 4, 'FILTER', on ? 'h' : 'd');
-      KIT_FILTER.forEach((d, k) => g.put(9 + k * 11, 4, `${d.label} ${d.fmt(f[d.k] ?? d.def)}`, on && c.col === k ? 'i' : (f[d.k] ?? d.def) !== d.def ? 'a' : ''));
+      KIT_FILTER.forEach((d, k) => g.put(9 + k * 11, 4, `${d.label} ${d.fmt(f[d.k] ?? d.def)}`, on && Math.min(c.col, 1) === k ? 'i' : (f[d.k] ?? d.def) !== d.def ? 'a' : ''));
       g.put(3, 5, 'VOICE', 'd').put(9, 5, 'MODEL', 'd').put(15, 5, 'LEVEL', 'd').put(24, 5, 'RT', 'd').put(27, 5, 'CH', 'd');
     } else g.put(3, 4, 'MODULE', 'd').put(12, 4, 'SETTING', 'd');
     for (let i = 0; i < VIS; i++) {
@@ -253,6 +255,7 @@ export const inst = {
       if (ev.type === 'a') { setInstType(app, ui.instId, 'synth'); app.msg('SYNTH CREATED. EDIT+←→ CHANGES THE TYPE'); return true; }
       return false;
     }
+    c.row = clamp(c.row, 0, rowCount(obj) - 1);
     switch (ev.type) {
       case 'selToggle': ui.clipInst = clone(obj); app.msg(`INSTRUMENT ${hex(ui.instId)} COPIED`); return true;
       case 'paste':

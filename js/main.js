@@ -602,7 +602,9 @@ function safeDraw() {
   try { draw(); } catch (err) {
     console.error(err);
     needsDraw = false;
-    const back = ui.screen === 'song' ? null : (home(ui.screen) === 'song' ? 'song' : 'inst');
+    // INST is where other views fall back to, so a failing INST goes to SONG with its cursor reset
+    if (ui.screen === 'inst') Object.assign(ui.inst, { row: 0, top: 0, col: 0 });
+    const back = ui.screen === 'song' ? null : (home(ui.screen) === 'song' || ui.screen === 'inst' ? 'song' : 'inst');
     if (back && back !== ui.screen) { ui.menu.open = false; app.go(back); app.msg(`VIEW FAILED (${String(err.message).slice(0, 18).toUpperCase()}), BACK IN ${back.toUpperCase()}`); needsDraw = true; }
   }
 }

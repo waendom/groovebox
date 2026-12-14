@@ -517,6 +517,19 @@ def app_checks(browser, base):
       return { cut, padEdited, row: txt.includes('FILTER') && txt.includes('CUT') && txt.includes('RES') }; }""")
     add(res, 'App', 'Drumkit: Zeile FILTER vor den Pads (CUT, RES), Pads weiter bearbeitbar', kf['cut'] == 255 - 16 and kf['padEdited'] and kf['row'], str(kf))
 
+    # INST keeps working when the instrument changes under a cursor row the new one does not have (kit pad 16 or FM's last row → synth)
+    ir = page.evaluate("""async () => { const a = groovebox, p = a.project, out = [];
+      const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const synth = Number(Object.keys(p.instruments).find((k) => p.instruments[k].type === 'synth')), kit = Number(Object.keys(p.instruments).find((k) => p.instruments[k].type === 'kit'));
+      p.instruments[0x42] = JSON.parse(JSON.stringify(p.instruments[synth])); const { setInstType } = await import('/js/screens/instrument.js'); setInstType(a, 0x42, 'fm');
+      for (const [from, row] of [[kit, 19], [0x42, 40]]) {
+        a.ui.instId = from; a.go('inst'); a.ui.inst.row = row; a.dirty(); await frame();
+        a.ui.instId = synth; a.ui.msg = null; a.dirty(); await frame();
+        out.push(a.ui.screen + ' ' + a.ui.inst.row + ' ' + (a.ui.msg?.text ?? '') + ' ' + document.querySelector('#screen').innerText.includes('MODULE'));
+        a.screenInput({ type: 'move', dir: 'down' }); }
+      delete p.instruments[0x42]; a.go('song'); return out; }""")
+    add(res, 'App', 'INST bleibt bedienbar, wenn das Instrument unter einer zu tiefen Cursor-Zeile wechselt', all(x.startswith('inst ') and 'FAILED' not in x and x.endswith('true') for x in ir), str(ir))
+
     add(res, 'App', 'Konsole ohne Fehler', not errors, '; '.join(errors[:5]) if errors else 'keine Fehlermeldungen')
     ctx.close()
     res += roundtrip(browser, base)
