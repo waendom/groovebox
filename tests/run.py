@@ -486,6 +486,18 @@ def app_checks(browser, base):
     ok = tb['here'] == 'table' and tb['spd'] == 6 and tb['tick1'] == 64 and tb['txt'] and tb['mark']
     add(res, 'App', 'TABLE: rechts neben INST, Step in Ticks, B-Markierung in der Phrase', ok, str(tb))
 
+    # screen dark: playback stops, the output goes silent at once and the audio engine is shut down;
+    # the next tap builds it anew
+    page.evaluate("() => { const a = groovebox; a.go('song'); a.ui.perf = false; a.engine.unlock(); a.player.start({ mode: 'song', row: 0 }); }"); time.sleep(0.4)
+    sl = page.evaluate("""async () => { const a = groovebox; const was = a.player.playing;
+      Object.defineProperty(document, 'hidden', { value: true, configurable: true }); document.dispatchEvent(new Event('visibilitychange'));
+      const stopped = !a.player.playing; await new Promise((r) => setTimeout(r, 150)); const gone = a.engine.ctx === null;
+      Object.defineProperty(document, 'hidden', { value: false, configurable: true }); document.dispatchEvent(new Event('visibilitychange'));
+      return { was, stopped, gone, msg: a.ui.msg?.text ?? a.ui.msg ?? '' }; }""")
+    page.mouse.click(195, 300); time.sleep(0.3)
+    sl['back'] = page.evaluate("() => groovebox.engine.ctx?.state ?? 'none'")
+    add(res, 'App', 'Bildschirm dunkel: Wiedergabe stoppt, Audio wird ganz beendet, Tippen startet neu', sl['was'] and sl['stopped'] and sl['gone'] and sl['back'] == 'running', str(sl))
+
     add(res, 'App', 'Konsole ohne Fehler', not errors, '; '.join(errors[:5]) if errors else 'keine Fehlermeldungen')
     ctx.close()
     res += roundtrip(browser, base)

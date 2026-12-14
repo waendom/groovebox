@@ -1,0 +1,122 @@
+# CODEMAP – where things live
+
+Read this before searching the code. Find code by the search strings given here (`grep -n`), not by
+line numbers: they drift. Keep this file up to date when a file, view or concept is added or moved.
+
+## Run, test, ship
+
+| What | How |
+|---|---|
+| Full test run (≈95 s) | `timeout 700 python3 tests/run.py --json /tmp/r.json > /tmp/r.txt; grep -E "FEHLER\|WARNUNG\|Tests in" /tmp/r.txt` |
+| Browser checks | `tests/run.py` → `app_checks(page, res)` (Playwright, headless Chrome, phone viewport), `wide_checks` (landscape), roundtrip |
+| Offline audio and logic tests | `tests/suite.js` → list `const steps = [...]` (OfflineAudioContext, stub engine `stubEngine`, helper `runPhrase`, `engineFor`, `renderInst`) |
+| Local server for ad-hoc scripts | `from run import serve` (sys.path tests/) → `httpd, base = serve()`; open `{base}/index.html?demo&test#song` |
+| App handle in the page | `window.groovebox` = `app` (`app.go(id)`, `app.goView(id)`, `app.screenInput(ev)`, `app.dirty()`, `app.heldKeys()`, `app.player`, `app.engine`, `app.project`, `app.ui`) |
+| Deploy | `git -c push.negotiate=true push origin main`, then poll `gh api repos/waendom/groovebox/deployments` (+`/{id}/statuses`) until `success` |
+| Tests never touch user saves | always open with `?test` (or `?demo&test`) |
+
+## Data (one project object, `app.project`)
+
+- Shape: `emptyProject()` in `js/state/demo.js`. Step `{ n, v, i, fx:[{c,a}|null ×3], tk? }`, chain row `{ p, t }`,
+  `song[64][8]` chain ids, `phrases{id:16 steps}`, `chains{id:16 rows}`, `instruments{id}`, `fx[ch].slots[2]`,
+  `turing[8]` (`defaultTuring` in `js/state/turing.js`), `key`, `rec`, `master`, `motion`.
+- Step ticks (TABLE): `st.tk = { spd, rows[6] }` → `js/screens/table.js` (`ticksOf`, `hasTicks`), played in `Player.playStep`.
+- Migration of stored projects: `js/state/migrate.js` (`migrateProject`, `migrateInst`). Add every new field there.
+- Storage: `js/state/storage.js` (localStorage autosave + IndexedDB `js/state/idb.js`), files: `js/state/transfer.js`.
+- UI state: `initialUi()` in `js/main.js` (cursor per view, `ui.screen`, `ui.menu`, `ui.last`, `ui.perf`, `ui.rec` …).
+
+## Boot and glue: `js/main.js` (largest file, section headers `/* ---------- … ---------- */`)
+
+| Topic | Search string |
+|---|---|
+| Start project (autosave, else random demo) | `project: last session` |
+| Window fit, landscape zoom | `function fitWindow` |
+| `app` object (goView, togglePerf, toggleRec, skipBack, captureNotes, snapshot/undo …) | `const app = {` / method name |
+| Live recording of notes / motion | `live recording (piano and pads)`, `function motionWrite` |
+| Frame loop, blink, redraw | `function frame` |
+| PLAY / SHIFT+PLAY / cue / solo / mute | `function playKey` |
+| Button events → screens (global keys first) | `function onInput` |
+| Deck redraw keeping held keys | `function redrawDeck` |
+| Computer keyboard (piano by e.code, R, Q, C/V, Esc), name window typing | `computer keyboard:` |
+| Menu and help buttons (top bar) | `menuBtn.addEventListener` |
+| Double-tap / pinch zoom guard | `No zoom by double tap` |
+| Mini piano (which instrument, audition, step entry) | `function pianoInstrument`, `function pianoDown` |
+| Touch on the screen: zones (`data-*`), encoders, drags | `touch on the screen:` → `screenEl.addEventListener('pointerdown'`, `function turn` |
+| Screen off / background → stop, engine.sleep() | `function goToSleep` |
+
+## Input: `js/input/buttons.js`
+
+`createInput(deckEl, onInput, onGesture)`: keys `a` (EDIT), `b` (OPT), `select` (SHIFT), `start` (PLAY), arrows,
+`rec`, `reh`. Emits events `{type}`: `move`, `edit`, `opt`, `nav`, `a`, `aDouble`, `aUp`, `b`, `del`, `erase`, `clone`,
+`play`, `playSong`, `cue`, … Pointer fingers are tracked in a Map (`fingers`), release on window, `remark()` after redraw.
+`KEYMAP` = computer keys by `e.code`.
+
+## Views (screens): `js/screens/*`, registry `js/screens/index.js` (`SCREENS`)
+
+Every view: `{ help:{about,keys}, render(app) → Grid, input(app, ev) → bool, pianoNote?, enter?, context? (on leave) }`.
+Map (letters, positions, SHIFT+arrow neighbours, hidden views): `js/screens/map.js` (`VIEWS`, `PARENT`, `neighbour`, `mapViews`, `hiddenViews`).
+
+| Map | View id | File | Notes |
+|---|---|---|---|
+| P (above S) | `project`, `projects` | `project.js` | name window (`openName`, `nameType`, `nameRandom`, `nameKeyboard`), names pool `js/state/names.js` |
+| S | `song` | `tracker.js` (`export const song`) | perform mode inside (`ui.perf`), cursor limit `songLimit` |
+| C | `chain` | `tracker.js` | |
+| P | `phrase`, `fxhelp` | `tracker.js` | columns `const COLS`, step clear on `del`, B marker for ticks |
+| (OPT tap in phrase) | `phtools` | `tools.js` | euclid, rotate, reverse, humanize, fit to key |
+| T (below P) | `turing` | `turing.js` | knob zone `g.enc(2, 2, 9, 5`, receiver `trackInst`/`nextReceiver`, mute `tmMuted` |
+| I | `inst`, `presets`, `samples`, `cables`, `module` | `instrument.js` | types `TYPES`, param-list types `PARAM_TYPES` (`renderParamInst`), sampler `renderSampler`, presets `openPresets`/`FACTORY` |
+| M (above I) | `mods` | `mods.js` | |
+| B (right of I) | `table` | `table.js` | step magnifier, `TABLE_SPEEDS` |
+| S (below I, after skip back) | `skip` | `skipback.js` | blink flag `ui.skipNew` |
+| L / D (below I, kit only) | `pads` / `voice` | `drums.js` / `instrument.js` (`export const voice`) | kit choice `padKitId` / `voiceKitId` (instId first, then `ui.voiceKit`) |
+| V / E (below S) | `mixer` / `fx`, `fxlist` | `fx.js` | |
+| menu + help + manual | — | `menu.js` (`renderMenu`, `COLX` map columns, `GLOBAL` keys, `manualPages`), `manual.js` (`MANUAL`) |
+
+Shared helpers: `common.js` (wrap, STEP, new/clone ids, selection/clipboard), `js/ui/panel.js` (`title`, `rightPanel`
+mini map, `info` line 19, `hints` line 20), `js/ui/params.js` (`paramRows`, `editParam`), `js/ui/grid.js` (42×21 cells:
+`put`, `zone`, `enc`, `gfx`), `js/ui/knob.js`, `js/ui/graphs.js`, `js/ui/deck.js` (controls, piano, wide layout,
+`PIANO_CODES`), `js/ui/scope.js`.
+
+## Sequencer: `js/sequencer/player.js` (`class Player`)
+
+| Topic | Method / search |
+|---|---|
+| Start / stop (calls `engine.fxTransport`) | `start(`, `stop(` |
+| Look-ahead loop | `schedule(`, `advance(`, `advanceLive(` (perform) |
+| One step for all tracks (+ TABLE ticks, Turing, ARP) | `playStep(` |
+| Commands of a step (C N Z A D R K G U F P V E X Y) | `trigger(` ; command list `js/sequencer/commands.js` |
+| Turing per step (receiver, mute, claim) | `turingStep(` |
+| Arpeggio | `runArp(`, `ARP_SHAPES` |
+| Clock worker | `js/sequencer/clock.js` (`startClock`) |
+
+## Audio: `js/audio/*`
+
+| What | File / search |
+|---|---|
+| Engine: context, graph, tracks, master, clipper, out gate | `engine.js` `build()` |
+| Unlock (gesture), restart, sleep on screen off | `unlock()`, `restart()`, `sleep()` |
+| FX slots per channel, fade on stop | `applySlot(`, `fxTransport(` ; effect implementations `fx.js` (`createFx`, kit `k.selfNoise()` gates hiss/crackle), catalogue `js/state/fxdefs.js` |
+| Voice per track × instrument | `voice(track, instId)` → `VOICE_OF` map (sampler, kit, macry, fm; else synth) |
+| Modular synth | `voice.js` (`SynthVoice`), modules schema `js/state/schema.js` `MODULES` |
+| Drum kit / drum synthesis | `kitvoice.js`, `drums.js` (`playDrum`, `noiseBuffer`) |
+| Sampler / sample library / skip back slot | `sampler.js`, `samples.js` (`SKIP_ID`, `setSkip`) |
+| MacrySyn (Plaits-like models) | `macry.js` (`buildModel`, `update`) ; params `MACRY_PARAMS` |
+| FM SYNTH (4 ops, key sync, block-aligned note start) | `fmvoice.js` (`makeOps`) ; params `FM_PARAMS`, `FM_WIRING`, `FM_RATIOS` |
+| Modulators (env, LFO, trig) | `mods.js` (`ModBank`) ; definitions `js/state/mods.js` |
+| Click-free envelopes | `smooth.js` (`EnvParam`, `LineParam`) |
+| Worklets (crusher, tap, skip back ring buffer) | `worklet.js` |
+| Previews / auditions | `engine.js` `preview(`, `audition(`, `auditionSample(` |
+
+## State helpers: `js/state/*`
+
+`schema.js` (all byte parameters + `conv`), `presets.js` (synth/kit/voice/sampler/macry/fm factory presets, `kit(`, `P(`, `fm(`),
+`turing.js`, `scale.js` (keys, quantize, `rng`), `notes.js` (`hex`, `clamp`, `noteName`), `demos.js` (factory songs), `motion.js`.
+
+## Rules that bite
+
+- Screen is 42×21 cells; right panel from col 30; info line 19, hints line 20. Param labels ≤ 8 chars, values from x=9.
+- Pixel font `assets/fonts/unifont-subset.woff` has no `±`, `»`, `☰`, umlauts (Ö/Ä fall back). Check new glyphs with fontTools.
+- Instrument names ≤ 8 chars, project names ≤ 12.
+- UI text and manual: English, upper case. Replies to the user: German.
+- Every new project field → `migrate.js`; every new view → `index.js`, `map.js` `VIEWS`, `menu.js` `LABEL`, manual `PAGES AND MENU`.
+- Tests that change project state must restore it (later checks share the page).

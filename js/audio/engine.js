@@ -115,7 +115,9 @@ export class Engine {
     this.clipPre = g(0.5);
     this.clipper = ctx.createWaveShaper();
     this.clipper.curve = softClipCurve();
-    this.masterG.connect(this.clipPre).connect(this.clipper).connect(ctx.destination);
+    // the last gate before the speakers: closed when the page goes to sleep (see sleep())
+    this.outGate = g();
+    this.masterG.connect(this.clipPre).connect(this.clipper).connect(this.outGate).connect(ctx.destination);
     this.clipAn = ctx.createAnalyser();
     this.clipAn.fftSize = 2048;
     this.clipBuf = new Float32Array(this.clipAn.fftSize);
@@ -236,6 +238,21 @@ export class Engine {
     this.tracks = null;
     this.chokes.forEach((m) => m.clear());
     try { old.onstatechange = null; old.close(); } catch { /* ok */ }
+  }
+
+  /**
+   * The screen went dark or the app went to the background: silence within 12 ms, then everything
+   * stops for good (voices, filters, effects and their tails, the input, the audio context itself).
+   * Nothing can glitch while the phone throttles the page; the next tap builds the sound anew.
+   */
+  sleep() {
+    if (!this.ctx || this.sleeping) return;
+    this.sleeping = true;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const g = this.outGate?.gain;
+    if (g) { g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.linearRampToValueAtTime(0, t + 0.012); }
+    setTimeout(() => { this.sleeping = false; if (this.ctx === ctx) this.restart(); }, 40);
   }
 
   /** After the project object was replaced in place (load, undo). */

@@ -1044,28 +1044,21 @@ screenEl.addEventListener('pointerup', endDrag);
 screenEl.addEventListener('pointercancel', endDrag);
 
 /* ---------- screen off, background, interruptions ---------- */
-// If the audio clock stood still while the page was hidden (screen off, call, app switch), the
-// old audio context is thrown away: a resumed context can stay distorted on some phones. The
-// sequencer itself skips steps it missed instead of playing them all at once.
-let hiddenAt = null;
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { hiddenAt = { wall: performance.now(), audio: engine.now }; return; }
-  const h = hiddenAt;
-  hiddenAt = null;
-  if (!h || !engine.ctx) return;
-  const wall = (performance.now() - h.wall) / 1000;
-  const audio = engine.now - h.audio;
-  const stalled = engine.ctx.state !== 'running' || engine.needsRestart || (wall > 1.5 && audio < wall * 0.6);
-  if (stalled) {
-    const was = player.playing;
-    player.stop();
-    stopRoll(app);
-    engine.restart();
-    ui.mon.fill(null);
-    app.msg(was ? 'AUDIO WAS PAUSED. TAP, THEN PLAY AGAIN' : 'AUDIO RESET AFTER THE PAUSE');
-  } else if (player.playing) player.schedule();
+// Screen dark, app in the background, a call: playback stops and the engine goes to sleep (silent
+// at once, then voices, filters, effects and the audio context are gone). A phone throttles a
+// hidden page, and a song that kept running there crackled and glitched. The next tap wakes it.
+function goToSleep() {
+  const was = player.playing;
+  player.stop();
+  stopRoll(app);
+  ui.mon.fill(null);
+  engine.sleep();
+  if (was) app.msg('SCREEN OFF: STOPPED. PLAY TO GO ON');
   needsDraw = true;
-});
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) goToSleep(); else needsDraw = true; });
+window.addEventListener('pagehide', goToSleep);
+document.addEventListener('freeze', goToSleep);
 engine.onState = (state) => {
   if (state === 'interrupted' && player.playing) { player.stop(); app.msg('AUDIO INTERRUPTED'); }
   needsDraw = true;
