@@ -87,6 +87,9 @@ function kit(env) {
     osc(type, f) { const o = k.n(ctx.createOscillator()); o.type = type; o.frequency.value = f; o.start(); return o; },
     cs(v = 0) { const c = k.n(ctx.createConstantSource()); c.offset.value = v; c.start(); return c; },
     timer(fn, ms) { const id = setInterval(fn, ms); timers.push(id); return id; },
+    // a sound the effect makes by itself (tape hiss, vinyl crackle) only runs while the song plays
+    gates: [],
+    selfNoise() { const x = k.g(env.running?.() ? 1 : 0); k.gates.push(x); return x; },
     dispose() {
       timers.forEach(clearInterval);
       for (const x of nodes) { try { x.stop?.(); } catch { /* ok */ } try { x.disconnect(); } catch { /* ok */ } }
@@ -334,7 +337,7 @@ const BUILD = {
     const cr = k.n(k.ctx.createBufferSource());
     cr.buffer = crackleBuffer(k.ctx); cr.loop = true; cr.start();
     const crG = k.g(0), crLp = k.biq('lowpass', 7000);
-    cr.connect(crLp).connect(crG).connect(k.output);
+    cr.connect(crLp).connect(crG).connect(k.selfNoise()).connect(k.output);
     return (v) => {
       sv(lp.frequency, 1500 * 2 ** ((v[0] / 255) * 3.5));
       sv(crG.gain, (v[1] / 255) * 0.35);
@@ -349,7 +352,7 @@ const BUILD = {
     const hiss = k.n(k.ctx.createBufferSource());
     hiss.buffer = noiseBuffer(k.ctx); hiss.loop = true; hiss.start();
     const hissF = k.biq('bandpass', 6000, 0.4), hissG = k.g(0);
-    hiss.connect(hissF).connect(hissG).connect(k.output);
+    hiss.connect(hissF).connect(hissG).connect(k.selfNoise()).connect(k.output);
     return (v) => {
       sv(lp.frequency, 2500 * 2 ** ((v[0] / 255) * 2.6));
       sv(hissG.gain, (v[1] / 255) * 0.05);
@@ -741,6 +744,8 @@ export function createFx(env, type, values) {
     duck: k.duck,
     retime() { svCtx = env.ctx; k.retime?.(); k.resync?.(); set(vals); },
     resync() { k.resync?.(); },
+    /** The song starts or stops: its own noise fades in or out. */
+    transport(on, t) { for (const x of k.gates) { x.gain.cancelScheduledValues(t); x.gain.setTargetAtTime(on ? 1 : 0, t, on ? 0.05 : 0.06); } },
     dispose: k.dispose,
   };
   set(vals);

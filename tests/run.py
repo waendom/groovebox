@@ -167,7 +167,7 @@ def app_checks(browser, base):
     nsteps.append(('? öffnet die Hilfe der Seite', 'HELP' in first and 'PADS' in first, first.strip()))
     page.locator('[data-item=tabman]').click(); time.sleep(0.15)
     txt = page.inner_text('#screen'); nsteps.append(('Tab MANUAL zeigt die Kategorien', 'COMMANDS' in txt and 'TURING' in txt))
-    page.locator('[data-item=man7]').click(); time.sleep(0.15)
+    page.locator('[data-item=man8]').click(); time.sleep(0.15)
     txt = page.inner_text('#screen'); nsteps.append(('Kategorie COMMANDS erklärt C, N, Z, A', all(w in txt for w in ['CHANCE', 'PAGE 1/'])))
     press('[data-key=right]'); nsteps.append(('Pfeil blättert', 'PAGE 2/' in page.inner_text('#screen')))
     press('[data-key=b]'); nsteps.append(('OPT zurück zum Inhalt', page.evaluate("() => groovebox.ui.menu.level") == 'manual'))
@@ -343,18 +343,18 @@ def app_checks(browser, base):
       return { names, txt: txt.slice(0, 40) }; }""")
     add(res, 'App', 'Demo-Songs stehen in der LOAD-Liste', len(dm['names']) == 3, str(dm['names']))
 
-    # TURING: the big knob follows a circling finger every step of the way
-    page.evaluate("() => { const a = groovebox; a.player.stop(); a.ui.track = 3; a.go('turing'); a.ui.turing = { row: 0 }; a.dirty(); }"); time.sleep(0.15)
-    c = page.evaluate("() => { const z = document.querySelector('.zone[data-enc]'); const r = z.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, r: Math.min(r.width, r.height) / 2 }; }")
-    import math
-    R = c['r'] * 0.8; a0 = math.radians(120); kv = []
-    page.mouse.move(c['x'] + R * math.sin(a0), c['y'] - R * math.cos(a0)); page.mouse.down()
-    for k in range(1, 10):
-        a = a0 - math.radians(15 * k); page.mouse.move(c['x'] + R * math.sin(a), c['y'] - R * math.cos(a)); time.sleep(0.03)
-        kv.append(page.evaluate("() => groovebox.project.turing[3].knob"))
+    # TURING: a swipe over the big knob turns it, and the drawn knob follows every move (not only at the end)
+    page.evaluate("() => { const a = groovebox; a.player.stop(); a.ui.track = 3; a.go('turing'); a.ui.turing = { row: 0 }; const tm = a.project.turing[3]; tm.knob = 0; tm.rnd = 100; tm.dbl = 0; a.dirty(); }"); time.sleep(0.15)
+    c = page.evaluate("() => { const z = document.querySelector('.zone[data-enc]'); const r = z.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }")
+    knob_draw = "() => [...document.querySelector('#screen svg').querySelectorAll('rect.px-a')].slice(-2).map((r) => r.getAttribute('x') + ',' + r.getAttribute('y')).join(' ')"
+    kv, drawn = [], [page.evaluate(knob_draw)]
+    page.mouse.move(c['x'], c['y']); page.mouse.down()
+    for k in range(1, 9):
+        page.mouse.move(c['x'], c['y'] - 6 * k); time.sleep(0.05)
+        kv.append(page.evaluate("() => groovebox.project.turing[3].knob")); drawn.append(page.evaluate(knob_draw))
     page.mouse.up()
-    steps_ok = all(abs((kv[i] - kv[i + 1]) - 10) <= 1 for i in range(len(kv) - 1))
-    add(res, 'App', 'Turing: Regler folgt der Kreisbewegung durchgehend', steps_ok, ' '.join(map(str, kv)))
+    follows = all(kv[i] < kv[i + 1] for i in range(len(kv) - 1)) and all(drawn[i] != drawn[i + 1] for i in range(len(drawn) - 1))
+    add(res, 'App', 'Turing: Wischen dreht den Regler, die Zeichnung folgt jeder Bewegung', follows, 'Werte ' + ' '.join(map(str, kv)))
     page.evaluate("() => { const tm = groovebox.project.turing[3]; tm.knob = 80; tm.rnd = 20; tm.dbl = 0; groovebox.go('song'); }")
 
     # rehearsal: the piano sounds but writes nothing (step entry in PHRASE stays off)
@@ -400,6 +400,91 @@ def app_checks(browser, base):
     ok = (sk['id'] == 'SKB' and sk['secs'] and 1.0 < sk['secs'] < 20.5 and sk['blinks'] and sk['isNew'] and sk2['here'] == 'skip' and sk2['cleared']
           and sk2['saved'] and sk2['part'] and 0.85 < sk2['part'] < 0.92 and sk2['users1'] == sk['users0'] + 1 and sk2['again'] and sk2['gone'] and sk2['after'] == 'inst')
     add(res, 'App', 'Skip back: ein Slot, S blinkt unter I, Trimmen, SAVE, DELETE', ok, f'{sk} {sk2}')
+
+    # keys never stay pressed: the deck is redrawn under a held finger, the finger lifts off the deck,
+    # the browser cancels the touch, a pointer id comes back without its release
+    stuck = page.evaluate("""async () => { const a = groovebox, deck = document.getElementById('deck');
+      const fire = (el, type, id) => el.dispatchEvent(new PointerEvent(type, { pointerId: id, bubbles: true, cancelable: true, pointerType: 'touch' }));
+      const key = (k) => deck.querySelector(`[data-key="${k}"]`);
+      const out = {};
+      fire(key('select'), 'pointerdown', 31); a.toggleRehearsal(); a.toggleRehearsal();
+      out.heldAfterRedraw = a.heldKeys().join(); out.shownAfterRedraw = key('select').classList.contains('is-down');
+      fire(document.getElementById('screen'), 'pointerup', 31); out.afterUpOutside = a.heldKeys().join();
+      fire(key('a'), 'pointerdown', 32); window.dispatchEvent(new PointerEvent('pointercancel', { pointerId: 32 })); out.afterCancel = a.heldKeys().join();
+      fire(key('a'), 'pointerdown', 33); fire(key('b'), 'pointerdown', 33); out.reused = a.heldKeys().join(); fire(key('b'), 'pointerup', 33);
+      out.end = a.heldKeys().join(); out.down = [...deck.querySelectorAll('.is-down')].length;
+      out.touch = getComputedStyle(document.body).touchAction + '/' + getComputedStyle(document.documentElement).touchAction;
+      return out; }""")
+    ok = (stuck['heldAfterRedraw'] == 'select' and stuck['shownAfterRedraw'] and stuck['afterUpOutside'] == '' and stuck['afterCancel'] == ''
+          and stuck['reused'] == 'b' and stuck['end'] == '' and stuck['down'] == 0 and stuck['touch'] == 'none/none')
+    add(res, 'App', 'Tasten hängen nicht (Neuzeichnen, Loslassen daneben, Abbruch), kein Zoom', ok, str(stuck))
+
+    # PROJECT: EDIT on NAME opens the name window; EDIT+DOWN reaches RANDOM, EDIT+DOWN+DOWN the keyboard
+    nm = page.evaluate("""() => { const a = groovebox; a.go('project'); a.ui.project.row = 0; a.project.name = 'OLD SONG';
+      const I = (ev) => a.screenInput(ev); I({ type: 'a' }); const open = !!a.ui.nameKb;
+      I({ type: 'edit', dir: 'down' }); const f1 = a.ui.nameKb.focus; I({ type: 'a' }); const r1 = a.project.name; I({ type: 'a' }); const r2 = a.project.name;
+      I({ type: 'edit', dir: 'down' }); const f2 = a.ui.nameKb.focus;
+      for (let k = 0; k < 20; k++) I({ type: 'del' });
+      I({ type: 'move', dir: 'down' }); I({ type: 'a' }); // Q (second keyboard row, first key)
+      I({ type: 'move', dir: 'right' }); I({ type: 'a' }); // W
+      a.dirty(); return { open, f1, r1, r2, f2, typed: a.project.name }; }""")
+    time.sleep(0.1)
+    nm['txt'] = page.evaluate("() => { const t = document.querySelector('#screen').innerText; return t.includes('RANDOM') && t.includes('Q W E R T Y'); }")
+    page.keyboard.type('x1 ä'); page.keyboard.press('Backspace'); time.sleep(0.05)
+    kb_name = page.evaluate("() => groovebox.project.name")
+    page.keyboard.press('Enter'); time.sleep(0.05)
+    nm2 = page.evaluate("() => ({ closed: !groovebox.ui.nameKb, name: groovebox.project.name, piano: groovebox.ui.rehearse })")
+    ok = (nm['open'] and nm['f1'] == 1 and nm['r1'] != 'OLD SONG' and nm['r2'] != nm['r1'] and len(nm['r1']) <= 12 and nm['f2'] == 2
+          and nm['typed'] == 'QW' and kb_name == 'QWX1' and nm2['closed'] and nm2['name'] == 'QWX1' and nm['txt'])
+    add(res, 'App', 'PROJECT: Namensfenster mit RANDOM und Tastatur (Touch, Pfeile, PC-Tastatur)', ok, f"{nm} PC: {kb_name} {nm2}")
+
+    # SONG: down stops at the first empty row under a track's chains (arrows, jumps and taps)
+    sl = page.evaluate("""() => { const a = groovebox, p = a.project; a.go('song'); a.ui.perf = false;
+      const col = 1; let last = -1; for (let r = 0; r < 64; r++) if (p.song[r][col] !== null) last = r;
+      a.ui.song.col = col; a.ui.song.row = Math.max(0, last); const I = (ev) => a.screenInput(ev);
+      I({ type: 'move', dir: 'down' }); const one = a.ui.song.row; I({ type: 'move', dir: 'down' }); I({ type: 'move', dir: 'down' }); const stay = a.ui.song.row;
+      I({ type: 'opt', dir: 'down' }); const jump = a.ui.song.row; I({ type: 'move', dir: 'up' }); const up = a.ui.song.row;
+      return { last, one, stay, jump, up }; }""")
+    ok = sl['last'] >= 0 and sl['one'] == sl['last'] + 1 and sl['stay'] == sl['last'] + 1 and sl['jump'] == sl['last'] + 1 and sl['up'] == sl['last']
+    add(res, 'App', 'SONG: Cursor bleibt in der ersten leeren Zeile unter den Chains', ok, str(sl))
+
+    # TURING: PLAYS picks a receiver among the instruments of its phrase; one that left the phrase mutes it
+    tr = page.evaluate("""() => { const a = groovebox, p = a.project; a.player.stop(); a.ui.track = 2; a.ui.phraseId = 0x50; a.ensurePhrase(0x50);
+      const ph = p.phrases[0x50]; ph.forEach((st) => { st.n = null; st.i = null; }); ph[0].n = 60; ph[0].i = 2; ph[4].n = 62; ph[4].i = 3;
+      p.chains[0x50] = Array.from({ length: 16 }, () => ({ p: null, t: 0 })); p.chains[0x50][0] = { p: 0x50, t: 0 };
+      a.ui.song.row = 0x30; p.song[0x30][2] = 0x50; p.turing.forEach((tm) => { tm.mode = 0; });
+      const tm = p.turing[2]; tm.recv = null; a.go('turing'); a.ui.turing = { row: 2 }; a.screenInput({ type: 'a' });
+      const first = tm.recv; a.ui.turing.row = 7; a.screenInput({ type: 'edit', dir: 'right' }); const second = tm.recv;
+      ph[4].i = 4; a.dirty(); const txt = document.querySelector('#screen').innerText; a.render?.();
+      return { first, second, mode: tm.mode }; }""")
+    time.sleep(0.1)
+    tr_txt = page.evaluate("() => document.querySelector('#screen').innerText")
+    ok = tr['first'] == 2 and tr['second'] == 3 and tr['mode'] == 1 and 'INST 03 MUTE' in tr_txt
+    add(res, 'App', 'Turing: Empfänger aus der Phrase wählbar, fehlt er, ist die Machine stumm', ok, f"{tr} {'MUTE angezeigt' if 'MUTE' in tr_txt else 'MUTE fehlt'}")
+    page.evaluate("() => { const a = groovebox; a.project.turing[2].mode = 0; a.project.song[0x30][2] = null; a.ui.song.row = 0; a.go('song'); }")
+
+    # L and D show the drum kit the cursor highlighted last
+    kits = page.evaluate("""async () => { const a = groovebox, p = a.project; const k1 = JSON.parse(JSON.stringify(Object.values(p.instruments).find((x) => x.type === 'kit')));
+      p.instruments[0x40] = { ...JSON.parse(JSON.stringify(k1)), name: 'KITAAA' }; p.instruments[0x41] = { ...JSON.parse(JSON.stringify(k1)), name: 'KITBBB' };
+      const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const title = () => (document.querySelector('#screen').innerText.split('\\n')[0].match(/KIT(AAA|BBB)/)?.[1] ?? '?')[0];
+      const out = [];
+      for (const id of [0x40, 0x41, 0x40]) { a.ui.instId = id; a.goView('inst'); a.goView('voice'); a.dirty(); await frame(); out.push(title()); a.goView('pads'); a.dirty(); await frame(); out.push(title()); }
+      return out.join(' '); }""")
+    add(res, 'App', 'D und L zeigen das zuletzt markierte Drumkit', kits == 'A A B B A A', kits)
+    page.evaluate("() => { const a = groovebox; delete a.project.instruments[0x40]; delete a.project.instruments[0x41]; a.ui.instId = 2; a.go('song'); }")
+
+    # TABLE: right of INST; a step in ticks, written with the usual keys, marked B in the phrase
+    tb = page.evaluate("""async () => { const a = groovebox, p = a.project; const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      a.ui.phraseId = 0x44; a.ensurePhrase(0x44); const ph = p.phrases[0x44]; ph.forEach((st) => { st.n = null; delete st.tk; }); ph[2].n = 60;
+      a.go('phrase'); a.ui.phrase.row = 2; a.goView('inst'); a.goView('table'); const here = a.ui.screen;
+      const I = (ev) => a.screenInput(ev); a.ui.table = { row: 0, col: 0 }; I({ type: 'edit', dir: 'right' }); const spd = ph[2].tk.spd;
+      I({ type: 'move', dir: 'down' }); I({ type: 'move', dir: 'down' }); a.ui.last.note = 64; I({ type: 'a' });
+      a.dirty(); await frame(); const txt = document.querySelector('#screen').innerText;
+      a.goView('phrase'); a.dirty(); await frame(); const row = document.querySelector('#screen').innerText.split('\\n')[5];
+      return { here, spd, tick1: ph[2].tk.rows[1].n, txt: txt.includes('STEP 02') && txt.includes('6 TICKS'), mark: row[27] === 'B', row }; }""")
+    ok = tb['here'] == 'table' and tb['spd'] == 6 and tb['tick1'] == 64 and tb['txt'] and tb['mark']
+    add(res, 'App', 'TABLE: rechts neben INST, Step in Ticks, B-Markierung in der Phrase', ok, str(tb))
 
     add(res, 'App', 'Konsole ohne Fehler', not errors, '; '.join(errors[:5]) if errors else 'keine Fehlermeldungen')
     ctx.close()

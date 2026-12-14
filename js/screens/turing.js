@@ -10,7 +10,7 @@ import { hex, clamp, noteName, NOTE_OFF } from '../state/notes.js';
 import { keyName, SCALES } from '../state/scale.js';
 import {
   TM_MODES, TM_DIVS, TM_LENGTHS, turingNote, turingGate, previewTuring, defaultTuring,
-  setKnob, knobOf, knobClock, knobState, phraseInst, flipChance,
+  setKnob, knobOf, knobClock, knobState, phraseInst, phraseInsts, flipChance,
 } from '../state/turing.js';
 import { emptyStep } from '../state/demo.js';
 
@@ -18,25 +18,45 @@ const ROWS = ['KNOB', 'LENGTH', 'MODE', 'KEY', 'LOW NOTE', 'RANGE', 'CLOCK', 'PL
 const ABOUT = [
   'EDIT+←→ TURN, EDIT+↑↓ NEXT MARK, EDIT LOCK', 'STEPS BEFORE THE LOOP REPEATS', 'OFF, PITCH (PHRASE RHYTHM) OR FREE',
   'QUANTIZER: EDIT+←→ ROOT, EDIT+↑↓ SCALE', 'LOWEST NOTE. EDIT+↑↓ OCTAVE', 'HOW MANY NOTES OF THE KEY, FROM 2 UP',
-  'ONE NEW VALUE EVERY 1, 2 OR 4 STEPS', 'THE INSTRUMENT OF ITS PHRASE, NO OTHER', 'PRINT THE NEXT 16 STEPS INTO THE PHRASE',
+  'ONE NEW VALUE EVERY 1, 2 OR 4 STEPS', 'RECEIVER: EDIT+←→ AN INSTRUMENT OF ITS PHRASE', 'PRINT THE NEXT 16 STEPS INTO THE PHRASE',
 ];
 // landmarks of the knob for EDIT+↑↓: 7, 9, 12, 3 and 5 o'clock
 const MARKS = [-100, -60, 0, 60, 100];
 
-/** The instrument the track's Turing machine plays: from the phrase it plays (or would play). */
-export function trackInst(app, tr) {
+/** The phrase the track's Turing machine plays now (or would play from the song cursor). */
+export function trackPhrase(app, tr) {
   const { project: p, ui, player } = app;
-  if (player?.playing && player.tmInst?.[tr] != null) return player.tmInst[tr];
+  if (player?.playing && player.tmPhrase?.[tr] != null) return player.tmPhrase[tr];
   const cid = p.song?.[ui.song?.row]?.[tr] ?? null;
   const pid = cid !== null && cid !== undefined ? p.chains[cid]?.find((r) => r.p !== null)?.p : (tr === ui.track ? ui.phraseId : null);
-  return pid === null || pid === undefined ? null : phraseInst(p.phrases[pid]);
+  return pid ?? null;
 }
-/** Another track whose Turing machine is on and plays the same instrument (or null). */
-export function tmConflict(app, tr) {
-  const inst = trackInst(app, tr);
+/** The instrument the track's Turing machine sends to: its receiver, or the first one of its phrase. */
+export function trackInst(app, tr) {
+  const tm = app.project.turing?.[tr];
+  if (tm?.recv !== null && tm?.recv !== undefined) return tm.recv;
+  const pid = trackPhrase(app, tr);
+  return pid === null ? null : phraseInst(app.project.phrases[pid]);
+}
+/** The receiver is not in the phrase the machine plays: it stays silent. */
+export function tmMuted(app, tr) {
+  const inst = trackInst(app, tr), pid = trackPhrase(app, tr);
+  return inst === null || pid === null || !phraseInsts(app.project.phrases[pid]).includes(inst);
+}
+/** Another track whose Turing machine is on and sends to the same instrument (or null). */
+export function tmConflict(app, tr, inst = trackInst(app, tr)) {
   if (inst === null) return null;
   for (let t = 0; t < 8; t++) if (t !== tr && app.project.turing[t]?.mode && trackInst(app, t) === inst) return t;
   return null;
+}
+/** EDIT+←→ on PLAYS: the next instrument of its phrase that no other Turing machine has. */
+function nextReceiver(app, tm, s) {
+  const tr = app.ui.track, pid = trackPhrase(app, tr);
+  const free = phraseInsts(pid === null ? null : app.project.phrases[pid]).filter((i) => tmConflict(app, tr, i) === null);
+  if (!free.length) { app.msg(pid === null ? 'NO PHRASE ON THIS TRACK' : `NO FREE INSTRUMENT IN PHRASE ${hex(pid)}`); return; }
+  const at = free.indexOf(trackInst(app, tr));
+  tm.recv = free[at < 0 ? (s > 0 ? 0 : free.length - 1) : (at + s + free.length) % free.length];
+  app.msg(`T${tr + 1} TURING SENDS TO INST ${hex(tm.recv)}`);
 }
 
 const tmOf = (app) => {
@@ -64,7 +84,7 @@ export function writeTuring(app) {
   const ph = p.phrases[ui.phraseId];
   if (!ph) return 'NO PHRASE ON THIS TRACK';
   const out = previewTuring(tm, p.key, 16);
-  const inst = phraseInst(ph) ?? trackInst(app, ui.track) ?? ui.last.inst;
+  const inst = tm.recv ?? phraseInst(ph) ?? ui.last.inst;
   let n = 0;
   out.forEach((o, i) => {
     const st = ph[i] ?? (ph[i] = emptyStep());
@@ -115,6 +135,7 @@ function setMode(app, tm, mode) {
   if (mode && !tm.mode) {
     const other = tmConflict(app, tr);
     if (other !== null) { app.msg(`INST ${hex(trackInst(app, tr))} HAS A TURING MACHINE ON T${other + 1}`); return; }
+    tm.recv = trackInst(app, tr); // switched on: the instrument it meets now becomes its receiver
   }
   tm.mode = mode;
   app.msg(`T${tr + 1} TURING ${TM_MODES[mode]}`);
@@ -138,8 +159,8 @@ export const turing = {
     // the big knob (drag it to turn) with its marks
     g.gfx(0, 1, 13, 7, knobSvg(k, 13 * 8));
     g.put(0, 7, '7', 'd').put(5, 1, '12', 'd').put(12, 7, '5', 'd').put(0, 2, '×2', 'd').put(10, 2, 'LCK', 'd');
-    // rotary: the knob follows the finger around its centre, every bit of the way
-    g.enc(1, 1, 11, 7, { label: 'Big knob', rotary: 300, get: () => knobOf(tm) + 100, set: (v) => { delete tm.prevKnob; setKnob(tm, v - 100); }, max: 200, fmt: () => knobClock(knobOf(tm)) });
+    // swipe over the knob to turn it (up or right opens toward 5 o'clock); it is drawn on every move
+    g.enc(2, 2, 9, 5, { label: 'Big knob', get: () => knobOf(tm) + 100, set: (v) => { delete tm.prevKnob; setKnob(tm, v - 100); }, max: 200, fmt: () => knobClock(knobOf(tm)) });
     g.put(0, 8, `${knobClock(k)} ${knobState(k)}`.padEnd(17), c.row === 0 ? 'i' : 'h');
     const locked = k >= 97;
     g.put(18, 8, locked ? '[UNLOCK]' : ' [LOCK] ', locked ? 'i a' : 'a');
@@ -169,18 +190,21 @@ export const turing = {
     // the other settings
     const key = tm.key ?? p.key;
     const inst = trackInst(app, ui.track);
-    const other = app.player.playing ? app.player.tmBlocked?.[ui.track] : tm.mode ? tmConflict(app, ui.track) : null;
-    const plays = inst === null ? 'NO INSTRUMENT IN THE PHRASE' : other !== null && other !== undefined ? `INST ${hex(inst)}: T${other + 1} HAS IT` : `INST ${hex(inst)} (PHRASE)`;
+    const muted = tmMuted(app, ui.track);
+    const other = muted ? null : app.player.playing ? app.player.tmBlocked?.[ui.track] : tm.mode ? tmConflict(app, ui.track) : null;
+    const plays = inst === null ? 'NO INST IN PHRASE' : muted ? `INST ${hex(inst)} MUTE`
+      : other !== null && other !== undefined ? `INST ${hex(inst)}: T${other + 1} HAS IT` : `INST ${hex(inst)}`;
     const vals = [null, null, TM_MODES[tm.mode], `${keyName(key)}${tm.key ? '' : ' (SONG)'}`, noteName(tm.low), `${tm.notes} NOTES`,
       `EVERY ${tm.div}`, plays, `16 STEPS → PHRASE ${hex(ui.phraseId)}`];
     for (let i = 2; i < ROWS.length; i++) {
       const y = 10 + i, cur = c.row === i;
-      g.put(0, y, ROWS[i], cur ? 'h' : 'd').put(9, y, vals[i], cur ? 'i' : (i === 2 && tm.mode) || (i === 7 && other != null) ? 'a' : 'h');
+      g.put(0, y, ROWS[i], cur ? 'h' : 'd').put(9, y, vals[i], cur ? 'i' : (i === 2 && tm.mode) || (i === 7 && (other != null || (muted && tm.mode))) ? 'a' : 'h');
     }
     rightPanel(g, app, 'turing');
-    info(g, app, [[ABOUT[c.row], 'd']]);
+    const pid = trackPhrase(app, ui.track);
+    info(g, app, c.row === 7 && muted && inst !== null ? [[`INST ${hex(inst)} IS NOT IN PHRASE ${pid === null ? '--' : hex(pid)}: SILENT`, 'a']] : [[ABOUT[c.row], 'd']]);
     hints(g, c.row === 0 ? [['A', locked ? 'UNLOCK' : 'LOCK'], ['A+←→', 'TURN'], ['A+↑↓', 'MARK']]
-      : c.row === 8 ? [['A', 'WRITE'], ['REC', 'RECORD LIVE']] : c.row === 2 ? [['A', 'MODE'], ['B+←→', 'TRACK']] : [['A+←→', 'CHANGE'], ['B+←→', 'TRACK']]);
+      : c.row === 8 ? [['A', 'WRITE'], ['REC', 'RECORD LIVE']] : c.row === 7 ? [['A+←→', 'RECEIVER'], ['B+←→', 'TRACK']] : c.row === 2 ? [['A', 'MODE'], ['B+←→', 'TRACK']] : [['A+←→', 'CHANGE'], ['B+←→', 'TRACK']]);
     return g;
   },
   input(app, ev) {
@@ -213,6 +237,7 @@ export const turing = {
         if (c.row === 4) tm.low = clamp(tm.low + (lr ? s : s * 12), 12, 96);
         if (c.row === 5) tm.notes = clamp((tm.notes ?? 8) + (lr ? s : s * 4), 2, 36);
         if (c.row === 6) tm.div = TM_DIVS[clamp(TM_DIVS.indexOf(tm.div) + s, 0, TM_DIVS.length - 1)];
+        if (c.row === 7) nextReceiver(app, tm, s);
         return true;
       }
       case 'a':

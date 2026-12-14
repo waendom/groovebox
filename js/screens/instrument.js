@@ -13,10 +13,12 @@ import { filterGraph, envGraph, waveGraph, sampleGraph } from '../ui/graphs.js';
 import { hex, clamp } from '../state/notes.js';
 import {
   MODULES, WAVES, FILTER_MODES, ROUTES, DRUM_MODELS, DRUM_PARAMS, DRUM_LAYOUT, DRUM_ROW_NAMES, SAMPLER_PARAMS, SLICE_COUNTS, portType,
+  MACRY_PARAMS, MACRY_ABOUT, FM_PARAMS, FM_ALGOS, FM_WIRING,
 } from '../state/schema.js';
 import { encoder } from '../ui/knob.js';
 import {
-  SYNTH_PRESETS, KIT_PRESETS, VOICE_PRESETS, SAMPLER_PRESETS, clone, synthPreset, kitPreset, samplerPreset,
+  SYNTH_PRESETS, KIT_PRESETS, VOICE_PRESETS, SAMPLER_PRESETS, MACRY_PRESETS, FM_PRESETS, clone, synthPreset, kitPreset, samplerPreset,
+  macryPreset, fmPreset,
 } from '../state/presets.js';
 import { migrateInst, migratePad } from '../state/migrate.js';
 import { storage } from '../state/storage.js';
@@ -25,8 +27,10 @@ import { wrap, STEP } from './common.js';
 const TYPE_CLS = { audio: '', mod: 'a', gate: 'r' };
 const CHARS = ' ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.#';
 const ROUTE_SHORT = ['FX', 'DR'];
-export const TYPES = ['synth', 'kit', 'sampler'];
-export const TYPE_NAMES = { synth: 'SYNTH', kit: 'DRUMS', sampler: 'SAMPLER' };
+export const TYPES = ['synth', 'kit', 'sampler', 'macry', 'fm'];
+export const TYPE_NAMES = { synth: 'SYNTH', kit: 'DRUMS', sampler: 'SAMPLER', macry: 'MACRYSYN', fm: 'FM SYNTH' };
+// types that are one list of parameters (no modules, pads or sample)
+const PARAM_TYPES = { macry: MACRY_PARAMS, fm: FM_PARAMS };
 const VISIBLE = 14;
 const SMP_VISIBLE = 10;
 
@@ -46,6 +50,8 @@ const typeCache = new Map(); // instId -> { synth, kit, sampler }
 /** A loaded project starts without the previous project's cached types. */
 export function clearTypeCache() { typeCache.clear(); }
 export function defaultOf(type) {
+  if (type === 'macry') return macryPreset('INIT');
+  if (type === 'fm') return fmPreset('INIT');
   return type === 'kit' ? kitPreset('808 KIT') : type === 'sampler' ? samplerPreset('CHOPS') : synthPreset('INIT');
 }
 export function setInstType(app, id, type) {
@@ -117,7 +123,7 @@ function presetRow(g, y, active, col, label = 'PRESET', cables = false) {
 }
 
 /* ---------- preset browser ---------- */
-const FACTORY = { synth: SYNTH_PRESETS, kit: KIT_PRESETS, voice: VOICE_PRESETS, sampler: SAMPLER_PRESETS };
+const FACTORY = { synth: SYNTH_PRESETS, kit: KIT_PRESETS, voice: VOICE_PRESETS, sampler: SAMPLER_PRESETS, macry: MACRY_PRESETS, fm: FM_PRESETS };
 function presetList(cat) {
   return [
     ...FACTORY[cat].map((f) => { const x = f(); return { src: 'F', name: x.label ?? x.name, make: () => clone(x) }; }),
@@ -167,7 +173,7 @@ export const inst = {
       title(g, 'INST', `${hex(ui.instId)} EMPTY`);
       typeRow(g, 1, null, true);
       g.put(0, 3, 'EMPTY SLOT. EDIT+←→ PICKS A TYPE:', 'd');
-      g.put(0, 4, 'SYNTH, DRUMS OR SAMPLER.', 'd');
+      g.put(0, 4, 'SYNTH, DRUMS, SAMPLER, MACRYSYN, FM.', 'd');
       rightPanel(g, app, 'inst');
       info(g, app, [['EDIT+←→ OR EDIT CREATES ONE HERE', 'd']]);
       hints(g, [['A+←→', 'TYPE'], ['A', 'SYNTH'], ['B+←→', 'INST']]);
@@ -178,6 +184,7 @@ export const inst = {
     nameRow(g, 2, obj.name, c.char, c.row === 1);
     presetRow(g, 3, c.row === 2, c.col, 'PRESET', obj.type === 'synth');
     if (obj.type === 'sampler') return renderSampler(app, g, obj);
+    if (PARAM_TYPES[obj.type]) return renderParamInst(app, g, obj, PARAM_TYPES[obj.type]);
     const isKit = obj.type === 'kit';
     const items = isKit ? obj.pads : obj.modules;
     const sel = c.row - 3;
@@ -256,6 +263,7 @@ export const inst = {
       return ev.type === 'move' || ev.type === 'edit' || ev.type === 'a';
     }
     if (obj.type === 'sampler') return samplerInput(app, ev, obj);
+    if (PARAM_TYPES[obj.type]) return paramInstInput(app, ev, obj, PARAM_TYPES[obj.type]);
     const isKit = obj.type === 'kit';
     const count = isKit ? 16 : obj.modules.length;
     const rows = 3 + count;
@@ -308,6 +316,7 @@ export const inst = {
 
 function rowCount(obj) {
   if (obj.type === 'sampler') return 4 + SAMPLER_PARAMS.length;
+  if (PARAM_TYPES[obj.type]) return 3 + PARAM_TYPES[obj.type].length;
   return 3 + (obj.type === 'kit' ? 16 : obj.modules.length);
 }
 
@@ -323,6 +332,60 @@ function headerInfo(app, g, obj) {
   } else {
     info(g, app, [[[`LOAD A ${TYPE_NAMES[cat]} PRESET (FACTORY OR YOURS)`, `SAVE AS USER PRESET "${obj.name}"`, 'THE CABLES BETWEEN THE SYNTH MODULES'][c.col] ?? '', 'd']]);
     hints(g, [['A', ['OPEN LIST', 'SAVE', 'PATCH'][c.col] ?? ''], ['←→', 'CHOOSE'], ['SHIFT+↑', 'MODS']]);
+  }
+}
+
+/* ---------- MACRYSYN and FM SYNTH: type, name, preset, then their parameters ---------- */
+const PVISIBLE = 13;
+function renderParamInst(app, g, obj, defs) {
+  const c = app.ui.inst;
+  const sel = c.row - 3;
+  if (sel >= 0) { if (sel < c.top) c.top = sel; if (sel >= c.top + PVISIBLE) c.top = sel - PVISIBLE + 1; } else c.top = 0;
+  paramRows(g, 5, defs.slice(c.top, c.top + PVISIBLE), obj.p, sel - c.top);
+  if (c.top + PVISIBLE < defs.length) g.put(29, 17, '▼', 'd');
+  if (c.top > 0) g.put(29, 5, '▲', 'd');
+  // FM: which operators modulate which, in one line
+  if (obj.type === 'fm') {
+    const w = FM_WIRING[obj.p.algo];
+    g.put(16, 5, (w.mods.map(([m, t]) => `${m}>${t}`).join(' ') || 'NO MODULATION').slice(0, 13), 'd');
+  }
+  rightPanel(g, app, 'inst');
+  if (c.row < 3) headerInfo(app, g, obj);
+  else {
+    const pd = defs[sel];
+    const about = obj.type === 'macry' && ['model', 'harm', 'timbre', 'morph'].includes(pd.k) ? MACRY_ABOUT[obj.p.model]
+      : obj.type === 'macry' && pd.k === 'color' ? 'LOW PASS GATE: 0 VCA, UP ALSO A FILTER'
+        : obj.type === 'fm' && pd.k === 'algo' ? `CARRIERS ${FM_WIRING[obj.p.algo].car.join(' ')}`
+          : pd.k === 'route' ? 'FX=TRACK FX, DR=DRY' : '';
+    info(g, app, about ? [[about, 'd']] : [[pd.label, 'd'], [' ', ''], [String(pd.fmt(obj.p[pd.k])), 'h']]);
+    hints(g, [...PARAM_HINTS, ['B+←→', 'INST'], ['A', 'PLAY']]);
+  }
+  return g;
+}
+
+function paramInstInput(app, ev, obj, defs) {
+  const { ui, engine } = app;
+  const c = ui.inst;
+  const rows = 3 + defs.length;
+  switch (ev.type) {
+    case 'move':
+      if (ev.dir === 'up' || ev.dir === 'down') { c.row = wrap(c.row + (ev.dir === 'up' ? -1 : 1), rows); return true; }
+      if (c.row === 1) c.char = clamp(c.char + (ev.dir === 'left' ? -1 : 1), 0, 7);
+      else if (c.row === 2) c.col = c.col ? 0 : 1;
+      return true;
+    case 'a':
+      if (c.row === 2) { if (c.col === 0) openPresets(app, obj.type); else savePreset(app, obj.type, obj); return true; }
+      if (c.row >= 3) engine.preview(ui.instId, 48);
+      return true;
+    case 'edit': {
+      if (c.row === 1) { editName(obj, ui, ev.dir); return true; }
+      if (c.row < 3) return true;
+      const pd = defs[c.row - 3];
+      if (!editParam(pd, obj.p, ev.dir)) return true;
+      if (pd.k === 'route') engine.patchChanged(ui.instId); else engine.paramChanged(ui.instId);
+      return true;
+    }
+    default: return false;
   }
 }
 
@@ -638,10 +701,11 @@ export const module = {
 // resonant filter with env mod, decay and accent, then amp and noise.
 let lastAudition = 0;
 const CHOKES = ['OFF', '1', '2', '3'];
+/** The kit DRUM SYNTH shows: the same one as PADS, the drum kit last highlighted by the cursor. */
 export function voiceKitId(app) {
   const p = app.project;
-  if (p.instruments[app.ui.voiceKit]?.type === 'kit') return app.ui.voiceKit;
   if (p.instruments[app.ui.instId]?.type === 'kit') return app.ui.instId;
+  if (p.instruments[app.ui.voiceKit]?.type === 'kit') return app.ui.voiceKit;
   const any = Object.keys(p.instruments).find((k) => p.instruments[k].type === 'kit');
   return any === undefined ? null : Number(any);
 }
@@ -758,7 +822,7 @@ export const presets = {
     if (s.row < s.top) s.top = s.row;
     if (s.row > s.top + 15) s.top = s.row - 15;
     const g = new Grid();
-    title(g, `${s.back === 'voice' ? 'DRUM SYNTH' : 'INST'}/PRESETS`, { synth: 'SYNTH', kit: 'DRUM KIT', voice: 'DRUM VOICE', sampler: 'SAMPLER' }[s.cat]);
+    title(g, `${s.back === 'voice' ? 'DRUM SYNTH' : 'INST'}/PRESETS`, { synth: 'SYNTH', kit: 'DRUM KIT', voice: 'DRUM VOICE', sampler: 'SAMPLER', macry: 'MACRYSYN', fm: 'FM SYNTH' }[s.cat]);
     g.put(0, 1, s.cat === 'voice' ? `INTO PAD ${app.ui.pad + 1} OF KIT ${hex(voiceKitId(app))}` : `INTO INST ${hex(app.ui.instId)}`, 'd');
     list.slice(s.top, s.top + 16).forEach((x, i) => {
       const r = s.top + i;
@@ -792,7 +856,7 @@ export const presets = {
           delete p.instruments[ui.instId].tag;
           engine.instrumentReplaced(ui.instId);
           if (s.cat === 'sampler') engine.samples.ensure(p.instruments[ui.instId].sample);
-          if (s.cat === 'synth') engine.preview(ui.instId, 45);
+          if (s.cat === 'synth' || s.cat === 'macry' || s.cat === 'fm') engine.preview(ui.instId, 45);
         }
         app.msg(`LOADED ${it.name}`);
         app.go(s.back ?? 'inst');

@@ -16,8 +16,8 @@ export const GLOBAL = [
   ['REH', 'KEYS SOUND, WRITE NOTHING'],
   ['PC: Y X LSHIFT SPACE', 'OPT EDIT SHIFT PLAY'], ['PC: A-Ä, R, Q, C/V', 'PIANO, REC, REH, OCT'],
 ];
-const LABEL = { song: 'SONG', chain: 'CHAIN', phrase: 'PHRASE', inst: 'INST', project: 'PROJECT', mixer: 'MIXER', fx: 'FX', mods: 'MODS', pads: 'PADS', voice: 'DRUMSYN', turing: 'TURING', skip: 'SKIP' };
-const COLX = [1, 10, 18, 26, 34];
+const LABEL = { song: 'SONG', chain: 'CHAIN', phrase: 'PHRASE', inst: 'INST', project: 'PROJECT', mixer: 'MIXER', fx: 'FX', mods: 'MODS', pads: 'PADS', voice: 'DRUMSYN', turing: 'TURING', skip: 'SKIP', table: 'TABLE' };
+const COLX = [1, 5, 12, 20, 29, 36];
 const yOf = (r) => 4 + r * 2;
 const LIST = ['keys', 'undo'];
 const LIST_Y = 11;
@@ -87,7 +87,7 @@ export function renderMenu(app, screen, screenId) {
 
   if (m.level === 'map') {
     // one line per SELECT+arrow step
-    g.put(14, yOf(0), '────').put(23, yOf(0), '───').put(32, yOf(0), '─');
+    g.put(10, yOf(0), '─').put(18, yOf(0), '─').put(27, yOf(0), '─').put(34, yOf(0), '─');
     const views = mapViews(app);
     // a vertical line between two views that sit on top of each other
     const at = new Set(Object.values(views).map((v) => `${v.c}:${v.r}`));
@@ -100,9 +100,9 @@ export function renderMenu(app, screen, screenId) {
     }
     // performance mode: a blinking F left of SONG while it is on
     if (app.ui.perf) {
-      g.put(7, yOf(0), '──');
-      if (app.ui.blink) g.put(COLX[0] + 5, yOf(0), 'F', perfHere ? 'i' : 'a');
-      g.zone(COLX[0] + 5, yOf(0), 2, 1, 'Go to PERFORM', 'data-go="perform"');
+      g.put(3, yOf(0), '─');
+      if (app.ui.blink) g.put(COLX[0], yOf(0), 'F', perfHere ? 'i' : 'a');
+      g.zone(COLX[0], yOf(0), 2, 1, 'Go to PERFORM', 'data-go="perform"');
     }
     const n = app.undoCount();
     const items = { keys: 'ALL KEYS', undo: n ? `UNDO (${n})` : 'UNDO (NOTHING TO UNDO)' };

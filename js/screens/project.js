@@ -6,6 +6,7 @@ import { rightPanel, info, hints, title } from '../ui/panel.js';
 import { clamp } from '../state/notes.js';
 import { storage } from '../state/storage.js';
 import { wrap } from './common.js';
+import { randomName } from '../state/names.js';
 
 const SKINS = ['lcd', 'vfd', 'crt'];
 const CHARS = ' ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.#';
@@ -32,6 +33,105 @@ function storageLabel() {
 }
 const R = Object.fromEntries(ROWS.map((r, i) => [r, i]));
 
+/* ---------- the name window: EDIT on NAME opens it; under the name RANDOM, under that a keyboard ----------
+   Arrows move (with EDIT held too: EDIT+↓ goes to RANDOM, EDIT+↓↓ into the keyboard). EDIT types the key
+   or rolls a RANDOM name; OPT+EDIT deletes the letter before the cursor; OPT or OK closes. A computer
+   keyboard types straight into the name while the window is open. */
+const NAME_MAX = 12;
+const KB = [[...'1234567890'], [...'QWERTYUIOP'], [...'ASDFGHJKL-'], [...'ZXCVBNM._#'], ['SPACE', 'DEL', 'OK']];
+const KB_X = (r, c) => (r === 4 ? [2, 10, 16][c] : 2 + c * 2);
+const KB_Y = (r) => 6 + r * 2;
+const SPECIAL_UP = [1, 5, 8]; // row 4 keys sit under these columns of the row above
+
+function openName(app) {
+  const p = app.project;
+  app.snapshot?.({ type: 'edit' });
+  app.ui.nameKb = { focus: 0, kr: 1, kc: 0, pos: Math.min(p.name.length, NAME_MAX) };
+}
+export function closeName(app) {
+  const p = app.project;
+  if (!app.ui.nameKb) return;
+  p.name = p.name.trim() || 'UNTITLED';
+  app.ui.nameKb = null;
+}
+/** Type one character (or SPACE, DEL, OK) at the cursor. */
+export function nameType(app, key) {
+  const p = app.project, n = app.ui.nameKb;
+  if (!n) return;
+  let s = p.name;
+  if (key === 'OK') { closeName(app); app.msg(`NAME "${p.name}"`); return; }
+  if (key === 'DEL') { if (n.pos > 0) { s = s.slice(0, n.pos - 1) + s.slice(n.pos); n.pos--; } }
+  else {
+    const ch = key === 'SPACE' ? ' ' : key;
+    if (!CHARS.includes(ch)) return;
+    if (s.length < NAME_MAX) { s = s.slice(0, n.pos) + ch + s.slice(n.pos); n.pos++; }
+    else if (n.pos < NAME_MAX) { s = s.slice(0, n.pos) + ch + s.slice(n.pos + 1); n.pos++; }
+    else app.msg(`A NAME HAS AT MOST ${NAME_MAX} LETTERS`);
+  }
+  p.name = s;
+}
+/** RANDOM: a new name each time. */
+export function nameRandom(app) {
+  const p = app.project, n = app.ui.nameKb;
+  p.name = randomName(p.name);
+  if (n) { n.focus = 1; n.pos = p.name.length; }
+  app.msg(`RANDOM NAME "${p.name}"`);
+}
+/** A key of a computer keyboard while the window is open; true when it was used. */
+export function nameKeyboard(app, key) {
+  if (!app.ui.nameKb) return false;
+  if (key === 'Escape' || key === 'Enter') { nameType(app, 'OK'); return true; }
+  if (key === 'Backspace') { nameType(app, 'DEL'); return true; }
+  if (key === 'Delete') { const n = app.ui.nameKb, s = app.project.name; app.project.name = s.slice(0, n.pos) + s.slice(n.pos + 1); return true; }
+  if (key.length !== 1) return false; // arrows, Shift ... work as usual
+  const ch = key === ' ' ? 'SPACE' : key.toUpperCase();
+  if (ch === 'SPACE' || CHARS.includes(ch)) nameType(app, ch);
+  return true; // any other letter (Ä, ß ...) is swallowed, so it does not play the piano
+}
+/** A tap on the window: the name, RANDOM or a key. */
+export function nameTap(app, what) {
+  const n = app.ui.nameKb;
+  if (!n) return;
+  if (what === 'name') { n.focus = 0; return; }
+  if (what === 'random') { nameRandom(app); return; }
+  const [r, c] = what.split(',').map(Number);
+  n.focus = 2 + r; n.kr = r; n.kc = c;
+  nameType(app, KB[r][c]);
+}
+function nameMove(app, dir) {
+  const n = app.ui.nameKb, p = app.project;
+  if (dir === 'down' || dir === 'up') {
+    const f = clamp(n.focus + (dir === 'down' ? 1 : -1), 0, 2 + KB.length - 1);
+    if (f >= 2) {
+      const r = f - 2;
+      if (n.focus >= 2) n.kc = r === 4 && n.kr === 3 ? Math.min(2, Math.floor((n.kc * 3) / 10)) : r === 3 && n.kr === 4 ? SPECIAL_UP[n.kc] : n.kc;
+      n.kr = r;
+      n.kc = clamp(n.kc, 0, KB[r].length - 1);
+    }
+    n.focus = f;
+    return;
+  }
+  const s = dir === 'left' ? -1 : 1;
+  if (n.focus === 0) n.pos = clamp(n.pos + s, 0, Math.min(p.name.length, NAME_MAX));
+  if (n.focus >= 2) n.kc = wrap(n.kc + s, KB[n.kr].length);
+}
+function renderName(g, app) {
+  const p = app.project, n = app.ui.nameKb;
+  g.put(0, 1, 'NAME', n.focus === 0 ? 'h' : 'd');
+  const s = p.name.padEnd(NAME_MAX).slice(0, NAME_MAX);
+  [...s].forEach((ch, k) => g.put(9 + k, 1, ch === ' ' ? '·' : ch, k === n.pos && n.focus === 0 ? 'i' : k === n.pos ? 'a' : ch === ' ' ? 'd' : 'h'));
+  if (n.pos >= NAME_MAX && n.focus === 0) g.put(9 + NAME_MAX, 1, '▏', 'a');
+  g.zone(9, 1, NAME_MAX, 1, 'Song name', 'data-nname="1"');
+  g.put(0, 3, 'RANDOM', n.focus === 1 ? 'h' : 'd').put(9, 3, ' NEW NAME ', n.focus === 1 ? 'i' : 'a');
+  g.zone(9, 3, 10, 1, 'Random name', 'data-nrand="1"');
+  g.put(0, 5, 'KEYBOARD', n.focus >= 2 ? 'h' : 'd');
+  KB.forEach((row, r) => row.forEach((key, c) => {
+    const x = KB_X(r, c), y = KB_Y(r), on = n.focus === 2 + r && n.kc === c;
+    g.put(x, y, key, on ? 'i' : key.length > 1 ? 'a' : 'h');
+    g.zone(x, y, Math.max(2, key.length), 1, `Key ${key}`, `data-nkey="${r},${c}"`);
+  }));
+}
+
 function confirm(app, row) {
   const c = app.ui.project;
   if (c.confirm === row && performance.now() < c.until) { c.confirm = null; return true; }
@@ -43,7 +143,7 @@ function confirm(app, row) {
 export const project = {
   help: {
     about: 'SONG SETTINGS AND STORAGE. YOUR WORK IS ALSO AUTOSAVED IN THIS BROWSER.',
-    keys: [['UP/DOWN', 'CHOOSE'], ['A+ARROWS', 'CHANGE VALUE / LETTER'], ['LEFT/RIGHT', 'MOVE IN NAME'],
+    keys: [['UP/DOWN', 'CHOOSE'], ['A+ARROWS', 'CHANGE VALUE'], ['A ON NAME', 'NAME: RANDOM, KEYBOARD'],
       ['CLICK, COUNT-IN', 'LIVE RECORDING HELPERS'], ['A ON SAVE/LOAD', 'SAVE / OPEN LIST'], ['A ON EXPORT', 'SONG + SAMPLES AS FILE'],
       ['A ON IMPORT', 'OPEN A SONG FILE'], ['A A ON NEW/DEMO', 'CONFIRM'], ['SHIFT+DOWN', 'SONG']],
   },
@@ -52,6 +152,13 @@ export const project = {
     const c = ui.project;
     const g = new Grid();
     title(g, 'PROJECT');
+    if (ui.nameKb) {
+      renderName(g, app);
+      rightPanel(g, app, 'project');
+      info(g, app, [['EDIT TYPES, OPT+EDIT DELETES, OPT CLOSES', 'd']]);
+      hints(g, [['ARROWS', 'MOVE'], ['A', ui.nameKb.focus === 1 ? 'NEW NAME' : 'TYPE'], ['B', 'CLOSE']]);
+      return g;
+    }
     const vals = [null, p.bpm.toFixed(1), `${p.swing}%`, CLICK[p.rec.click], ['OFF', '1 BAR', '2 BARS'][p.rec.countIn] ?? 'OFF', p.rec.quant ? 'FINE' : 'STEP',
       p.rec.launch ? 'CHAIN END' : 'NEXT BAR', keyName(p.key), p.skin.toUpperCase(), 'SAVE NOW', `${storage.projects().length} SAVED + DEMOS`, 'FILE WITH SAMPLES', 'OPEN A FILE', 'EMPTY SONG', 'RANDOM',
       storageLabel(), 'RESTART ENGINE', 'EDIT OPENS'];
@@ -61,7 +168,7 @@ export const project = {
       g.put(0, y, label, cur ? 'h' : 'd');
       if (i === 0) {
         const s = p.name.padEnd(12).slice(0, 12);
-        [...s].forEach((ch, k) => g.put(9 + k, y, ch === ' ' ? '·' : ch, cur && k === c.char ? 'i' : ch === ' ' ? 'd' : 'h'));
+        [...s].forEach((ch, k) => g.put(9 + k, y, ch === ' ' ? '·' : ch, cur ? 'i' : ch === ' ' ? 'd' : 'h'));
       } else g.put(9, y, vals[i], cur ? 'i' : 'h');
     });
     rightPanel(g, app, 'project');
@@ -72,25 +179,33 @@ export const project = {
       else if (ui.saveError) info(g, app, [['AUTOSAVE FAILED: EXPORT YOUR SONG', 'r']]);
       else info(g, app, [[ui.savedAt ? `AUTOSAVED ${new Date(ui.savedAt).toTimeString().slice(0, 5)}. ` : 'AUTOSAVE ON. ', 'd'], ['EDIT: ASK TO KEEP', 'd']]);
     } else info(g, app, [[ABOUT[c.row], 'd']]);
-    hints(g, c.row === 0 ? [['←→', 'POSITION'], ['A+↑↓', 'LETTER']] : c.row === R.KEY ? [['A+←→', 'ROOT'], ['A+↑↓', 'SCALE']] : c.row < R.SAVE ? [['A+←→', 'CHANGE']] : [['A', c.row === R.NEW || c.row === R.DEMO ? 'TWICE TO CONFIRM' : 'DO IT']]);
+    hints(g, c.row === 0 ? [['A', 'NAME, RANDOM, KEYBOARD']] : c.row === R.KEY ? [['A+←→', 'ROOT'], ['A+↑↓', 'SCALE']] : c.row < R.SAVE ? [['A+←→', 'CHANGE']] : [['A', c.row === R.NEW || c.row === R.DEMO ? 'TWICE TO CONFIRM' : 'DO IT']]);
     return g;
   },
+  /** Leaving the page closes the name window. */
+  context(app) { closeName(app); },
   input(app, ev) {
     const { project: p, ui } = app;
     const c = ui.project;
+    if (ui.nameKb) {
+      const n = ui.nameKb;
+      if (ev.type === 'move' || ev.type === 'edit') { nameMove(app, ev.dir); return true; }
+      if (ev.type === 'a' || ev.type === 'aDouble') {
+        if (n.focus === 1) nameRandom(app);
+        else if (n.focus >= 2) nameType(app, KB[n.kr][n.kc]);
+        return true;
+      }
+      if (ev.type === 'del') { nameType(app, 'DEL'); return true; }
+      if (ev.type === 'b') { closeName(app); app.msg(`NAME "${p.name}"`); return true; }
+      if (ev.type === 'aUp') return true;
+      return false;
+    }
     if (ev.type === 'move') {
       if (ev.dir === 'up' || ev.dir === 'down') c.row = wrap(c.row + (ev.dir === 'up' ? -1 : 1), ROWS.length);
-      else if (c.row === 0) c.char = clamp(c.char + (ev.dir === 'left' ? -1 : 1), 0, 11);
       return true;
     }
     if (ev.type === 'edit') {
       const d = { left: -1, right: 1, up: 10, down: -10 }[ev.dir];
-      if (c.row === 0) {
-        const s = p.name.padEnd(12).slice(0, 12).split('');
-        const k = CHARS.indexOf(s[c.char]);
-        s[c.char] = CHARS[wrap((k < 0 ? 0 : k) + d, CHARS.length)];
-        p.name = s.join('').trimEnd() || 'UNTITLED';
-      }
       if (c.row === R.TEMPO) { p.bpm = clamp(p.bpm + d, 60, 240); app.engine.retime(); }
       if (c.row === R.SWING) p.swing = clamp(p.swing + Math.sign(d) * (Math.abs(d) > 1 ? 5 : 1), 50, 75);
       if (c.row === R.CLICK) p.rec.click = clamp(p.rec.click + Math.sign(d), 0, 2);
@@ -105,6 +220,7 @@ export const project = {
       return true;
     }
     if (ev.type === 'a' || ev.type === 'aDouble') {
+      if (c.row === 0) { openName(app); return true; }
       if (c.row === R.SAVE) { storage.saveProject(p).then((ok) => app.msg(ok ? `SAVED "${p.name}"` : 'SAVING NOT POSSIBLE IN THIS BROWSER')); return true; }
       if (c.row === R.EXPORT) { app.exportProject(); return true; }
       if (c.row === R.IMPORT) { app.requestProjectFile(); return true; }

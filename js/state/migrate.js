@@ -2,7 +2,7 @@ import { defaultTuring } from './turing.js';
 // Bring stored data up to date. v3: per-track effect slots replace the two global buses,
 // drum pads and synth outputs route to FX or DRY, recording settings, samplers.
 import { defaultFx, defaultSlots, FX_DEFS, fxSlot, CHANNELS } from './fxdefs.js';
-import { DRUM_PARAMS, DRUM_MODELS, defaults } from './schema.js';
+import { DRUM_PARAMS, DRUM_MODELS, MACRY_PARAMS, FM_PARAMS, defaults } from './schema.js';
 import { defaultMods, modSlot } from './mods.js';
 
 export const VERSION = 5;
@@ -12,6 +12,8 @@ export function migrateInst(inst) {
   if (!Array.isArray(inst.mods) || inst.mods.length !== 4) inst.mods = defaultMods();
   inst.mods = inst.mods.map((m) => (m && m.p ? { ...modSlot(m.type, m.dest, m.amt), ...m, p: { ...modSlot().p, ...m.p } } : modSlot()));
   if (inst.type === 'kit') for (const pad of inst.pads ?? []) migratePad(pad);
+  if (inst.type === 'macry') inst.p = { ...defaults(MACRY_PARAMS), ...(inst.p ?? {}) };
+  if (inst.type === 'fm') inst.p = { ...defaults(FM_PARAMS), ...(inst.p ?? {}) };
   if (inst.type === 'synth') {
     for (const m of inst.modules ?? []) {
       if (m.type === 'output' && 'bus' in m.p) { m.p.route = 0; delete m.p.bus; }
@@ -49,7 +51,7 @@ export function migrateProject(p) {
   if (!Number.isInteger(p.seed)) p.seed = 1;
   p.turing = Array.from({ length: 8 }, (_, i) => ({ ...defaultTuring(i), ...(p.turing?.[i] ?? {}) }));
   // RANGE counts notes now (from 2); older songs had octaves
-  for (const tm of p.turing) { if (tm.notes === undefined) tm.notes = tm.range ? Math.min(24, tm.range * 7) : 8; delete tm.range; delete tm.inst; }
+  for (const tm of p.turing) { if (tm.notes === undefined) tm.notes = tm.range ? Math.min(24, tm.range * 7) : 8; delete tm.range; delete tm.inst; if (tm.recv === undefined) tm.recv = null; }
   // the big knob (v4) from the older RANDOM + LOOP pair, whenever they disagree
   for (const tm of p.turing) if (tm.knob === undefined || tm.rnd !== 100 - Math.abs(tm.knob) || (tm.knob < 0) !== !!tm.dbl) tm.knob = tm.dbl ? -(100 - tm.rnd) : 100 - tm.rnd;
   p.input ??= { monitor: 1 };

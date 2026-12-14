@@ -38,7 +38,7 @@ export function defaultTuring(seed = 0) {
   // a different start register per track, the same on every device
   let r = (0x9e37 * (seed + 1)) & 0xffff;
   if (!r) r = 0x5a5a;
-  return { mode: 0, knob: 80, rnd: 20, len: 8, dbl: 0, key: null, low: 48, notes: 8, div: 1, reg: r };
+  return { mode: 0, knob: 80, rnd: 20, len: 8, dbl: 0, key: null, low: 48, notes: 8, div: 1, reg: r, recv: null };
 }
 
 /**
@@ -69,6 +69,12 @@ export function turingNote(tm, songKey) {
 export function phraseInst(ph) {
   for (const st of ph ?? []) if (st.i !== null && st.i !== undefined) return st.i;
   return null;
+}
+/** Every instrument a phrase plays (its instrument column), in order of first appearance. */
+export function phraseInsts(ph) {
+  const out = [];
+  for (const st of ph ?? []) if (st.i !== null && st.i !== undefined && !out.includes(st.i)) out.push(st.i);
+  return out;
 }
 export const turingGate = (tm) => tm.reg & 1;
 export const turingVel = (tm) => 0x50 + ((tm.reg >> 4) & 15) * 2;

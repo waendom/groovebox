@@ -8,4 +8,5 @@ import { phtools } from './tools.js';
 import { turing } from './turing.js';
 import { skip } from './skipback.js';
 
-export const SCREENS = { pads, song, chain, phrase, fxhelp, inst, cables, module, voice, presets, samples, mods, fx, fxlist, mixer, project, projects, phtools, turing, skip };
+import { table } from './table.js';
+export const SCREENS = { pads, song, chain, phrase, fxhelp, inst, cables, module, voice, presets, samples, mods, fx, fxlist, mixer, project, projects, phtools, turing, skip, table };

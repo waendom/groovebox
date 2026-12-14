@@ -1,5 +1,5 @@
 *, *::before, *::after { box-sizing: border-box; min-width: 0; }
-html, body { margin: 0; height: 100%; }
+html, body { margin: 0; height: 100%; touch-action: none; } /* no double-tap or pinch zoom anywhere */
 html { color-scheme: only light; }
 body {
   background: var(--bg);

@@ -13,8 +13,8 @@ export const ROLLS = [['1/8', 2], ['1/16', 1], ['1/32', 0.5], ['1/16T', 2 / 3]];
 const BAR_X = [5, 9, 14, 19, 25];
 const centre = (s, w) => { const l = Math.floor((w - s.length) / 2); return ' '.repeat(l) + s + ' '.repeat(w - s.length - l); };
 
-/** The kit the pads play: the current instrument if it is a kit, else the first kit. */
-/** The kit the pads play: the instrument of INST when it is a drum kit, else the last kit shown here. */
+/** The kit the pads play (and DRUM SYNTH shows): the instrument the cursor highlights when it is a
+ *  drum kit, else the drum kit it highlighted last, else the first kit. */
 export function padKitId(app) {
   const p = app.project;
   if (p.instruments[app.ui.instId]?.type === 'kit') return app.ui.instId;

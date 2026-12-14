@@ -139,6 +139,57 @@ export const SAMPLER_PARAMS = [
   en('route', 'ROUTE', ROUTES),
 ];
 
+/* ---------------- MacrySyn: a macro oscillator in the spirit of Plaits ----------------
+   One knob set for every model: HARMONICS, TIMBRE and MORPH shape the sound, COLOR is the low pass
+   gate (0 = only a VCA, up = it also closes like a filter), DECAY its decay, DEGRADE fewer bits. */
+export const MACRY_MODELS = ['VA', 'FOLD', 'FM', 'FORMANT', 'HARMONIC', 'CHORD', 'SWARM', 'NOISE'];
+export const MACRY_ABOUT = [
+  'HARM DETUNE, TIMBRE PULSE WIDTH, MORPH SAW TO SQUARE', 'HARM ASYMMETRY, TIMBRE FOLDS, MORPH SINE TO TRIANGLE',
+  'HARM RATIO, TIMBRE INDEX, MORPH ROUGHER MODULATOR', 'HARM FORMANT SHIFT, TIMBRE VOWEL, MORPH WIDTH',
+  'HARM WHICH PARTIALS, TIMBRE HOW MANY, MORPH ODD ONLY', 'HARM CHORD, TIMBRE INVERSION, MORPH SAW TO SQUARE',
+  'HARM DETUNE, TIMBRE OCTAVES, MORPH SAW TO SINE', 'HARM RESONANCE, TIMBRE FILTER, MORPH RAW NOISE',
+];
+export const MACRY_CHORDS = ['OCT', '5TH', 'SUS4', 'MIN', 'MAJ', 'MIN7', 'MAJ7', 'DOM7', 'MIN9', '6/9'];
+export const MACRY_PARAMS = [
+  en('model', 'MODEL', MACRY_MODELS),
+  p('harm', 'HARMONIC', 96, pct), p('timbre', 'TIMBRE', 128, pct), p('morph', 'MORPH', 64, pct),
+  p('color', 'COLOR', 128, pct), p('decay', 'DECAY', 150, (b) => (b >= 255 ? 'HOLD' : ms(conv.time(b) * 2))),
+  p('degrade', 'DEGRADE', 0, pct),
+  p('tune', 'TUNE', 24, (b) => signed(b, 24, 'ST'), 48), p('glide', 'GLIDE', 0, (b) => ms(b * 4)),
+  p('vol', 'VOLUME', 200, conv.db), p('pan', 'PAN', 128, (b) => (b === 128 ? 'C' : b < 128 ? `L${128 - b}` : `R${b - 128}`)),
+  en('route', 'ROUTE', ROUTES),
+];
+
+/* ---------------- FM SYNTH: four sine operators ----------------
+   ALGO wires them (which ones modulate which); a carrier's LEVEL is its loudness, a modulator's
+   LEVEL its modulation depth. The modulators share one envelope (MOD DECAY, MOD SUST). */
+export const FM_ALGOS = ['STACK', 'Y', 'PAIRS', '3 TO 1', '1 TO 3', 'BRANCH', 'ORGAN'];
+// [modulator, target] pairs and the carriers of each algorithm (operators 1..4)
+export const FM_WIRING = [
+  { mods: [[4, 3], [3, 2], [2, 1]], car: [1] },
+  { mods: [[4, 2], [3, 2], [2, 1]], car: [1] },
+  { mods: [[4, 3], [2, 1]], car: [1, 3] },
+  { mods: [[4, 1], [3, 1], [2, 1]], car: [1] },
+  { mods: [[4, 1], [4, 2], [4, 3]], car: [1, 2, 3] },
+  { mods: [[3, 2], [2, 1]], car: [1, 4] },
+  { mods: [], car: [1, 2, 3, 4] },
+];
+export const FM_RATIOS = [0.5, 0.71, 1, 1.41, 1.5, 2, 2.5, 2.83, 3, 3.5, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 16];
+const ratio = (k, label, def) => p(k, label, def, (b) => `×${FM_RATIOS[b]}`, FM_RATIOS.length - 1);
+export const FM_PARAMS = [
+  en('algo', 'ALGO', FM_ALGOS),
+  ratio('r1', 'RATIO 1', 2), p('l1', 'LEVEL 1', 220, pct),
+  ratio('r2', 'RATIO 2', 2), p('l2', 'LEVEL 2', 120, pct),
+  ratio('r3', 'RATIO 3', 5), p('l3', 'LEVEL 3', 60, pct),
+  ratio('r4', 'RATIO 4', 2), p('l4', 'LEVEL 4', 0, pct),
+  p('mdec', 'MOD DEC', 150, (b) => ms(conv.time(b) * 2)), p('msus', 'MOD SUST', 80, pct),
+  p('a', 'ATTACK', 0, (b) => ms(conv.time(b))), p('d', 'DECAY', 170, (b) => ms(conv.time(b))),
+  p('s', 'SUSTAIN', 160, pct), p('r', 'RELEASE', 90, (b) => ms(conv.time(b))),
+  p('tune', 'TUNE', 24, (b) => signed(b, 24, 'ST'), 48), p('glide', 'GLIDE', 0, (b) => ms(b * 4)),
+  p('vol', 'VOLUME', 200, conv.db), p('pan', 'PAN', 128, (b) => (b === 128 ? 'C' : b < 128 ? `L${128 - b}` : `R${b - 128}`)),
+  en('route', 'ROUTE', ROUTES),
+];
+
 /* ---------------- master and project ---------------- */
 export const MASTER_PARAMS = [
   p('comp', 'COMP AMT', 110, pct), p('rel', 'COMP REL', 60, (b) => ms(20 + b * 3)),

@@ -8,7 +8,7 @@
 // of the next phrase), or for the end of the track's chain, and lands on the same clock as notes.
 import { NOTE_OFF } from '../state/notes.js';
 import { shiftDegrees, rng } from '../state/scale.js';
-import { clockTuring, turingNote, turingGate, turingVel, phraseInst } from '../state/turing.js';
+import { clockTuring, turingNote, turingGate, turingVel, phraseInst, phraseInsts } from '../state/turing.js';
 
 /** Ticks per step: the grid of the arpeggio (A command). */
 export const TICKS = 6;
@@ -40,7 +40,9 @@ export class Player {
     this.passes = Array.from({ length: 8 }, () => new Map()); // how often each phrase started, per track (N command)
     this.rand = rng(1);
     this.tmHist = Array.from({ length: 8 }, () => []); // last notes of each track's Turing machine
-    this.tmInst = Array(8).fill(null); // the instrument each Turing machine plays (from its phrase)
+    this.tmInst = Array(8).fill(null); // the instrument each Turing machine sends to (its receiver)
+    this.tmMuted = Array(8).fill(false); // its receiver is not in the phrase it plays: silent
+    this.tmPhrase = Array(8).fill(null); // the phrase each Turing machine plays now
     this.tmBlocked = Array(8).fill(null); // track whose Turing machine already plays that instrument
     this.tmClaim = new Map();
     // per track: null = follows the song, { cid, row, crow } = loops its own chain, { stop: true } = silent
@@ -104,6 +106,7 @@ export class Player {
     this.stepIndex = 0;
     this.e.grid = { time: this.next, step: 0 };
     this.e.resyncFx();
+    this.e.fxTransport?.(true);
     this.cue = null;
     this.live = o.mode === 'song' && o.live ? o.live.map((x) => (x ? { ...x } : null)) : Array(8).fill(null);
     this.liveCue.fill(null);
@@ -131,6 +134,7 @@ export class Player {
     this.jump = null;
     this.outAt = null;
     this.e.allNotesOff();
+    this.e.fxTransport?.(false);
   }
 
   /** Is any track outside the song lockstep, or waiting to change? */
@@ -292,6 +296,12 @@ export class Player {
       const tm = this.p.turing?.[tr];
       if (tm?.mode) ({ st, transpose } = this.turingStep(tr, tm, st, step, at, t));
       if (st) ev.notes[tr] = this.trigger(tr, st, transpose, t, sd, at.p);
+      // TABLE: the ticks of the step, each one a small step of its own inside it
+      const tk = st?.tk;
+      if (tk) for (let k = 1; k < tk.spd; k++) {
+        const r = tk.rows[k];
+        if (r && (r.n !== null || r.fx)) this.trigger(tr, { n: r.n, v: r.v, i: null, fx: [r.fx ?? null, null, null] }, transpose, t + (k * sd) / tk.spd, sd / tk.spd, at.p);
+      }
       if (this.arp[tr]) this.runArp(tr, t, sd);
       // recorded knob movements (motion lanes) of this phrase, applied to this track's effects
       const mo = this.p.motion?.[at.p];
@@ -381,10 +391,17 @@ export class Player {
 
   /** Clock the track's Turing machine and say what this step plays (st with its note, no transpose). */
   turingStep(tr, tm, st, step, at, t) {
-    // it plays the instrument of its own phrase, and never one another Turing machine plays already
-    const inst = phraseInst(this.p.phrases[at.p]) ?? this.lastInst[tr];
+    // its receiver: the instrument it sends to, taken from the phrase the first time; it plays only
+    // where that instrument is in the phrase (otherwise it is silent, the phrase plays as written),
+    // and never one that another Turing machine plays already
+    const ph = this.p.phrases[at.p];
+    this.tmPhrase[tr] = at.p;
+    if (tm.recv === null || tm.recv === undefined) tm.recv = phraseInst(ph);
+    const inst = tm.recv;
     this.tmInst[tr] = inst;
-    const owner = inst === null ? undefined : this.tmClaim.get(inst);
+    this.tmMuted[tr] = inst === null || !phraseInsts(ph).includes(inst);
+    if (this.tmMuted[tr]) { this.tmBlocked[tr] = null; return { st, transpose: at.t }; }
+    const owner = this.tmClaim.get(inst);
     if (owner !== undefined && owner !== tr) { this.tmBlocked[tr] = owner; return { st, transpose: at.t }; }
     this.tmBlocked[tr] = null;
     if (inst !== null) this.tmClaim.set(inst, tr);

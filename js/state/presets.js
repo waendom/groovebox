@@ -1,6 +1,6 @@
 // Factory presets: synth patches, drum kits and single drum voices (taken from the kits).
 // Values are bytes (see schema.js); helpers convert musical units into bytes.
-import { MODULES, DRUM_PARAMS, DRUM_MODELS, SAMPLER_PARAMS, defaults } from './schema.js';
+import { MODULES, DRUM_PARAMS, DRUM_MODELS, SAMPLER_PARAMS, MACRY_PARAMS, FM_PARAMS, FM_ALGOS, FM_RATIOS, defaults } from './schema.js';
 
 const b8 = (x) => Math.max(0, Math.min(255, Math.round(x)));
 const lg2 = Math.log2;
@@ -338,6 +338,78 @@ export const KIT_PRESETS = [
     '808 TOM L', '808 TOM H', '808 COWBL', '808 MARACA', 'SUB DROP', 'LASER ZAP', '808 CYMBAL', 'FM BELL']),
   fromClassics('80S KIT', '80S', ['909 KICK', 'LOFI KICK', '80S SNARE', '808 RIM', '808 CLAP', '808 CL HH', '808 OP HH', '808 CYMBAL',
     '80S SYNTOM', 'TIMBALE', 'AGOGO', 'WOODBLOCK', 'TRIANGLE', 'TAMBOURINE', 'BONGO HI', 'FM BELL']),
+  () => kit('BOOM BAP', 'BOOM', [
+    P('KICK', 'KICK', { hz: 50, ms: 420, st: 12, pms: 38, tone: 1100, noise: 0.08, drive: 0.3, cut: 1400, lvl: 222 }),
+    P('KIK 2', 'KICK', { hz: 56, ms: 300, st: 14, pms: 30, tone: 1200, noise: 0.12, drive: 0.35, cut: 1200, lvl: 208 }),
+    P('SNARE', 'SNARE', { hz: 175, ms: 240, st: 3, pms: 12, tone: 4500, noise: 0.6, drive: 0.25, cut: 4800, lvl: 202 }),
+    P('SNR 2', 'SNARE', { hz: 160, ms: 300, st: 2, pms: 14, tone: 3800, noise: 0.7, drive: 0.3, cut: 4000, lvl: 190 }),
+    P('RIM', 'PERC', { hz: 780, ms: 28, st: 2, pms: 4, tone: 3500, noise: 0.25, lvl: 168 }),
+    P('CL HH', 'HAT', { hz: 360, ms: 55, tone: 6500, noise: 0.45, lvl: 138 }, 2, 1),
+    P('OP HH', 'HAT', { hz: 360, ms: 320, tone: 6000, noise: 0.45, lvl: 126 }, 2, 1),
+    P('SNAP', 'CLAP', { hz: 1500, ms: 95, tone: 4500, noise: 1, lvl: 165 }, 1),
+    P('SHAKER', 'NOISE', { ms: 70, tone: 5500, noise: 1, lvl: 128 }, 2),
+    P('TOM L', 'TOM', { hz: 92, ms: 330, st: 4, pms: 80, lvl: 188 }),
+    P('TOM H', 'TOM', { hz: 145, ms: 290, st: 4, pms: 70, lvl: 188 }),
+    P('CONGA', 'PERC', { hz: 290, ms: 160, st: 3, pms: 10, tone: 2400, lvl: 182 }),
+    P('TAMB', 'HAT', { hz: 600, ms: 170, tone: 8000, noise: 0.9, lvl: 128 }, 1),
+    P('VINYL', 'NOISE', { ms: 1500, tone: 2800, noise: 1, lvl: 55 }, 2),
+    P('SUB', 'KICK', { hz: 44, ms: 1200, st: 2, pms: 40, tone: 700, drive: 0.25, lvl: 205 }),
+    P('BELL', 'FM', { hz: 660, ms: 520, st: 6, pms: 20, lvl: 130 }, 1),
+  ]),
+  () => kit('DNB', 'DNB', [
+    P('KICK', 'KICK', { hz: 60, ms: 220, st: 30, pms: 15, tone: 4000, noise: 0.5, drive: 0.4, lvl: 222 }),
+    P('KIK 2', 'KICK', { hz: 66, ms: 170, st: 34, pms: 12, tone: 4500, noise: 0.55, drive: 0.5, lvl: 210 }),
+    P('SNARE', 'SNARE', { hz: 210, ms: 150, st: 8, pms: 10, tone: 11000, noise: 0.8, drive: 0.3, lvl: 206 }),
+    P('GHOST', 'SNARE', { hz: 230, ms: 90, st: 6, pms: 8, tone: 9000, noise: 0.7, lvl: 150 }),
+    P('RIM', 'PERC', { hz: 950, ms: 24, st: 2, pms: 4, tone: 8000, noise: 0.3, lvl: 168 }),
+    P('CL HH', 'HAT', { hz: 470, ms: 40, tone: 14000, noise: 0.5, lvl: 145 }, 2, 1),
+    P('OP HH', 'HAT', { hz: 470, ms: 260, tone: 13000, noise: 0.5, lvl: 134 }, 2, 1),
+    P('RIDE', 'HAT', { hz: 540, ms: 1200, tone: 11500, noise: 0.25, lvl: 118 }, 1),
+    P('CLAP', 'CLAP', { hz: 1300, ms: 200, tone: 8500, noise: 1, lvl: 188 }, 1),
+    P('SHAKER', 'NOISE', { ms: 55, tone: 9500, noise: 1, lvl: 138 }, 2),
+    P('TOM', 'TOM', { hz: 150, ms: 240, st: 8, pms: 50, noise: 0.1, lvl: 196 }),
+    P('CRASH', 'HAT', { hz: 390, ms: 1800, tone: 10000, noise: 0.7, lvl: 116 }, 1),
+    P('REESE', 'PERC', { hz: 55, ms: 500, wave: 'SAW', cut: 300, res: 0.5, env: 0.4, fdec: 300, noise: 0, lvl: 186 }),
+    P('SUB', 'KICK', { hz: 41, ms: 1500, st: 24, pms: 500, lvl: 206 }),
+    P('ZAP', 'FM', { hz: 950, ms: 150, st: 40, pms: 55, lvl: 156 }, 1),
+    P('NOISE', 'NOISE', { ms: 700, st: 30, tone: 6000, noise: 1, lvl: 96 }, 1),
+  ]),
+  () => kit('ELECTRO', 'ELEC', [
+    P('KICK', 'KICK', { hz: 47, ms: 700, st: 16, pms: 30, tone: 1500, noise: 0.05, drive: 0.55, lvl: 222 }),
+    P('KIK 2', 'KICK', { hz: 52, ms: 380, st: 26, pms: 20, tone: 2500, noise: 0.2, drive: 0.7, lvl: 210 }),
+    P('SNARE', 'SNARE', { hz: 220, ms: 170, st: 10, pms: 12, tone: 9000, noise: 0.7, drive: 0.35, lvl: 202 }),
+    P('CLAP', 'CLAP', { hz: 1200, ms: 240, tone: 7000, noise: 1, lvl: 192 }, 1),
+    P('RIM', 'PERC', { hz: 1650, ms: 18, st: 2, pms: 4, tone: 7000, noise: 0.15, lvl: 168 }),
+    P('CL HH', 'HAT', { hz: 420, ms: 38, tone: 13000, noise: 0.35, lvl: 146 }, 2, 1),
+    P('OP HH', 'HAT', { hz: 420, ms: 420, tone: 12000, noise: 0.35, lvl: 134 }, 2, 1),
+    P('COWBL', 'PERC', { hz: 560, ms: 260, wave: 'SQR', cut: 2600, res: 0.35, noise: 0, lvl: 160 }, 1),
+    P('TOM L', 'TOM', { hz: 85, ms: 500, st: 18, pms: 200, noise: 0.1, wave: 'TRI', lvl: 196 }),
+    P('TOM H', 'TOM', { hz: 140, ms: 420, st: 18, pms: 180, noise: 0.1, wave: 'TRI', lvl: 196 }),
+    P('ZAP', 'FM', { hz: 1100, ms: 140, st: 44, pms: 50, lvl: 158 }, 1),
+    P('LASER', 'FM', { hz: 800, ms: 260, st: 48, pms: 120, lvl: 150 }, 1),
+    P('BLIP', 'PERC', { hz: 1800, ms: 40, wave: 'SQR', cut: 6000, res: 0.2, lvl: 150 }, 1),
+    P('STAB', 'PERC', { hz: 110, ms: 300, wave: 'SQR', cut: 400, res: 0.7, env: 0.7, fdec: 160, acc: 0.6, noise: 0, lvl: 182 }),
+    P('CLAVE', 'PERC', { hz: 2500, ms: 28, st: 1, pms: 3, tone: 9000, lvl: 160 }),
+    P('CRASH', 'HAT', { hz: 360, ms: 1600, tone: 9000, noise: 0.6, lvl: 116 }, 1),
+  ]),
+  () => kit('PERC KIT', 'PERC', [
+    P('BONGO', 'PERC', { hz: 420, ms: 120, st: 4, pms: 8, tone: 4000, lvl: 182 }),
+    P('BONG L', 'PERC', { hz: 300, ms: 140, st: 4, pms: 8, tone: 3500, lvl: 186 }),
+    P('CONGA', 'PERC', { hz: 330, ms: 170, st: 3, pms: 10, tone: 3000, lvl: 188 }),
+    P('CNG LO', 'PERC', { hz: 220, ms: 200, st: 3, pms: 12, tone: 2500, lvl: 190 }),
+    P('TIMBAL', 'PERC', { hz: 480, ms: 220, st: 3, pms: 6, tone: 5000, noise: 0.12, lvl: 178 }),
+    P('TIMB L', 'PERC', { hz: 360, ms: 260, st: 3, pms: 6, tone: 4500, noise: 0.12, lvl: 180 }),
+    P('AGOGO', 'PERC', { hz: 900, ms: 220, wave: 'SQR', cut: 3200, res: 0.3, lvl: 158 }),
+    P('AGO LO', 'PERC', { hz: 680, ms: 240, wave: 'SQR', cut: 2800, res: 0.3, lvl: 160 }),
+    P('COWBL', 'PERC', { hz: 560, ms: 280, wave: 'SQR', cut: 2600, res: 0.35, noise: 0, lvl: 160 }),
+    P('WOODBL', 'PERC', { hz: 1000, ms: 55, st: 1, pms: 3, wave: 'TRI', lvl: 168 }),
+    P('CLAVE', 'PERC', { hz: 2500, ms: 28, st: 1, pms: 3, tone: 9000, lvl: 162 }),
+    P('TRIANG', 'FM', { hz: 2400, ms: 1200, st: 2, pms: 30, lvl: 126 }, 1),
+    P('TAMB', 'HAT', { hz: 600, ms: 180, tone: 11000, noise: 0.9, lvl: 136 }, 1),
+    P('SHAKER', 'NOISE', { ms: 60, tone: 9000, noise: 1, lvl: 144 }, 2),
+    P('MARACA', 'NOISE', { ms: 45, tone: 9000, noise: 1, lvl: 146 }, 2),
+    P('SURDO', 'TOM', { hz: 70, ms: 600, st: 3, pms: 60, noise: 0.05, lvl: 204 }),
+  ]),
 ];
 
 /** The well-known sounds first, then every pad of every factory kit ("JUNG KICK"). */
@@ -362,6 +434,30 @@ export const SAMPLER_PRESETS = [
   () => smp('RISER', 'F08', { d: 255 }),
   () => smp('ACID LP', 'F09', { play: 2, d: 255 }),
 ];
+
+/* ---------------- MacrySyn and FM SYNTH (parameter lists, no modules) ---------------- */
+const mcr = (name, values = {}) => ({ type: 'macry', name, p: { ...defaults(MACRY_PARAMS), ...values } });
+export const MACRY_PRESETS = [() => mcr('INIT')];
+const R = (x) => FM_RATIOS.indexOf(x);
+// ratio and level per operator: [r1, l1, r2, l2, r3, l3, r4, l4]
+const fm = (name, algo, ops, env = {}) => {
+  const [r1, l1, r2, l2, r3, l3, r4, l4] = ops;
+  return { type: 'fm', name, p: { ...defaults(FM_PARAMS), algo: FM_ALGOS.indexOf(algo), r1: R(r1), l1, r2: R(r2), l2, r3: R(r3), l3, r4: R(r4), l4, ...env } };
+};
+export const FM_PRESETS = [
+  () => fm('INIT', 'STACK', [1, 220, 1, 120, 2, 60, 1, 0]),
+  // two pairs, a tine on top of each carrier: the classic electric piano
+  () => fm('E.PIANO', 'PAIRS', [1, 215, 1, 105, 4, 70, 14, 60], { mdec: 130, msus: 25, a: 0, d: 200, s: 90, r: 120 }),
+  () => fm('FM BELL', 'PAIRS', [1, 200, 3.5, 150, 1, 150, 1.41, 140], { mdec: 210, msus: 40, a: 0, d: 220, s: 0, r: 200 }),
+  () => fm('FM BASS', 'STACK', [0.5, 235, 0.5, 170, 1, 90, 1, 0], { mdec: 110, msus: 40, a: 0, d: 160, s: 150, r: 60, glide: 6 }),
+  () => fm('BRASS', 'Y', [1, 220, 1, 150, 1, 90, 2, 70], { mdec: 170, msus: 150, a: 70, d: 170, s: 200, r: 110 }),
+  () => fm('MARIMBA', '3 TO 1', [1, 225, 4, 110, 10, 60, 1, 40], { mdec: 90, msus: 0, a: 0, d: 150, s: 0, r: 100 }),
+  () => fm('ORGAN', 'ORGAN', [0.5, 190, 1, 200, 2, 150, 3, 110], { a: 8, d: 150, s: 255, r: 70 }),
+  () => fm('PLUCK', 'STACK', [1, 220, 2, 160, 3, 80, 1, 0], { mdec: 100, msus: 0, a: 0, d: 140, s: 0, r: 80 }),
+  () => fm('GLASS', '1 TO 3', [1, 160, 2, 150, 3, 120, 7, 60], { mdec: 230, msus: 120, a: 150, d: 210, s: 190, r: 170 }),
+];
+export function macryPreset(name) { return clone(MACRY_PRESETS.map((f) => f()).find((x) => x.name === name)); }
+export function fmPreset(name) { return clone(FM_PRESETS.map((f) => f()).find((x) => x.name === name)); }
 
 export const clone = (x) => JSON.parse(JSON.stringify(x));
 export function samplerPreset(name) { return clone(SAMPLER_PRESETS.map((f) => f()).find((x) => x.name === name)); }

@@ -16,7 +16,9 @@ import { clockTuring, turingNote, defaultTuring, previewTuring, setKnob, knobClo
 import { writeTuring } from '../js/screens/turing.js';
 import { euclid, applyTool } from '../js/screens/tools.js';
 import { migrateProject, VERSION } from '../js/state/migrate.js';
-import { CHANNELS } from '../js/state/fxdefs.js';
+import { CHANNELS, fxSlot } from '../js/state/fxdefs.js';
+import { MACRY_MODELS, FM_ALGOS } from '../js/state/schema.js';
+import { FM_PRESETS, macryPreset, fmPreset } from '../js/state/presets.js';
 import { SCREENS } from '../js/screens/index.js';
 import { keyText } from '../js/ui/panel.js';
 import { PARAM_HINTS } from '../js/ui/params.js';
@@ -395,7 +397,7 @@ function mapTest() {
     ['voice', 'up', 'pads'], ['pads', 'up', 'inst'], ['chain', 'up', null], ['module', 'down', 'pads'],
     // left and right always go on to the nearest view that way
     ['mixer', 'right', 'chain'], ['fx', 'right', 'chain'], ['project', 'right', 'chain'], ['pads', 'left', 'turing'],
-    ['voice', 'left', 'turing'], ['mods', 'left', 'phrase'], ['inst', 'right', null], ['mixer', 'left', null],
+    ['voice', 'left', 'turing'], ['mods', 'left', 'phrase'], ['inst', 'right', 'table'], ['table', 'left', 'inst'], ['mods', 'right', 'table'], ['table', 'right', null], ['mixer', 'left', null],
     ['phrase', 'down', 'turing'], ['turing', 'up', 'phrase'], ['turing', 'left', 'chain'], ['turing', 'right', 'pads']];
   const bad = paths.filter(([a, d, b]) => neighbour(a, d) !== b).map(([a, d, b]) => `${a}+${d} → ${neighbour(a, d)} statt ${b}`);
   add(G, `SELECT-Wege (${paths.length})`, bad.length ? 'fail' : 'ok', bad.length ? bad.join('; ') : 'alle Wege wie im Plan');
@@ -606,6 +608,11 @@ function turingTest() {
   const t2 = both.all.filter((l) => l.on === 1 && l.t < both.bar);
   const okBoth = both.ons.length > 0 && both.pl.tmBlocked[1] === 0 && t2.length === 2 && t2.every((o) => o.n === 60);
   add(G, 'Zwei Machines, ein Instrument: nur die erste spielt', okBoth ? 'ok' : 'fail', `Spur 1: ${both.ons.length} Turing-Noten; Spur 2 blockiert (${both.pl.tmBlocked[1] === 0 ? 'durch T1' : 'nein'}), spielt ihre Phrase: ${t2.map((o) => o.n).join(' ')}`);
+  // its receiver is not in the phrase: the machine is silent, the phrase plays as written
+  const mute = runPhrase([[0, { n: 60 }], [8, { n: 60 }]], 1, am, 1, (p) => { p.turing[0] = { ...defaultTuring(0), mode: 1, rnd: 0, len: 8, recv: 5 }; });
+  const plays = runPhrase([[0, { n: 60 }], [8, { n: 60 }]], 1, am, 1, (p) => { p.turing[0] = { ...defaultTuring(0), mode: 1, rnd: 0, len: 8, low: 57, recv: 2 }; });
+  const okMute = mute.pl.tmMuted[0] === true && mute.ons.length === 2 && mute.ons.every((o) => o.n === 60) && plays.pl.tmMuted[0] === false && plays.ons.some((o) => o.n !== 60);
+  add(G, 'Empfänger nicht in der Phrase: Machine stumm', okMute ? 'ok' : 'fail', `stumm: ${mute.ons.map((o) => o.n).join(' ')} (Phrase), mit Empfänger 02: ${plays.ons.map((o) => o.n).join(' ')}`);
   // WRITE prints the next 16 steps of the loop into the phrase
   const ph = Array.from({ length: 16 }, () => ({ n: null, v: null, i: null, fx: [null, null, null] }));
   const fake = { project: { phrases: { 3: ph }, key: am, tracks: [], turing: [{ ...defaultTuring(0), mode: 2, rnd: 0, len: 8, inst: 2 }] },
@@ -617,6 +624,94 @@ function turingTest() {
 }
 
 /* ---------- factory songs: they play, every track sounds, the mix stays clean ---------- */
+/** TABLE: the ticks of a step play inside it, at 1/SPEED of a step each. */
+function tableTest() {
+  const G = 'TABLE';
+  const run = (spd, rows) => runPhrase([[4, { n: 60, tk: { spd, rows: Array.from({ length: 6 }, (_, k) => rows[k] ?? { n: null, v: null, fx: null }) } }]], 1);
+  const r4 = run(4, { 1: { n: 62, v: null, fx: null }, 3: { n: 64, v: 0x40, fx: null } });
+  const sd = r4.sd;
+  const at = (r) => r.ons.map((o) => `${o.n}@${((o.t - r.ons[0].t) / sd).toFixed(2)}`).join(' ');
+  const got = at(r4);
+  const r3 = run(3, { 2: { n: 67, v: null, fx: { c: 'R', a: 2 } } });
+  const got3 = at(r3);
+  add(G, 'Ticks spielen im Step (SPEED 4 und 3, mit Befehl)', got === '60@0.00 62@0.25 64@0.75' && got3 === '60@0.00 67@0.67 67@0.83' ? 'ok' : 'fail', `SPEED 4: ${got} | SPEED 3 mit R02: ${got3}`);
+}
+
+/** MacrySyn (every model) and FM SYNTH (every preset): a note sounds, stays finite and in range,
+ *  and the models really differ. */
+async function renderInst(inst, note = 48, dur = 1.2, at = 0.05) {
+  const p = project();
+  p.instruments[0x30] = inst;
+  migrateProject(p);
+  const { off, e } = await engineFor(p, dur);
+  const v = e.voice(0, 0x30);
+  v.noteOn(note, 0.9, at, { glide: 0 });
+  v.noteOff(at + 0.65);
+  return (await off.startRendering()).getChannelData(0);
+}
+const rmsOf = (d, a, b) => { let x = 0, n = 0; for (let i = Math.floor(a * SR); i < Math.min(d.length, b * SR); i++) { x += d[i] * d[i]; n++; } return Math.sqrt(x / Math.max(1, n)); };
+async function newInstTest() {
+  const G = 'Neue Instrumente';
+  const rows = [];
+  let ok = true;
+  const sigs = new Set();
+  for (let m = 0; m < MACRY_MODELS.length; m++) {
+    const inst = macryPreset('INIT');
+    Object.assign(inst.p, { model: m, decay: 200, color: 100 });
+    const d = await renderInst(inst);
+    let peak = 0, finite = true;
+    for (const x of d) { if (!Number.isFinite(x)) finite = false; peak = Math.max(peak, Math.abs(x)); }
+    const r = rmsOf(d, 0.1, 0.5);
+    sigs.add(Math.round(r * 1000) + ':' + Math.round(maxJump(d, 0.1, 0.5) * 1000));
+    if (!finite || peak > 1.2 || r < 0.005) ok = false;
+    rows.push(`${MACRY_MODELS[m]} ${(20 * Math.log10(r)).toFixed(0)}dB`);
+  }
+  add(G, 'MacrySyn: alle 8 Modelle klingen, endlich, unter 0 dBFS', ok && sigs.size >= 6 ? 'ok' : 'fail', rows.join(', '));
+  // TIMBRE, COLOR and DEGRADE change the sound
+  const base = macryPreset('INIT'); Object.assign(base.p, { model: 1, decay: 200 });
+  const ref = await renderInst(base);
+  const diff = async (k, v) => { const x = macryPreset('INIT'); Object.assign(x.p, { model: 1, decay: 200, [k]: v }); const d = await renderInst(x); let s2 = 0; for (let i = 0; i < SR * 0.4; i++) s2 += (d[i + SR * 0.1] - ref[i + SR * 0.1]) ** 2; return Math.sqrt(s2 / (SR * 0.4)); };
+  const dt = await diff('timbre', 250), dc = await diff('color', 250), dd = await diff('degrade', 250);
+  add(G, 'MacrySyn: TIMBRE, COLOR und DEGRADE ändern den Klang', dt > 0.003 && dc > 0.003 && dd > 0.001 ? 'ok' : 'fail', `Abweichung TIMBRE ${dt.toFixed(3)}, COLOR ${dc.toFixed(3)}, DEGRADE ${dd.toFixed(3)}`);
+  // FM SYNTH: every factory preset
+  const fmRows = [];
+  let fmOk = FM_PRESETS.length === 9;
+  for (const mk of FM_PRESETS) {
+    const inst = mk();
+    const d = await renderInst(inst, 48);
+    let peak = 0, finite = true;
+    for (const x of d) { if (!Number.isFinite(x)) finite = false; peak = Math.max(peak, Math.abs(x)); }
+    const r = rmsOf(d, 0.06, 0.4);
+    if (!finite || peak > 1.2 || r < 0.003) fmOk = false;
+    fmRows.push(`${inst.name} ${(20 * Math.log10(r)).toFixed(0)}dB`);
+  }
+  add(G, 'FM SYNTH: INIT und 8 Presets klingen, endlich, unter 0 dBFS', fmOk ? 'ok' : 'fail', fmRows.join(', '));
+  // the FM index holds across the keyboard: two octaves apart the spectrum keeps its shape
+  const ep = fmPreset('E.PIANO');
+  const lo = await renderInst(ep, 36), hi = await renderInst(fmPreset('E.PIANO'), 60);
+  const rl = rmsOf(lo, 0.06, 0.3), rh = rmsOf(hi, 0.06, 0.3);
+  add(G, 'FM SYNTH: Lautstärke über die Tastatur gleichmäßig', Math.abs(20 * Math.log10(rh / rl)) < 6 ? 'ok' : 'fail', `C-3 ${(20 * Math.log10(rl)).toFixed(1)} dB, C-5 ${(20 * Math.log10(rh)).toFixed(1)} dB`);
+  // key sync: the same note at another moment sounds the same (the operators start in phase)
+  // (after the first second: the engine fades in when it starts)
+  const h1 = await renderInst(fmPreset('E.PIANO'), 48, 2.2, 1.0), h2 = await renderInst(fmPreset('E.PIANO'), 48, 2.2, 1.1731);
+  const r1 = rmsOf(h1, 1.01, 1.25), r2 = rmsOf(h2, 1.1831, 1.4231);
+  add(G, 'FM SYNTH: jeder Anschlag klingt gleich (Key Sync)', Math.abs(20 * Math.log10(r2 / r1)) < 0.3 ? 'ok' : 'fail', `${(20 * Math.log10(r1)).toFixed(2)} dB / ${(20 * Math.log10(r2)).toFixed(2)} dB`);
+}
+
+/** Stop: tape hiss of CASSETTE goes silent, effects fade out instead of hissing on. */
+async function fxStopTest() {
+  const G = 'Stopp';
+  const p = project();
+  p.fx[0].slots[0] = fxSlot('cassette', true, [160, 255, 100]);
+  const { off, e } = await engineFor(p, 3);
+  e.fxTransport(true);
+  off.suspend(1.0).then(() => { e.fxTransport(false); off.resume(); });
+  const d = (await off.startRendering()).getChannelData(0);
+  const before = rmsOf(d, 0.5, 0.95), after = rmsOf(d, 2.2, 2.9);
+  const db = (x) => (x > 0 ? (20 * Math.log10(x)).toFixed(0) : '-INF');
+  add(G, 'CASSETTE: Rauschen läuft beim Spielen, nach Stopp still', before > 0.002 && after < before / 100 ? 'ok' : 'fail', `vor Stopp ${db(before)} dB, 1,2 s danach ${db(after)} dB`);
+}
+
 async function demosTest() {
   const G = 'Demo-Songs';
   for (const d of DEMOS.slice(0, 3)) {
@@ -736,7 +831,7 @@ export async function runOffline() {
     const res = await fetch(new URL('./baseline.json', import.meta.url), { cache: 'no-store' });
     if (res.ok) baseline = await res.json();
   } catch { /* no baseline */ }
-  const steps = [clickTests, () => instrumentRender(baseline), songTest, migrationTests, hintTests, clipperTest, mapTest, perfTest, toolsTest, turingTest, demosTest, transferTest, loadTest];
+  const steps = [clickTests, () => instrumentRender(baseline), songTest, migrationTests, hintTests, clipperTest, mapTest, perfTest, toolsTest, turingTest, tableTest, demosTest, newInstTest, fxStopTest, transferTest, loadTest];
   for (const step of steps) {
     try { await step(); } catch (err) { add('Testlauf', step.name || 'Schritt', 'fail', `Abbruch: ${err.message}`); }
   }

@@ -114,37 +114,39 @@ export function createInput(deckEl, emit, onGesture) {
     if (key === 'select' && !cloneTimer) selByShift = false;
   }
 
-  // touch / mouse: every finger captures its own button, so two-thumb combos work
+  // touch / mouse: every finger holds its own button(s), so two-thumb combos work.
+  // Which finger holds which keys is kept here, not on the drawn key: the deck is redrawn now and
+  // then (REC, REH, octave, the phone's address bar changing the height), and a finger whose key
+  // was redrawn under it must still release it. The release is heard on the whole window, so a
+  // finger lifted off the deck lets go too.
+  const fingers = new Map(); // pointerId -> keys, in press order
+  const letGo = (id) => {
+    const keys = fingers.get(id);
+    if (!keys) return;
+    fingers.delete(id);
+    [...keys].reverse().forEach(release);
+  };
   deckEl.addEventListener('pointerdown', (e) => {
     const chord = e.target.closest('[data-chord]');
-    if (chord) {
-      // one finger, two keys: pressed in the written order, released together
-      e.preventDefault();
-      onGesture();
-      try { chord.setPointerCapture(e.pointerId); } catch { /* svg capture unsupported */ }
-      chord.dataset.pointer = e.pointerId;
-      chord.dataset.chord.split(' ').forEach(press);
-      return;
-    }
-    const el = e.target.closest('[data-key]');
+    const el = chord ?? e.target.closest('[data-key]');
     if (!el) return;
     e.preventDefault();
     onGesture();
+    letGo(e.pointerId); // an old press of this pointer that never saw its release
     try { el.setPointerCapture(e.pointerId); } catch { /* svg capture unsupported */ }
-    el.dataset.pointer = e.pointerId;
-    press(el.dataset.key);
+    // the bridge: one finger, two keys, pressed in the written order, released together
+    const keys = chord ? chord.dataset.chord.split(' ') : [el.dataset.key];
+    fingers.set(e.pointerId, keys);
+    keys.forEach(press);
   });
-  const up = (e) => {
-    const chord = deckEl.querySelector(`[data-chord][data-pointer="${e.pointerId}"]`);
-    if (chord) { delete chord.dataset.pointer; chord.dataset.chord.split(' ').reverse().forEach(release); return; }
-    const el = deckEl.querySelector(`[data-key][data-pointer="${e.pointerId}"]`);
-    if (!el) return;
-    delete el.dataset.pointer;
-    release(el.dataset.key);
-  };
-  deckEl.addEventListener('pointerup', up);
-  deckEl.addEventListener('pointercancel', up);
+  const up = (e) => letGo(e.pointerId);
+  window.addEventListener('pointerup', up, true);
+  window.addEventListener('pointercancel', up, true);
   deckEl.addEventListener('contextmenu', (e) => e.preventDefault());
+  // the app goes to the background (call, app switch, screen off) while a key is held
+  const all = () => { [...fingers.keys()].forEach(letGo); [...held].forEach(release); };
+  document.addEventListener('visibilitychange', () => { if (document.hidden) all(); });
+  window.addEventListener('pagehide', all);
 
   window.addEventListener('keydown', (e) => {
     const k = KEYMAP[e.code];
@@ -154,9 +156,11 @@ export function createInput(deckEl, emit, onGesture) {
     if (!e.repeat) press(k);
   });
   window.addEventListener('keyup', (e) => { const k = KEYMAP[e.code]; if (k) release(k); });
-  window.addEventListener('blur', () => [...held].forEach(release));
+  window.addEventListener('blur', all);
 
   /** A held key took part in something outside the deck (SHIFT+REC): its release does nothing. */
   const use = (key) => { used[key] = true; };
-  return { held, press, release, use };
+  /** After the deck was redrawn: show the keys that are still held as pressed. */
+  const remark = () => held.forEach((k) => setKeyDown(deckEl, k, true));
+  return { held, press, release, use, remark };
 }

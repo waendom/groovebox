@@ -4,6 +4,7 @@ import { Grid } from '../ui/grid.js';
 import { rightPanel, info, hints, title } from '../ui/panel.js';
 import { hex, clamp, noteName, NOTE_MIN, NOTE_MAX, NOTE_OFF } from '../state/notes.js';
 import { COMMANDS, COMMAND_ORDER } from '../sequencer/commands.js';
+import { hasTicks } from './table.js';
 import { chainLength } from '../sequencer/player.js';
 import { emptyChain } from '../state/demo.js';
 import {
@@ -32,6 +33,12 @@ const PERF_HELP = {
     ['LEFT+PLAY', 'PLAY THE WHOLE ROW'], ['SHIFT+RIGHT', 'END PERFORM (BACK TO SONG)'],
     ['A / A+ARROWS', 'EDIT LIKE IN SONG'], ['B+PLAY / B+SHIFT', 'SOLO / MUTE TRACK']],
 };
+
+/** The lowest song row the cursor may reach in a track: the first empty row under its last chain. */
+export function songLimit(p, col) {
+  for (let r = 63; r >= 0; r--) if (p.song[r][col] !== null) return Math.min(63, r + 1);
+  return 0;
+}
 
 export const song = {
   helpFor: (app) => (app.ui.perf ? PERF_HELP : song.help),
@@ -115,13 +122,14 @@ export const song = {
     switch (ev.type) {
       case 'move': {
         const [dr, dc] = MOVE[ev.dir];
-        c.row = clamp(c.row + dr, 0, 63);
+        // down goes no further than the first empty row under the track's chains
+        c.row = clamp(c.row + dr, 0, dr > 0 ? Math.max(c.row, songLimit(p, c.col)) : 63);
         c.col = clamp(c.col + dc, 0, 7);
         ui.track = c.col;
         return true;
       }
       case 'opt':
-        if (ev.dir === 'up' || ev.dir === 'down') { c.row = clamp(c.row + (ev.dir === 'up' ? -16 : 16), 0, 63); return true; }
+        if (ev.dir === 'up' || ev.dir === 'down') { c.row = clamp(c.row + (ev.dir === 'up' ? -16 : 16), 0, ev.dir === 'down' ? Math.max(c.row, songLimit(p, c.col)) : 63); return true; }
         p.tracks.forEach((t, i) => { t.solo = ev.dir === 'left' ? i <= c.col : i >= c.col; });
         app.engine.updateTracks();
         app.msg(`SOLO TRACKS ${ev.dir === 'left' ? `1-${c.col + 1}` : `${c.col + 1}-8`}`);
@@ -373,6 +381,7 @@ export const phrase = {
         g.put(d.x, y, text, cls);
       });
       if (stepHasMotion(p, ui.phraseId, s)) g.put(26, y, 'M', 'a');
+      if (hasTicks(st)) g.put(27, y, 'B', 'a'); // the step has ticks of its own (TABLE)
     }
     rightPanel(g, app, 'phrase');
 
@@ -480,7 +489,7 @@ export const phrase = {
         // a single delete writes OFF, a sweep (EDIT+OPT held + arrows) never does
         if (d.k === 'n') {
           if (st.n === null && !st.v && st.i === null && !st.fx.some(Boolean)) { if (!ev.sweep) st.n = NOTE_OFF; }
-          else { if (st.v !== null) ui.last.vol = st.v; st.n = null; st.v = null; st.i = null; st.fx = [null, null, null]; }
+          else { if (st.v !== null) ui.last.vol = st.v; st.n = null; st.v = null; st.i = null; st.fx = [null, null, null]; delete st.tk; }
         } else if (d.k) { if (d.k === 'v' && st.v !== null) ui.last.vol = st.v; st[d.k] = null; }
         else { if (st.fx[d.f]) ui.last.fx = { ...st.fx[d.f] }; st.fx[d.f] = null; }
         return true;

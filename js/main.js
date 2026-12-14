@@ -2,6 +2,7 @@
 // touch on the screen and the redraw loop.
 import { VIEWS, home, neighbour, hiddenViews, mapViews, KIT_VIEWS } from './screens/map.js';
 import { SCREENS } from './screens/index.js';
+import { nameKeyboard, nameTap } from './screens/project.js';
 import { renderMenu, menuInput, menuTap, menuState, helpState } from './screens/menu.js';
 import { createDemo, emptyProject, emptyChain, emptyPhrase } from './state/demo.js';
 import { randomDemo } from './state/demos.js';
@@ -21,7 +22,7 @@ import { MASTER_CH, INPUT_CH } from './state/fxdefs.js';
 import { startRoll, stopRoll, padKitId } from './screens/drums.js';
 import { toggleFxSlot, openFxList, pickFx, bottomAction } from './screens/fx.js';
 import { useSample, currentInst, clearTypeCache } from './screens/instrument.js';
-import { instAt } from './screens/tracker.js';
+import { instAt, songLimit } from './screens/tracker.js';
 import { toggleLock } from './screens/turing.js';
 
 const root = document.documentElement;
@@ -90,7 +91,7 @@ fitWindow();
 window.addEventListener('resize', () => {
   fitWindow();
   // the deck takes a lower drawing on short screens and another one in landscape; redraw on change
-  if (deckNeedsLayout(deckEl)) renderDeck(deckEl, ui.kbdBase, ui.rec, ui.rehearse);
+  if (deckNeedsLayout(deckEl)) redrawDeck();
 });
 const deckEl = document.getElementById('deck');
 const menuBtn = document.querySelector('[data-menu]');
@@ -237,14 +238,14 @@ const app = {
     ui.rec = !ui.rec;
     recTake = false;
     lastRec = null;
-    renderDeck(deckEl, ui.kbdBase, ui.rec, ui.rehearse);
+    redrawDeck();
     if (!ui.rec) app.msg('REC OFF');
     else app.msg(player.playing ? `REC INTO T${ui.track + 1}. REC×2: FROM NEXT BAR` : `ARMED T${ui.track + 1}: PLAY STARTS, REC×2 COUNT-IN`);
   },
   /** REH key: rehearsal on or off. The keys and pads still sound; nothing goes into a phrase. */
   toggleRehearsal() {
     ui.rehearse = !ui.rehearse;
-    renderDeck(deckEl, ui.kbdBase, ui.rec, ui.rehearse);
+    redrawDeck();
     app.msg(ui.rehearse ? 'REHEARSAL: KEYS ONLY PLAY, NOTHING IS WRITTEN' : 'REHEARSAL OFF: KEYS WRITE AGAIN');
   },
   /** REC key: a tap arms or disarms; a quick second tap records after a count-in. */
@@ -567,6 +568,8 @@ function frame(now) {
   // the F of the performance mode blinks on the maps
   const phase = Math.floor(now / 420) % 2;
   if (ui.skipNew && ui.screen === 'skip') ui.skipNew = false; // seen, however the page was reached
+  // the drum kit the cursor highlights is the one L and D show, until another kit is highlighted
+  if (project.instruments[ui.instId]?.type === 'kit') ui.voiceKit = ui.instId;
   if ((ui.perf || ui.skipNew) && phase !== blinkPhase) needsDraw = true;
   blinkPhase = phase;
   ui.blink = phase === 0;
@@ -659,7 +662,7 @@ function playKey(type) {
       if (v === 'song' && ui.perf) { perfPlay(); return; }
       if (player.playing) { player.stop(); ui.mon.fill(null); app.msg('STOPPED'); return; }
       if (v === 'chain' && ui.chainId !== null && ui.chainId !== undefined) startPlayback({ mode: 'chain', track: ui.track, chainId: ui.chainId }, `LOOPING CHAIN ${hex(ui.chainId)}`);
-      else if (v === 'phrase' || v === 'inst' || v === 'mods') startPlayback({ mode: 'phrase', track: ui.track, phraseId: ui.phraseId }, `LOOPING PHRASE ${hex(ui.phraseId)}`);
+      else if (v === 'phrase' || v === 'inst' || v === 'mods' || v === 'table') startPlayback({ mode: 'phrase', track: ui.track, phraseId: ui.phraseId }, `LOOPING PHRASE ${hex(ui.phraseId)}`);
       else startPlayback({ mode: 'song', row: ui.song.row }, `PLAYING SONG FROM ROW ${hex(ui.song.row)}`);
       return;
     case 'playSong':
@@ -724,8 +727,25 @@ function onInput(ev) {
 
 renderDeck(deckEl, ui.kbdBase, ui.rec, ui.rehearse);
 // the first drawing may come before the layout is final: check again once it is
-requestAnimationFrame(() => { if (deckNeedsLayout(deckEl)) renderDeck(deckEl, ui.kbdBase, ui.rec, ui.rehearse); });
+requestAnimationFrame(() => { if (deckNeedsLayout(deckEl)) redrawDeck(); });
+// the name window of PROJECT is open: a computer keyboard types into the name (before any other key use)
+window.addEventListener('keydown', (e) => {
+  if (!ui.nameKb || ui.screen !== 'project' || ui.menu.open || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (!nameKeyboard(app, e.key)) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  needsDraw = true;
+  scheduleAutosave();
+}, true);
 const input = createInput(deckEl, onInput, () => engine.unlock());
+app.heldKeys = () => [...input.held]; // the keys held right now (tests, console)
+/** The deck is drawn anew (REC, REH, octave, another height): keys and notes still held stay shown. */
+function redrawDeck() {
+  renderDeck(deckEl, ui.kbdBase, ui.rec, ui.rehearse);
+  input.remark();
+  for (const n of pianoFingers.values()) setNoteDown(deckEl, n, true);
+  for (const n of kbdHeld.values()) setNoteDown(deckEl, n, true);
+}
 
 // top bar: ? opens the help of the page, the three lines the menu; only by touch, never by arrows
 /* ---------- computer keyboard: piano by position like the DAWs, R = REC, C/V = octave, Esc = close ---------- */
@@ -749,7 +769,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyC' || e.code === 'KeyV') {
     e.preventDefault();
     ui.kbdBase = clamp(ui.kbdBase + (e.code === 'KeyV' ? 12 : -12), 12, 108);
-    renderDeck(deckEl, ui.kbdBase, ui.rec, ui.rehearse);
+    redrawDeck();
     app.msg(`KEYS ${noteName(keyboardC(ui.kbdBase))} TO ${noteName(keyboardC(ui.kbdBase) + 17)}`);
   }
 });
@@ -762,16 +782,29 @@ window.addEventListener('keyup', (e) => {
 });
 window.addEventListener('blur', () => { for (const [code, n] of kbdHeld) { setNoteDown(deckEl, n, false); pianoUp(n); kbdHeld.delete(code); } });
 
-menuBtn.addEventListener('click', () => {
+// No zoom by double tap or pinch, anywhere on the page. The viewport setting alone is ignored when
+// the phone forces zoom on (accessibility); the second of two quick taps also must not zoom.
+let lastTouchEnd = 0;
+document.addEventListener('touchend', (e) => {
+  const now = performance.now();
+  if (now - lastTouchEnd < 350) e.preventDefault();
+  lastTouchEnd = now;
+}, { passive: false });
+document.addEventListener('touchmove', (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+for (const ev of ['gesturestart', 'gesturechange', 'dblclick']) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
+
+// menu and help: on release of the tap (a quick second tap must work too, it has no click)
+const tapped = (fn) => (e) => { if (e.button === 0 || e.pointerType !== 'mouse') fn(); };
+menuBtn.addEventListener('pointerup', tapped(() => {
   engine.unlock();
   if (ui.menu.open && ui.menu.via !== 'help') app.closeMenu();
   else { ui.menu = menuState(ui.screen); needsDraw = true; }
-});
-helpBtn.addEventListener('click', () => {
+}));
+helpBtn.addEventListener('pointerup', tapped(() => {
   engine.unlock();
   if (ui.menu.open && ui.menu.via === 'help') app.closeMenu();
   else { ui.menu = helpState(ui.screen); needsDraw = true; }
-});
+}));
 
 /* ---------- file import (samples) ---------- */
 let pendingImport = false;
@@ -825,7 +858,7 @@ const pianoHeld = [];
 function pianoInstrument() {
   const v = home(ui.screen);
   if (ui.screen === 'pads') return padKitId(app);
-  if (ui.screen === 'voice') return ui.voiceKit ?? padKitId(app);
+  if (ui.screen === 'voice') return padKitId(app);
   if (v === 'inst' || v === 'mods') return ui.instId;
   if (v === 'phrase') { const ph = project.phrases[ui.phraseId]; return ph ? instAt(app, ph, ui.phrase.row) : ui.last.inst; }
   // elsewhere: the first instrument in the phrase the current track plays, so you hear its FX on it
@@ -841,7 +874,7 @@ function pianoDown(n) {
   const id = pianoInstrument();
   const inst = project.instruments[id];
   const live = ui.rec && player.playing && !rehearse;
-  if (!live && !rehearse && ui.screen === 'phrase') { app.snapshot(); if (SCREENS.phrase.pianoNote(app, n)) scheduleAutosave(); }
+  if (!live && !rehearse && (ui.screen === 'phrase' || ui.screen === 'table')) { app.snapshot(); if (SCREENS[ui.screen].pianoNote(app, n)) scheduleAutosave(); }
   if (!inst) return;
   if (inst.type === 'kit') {
     const i = n - 60;
@@ -883,25 +916,31 @@ deckEl.addEventListener('pointerdown', (e) => {
   }
   if (oct) {
     ui.kbdBase = clamp(ui.kbdBase + (oct.dataset.oct === 'up' ? 6 : -6), 12, 108);
-    renderDeck(deckEl, ui.kbdBase, ui.rec, ui.rehearse);
+    redrawDeck();
     app.msg(`PIANO ${noteName(ui.kbdBase)} TO ${noteName(ui.kbdBase + 11)}${ui.kbdBase === HOME ? ' (HOME)' : ''}`);
     return;
   }
   const n = +key.dataset.note;
-  key.dataset.pointer = e.pointerId;
+  pianoRelease(e); // this pointer's old note, if its release was never heard
+  pianoFingers.set(e.pointerId, n);
   try { key.setPointerCapture(e.pointerId); } catch { /* ok */ }
   setNoteDown(deckEl, n, true);
   pianoDown(n);
 });
-const pianoRelease = (e) => {
-  const key = deckEl.querySelector(`[data-note][data-pointer="${e.pointerId}"]`);
-  if (!key) return;
-  delete key.dataset.pointer;
-  setNoteDown(deckEl, +key.dataset.note, false);
-  pianoUp(+key.dataset.note);
-};
-deckEl.addEventListener('pointerup', pianoRelease);
-deckEl.addEventListener('pointercancel', pianoRelease);
+// which finger holds which note is kept here, not on the drawn key (the deck can be redrawn under it)
+const pianoFingers = new Map();
+function pianoRelease(e) {
+  if (!pianoFingers.has(e.pointerId)) return;
+  const n = pianoFingers.get(e.pointerId);
+  pianoFingers.delete(e.pointerId);
+  setNoteDown(deckEl, n, false);
+  pianoUp(n);
+}
+window.addEventListener('pointerup', pianoRelease, true);
+window.addEventListener('pointercancel', pianoRelease, true);
+const pianoAllUp = () => { for (const id of [...pianoFingers.keys()]) pianoRelease({ pointerId: id }); };
+document.addEventListener('visibilitychange', () => { if (document.hidden) pianoAllUp(); });
+window.addEventListener('blur', pianoAllUp);
 
 /* ---------- touch on the screen: pads, encoders, effect slots, lists, menu ---------- */
 // Encoders turn by dragging: up or right turns up, about 170 px for the whole range.
@@ -910,23 +949,6 @@ let encs = [];
 function turn(e) {
   const d = drag;
   const enc = d.enc;
-  // a rotary knob (enc.rotary = its travel in degrees) turns with the finger around its centre:
-  // every move adds the angle swept since the last one, so circling feels like a real knob
-  if (enc.rotary) {
-    const dx = e.clientX - d.cx, dy = e.clientY - d.cy;
-    if (Math.hypot(dx, dy) < 6) return; // too close to the centre for a clear angle
-    const ang = Math.atan2(dx, -dy);
-    if (d.ang !== null) {
-      let da = ang - d.ang;
-      if (da > Math.PI) da -= 2 * Math.PI;
-      if (da < -Math.PI) da += 2 * Math.PI;
-      d.v = clamp(d.v + (da * 180 / Math.PI) * (enc.max / enc.rotary), 0, enc.max);
-      enc.set(Math.round(d.v));
-    }
-    d.ang = ang;
-    needsDraw = true;
-    return;
-  }
   const delta = (d.y - e.clientY) + (e.clientX - d.x) * 0.6;
   const v = enc.max >= 16 ? d.start + (delta * enc.max) / 170 : d.start + delta / 22;
   enc.set(clamp(Math.round(v), 0, enc.max));
@@ -948,12 +970,10 @@ screenEl.addEventListener('pointerdown', (e) => {
     dragging = true;
     if (enc.touch && enc.touch.c < 8) touch = { ...enc.touch, until: Infinity };
     drag = { id: e.pointerId, enc, x: e.clientX, y: e.clientY, start: enc.get() };
-    if (enc.rotary) {
-      const r = z.getBoundingClientRect();
-      Object.assign(drag, { cx: r.left + r.width / 2, cy: r.top + r.height / 2, ang: null, v: enc.get() });
-      turn(e);
-    }
   } else if (d.tmlock !== undefined) { ui.turing.row = 0; app.msg(toggleLock(app));
+  } else if (d.nkey !== undefined || d.nrand !== undefined || d.nname !== undefined) {
+    // the name window of PROJECT: a key, RANDOM or the name itself
+    nameTap(app, d.nkey ?? (d.nrand !== undefined ? 'random' : 'name'));
   } else if (d.tmlen !== undefined) { project.turing[ui.track].len = +d.tmlen; ui.turing.row = 1;
   } else if (d.skiprow !== undefined) {
     // skip back page: a tap chooses a row, a second tap on it acts
@@ -966,8 +986,9 @@ screenEl.addEventListener('pointerdown', (e) => {
   } else if (d.songgrid !== undefined) {
     // song view: one zone over the cells; the tap puts the cursor there
     const r = z.getBoundingClientRect();
-    ui.song.row = clamp(+d.songgrid + Math.floor(((e.clientY - r.top) / r.height) * 16), 0, 63);
     ui.song.col = clamp(Math.floor(((e.clientX - r.left) / r.width) * 8), 0, 7);
+    // not below the first empty row under the track's chains (like the arrows)
+    ui.song.row = clamp(+d.songgrid + Math.floor(((e.clientY - r.top) / r.height) * 16), 0, songLimit(project, ui.song.col));
     ui.track = ui.song.col;
   } else if (d.go === 'perform') { ui.menu.open = false; app.goView('song'); if (!ui.perf) app.togglePerf(); }
   else if (d.go === 'song' && ui.perf && home(ui.screen) === 'song' && !ui.menu.open) app.togglePerf();
@@ -994,7 +1015,7 @@ screenEl.addEventListener('pointerdown', (e) => {
     ui.fx.row = 4; ui.fx.col = +(d.fxmotion ?? d.fxinput);
     bottomAction(app, ui.fxCh, ui.fx.col);
   } else if (d.voice !== undefined) {
-    if (d.voice === 'pad') { ui.pad = (ui.pad + 1) % 16; ui.pads.i = ui.pad; app.hitPad(ui.voiceKit, ui.pad); }
+    if (d.voice === 'pad') { ui.pad = (ui.pad + 1) % 16; ui.pads.i = ui.pad; app.hitPad(padKitId(app), ui.pad); }
     else { ui.voice.row = 1; ui.voice.col = 0; SCREENS.voice.input(app, { type: 'a' }); }
   } else if (d.pick !== undefined) {
     app.snapshot();

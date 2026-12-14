@@ -7,6 +7,8 @@ import { playDrum } from './drums.js';
 import { SynthVoice } from './voice.js';
 import { SamplerVoice } from './sampler.js';
 import { KitVoice } from './kitvoice.js';
+import { MacryVoice } from './macry.js';
+import { FmVoice } from './fmvoice.js';
 import { SampleLibrary } from './samples.js';
 import { createFx, FX_TRIGGERED } from './fx.js';
 import { conv } from '../state/schema.js';
@@ -32,6 +34,11 @@ function softClipCurve() {
 
 /** Seconds the skip back memory keeps (the SP-404MKII keeps 25 by default). */
 export const SKIP_SECONDS = 20;
+
+// the voice class of each instrument type (anything else is the modular SYNTH)
+const VOICE_OF = { sampler: SamplerVoice, kit: KitVoice, macry: MacryVoice, fm: FmVoice };
+// stop: effects fade with this time constant (-40 dB after about 1.2 s), then start clean
+const FX_FADE_TAU = 0.25, FX_FADE_MS = 1400;
 
 export class Engine {
   constructor(project, ctx = null) {
@@ -92,6 +99,7 @@ export class Engine {
       phase: (steps, t) => this.gridPhase(steps, t),
       gridTime: (steps, t) => this.gridTime(steps, t),
       get worklet() { return self.worklet; },
+      running: () => self.transportOn === true,
     };
 
     // master: insert slots -> compressor -> output, compressor -> reverb -> output
@@ -279,6 +287,48 @@ export class Engine {
 
   applyAllFx() { for (let c = 0; c < this.ch.length; c++) for (let i = 0; i < 2; i++) this.applySlot(c, i); }
 
+  /**
+   * The song starts (on) or stops (off). On stop every active effect fades out: its tail (echo,
+   * reverb, loop) dies away within about a second, then it is built anew, empty, and opens again,
+   * so nothing keeps sounding. The noise effects make by themselves (tape hiss, vinyl crackle)
+   * is silent while stopped. The live input's effects are left alone (monitoring goes on).
+   */
+  fxTransport(on) {
+    this.transportOn = on;
+    this.fxFadeToken = (this.fxFadeToken ?? 0) + 1;
+    if (!this.ctx || !this.ch) return;
+    const token = this.fxFadeToken;
+    const t = this.ctx.currentTime;
+    const slots = [];
+    this.ch.forEach((c, ci) => c.slots.forEach((s, i) => {
+      s.fx?.transport?.(on, t);
+      if (ci !== INPUT_CH && s.on && s.fx) slots.push([ci, i, s]);
+    }));
+    for (const [, , s] of slots) {
+      const g = s.wet.gain;
+      g.cancelScheduledValues(t);
+      g.setValueAtTime(g.value, t);
+      g.setTargetAtTime(on ? 1 : 0, t, on ? 0.006 : FX_FADE_TAU);
+    }
+    if (on) return;
+    setTimeout(() => {
+      if (token !== this.fxFadeToken || !this.ctx || !this.ch) return;
+      const t2 = this.ctx.currentTime;
+      for (const [ci, i, s] of slots) {
+        const d = this.p.fx[ci]?.slots[i];
+        if (!s.on || !s.fx || !d || d.type !== s.type) continue;
+        const old = s.fx;
+        s.fx = createFx(this.fxEnv, s.type, slotValues(d));
+        s.in.connect(s.fx.input);
+        s.fx.output.connect(s.wet);
+        try { old.output.disconnect(); } catch { /* ok */ }
+        setTimeout(() => old.dispose(), 80);
+        s.wet.gain.cancelScheduledValues(t2);
+        s.wet.gain.setTargetAtTime(1, t2, 0.01);
+      }
+    }, FX_FADE_MS);
+  }
+
   rebuildType(type) {
     for (let c = 0; c < this.ch.length; c++) for (let i = 0; i < 2; i++) {
       const s = this.ch[c].slots[i];
@@ -389,7 +439,7 @@ export class Engine {
     const inst = this.p.instruments[instId];
     if (v && v.inst !== inst) { v.dispose(); this.voices.delete(key); v = null; }
     if (!v) {
-      const V = inst.type === 'sampler' ? SamplerVoice : inst.type === 'kit' ? KitVoice : SynthVoice;
+      const V = VOICE_OF[inst.type] ?? SynthVoice;
       v = new V(this, inst, this.tracks[track]);
       v.track = track;
       v.instId = instId;
@@ -513,7 +563,7 @@ export class Engine {
       return;
     }
     this.auditionVoice?.dispose();
-    const v = kind === 'sampler' ? new SamplerVoice(this, obj, out) : new SynthVoice(this, obj, out);
+    const v = new (VOICE_OF[kind] ?? SynthVoice)(this, obj, out);
     this.auditionVoice = v;
     const play = () => {
       const t1 = this.ctx.currentTime + 0.02;
