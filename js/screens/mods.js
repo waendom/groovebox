@@ -122,7 +122,7 @@ export const mods = {
         const s = Math.sign(STEP[ev.dir]);
         if (c.row === 0) { m.type = MOD_TYPE_ORDER[wrap(MOD_TYPE_ORDER.indexOf(m.type) + s, MOD_TYPE_ORDER.length)]; return changed(true); }
         if (c.row === 1) { m.dest = MOD_DESTS[wrap(MOD_DESTS.indexOf(m.dest) + s, MOD_DESTS.length)]; return changed(true); }
-        if (c.row === 2) { m.amt = clamp(m.amt + STEP[ev.dir], 0, 255); return changed(false); }
+        if (c.row === 2) { const was = m.amt; m.amt = clamp(m.amt + STEP[ev.dir], 0, 255); return changed((was === 128) !== (m.amt === 128)); }
         const d = MOD_TYPES[m.type].params[c.row - 3];
         const step = d.enumLabels || d.max < 16 ? s : STEP[ev.dir];
         m.p[d.k] = clamp(m.p[d.k] + step, 0, d.max);
@@ -130,7 +130,7 @@ export const mods = {
       }
       case 'del':
         if (c.row === 0) { m.type = 'off'; return changed(true); }
-        if (c.row === 2) { m.amt = 128; return changed(false); }
+        if (c.row === 2) { m.amt = 128; return changed(true); }
         return true;
       case 'selToggle': ui.clipMod = clone(m); app.msg(`MODULATOR ${c.slot + 1} COPIED`); return true;
       case 'paste':

@@ -732,6 +732,16 @@ async function modsTest() {
   const bright = (d) => { let x = 0, y = 0; for (let i = Math.floor(0.06 * SR); i < 0.3 * SR; i++) { x += d[i] * d[i]; y += (d[i] - d[i - 1]) ** 2; } return Math.sqrt(y / x); };
   add(G, 'LFO auf VOLUME (Tremolo) und AHD auf CUTOFF wirken', Math.abs(20 * Math.log10(a / b2)) > 6 && bright(cut) < bright(plain) * 0.6 ? 'ok' : 'fail',
     `Tremolo ${(20 * Math.log10(a / b2)).toFixed(1)} dB zwischen zwei Phasen, Helligkeit ${bright(plain).toFixed(3)} → ${bright(cut).toFixed(3)} mit AHD −100 % auf CUTOFF`);
+  // a modulator at 0 % builds no nodes; raising the amount on a voice that already exists rebuilds it (MODS page: structural change)
+  const p = project(); p.instruments[0x30] = withMod('adsr', 'volume', 128, env); migrateProject(p);
+  const { off, e } = await engineFor(p, 1.2);
+  const v = e.voice(0, 0x30);
+  const empty = v.modBank?.units?.[0] === null;
+  p.instruments[0x30].mods[0].amt = 255; e.modsChanged(0x30, true);
+  v.noteOn(48, 0.9, 0.05, { glide: 0 }); v.noteOff(0.7);
+  const late = 20 * Math.log10(Math.max(1e-6, rmsOf((await off.startRendering()).getChannelData(0), 0.3, 0.6)));
+  add(G, 'Modulator bei 0 % kostet nichts und wirkt, sobald der Betrag steigt', empty && late < base - 40 ? 'ok' : 'fail',
+    `bei 0 % ${empty ? 'keine Knoten' : 'Knoten gebaut'}, danach auf +100 %: ${late.toFixed(1)} dB (ohne ${base.toFixed(1)} dB)`);
 }
 
 /** Drum kit FILTER (INST): a lower CUT makes every pad darker; at FF nothing changes. */
@@ -881,8 +891,12 @@ export async function runOffline() {
     const res = await fetch(new URL('./baseline.json', import.meta.url), { cache: 'no-store' });
     if (res.ok) baseline = await res.json();
   } catch { /* no baseline */ }
-  const steps = [clickTests, () => instrumentRender(baseline), songTest, migrationTests, hintTests, clipperTest, mapTest, perfTest, toolsTest, turingTest, tableTest, demosTest, newInstTest, kitFilterTest, modsTest, fxStopTest, transferTest, loadTest];
+  const instruments = () => instrumentRender(baseline); // named, so ?only=instruments finds it
+  const steps = [clickTests, instruments, songTest, migrationTests, hintTests, clipperTest, mapTest, perfTest, toolsTest, turingTest, tableTest, demosTest, newInstTest, kitFilterTest, modsTest, fxStopTest, transferTest, loadTest];
+  // ?only=name1,name2 runs just those steps (by function name), e.g. tests/index.html?auto&only=loadTest
+  const only = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('only')?.split(',') : null;
   for (const step of steps) {
+    if (only && !only.includes(step.name)) continue;
     try { await step(); } catch (err) { add('Testlauf', step.name || 'Schritt', 'fail', `Abbruch: ${err.message}`); }
   }
   Math.random = RANDOM;

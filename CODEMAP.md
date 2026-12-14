@@ -8,6 +8,7 @@ line numbers: they drift. Keep this file up to date when a file, view or concept
 | What | How |
 |---|---|
 | Full test run (≈95 s) | `timeout 700 python3 tests/run.py --json /tmp/r.json > /tmp/r.txt; grep -E "FEHLER\|WARNUNG\|Tests in" /tmp/r.txt` |
+| One suite step only (browser) | `tests/index.html?auto&only=modsTest,loadTest` (function names in `steps` at the end of `tests/suite.js`; the instrument renders are `instruments`) |
 | Browser checks | `tests/run.py` → `app_checks(page, res)` (Playwright, headless Chrome, phone viewport), `wide_checks` (landscape), roundtrip |
 | Offline audio and logic tests | `tests/suite.js` → list `const steps = [...]` (OfflineAudioContext, stub engine `stubEngine`, helper `runPhrase`, `engineFor`, `renderInst`) |
 | Local server for ad-hoc scripts | `from run import serve` (sys.path tests/) → `httpd, base = serve()`; open `{base}/index.html?demo&test#song` |
@@ -103,7 +104,7 @@ mini map, `info` line 19, `hints` line 20), `js/ui/params.js` (`paramRows`, `edi
 | Sampler / sample library / skip back slot | `sampler.js`, `samples.js` (`SKIP_ID`, `setSkip`) |
 | MacrySyn (Plaits-like models) | `macry.js` (`buildModel`, `update`) ; params `MACRY_PARAMS` |
 | FM SYNTH (4 ops, key sync, block-aligned note start) | `fmvoice.js` (`makeOps`) ; params `FM_PARAMS`, `FM_WIRING`, `FM_RATIOS` |
-| Modulators (env, LFO, trig) | `mods.js` (`ModBank`: `make(` wires a slot, VOLUME: `u.bias` (+ shapes, − ducks) and `volumeChain()` (volume modulators multiply); others add to the param) ; definitions, ranges `MOD_SCALE` in `js/state/mods.js` ; page `js/screens/mods.js` |
+| Modulators (env, LFO, trig) | `mods.js` (`ModBank`: `make(` wires a slot, VOLUME: `u.bias` (+ shapes, − ducks) and `volumeChain()` (volume modulators multiply); others add to the param; a slot at 0 % (amt 128) builds no nodes, so the MODS page rebuilds when an amount leaves or reaches 0 %) ; definitions, ranges `MOD_SCALE` in `js/state/mods.js` ; page `js/screens/mods.js` |
 | Click-free envelopes | `smooth.js` (`EnvParam`, `LineParam`) |
 | Worklets (crusher, tap, skip back ring buffer) | `worklet.js` |
 | Previews / auditions | `engine.js` `preview(`, `audition(`, `auditionSample(` |

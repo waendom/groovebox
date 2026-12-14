@@ -79,7 +79,9 @@ export class ModBank {
   cs(v = 0) { const c = this.n(this.ctx.createConstantSource()); c.offset.value = v; c.start(); return c; }
 
   build() {
-    this.units = this.slots.map((s, i) => (s && s.type !== 'off' ? this.make(s, i) : null));
+    // a modulator at 0% does nothing, so it gets no nodes at all (every voice would pay for them);
+    // the MODS page rebuilds the bank when an amount leaves or reaches 0%
+    this.units = this.slots.map((s, i) => (s && s.type !== 'off' && s.amt !== 128 ? this.make(s, i) : null));
     this.volumeChain();
     // MOD AMT: modulator i scales the depth of the next one (1 > 2 > 3 > 4 > 1)
     this.units.forEach((u, i) => {
