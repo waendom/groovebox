@@ -99,6 +99,14 @@ export class ModBank {
       u.input.connect(half).connect(u.depth);
       this.cs(0.5).connect(u.depth);
     } else u.input.connect(u.depth);
+    // VOLUME shapes the sound instead of adding to it: a positive amount a gives a level of
+    // (1 - a) + a * x, so at +100% the note follows the modulator all the way down to silence;
+    // a negative amount ducks: 1 - |a| * x. (Added to the voice's level of 1, a modulator
+    // could only make it up to 6 dB louder, which was hardly audible.)
+    if (s.dest === 'volume') {
+      u.bias = this.g(amtOf(s.amt) > 0 ? 1 : 0);
+      this.cs(-1).connect(u.bias).connect(u.depth);
+    }
     u.depth.connect(u.out);
     const scale = MOD_SCALE[s.dest] ?? 0;
     u.out.gain.value = scale * amtOf(s.amt);
@@ -232,6 +240,7 @@ export class ModBank {
     this.units.forEach((u) => {
       if (!u) return;
       u.out.gain.setTargetAtTime((MOD_SCALE[u.s.dest] ?? 0) * amtOf(u.s.amt), this.ctx.currentTime, 0.01);
+      if (u.bias) u.bias.gain.setTargetAtTime(amtOf(u.s.amt) > 0 ? 1 : 0, this.ctx.currentTime, 0.01);
       if (u.s.type === 'lfo' && u.src?.frequency) u.src.frequency.setTargetAtTime(1 / this.period(u.s), this.ctx.currentTime, 0.01);
       if (u.s.type === 'lfo' && u.src?.playbackRate) u.src.playbackRate.value = (64 / this.ctx.sampleRate) / this.period(u.s);
     });

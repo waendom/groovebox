@@ -18,7 +18,7 @@ import { euclid, applyTool } from '../js/screens/tools.js';
 import { migrateProject, VERSION } from '../js/state/migrate.js';
 import { CHANNELS, fxSlot } from '../js/state/fxdefs.js';
 import { MACRY_MODELS, FM_ALGOS } from '../js/state/schema.js';
-import { FM_PRESETS, macryPreset, fmPreset } from '../js/state/presets.js';
+import { FM_PRESETS, macryPreset, fmPreset, synthPreset } from '../js/state/presets.js';
 import { SCREENS } from '../js/screens/index.js';
 import { keyText } from '../js/ui/panel.js';
 import { PARAM_HINTS } from '../js/ui/params.js';
@@ -698,6 +698,29 @@ async function newInstTest() {
   add(G, 'FM SYNTH: jeder Anschlag klingt gleich (Key Sync)', Math.abs(20 * Math.log10(r2 / r1)) < 0.3 ? 'ok' : 'fail', `${(20 * Math.log10(r1)).toFixed(2)} dB / ${(20 * Math.log10(r2)).toFixed(2)} dB`);
 }
 
+/** MODS: a volume modulator shapes the level (at +100% down to silence), minus ducks, 0 does nothing. */
+async function modsTest() {
+  const G = 'Modulation';
+  const { modSlot } = await import('../js/state/mods.js');
+  const withMod = (type, dest, amt, vals) => { const i = synthPreset('INIT'); i.mods = [modSlot(type, dest, amt, vals), modSlot(), modSlot(), modSlot()]; return i; };
+  const env = { a: 40, d: 120, s: 0, r: 60 };
+  const lvl = async (inst) => { const d = await renderInst(inst, 48); return 20 * Math.log10(Math.max(1e-6, rmsOf(d, 0.3, 0.6))); };
+  const base = await lvl(withMod('off', 'volume', 128, {}));
+  const zero = await lvl(withMod('adsr', 'volume', 128, env));
+  const full = await lvl(withMod('adsr', 'volume', 255, env));
+  const half = await lvl(withMod('adsr', 'volume', 192, env));
+  const ok = Math.abs(zero - base) < 0.2 && full < base - 40 && half < base - 4 && half > base - 8;
+  add(G, 'ADSR auf VOLUME formt die Lautstärke (+100 % bis Stille, +50 % halb, 0 % nichts)', ok ? 'ok' : 'fail',
+    `ohne ${base.toFixed(1)} dB, 0 % ${zero.toFixed(1)}, +50 % ${half.toFixed(1)}, +100 % ${full.toFixed(1)} dB (nach dem Decay, Sustain 0)`);
+  // square LFO, restarted by the note, 12 steps long: up for the first half, then down
+  const lfo = await renderInst(withMod('lfo', 'volume', 255, { rate: 9, shape: 4, trig: 1 }), 48);
+  const b2 = rmsOf(lfo, 0.15, 0.45), a = Math.max(1e-6, rmsOf(lfo, 0.6, 0.7));
+  const cut = await renderInst(withMod('ahd', 'cutoff', 0, { a: 10, h: 200, d: 200 }), 48), plain = await renderInst(withMod('off', 'cutoff', 128, {}), 48);
+  const bright = (d) => { let x = 0, y = 0; for (let i = Math.floor(0.06 * SR); i < 0.3 * SR; i++) { x += d[i] * d[i]; y += (d[i] - d[i - 1]) ** 2; } return Math.sqrt(y / x); };
+  add(G, 'LFO auf VOLUME (Tremolo) und AHD auf CUTOFF wirken', Math.abs(20 * Math.log10(a / b2)) > 6 && bright(cut) < bright(plain) * 0.6 ? 'ok' : 'fail',
+    `Tremolo ${(20 * Math.log10(a / b2)).toFixed(1)} dB zwischen zwei Phasen, Helligkeit ${bright(plain).toFixed(3)} → ${bright(cut).toFixed(3)} mit AHD −100 % auf CUTOFF`);
+}
+
 /** Stop: tape hiss of CASSETTE goes silent, effects fade out instead of hissing on. */
 async function fxStopTest() {
   const G = 'Stopp';
@@ -831,7 +854,7 @@ export async function runOffline() {
     const res = await fetch(new URL('./baseline.json', import.meta.url), { cache: 'no-store' });
     if (res.ok) baseline = await res.json();
   } catch { /* no baseline */ }
-  const steps = [clickTests, () => instrumentRender(baseline), songTest, migrationTests, hintTests, clipperTest, mapTest, perfTest, toolsTest, turingTest, tableTest, demosTest, newInstTest, fxStopTest, transferTest, loadTest];
+  const steps = [clickTests, () => instrumentRender(baseline), songTest, migrationTests, hintTests, clipperTest, mapTest, perfTest, toolsTest, turingTest, tableTest, demosTest, newInstTest, modsTest, fxStopTest, transferTest, loadTest];
   for (const step of steps) {
     try { await step(); } catch (err) { add('Testlauf', step.name || 'Schritt', 'fail', `Abbruch: ${err.message}`); }
   }

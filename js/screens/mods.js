@@ -21,7 +21,7 @@ const ABOUT = {
   track: 'FOLLOWS THE NOTE OR ITS VOLUME',
 };
 const DEST_ABOUT = {
-  volume: 'LOUDER / QUIETER', pitch: '100% = 2 OCTAVES', cutoff: '100% = 5 OCTAVES',
+  volume: '+ SHAPES THE LEVEL, - DUCKS IT', pitch: '100% = 2 OCTAVES', cutoff: '100% = 5 OCTAVES',
   reso: 'MORE OR LESS RESONANCE', pan: 'LEFT / RIGHT', modamt: 'SCALES THE NEXT MODULATOR',
 };
 

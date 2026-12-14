@@ -102,7 +102,7 @@ mini map, `info` line 19, `hints` line 20), `js/ui/params.js` (`paramRows`, `edi
 | Sampler / sample library / skip back slot | `sampler.js`, `samples.js` (`SKIP_ID`, `setSkip`) |
 | MacrySyn (Plaits-like models) | `macry.js` (`buildModel`, `update`) ; params `MACRY_PARAMS` |
 | FM SYNTH (4 ops, key sync, block-aligned note start) | `fmvoice.js` (`makeOps`) ; params `FM_PARAMS`, `FM_WIRING`, `FM_RATIOS` |
-| Modulators (env, LFO, trig) | `mods.js` (`ModBank`) ; definitions `js/state/mods.js` |
+| Modulators (env, LFO, trig) | `mods.js` (`ModBank`: `make(` wires a slot, VOLUME uses `u.bias` so + shapes the level and − ducks; others add to the param) ; definitions, ranges `MOD_SCALE` in `js/state/mods.js` ; page `js/screens/mods.js` |
 | Click-free envelopes | `smooth.js` (`EnvParam`, `LineParam`) |
 | Worklets (crusher, tap, skip back ring buffer) | `worklet.js` |
 | Previews / auditions | `engine.js` `preview(`, `audition(`, `auditionSample(` |
