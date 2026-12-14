@@ -116,7 +116,6 @@ mini map, `info` line 19, `hints` line 20), `js/ui/params.js` (`paramRows`, `edi
 
 ## Rules that bite
 - A view that throws while drawing: `safeDraw()` in main.js sends it to INST (or SONG when INST itself fails, cursor reset). A view must never trust a cursor row that was set for another instrument or phrase.
-
 - Screen is 42×21 cells; right panel from col 30; info line 19, hints line 20. Param labels ≤ 8 chars, values from x=9.
 - Pixel font `assets/fonts/unifont-subset.woff` has no `±`, `»`, `☰`, umlauts (Ö/Ä fall back). Check new glyphs with fontTools.
 - Instrument names ≤ 8 chars, project names ≤ 12.
