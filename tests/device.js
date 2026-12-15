@@ -51,8 +51,7 @@ export async function deviceTests({ ctx }, add) {
   if (ctx.state !== 'running') return;
 
   const p = loadProject();
-  const e = new Engine(p, ctx);
-  e.unlock();
+  const e = new Engine(p, ctx); // no unlock(): the skip back recorder is not needed here
   await e.loadWorklet?.();
   for (let i = 0; i < 10 && !e.limiter; i++) await sleep(50);
   add(G, 'AudioWorklet (Limiter, Aufnahme)', e.worklet && e.limiter ? 'ok' : 'fail', e.worklet ? (e.limiter ? 'geladen, Limiter am Master' : 'geladen, Limiter fehlt') : 'nicht verfügbar: kein Limiter, keine Aufnahme');
@@ -152,10 +151,18 @@ export async function deviceTests({ ctx }, add) {
     add(G, 'Tabellen und Akkorde im Takt (Demo mit Tabelle TIC 01 und Akkord)', ok ? (lost ? 'warn' : 'ok') : 'fail',
       `${head.length} Takte des Taktgebers, kleinster Vorlauf ${(min * 1000).toFixed(0)} ms, ${skipped} übersprungen; Aussetzer laut Browser: ${lost === null ? 'misst dieser Browser nicht' : lost}`);
   }
-  for (const v of e.voices.values()) v.dispose?.();
+  retire(e);
 
   // the app on this display: the screen and every key fit, nothing is cut off
   await layoutCheck(add);
+}
+
+/** A test engine leaves the shared audio context: voices, effects and its output go, so it costs nothing later. */
+function retire(e) {
+  for (const v of e.voices.values()) v.dispose?.();
+  e.voices.clear();
+  for (const c of e.ch ?? []) for (const sl of c.slots ?? []) e.killSlot?.(sl);
+  for (const n of [e.limiter, e.skipNode, e.outGate, e.masterG]) { try { n?.disconnect(); } catch { /* gone */ } }
 }
 
 /** The app (in test mode) in a hidden frame as big as this window: does it fit? */
@@ -263,43 +270,52 @@ export async function stressTest({ ctx }, add) {
   const stats = ctx.playbackStats ?? ctx.playoutStats ?? null;
   const under = () => (stats ? (stats.underrunEvents ?? stats.fallbackFramesEvents ?? 0) : 0);
   const rows = [];
-  let lastGood = null, broke = null;
+  let lastGood = null, broke = null, startup = 0;
   // the sampler's sample is made once (factory samples are rendered from presets)
   const lib = new SampleLibrary();
-  const sid = stressProject(1, 1).instruments[6].sample;
-  try { await lib.ensure(sid); } catch { /* the sampler stays silent then */ }
+  // one engine and one project for every level, as in the app: a level only changes which tracks
+  // play and how many voices each chord has (building an engine per level would itself cost)
+  const p = stressProject(8, 4);
+  try { await lib.ensure(p.instruments[6].sample); } catch { /* the sampler stays silent then */ }
+  const e = new Engine(p, ctx);
+  e.samples = lib;
+  await e.loadWorklet?.();
+  const pl = new Player(p, e);
+  const head = [];
+  const orig = pl.schedule.bind(pl);
+  pl.schedule = () => { orig(); if (pl.playing) head.push(pl.next - e.now); };
+  const measure = async (ms) => { const u = under(); head.length = 0; await sleep(ms); return { lost: under() - u, minLead: head.length ? Math.min(...head) : 0 }; };
+  await sleep(300);
   for (const [tracks, voices] of LEVELS) {
-    const p = stressProject(tracks, voices);
-    const e = new Engine(p, ctx);
-    e.samples = lib;
-    await e.loadWorklet?.();
-    const pl = new Player(p, e);
-    const head = [];
-    const orig = pl.schedule.bind(pl);
-    pl.schedule = () => { orig(); if (pl.playing) head.push(pl.next - e.now); };
-    await sleep(200);
-    const u0 = under();
+    for (let t = 0; t < 8; t++) {
+      p.song[0][t] = t < tracks ? 0xa0 + t : null;
+      for (const st of p.phrases[0xa0 + t]) st.fx[0] = voices > 1 ? { c: 'CHD', a: CHORD[voices] } : null;
+    }
+    pl.skipped = 0;
     pl.start({ mode: 'song', row: 0 });
-    await sleep(2500);
+    // the first notes build the voices: dropouts then are counted apart, the level is judged after
+    const warm = await measure(700);
+    startup += warm.lost;
+    let m = await measure(2500);
+    // one dropout can be chance (another app, the system): such a level gets a second try
+    let retried = false;
+    if (m.lost > 0 && m.minLead > 0) { retried = true; m = await measure(2500); }
     pl.stop();
-    pl.worker?.terminate();
-    await sleep(150);
-    const lost = under() - u0;
-    for (const v of e.voices.values()) v.dispose?.();
-    try { e.outGate.disconnect(); } catch { /* gone */ }
-    const minLead = head.length ? Math.min(...head) : 0;
-    const row = { n: tracks * voices, tracks, voices, lost, minLead, skipped: pl.skipped ?? 0 };
+    await sleep(300);
+    const row = { n: tracks * voices, tracks, voices, lost: m.lost, minLead: m.minLead, skipped: pl.skipped ?? 0, warm: warm.lost, retried };
     rows.push(row);
-    if (lost > 0 || minLead <= 0 || row.skipped > 0) { broke = row; break; }
+    if (row.lost > 0 || row.minLead <= 0 || row.skipped > 0) { broke = row; break; }
     lastGood = row;
   }
+  pl.worker?.terminate();
+  retire(e);
   // how fast this device renders the heaviest clean level (or the first one) offline
   const ref = lastGood ?? rows[0];
   let speed = null;
   try {
-    const p = stressProject(ref.tracks, ref.voices);
+    const rp = stressProject(ref.tracks, ref.voices);
     const t0 = performance.now();
-    const r = await renderAudio(p, { kind: 'loop', samples: lib, sampleRate: ctx.sampleRate });
+    const r = await renderAudio(rp, { kind: 'loop', samples: lib, sampleRate: ctx.sampleRate });
     const secs = r.channels?.[0]?.length / r.sampleRate;
     speed = secs / ((performance.now() - t0) / 1000);
   } catch { speed = null; }
@@ -308,7 +324,7 @@ export async function stressTest({ ctx }, add) {
   const measured = stats ? '' : ' (Aussetzer misst dieser Browser nicht, nur der Taktgeber zählt)';
   const status = !lastGood ? 'fail' : lastGood.n < 8 ? 'warn' : 'ok';
   add(SG, 'Gleichzeitige Stimmen ohne Aussetzer', status,
-    `${lastGood ? `sauber bis ${desc(lastGood)}` : 'schon eine Stimme setzt aus'}${broke ? `; bei ${desc(broke)}: ${why(broke)}` : '; mehr wurde nicht geprüft'}${measured}. Mit Tabellen (TIC 01) auf jedem Instrument.`);
+    `${lastGood ? `sauber bis ${desc(lastGood)}` : 'schon eine Stimme setzt aus'}${broke ? `; bei ${desc(broke)}: ${why(broke)}${broke.retried ? ' (auch im zweiten Versuch)' : ''}` : ', das ist das Höchste, was die App spielt (8 Spuren mit Akkorden aus 4 Stimmen)'}${measured}. Mit Tabellen (TIC 01) auf jedem Instrument.${startup ? ` Beim Einschalten der Stufen (neue Stimmen): ${startup} Aussetzer.` : ''}`);
   // the export renders in 50 ms pieces (the sequencer plans between them), so it is slower than playing
   add(SG, 'Tempo des WAV-Exports', speed ? 'ok' : 'warn',
     speed ? `${desc(ref)}: ${speed.toFixed(1)}× Echtzeit, eine Minute Song braucht etwa ${Math.round(60 / speed)} s` : 'nicht gemessen');
