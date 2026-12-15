@@ -22,6 +22,7 @@ import { CHANNELS, fxSlot } from '../js/state/fxdefs.js';
 import { MACRY_MODELS, FM_ALGOS } from '../js/state/schema.js';
 import { modSlot } from '../js/state/mods.js';
 import { FM_PRESETS, macryPreset, fmPreset, synthPreset, kitPreset } from '../js/state/presets.js';
+import { feedbackShape } from '../js/audio/fmvoice.js';
 import { SCREENS } from '../js/screens/index.js';
 import { keyText } from '../js/ui/panel.js';
 import { PARAM_HINTS } from '../js/ui/params.js';
@@ -749,6 +750,20 @@ async function modsTest() {
     `bei 0 % ${empty ? 'keine Knoten' : 'Knoten gebaut'}, danach auf +100 %: ${late.toFixed(1)} dB (ohne ${base.toFixed(1)} dB)`);
 }
 
+/** FM FEEDBACK: operator 4 on itself; 0 = a sine as before, more = brighter (towards a saw). */
+async function fmFeedbackTest() {
+  const G = 'Neue Instrumente';
+  const shape = feedbackShape(1.5);
+  // second harmonic of the wave shape relative to the fundamental (a saw has 0.5)
+  const harm = (h) => { let c = 0, s = 0; for (let k = 0; k < shape.length; k++) { const w = (2 * Math.PI * h * k) / shape.length; c += shape[k] * Math.cos(w); s += shape[k] * Math.sin(w); } return Math.hypot(c, s); };
+  const r2 = harm(2) / harm(1);
+  const organ = (fb) => { const f = FM_PRESETS[0](); Object.assign(f.p, { algo: 6, l1: 0, l2: 0, l3: 0, l4: 255, fb, a: 0, s: 255 }); return f; };
+  const bright = (d) => { let x = 0, y = 0; for (let i = Math.floor(0.1 * SR); i < 0.5 * SR; i++) { x += d[i] * d[i]; y += (d[i] - d[i - 1]) ** 2; } return Math.sqrt(y / x); };
+  const b0 = bright(await renderInst(organ(0), 48)), b1 = bright(await renderInst(organ(255), 48));
+  add(G, 'FM FEEDBACK: Operator 4 wird obertonreicher', r2 > 0.3 && b1 > b0 * 2 ? 'ok' : 'fail',
+    `Wellenform bei voller Rückkopplung: 2. Harmonische ${r2.toFixed(2)} der Grundwelle (Sägezahn 0,50); Helligkeit ${b0.toFixed(3)} → ${b1.toFixed(3)}`);
+}
+
 /** Drum pad amp envelope (as on drum machines): ATTACK fades the hit in, HOLD keeps the body up; 0 = as before. */
 async function drumEnvTest() {
   const G = 'Neue Instrumente';
@@ -1068,7 +1083,7 @@ export async function runOffline() {
     if (res.ok) baseline = await res.json();
   } catch { /* no baseline */ }
   const instruments = () => instrumentRender(baseline); // named, so ?only=instruments finds it
-  const steps = [clickTests, instruments, songTest, migrationTests, hintTests, clipperTest, mapTest, perfTest, toolsTest, turingTest, tableTest, demosTest, newInstTest, kitFilterTest, drumEnvTest, modsTest, fxClockTest, exportTest, fxStopTest, previewAfterStopTest, trackSwingTest, newCommandsTest, transferTest, loadTest];
+  const steps = [clickTests, instruments, songTest, migrationTests, hintTests, clipperTest, mapTest, perfTest, toolsTest, turingTest, tableTest, demosTest, newInstTest, kitFilterTest, drumEnvTest, fmFeedbackTest, modsTest, fxClockTest, exportTest, fxStopTest, previewAfterStopTest, trackSwingTest, newCommandsTest, transferTest, loadTest];
   // ?only=name1,name2 runs just those steps (by function name), e.g. tests/index.html?auto&only=loadTest
   const only = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('only')?.split(',') : null;
   for (const step of steps) {

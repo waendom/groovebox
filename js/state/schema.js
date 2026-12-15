@@ -188,6 +188,8 @@ export const FM_PARAMS = [
   ratio('r2', 'RATIO 2', 2), p('l2', 'LEVEL 2', 120, pct),
   ratio('r3', 'RATIO 3', 5), p('l3', 'LEVEL 3', 60, pct),
   ratio('r4', 'RATIO 4', 2), p('l4', 'LEVEL 4', 0, pct),
+  // operator 4 modulates itself: 0 = a pure sine, up to a near saw
+  p('fb', 'FEEDBACK', 0, pct),
   p('mdec', 'MOD DEC', 150, (b) => ms(conv.time(b) * 2)), p('msus', 'MOD SUST', 80, pct),
   p('a', 'ATTACK', 0, (b) => ms(conv.time(b))), p('d', 'DECAY', 170, (b) => ms(conv.time(b))),
   p('s', 'SUSTAIN', 160, pct), p('r', 'RELEASE', 90, (b) => ms(conv.time(b))),

@@ -12,6 +12,36 @@ import { F0 } from './macry.js';
 
 const index = (b) => (b / 255) ** 1.5 * 8; // modulation index of a modulator at LEVEL b
 
+/*
+ * FEEDBACK: operator 4 modulates itself, y = sin(phase + beta * y). Web Audio lets a signal loop
+ * only through a delay of at least one block (128 samples), too slow for this. But the result is a
+ * fixed wave shape for each beta, whatever the pitch: it is worked out once (one period, 2048
+ * points, then its first 64 harmonics) and given to the oscillator as a PeriodicWave.
+ */
+export const fbBeta = (b) => (b / 255) * 1.5;
+const fbWaves = new WeakMap(); // context → Map(byte → PeriodicWave)
+export function feedbackShape(beta, n = 2048) {
+  const y = new Float32Array(n);
+  let prev = 0;
+  for (let pass = 0; pass < 4; pass++) for (let k = 0; k < n; k++) { prev = Math.sin((2 * Math.PI * k) / n + beta * prev); y[k] = prev; }
+  return y;
+}
+function feedbackWave(ctx, b) {
+  let m = fbWaves.get(ctx);
+  if (!m) fbWaves.set(ctx, (m = new Map()));
+  if (!m.has(b)) {
+    const y = feedbackShape(fbBeta(b)), n = y.length, H = 64;
+    const re = new Float32Array(H + 1), im = new Float32Array(H + 1);
+    for (let h = 1; h <= H; h++) {
+      let c = 0, s = 0;
+      for (let k = 0; k < n; k++) { const w = (2 * Math.PI * h * k) / n; c += y[k] * Math.cos(w); s += y[k] * Math.sin(w); }
+      re[h] = (2 * c) / n; im[h] = (2 * s) / n;
+    }
+    m.set(b, ctx.createPeriodicWave(re, im, { disableNormalization: true }));
+  }
+  return m.get(b);
+}
+
 export class FmVoice {
   constructor(engine, inst, sends) {
     this.e = engine;
@@ -129,6 +159,7 @@ export class FmVoice {
     if (!c) return;
     const ratio = (k) => FM_RATIOS[p[`r${k}`]] ?? 1;
     c.ops.forEach((o, i) => { o.frequency.value = F0 * ratio(i + 1); });
+    if ((p.fb ?? 0) !== c.fb) { c.fb = p.fb ?? 0; if (c.fb) c.ops[3].setPeriodicWave(feedbackWave(this.ctx, c.fb)); else c.ops[3].type = 'sine'; }
     // depth in Hz at C-4 = index × modulator frequency; the target's detune scales it with the note
     for (const w of c.wires) w.depth.gain.value = index(p[`l${w.m}`]) * F0 * ratio(w.m);
     const n = c.carriers.length;
