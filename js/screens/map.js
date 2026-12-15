@@ -19,7 +19,7 @@ export const VIEWS = {
 };
 
 /** Sub-views are opened with EDIT and closed with OPT; the mini-map shows their parent. */
-export const PARENT = { env: 'inst', module: 'inst', cables: 'inst', presets: 'inst', samples: 'inst', fxhelp: 'phrase', projects: 'project', fxlist: 'fx', phtools: 'phrase' };
+export const PARENT = { cuts: 'inst', env: 'inst', module: 'inst', cables: 'inst', presets: 'inst', samples: 'inst', fxhelp: 'phrase', projects: 'project', fxlist: 'fx', phtools: 'phrase' };
 export const home = (id) => PARENT[id] ?? id;
 /** LIVE PADS and DRUM SYNTH belong to a drum kit: without one on INST they leave the map. */
 export const KIT_VIEWS = ['pads', 'voice'];
@@ -43,7 +43,7 @@ export function mapViews(app) {
 }
 
 /** Title of a view; a sub-view shows its path, like INST/MODULE. */
-const SUB_NAMES = { env: 'ENVELOPES', module: 'MODULE', cables: 'CABLES', presets: 'PRESETS', samples: 'SAMPLES', fxhelp: 'COMMANDS', projects: 'PROJECTS', fxlist: 'FX LIST', phtools: 'TOOLS' };
+const SUB_NAMES = { cuts: 'SLICES', env: 'ENVELOPES', module: 'MODULE', cables: 'CABLES', presets: 'PRESETS', samples: 'SAMPLES', fxhelp: 'COMMANDS', projects: 'PROJECTS', fxlist: 'FX LIST', phtools: 'TOOLS' };
 const SHORT = { inst: 'INST', phrase: 'PHRASE', project: 'PROJECT', fx: 'FX' };
 export function viewPath(id) {
   const parent = PARENT[id];

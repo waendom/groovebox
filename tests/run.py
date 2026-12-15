@@ -653,6 +653,23 @@ def app_checks(browser, base):
       return { started, shown: txt.includes('REC') && txt.includes('STOP'), before, id, secs: e?.ch ? +(e.ch[0].length / e.sr).toFixed(2) : 0, peak: +peak.toFixed(3), msg: u.msg?.text }; }""")
     add(res, 'App', 'Sampler ●REC: Mikrofon aufnehmen, wird neues Sample im Sampler', mr['started'] and mr['shown'] and mr['id'] != mr['before'] and 0.8 < mr['secs'] < 2.5 and mr['peak'] > 0.001, str(mr))
 
+    # SLICES FREE: EDIT on the SLICES line opens the slice editor; add, move, delete, back
+    sl = page.evaluate("""async () => { const a = groovebox, p = a.project, u = a.ui;
+      const smp = Number(Object.keys(p.instruments).find((k) => p.instruments[k].type === 'sampler')), inst = p.instruments[smp];
+      const keep = JSON.stringify({ p: inst.p, cuts: inst.cuts ?? null, cutsFor: inst.cutsFor ?? null });
+      await a.engine.samples.ensure(inst.sample);
+      u.instId = smp; a.go('inst'); inst.p.slice = 4; u.inst.row = 4 + 1; // SLICES is the second sampler parameter
+      const { SAMPLER_PARAMS } = await import('/js/state/schema.js'); u.inst.row = 4 + SAMPLER_PARAMS.findIndex((d) => d.k === 'slice');
+      a.screenInput({ type: 'a' }); const opened = u.screen === 'cuts';
+      const n0 = inst.cuts.length; u.cuts.row = 1; u.cuts.sel = 0;
+      a.screenInput({ type: 'aDouble' }); const added = inst.cuts.length === Math.min(16, n0 + 1);
+      const x0 = inst.cuts[1]; a.screenInput({ type: 'edit', dir: 'up' }); const moved = inst.cuts[1] > x0;
+      a.screenInput({ type: 'del' }); const deleted = inst.cuts.length === n0;
+      a.screenInput({ type: 'b' }); const back = u.screen === 'inst';
+      const k = JSON.parse(keep); inst.p = k.p; if (k.cuts) inst.cuts = k.cuts; else delete inst.cuts; if (k.cutsFor) inst.cutsFor = k.cutsFor; else delete inst.cutsFor;
+      a.go('song'); return { opened, n0, added, moved, deleted, back }; }""")
+    add(res, 'App', 'SLICES FREE: Editor öffnet, Slice hinzufügen, verschieben, löschen', sl['opened'] and sl['n0'] >= 1 and sl['added'] and sl['moved'] and sl['deleted'] and sl['back'], str(sl))
+
     add(res, 'App', 'Konsole ohne Fehler', not errors, '; '.join(errors[:5]) if errors else 'keine Fehlermeldungen')
     ctx.close()
     res += roundtrip(browser, base)

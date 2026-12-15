@@ -19,10 +19,11 @@ import { writeTuring } from '../js/screens/turing.js';
 import { euclid, applyTool } from '../js/screens/tools.js';
 import { migrateProject, VERSION } from '../js/state/migrate.js';
 import { CHANNELS, fxSlot } from '../js/state/fxdefs.js';
-import { MACRY_MODELS, FM_ALGOS } from '../js/state/schema.js';
+import { MACRY_MODELS, FM_ALGOS, SLICE_FREE } from '../js/state/schema.js';
 import { modSlot } from '../js/state/mods.js';
 import { FM_PRESETS, macryPreset, fmPreset, synthPreset, kitPreset } from '../js/state/presets.js';
 import { feedbackShape } from '../js/audio/fmvoice.js';
+import { detectHits } from '../js/audio/onsets.js';
 import { SCREENS } from '../js/screens/index.js';
 import { keyText } from '../js/ui/panel.js';
 import { PARAM_HINTS } from '../js/ui/params.js';
@@ -750,6 +751,26 @@ async function modsTest() {
     `bei 0 % ${empty ? 'keine Knoten' : 'Knoten gebaut'}, danach auf +100 %: ${late.toFixed(1)} dB (ohne ${base.toFixed(1)} dB)`);
 }
 
+/** SLICES FREE: slice points at the hits of a sample, per instrument; notes from C-4 play them. */
+async function freeSlicesTest() {
+  const G = 'Sampler';
+  const hits = [0.1, 0.35, 0.6, 0.85];
+  const d = new Float32Array(SR);
+  for (const h of hits) for (let i = 0; i < SR * 0.08; i++) d[Math.round(h * SR) + i] = 0.6 * Math.exp(-i / (SR * 0.02)) * Math.sin(i * 0.3);
+  const cuts = detectHits([d, d], SR);
+  const near = hits.every((h, k) => Math.abs(cuts[k + 1] - h) < 0.006) && cuts[0] === 0 && cuts.length === 5;
+  const p = project();
+  const { e } = await engineFor(p, 0.2);
+  e.samples.entries.set('T4', { id: 'T4', name: 'HITS', src: 'U', root: 60, sr: SR, ch: [d, d] });
+  Object.assign(p.instruments[6], { sample: 'T4' });
+  Object.assign(p.instruments[6].p, { slice: SLICE_FREE, play: 0 });
+  const v = e.voice(0, 6), buf = e.samples.buffer(e.ctx, 'T4', false);
+  const r2 = v.region(buf, 62), r9 = v.region(buf, 69);
+  const own = Array.isArray(p.instruments[6].cuts) && p.instruments[6].cutsFor === 'T4';
+  add(G, 'SLICES FREE: Slices an den Anschlägen, pro Instrument gespeichert', near && own && Math.abs(r2.start - 0.35) < 0.006 && Math.abs(r2.len - 0.25) < 0.012 && r9 === null ? 'ok' : 'fail',
+    `gefunden ${cuts.map((x) => x.toFixed(3)).join(', ')}; D-4 spielt ab ${r2?.start.toFixed(3)} s für ${r2?.len.toFixed(3)} s; A-4 (Slice 10) ${r9 === null ? 'stumm' : 'spielt'}`);
+}
+
 /** FM FEEDBACK: operator 4 on itself; 0 = a sine as before, more = brighter (towards a saw). */
 async function fmFeedbackTest() {
   const G = 'Neue Instrumente';
@@ -1083,7 +1104,7 @@ export async function runOffline() {
     if (res.ok) baseline = await res.json();
   } catch { /* no baseline */ }
   const instruments = () => instrumentRender(baseline); // named, so ?only=instruments finds it
-  const steps = [clickTests, instruments, songTest, migrationTests, hintTests, clipperTest, mapTest, perfTest, toolsTest, turingTest, tableTest, demosTest, newInstTest, kitFilterTest, drumEnvTest, fmFeedbackTest, modsTest, fxClockTest, exportTest, fxStopTest, previewAfterStopTest, trackSwingTest, newCommandsTest, transferTest, loadTest];
+  const steps = [clickTests, instruments, songTest, migrationTests, hintTests, clipperTest, mapTest, perfTest, toolsTest, turingTest, tableTest, demosTest, newInstTest, kitFilterTest, drumEnvTest, fmFeedbackTest, freeSlicesTest, modsTest, fxClockTest, exportTest, fxStopTest, previewAfterStopTest, trackSwingTest, newCommandsTest, transferTest, loadTest];
   // ?only=name1,name2 runs just those steps (by function name), e.g. tests/index.html?auto&only=loadTest
   const only = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('only')?.split(',') : null;
   for (const step of steps) {

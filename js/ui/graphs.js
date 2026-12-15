@@ -91,12 +91,13 @@ export function drumGraph(pad, w, h) {
 }
 
 /** Sample overview: peak bars, play region bright, loop start and slice marks. */
-export function sampleGraph(peaks, p, slices, w, h) {
+/** cuts: own slice points (SLICES FREE), drawn instead of START/LENGTH; sel: the slice to show solid. */
+export function sampleGraph(peaks, p, slices, w, h, cuts = null, sel = -1) {
   let out = '';
   const cols = w / 2;
   const mid = h / 2;
-  const s0 = p.start / 255;
-  const s1 = s0 + (p.length / 255) * (1 - s0);
+  const s0 = cuts ? 0 : p.start / 255;
+  const s1 = cuts ? 1 : s0 + (p.length / 255) * (1 - s0);
   const loop = p.play >= 2 ? s0 + (p.loopst / 255) * (s1 - s0) : null;
   for (let i = 0; i < cols; i++) {
     const t = i / cols;
@@ -109,6 +110,7 @@ export function sampleGraph(peaks, p, slices, w, h) {
     const x = Math.min(w - 2, snap(t * w));
     for (let y = 0; y < h; y += dotted ? 4 : 2) out += px(x, y, cls);
   };
+  if (cuts) { cuts.forEach((x, k) => mark(x, k === sel ? 'px-a' : 'px-d', k !== sel)); return out; }
   if (slices) for (let k = 1; k < slices; k++) mark(s0 + ((s1 - s0) * k) / slices, 'px-d', true);
   mark(s0, 'px-a'); mark(s1, 'px-a');
   if (loop !== null) mark(loop, 'px-a', true);

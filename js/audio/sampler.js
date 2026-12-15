@@ -1,7 +1,8 @@
 // Sampler voice (mono, like a tracker track): one sample, played pitched across the keys or
 // cut into slices that sit on C-4 upwards. Same interface as SynthVoice so the sequencer
 // and the tracker commands treat both alike.
-import { conv, SLICE_COUNTS } from '../state/schema.js';
+import { conv, SLICE_COUNTS, SLICE_FREE } from '../state/schema.js';
+import { cutsOf } from './onsets.js';
 import { driveCurve } from './drums.js';
 import { ModBank } from './mods.js';
 import { SMOOTH, LineParam, EnvParam } from './smooth.js';
@@ -80,6 +81,14 @@ export class SamplerVoice {
     const s0 = (p.start / 255) * dur;
     const len = Math.max(0.005, (p.length / 255) * (dur - s0));
     const tune = (p.tune - 24) + (p.fine - 100) / 100;
+    if (p.slice === SLICE_FREE) {
+      // own slice points (from the hits, moved by hand): START and LENGTH do not apply
+      const cuts = cutsOf(this.inst, lib) ?? [0];
+      const k = n - 60;
+      if (k < 0 || k >= cuts.length) return null;
+      const a = cuts[k] * dur, z = (cuts[k + 1] ?? 1) * dur;
+      return { start: a, len: Math.max(0.005, z - a), rate: 2 ** (tune / 12) };
+    }
     const slices = SLICE_COUNTS[p.slice];
     if (slices) {
       const k = n - 60;

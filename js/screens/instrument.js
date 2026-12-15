@@ -10,9 +10,10 @@ import { Grid } from '../ui/grid.js';
 import { rightPanel, info, hints, title } from '../ui/panel.js';
 import { paramRows, editParam, PARAM_HINTS } from '../ui/params.js';
 import { filterGraph, envGraph, waveGraph, sampleGraph } from '../ui/graphs.js';
+import { cutsOf } from '../audio/onsets.js';
 import { hex, clamp } from '../state/notes.js';
 import {
-  MODULES, WAVES, FILTER_MODES, ROUTES, DRUM_MODELS, DRUM_PARAMS, DRUM_LAYOUT, DRUM_ROW_NAMES, SAMPLER_PARAMS, SLICE_COUNTS, portType,
+  MODULES, WAVES, FILTER_MODES, ROUTES, DRUM_MODELS, DRUM_PARAMS, DRUM_LAYOUT, DRUM_ROW_NAMES, SAMPLER_PARAMS, SLICE_COUNTS, SLICE_FREE, portType,
   MACRY_PARAMS, MACRY_ABOUT, FM_PARAMS, FM_ALGOS, FM_WIRING, KIT_FILTER,
 } from '../state/schema.js';
 import { encoder } from '../ui/knob.js';
@@ -436,7 +437,7 @@ function renderSampler(app, g, obj) {
     g.put(0, 5, `● REC ${rec.seconds().toFixed(1)}S OF ${rec.max}S`, 'r');
     g.put(0, 6, '■'.repeat(n), lv > 0.89 ? 'r' : 'a').put(n, 6, '·'.repeat(28 - n), 'd');
     g.put(0, 7, 'EDIT ON ■STOP ENDS IT', 'd');
-  } else if (e?.peaks) g.gfx(0, 5, 28, 3, sampleGraph(e.peaks, obj.p, slices, 28 * 8, 3 * 17));
+  } else if (e?.peaks) g.gfx(0, 5, 28, 3, sampleGraph(e.peaks, obj.p, slices, 28 * 8, 3 * 17, obj.p.slice === SLICE_FREE ? cutsOf(obj, lib) : null));
   else g.put(0, 6, e?.failed ? 'SAMPLE NOT FOUND IN THIS BROWSER' : '· · ·', 'd');
   const sel = c.row - 4;
   if (sel >= 0) { if (sel < c.top) c.top = sel; if (sel >= c.top + SMP_VISIBLE) c.top = sel - SMP_VISIBLE + 1; } else c.top = 0;
@@ -454,7 +455,7 @@ function renderSampler(app, g, obj) {
     hints(g, [['A', 'SAMPLES'], ['→', '●REC'], ['B+←→', 'INST']]);
   } else {
     const pd = SAMPLER_PARAMS[sel];
-    const extra = pd.k === 'slice' ? (slices ? `  SLICES ON C-4 UPWARDS` : '  PLAYED ACROSS THE KEYS') : pd.k === 'route' ? '  FX=TRACK FX, DR=DRY' : '';
+    const extra = pd.k === 'slice' ? (obj.p.slice === SLICE_FREE ? '  EDIT: MOVE THE SLICES' : slices ? `  SLICES ON C-4 UPWARDS` : '  PLAYED ACROSS THE KEYS') : pd.k === 'route' ? '  FX=TRACK FX, DR=DRY' : '';
     info(g, app, [[pd.label, 'd'], [' ', ''], [String(pd.fmt(obj.p[pd.k])), 'h'], [extra, 'd']]);
     hints(g, [...PARAM_HINTS, ['B+←→', 'INST'], ['A+PLAY', 'PLAY']]);
   }
@@ -475,7 +476,8 @@ function samplerInput(app, ev, obj) {
       if (c.row === 2) { if (c.col === 0) openPresets(app, 'sampler'); else savePreset(app, 'sampler', obj); return true; }
       if (c.row === 3 && c.col === 1) { app.toggleMicRec(); return true; }
       if (c.row === 3) { openSamples(app); return true; }
-      if (c.row >= 4) engine.preview(ui.instId, SLICE_COUNTS[obj.p.slice] ? 60 : 60);
+      if (c.row >= 4 && SAMPLER_PARAMS[c.row - 4].k === 'slice' && obj.p.slice === SLICE_FREE) { cutsOf(obj, engine.samples); app.goView('cuts'); return true; }
+      if (c.row >= 4) engine.preview(ui.instId, 60);
       return true;
     case 'edit': {
       if (c.row === 1) { editName(obj, ui, ev.dir); return true; }
@@ -483,6 +485,7 @@ function samplerInput(app, ev, obj) {
       if (c.row < 4) return true;
       const pd = SAMPLER_PARAMS[c.row - 4];
       if (!editParam(pd, obj.p, ev.dir)) return true;
+      if (pd.k === 'slice' && obj.p.slice === SLICE_FREE) cutsOf(obj, engine.samples); // find the hits now
       if (pd.k === 'route') engine.patchChanged(ui.instId); else engine.paramChanged(ui.instId);
       return true;
     }

@@ -13,7 +13,7 @@ import {
 } from './common.js';
 import { synthPreset } from '../state/presets.js';
 import { TYPE_NAMES } from './instrument.js';
-import { SLICE_COUNTS } from '../state/schema.js';
+import { sliceCountOf } from '../state/schema.js';
 import { stepHasMotion } from '../state/motion.js';
 
 const isPlayingChain = (app, track, chainId) => {
@@ -393,7 +393,7 @@ export const phrase = {
       const n = st.n;
       let txt = n === null ? `EMPTY. EDIT INSERTS ${noteName(ui.last.note)}` : n === NOTE_OFF ? 'NOTE OFF' : noteName(n);
       if (n !== null && n !== NOTE_OFF && inst?.type === 'kit') txt += `  PAD ${n - 59} ${inst.pads[n - 60]?.name ?? '-'}`;
-      if (n !== null && n !== NOTE_OFF && inst?.type === 'sampler' && SLICE_COUNTS[inst.p.slice]) txt += n - 60 >= 0 && n - 60 < SLICE_COUNTS[inst.p.slice] ? `  SLICE ${n - 59}` : '  NO SLICE HERE';
+      if (n !== null && n !== NOTE_OFF && inst?.type === 'sampler' && sliceCountOf(inst)) txt += n - 60 >= 0 && n - 60 < sliceCountOf(inst) ? `  SLICE ${n - 59}` : '  NO SLICE HERE';
       info(g, app, [[txt, n === null ? 'd' : 'h']]);
       hints(g, [['A+←→', 'SEMI'], ['A+↑↓', 'OCT'], ['A+B', n === null ? 'OFF' : 'DEL']]);
     } else if (d.k === 'v') {

@@ -130,10 +130,13 @@ export const DRUM_ROW_NAMES = ['OSC', 'FILTER', 'AMP', 'NOISE'];
 /* ---------------- sampler ---------------- */
 const signed = (b, mid, unit = '') => `${b - mid >= 0 ? '+' : ''}${b - mid}${unit}`;
 export const PLAY_MODES = ['FWD', 'REV', 'LOOP', 'REVLOOP'];
-export const SLICE_COUNTS = [0, 4, 8, 16];
+export const SLICE_COUNTS = [0, 4, 8, 16, 0];
+/** SLICES FREE: the instrument's own slice points (inst.cuts, found at the hits, movable). */
+export const SLICE_FREE = 4;
+export const sliceCountOf = (inst) => (inst?.p?.slice === SLICE_FREE ? (inst.cuts?.length ?? 16) : SLICE_COUNTS[inst?.p?.slice] ?? 0);
 export const SAMPLER_FILTERS = ['OFF', 'LP', 'HP', 'BP'];
 export const SAMPLER_PARAMS = [
-  en('play', 'PLAY', PLAY_MODES), en('slice', 'SLICES', ['OFF', '4', '8', '16']),
+  en('play', 'PLAY', PLAY_MODES), en('slice', 'SLICES', ['OFF', '4', '8', '16', 'FREE']),
   p('start', 'START', 0, pct), p('length', 'LENGTH', 255, pct), p('loopst', 'LOOP ST', 0, pct),
   p('tune', 'TUNE', 24, (b) => signed(b, 24, 'ST'), 48), p('fine', 'FINE', 100, (b) => signed(b, 100, 'C'), 200),
   p('degrade', 'DEGRADE', 0, pct),
