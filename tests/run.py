@@ -169,7 +169,7 @@ def app_checks(browser, base):
     page.locator('[data-item=tabman]').click(); time.sleep(0.15)
     txt = page.inner_text('#screen'); nsteps.append(('Tab MANUAL zeigt die Kategorien', 'COMMANDS' in txt and 'TURING' in txt))
     page.locator('[data-item=man8]').click(); time.sleep(0.15)
-    txt = page.inner_text('#screen'); nsteps.append(('Kategorie COMMANDS erklärt C, N, Z, A', all(w in txt for w in ['CHANCE', 'PAGE 1/'])))
+    txt = page.inner_text('#screen'); nsteps.append(('Kategorie COMMANDS erklärt die Gruppen und Befehle', all(w in txt for w in ['THREE LETTERS', 'SEQUENCER', 'PAGE 1/'])))
     press('[data-key=right]'); nsteps.append(('Pfeil blättert', 'PAGE 2/' in page.inner_text('#screen')))
     press('[data-key=b]'); nsteps.append(('OPT zurück zum Inhalt', page.evaluate("() => groovebox.ui.menu.level") == 'manual'))
     press('[data-key=b]'); nsteps.append(('OPT schließt die Hilfe', not page.evaluate("() => groovebox.ui.menu.open")))

@@ -69,14 +69,14 @@ Map (letters, positions, SHIFT+arrow neighbours, hidden views): `js/screens/map.
 | P (above S) | `project`, `projects` | `project.js` | name window (`openName`, `nameType`, `nameRandom`, `nameKeyboard`), names pool `js/state/names.js` |
 | S | `song` | `tracker.js` (`export const song`) | perform mode inside (`ui.perf`), cursor limit `songLimit` |
 | C | `chain` | `tracker.js` | |
-| P | `phrase`, `fxhelp` | `tracker.js` | columns `const COLS`, step clear on `del`, B marker for ticks |
+| P | `phrase`, `fxhelp` | `tracker.js` | columns `const COLS` (3-letter commands, step = one hex digit, playhead/motion by its colour), step clear on `del`; COMMANDS list `fxhelp` (groups as accordion, scrolls; `openCommands(app, src, step, f, code)` for phrase or table, `listItems`, `targetFx`) |
 | (OPT tap in phrase) | `phtools` | `tools.js` | euclid, rotate, reverse, humanize, fit to key |
 | T (below P) | `turing` | `turing.js` | knob zone `g.enc(2, 2, 9, 5`, receiver `trackInst`/`nextReceiver`, mute `tmMuted` |
 | (A on SLICES FREE in the sampler) | `cuts` | `cuts.js` | slice editor; hit detection `js/audio/onsets.js` (`detectHits`, `evenCuts`, `cutsOf(inst, lib)` → `inst.cuts`, `inst.cutsFor`) |
 | (OPT tap or ENV zone on INST) | `env` | `envelope.js` | `envelopesOf(app, obj)`: every envelope (amp, ENV modules, FM mod env, MacrySyn decay, drum pad AMP/FILTER/PITCH, MODS envelopes) with shape, defs, values |
 | I | `inst`, `presets`, `samples`, `cables`, `module` | `instrument.js` | types `TYPES`, param-list types `PARAM_TYPES` (`renderParamInst`), sampler `renderSampler`, presets `openPresets`/`FACTORY`; `c.row` is clamped to `rowCount(obj)` in render and input (the row stays when the instrument changes) |
 | M (above I) | `mods` | `mods.js` | |
-| B (right of I) | `table` | `table.js` | step magnifier, `TABLE_SPEEDS` |
+| B (right of I) | `table` | `table.js` | the current instrument's table (`tableOf(inst, make)`: 16 rows `{ n, v, fx[3] }`, N signed hex); TABLE TIC = `inst.tic`, edited on the INST top row (`typeRow`, `c.tcol`) |
 | S (below I, after skip back) | `skip` | `skipback.js` | blink flag `ui.skipNew` |
 | L / D (below I, kit only) | `pads` / `voice` | `drums.js` / `instrument.js` (`export const voice`) | kit choice `padKitId` / `voiceKitId` (instId first, then `ui.voiceKit`); pad model SAMPLE: `setPadModel`, `setPadSample` (D row 1 col 2) |
 | V / E (below S) | `mixer` / `fx`, `fxlist` | `fx.js` | MIXER column SW = swing per track (`t.swing`, null follows the project; `ui.mixer.col`) |
@@ -94,7 +94,8 @@ mini map, `info` line 19, `hints` line 20), `js/ui/params.js` (`paramRows`, `edi
 | Start / stop (calls `engine.fxTransport`) | `start(`, `stop(` |
 | Look-ahead loop | `schedule(`, `advance(`, `advanceLive(` (perform) |
 | One step for all tracks (+ TABLE ticks, Turing, ARP; per-track swing `swingAt`) | `playStep(t0, sd, odd)` |
-| Commands of a step (C N Z A D R K G U F P V E X Y H T B L O Q) | `trigger(` ; command list `js/sequencer/commands.js` ; H hop `hopOff`/`hopDone`, per-track step `ev.steps` ; Q chord `chordNotes(`, extra voices `engine.voice(track, instId, k)` |
+| Commands of a step: 3-letter codes in 4 groups (`COMMANDS`, `GROUPS`, `COMMAND_ORDER`, old letters `LEGACY`, `VOICE_COMMANDS`, `PHRASE_ONLY` in `js/sequencer/commands.js`) | `trigger(` (sequencer, mixer) and `voiceCommands(` (VOL PIT FIN CUT RES PAN VIB PUP PDN VSL KIL, MA1-4 → `modBank.setAmount`, MR1-4 → `modBank.restart`; pitch offset per track `this.bend` → `voice.setBend(cents, t)`) ; HOP `hopOff`/`hopDone`, per-track step `ev.steps` ; CHD `chordNotes(`, extra voices `engine.voice(track, instId, k)` |
+| Instrument tables | `startTable(` (on a note; TIC 00 steps per note), `runTable(` (ticks of a step, `TICKS` = 6), `nextRow(` (HOP), `tableRow(` (N, V, CHA, DEL, RET, TPO, FX, voice commands); state `this.tbl[tr]` |
 | Turing per step (receiver, mute, claim) | `turingStep(` |
 | Arpeggio | `runArp(`, `ARP_SHAPES` |
 | Clock worker | `js/sequencer/clock.js` (`startClock`) |
@@ -105,8 +106,9 @@ mini map, `info` line 19, `hints` line 20), `js/ui/params.js` (`paramRows`, `edi
 |---|---|
 | Engine: context, graph, tracks, master, limiter, clipper, out gate | `engine.js` `build()`, `insertLimiter()` (`LIMIT_CEILING` -1 dBFS, `LIMIT_LOOKAHEAD` 3 ms; tests line renders up with `LAT`) |
 | Unlock (gesture), restart, sleep on screen off | `unlock()`, `restart()`, `sleep()` |
-| FX slots per channel, fade on stop; E/X/Y and motion on the audio clock (`fx.set(i, v, at)`, `svAt`/`tNow()` in fx.js, `trigger(at)`) | `applySlot(c, i, at)`, `fxCommand(`, `motionValue(`, `fxTransport(` ; effect implementations `fx.js` (`createFx`, kit `k.selfNoise()` gates hiss/crackle), catalogue `js/state/fxdefs.js` |
-| Voice per track × instrument (k > 0: chord voices of Q, up to 4) | `voice(track, instId, k)` → `VOICE_OF` map (sampler, kit, macry, fm; else synth) |
+| FX slots per channel, fade on stop; FXO/FXA/FXB and motion on the audio clock (`fx.set(i, v, at)`, `svAt`/`tNow()` in fx.js, `trigger(at)`) | `applySlot(c, i, at)`, `fxCommand(`, `motionValue(`, `fxTransport(` ; effect implementations `fx.js` (`createFx`, kit `k.selfNoise()` gates hiss/crackle), catalogue `js/state/fxdefs.js` |
+| Song commands that need nodes (MA slots at 0%, kit filter for CUT/RES) | `refreshCmdUse()` → `engine.cmdUse` (called from `scheduleAutosave` in main.js and on first voice) |
+| Voice per track × instrument (k > 0: chord voices of CHD, up to 4) | `voice(track, instId, k)` → `VOICE_OF` map (sampler, kit, macry, fm; else synth) |
 | Silent voices sleep (AnalyserNode check, -80 dBFS; never in offline renders), wake on noteOn | `idle.js` (`planSleep`, `wake`) ; used in `voice.js`, `macry.js` |
 | Modular synth | `voice.js` (`SynthVoice`), modules schema `js/state/schema.js` `MODULES` |
 | Drum kit / drum synthesis | `kitvoice.js` (bus filter from `inst.p.cutoff/reso`, INST row FILTER = row 3, pads from row 4), `drums.js` (`playDrum`, `noiseBuffer`; pad amp envelope ATTACK/HOLD `drumAttack`/`drumHold`, `body(` and `noisy(..., held)`; model SAMPLE `DRUM_SAMPLE` = 8, `pad.sample`, `padSemis`) |
@@ -119,6 +121,8 @@ mini map, `info` line 19, `hints` line 20), `js/ui/params.js` (`paramRows`, `edi
 | Previews / auditions | `engine.js` `preview(`, `audition(`, `auditionSample(` |
 
 ## State helpers: `js/state/*`
+
+Migration `migrate.js` (`VERSION` 6: `migrateFx` letters → 3-letter codes, step ticks dropped, `migrateTable`, `inst.tic`).
 
 `schema.js` (all byte parameters + `conv`), `presets.js` (synth/kit/voice/sampler/macry/fm factory presets, `kit(`, `P(`, `fm(`),
 `turing.js`, `scale.js` (keys, quantize, `rng`), `notes.js` (`hex`, `clamp`, `noteName`), `demos.js` (factory songs), `motion.js`.
