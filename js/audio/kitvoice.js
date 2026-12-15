@@ -61,7 +61,7 @@ export class KitVoice {
     const bank = this.modBank;
     this.modBank.noteOn(t, 60 + padIdx, vel);
     playDrum(this.ctx, this.chains[pad.route ?? 0].input, pad, t, vel, chokes,
-      bank.hasPitch ? (param, end) => bank.connectPitch(param, end) : null);
+      bank.hasPitch ? (param, end) => bank.connectPitch(param, end) : null, this.e.samples);
   }
 
   noteOn() {}

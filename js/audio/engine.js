@@ -625,11 +625,11 @@ export class Engine {
     this.wakeFx();
     const t = this.ctx.currentTime + 0.02;
     const out = this.tracks[PREVIEW_TRACK];
-    if (kind === 'voice') { playDrum(this.ctx, out[obj.route ?? 0], obj, t, 0.9, this.chokes[PREVIEW_TRACK]); return; }
+    if (kind === 'voice') { playDrum(this.ctx, out[obj.route ?? 0], obj, t, 0.9, this.chokes[PREVIEW_TRACK], null, this.samples); return; }
     if (kind === 'kit') {
       [0, 5, 2, 5, 0, 0, 2, 6].forEach((pi, i) => {
         const pad = obj.pads[pi];
-        if (pad) playDrum(this.ctx, out[pad.route ?? 0], pad, t + i * this.stepDur() * 2, 0.9, this.chokes[PREVIEW_TRACK]);
+        if (pad) playDrum(this.ctx, out[pad.route ?? 0], pad, t + i * this.stepDur() * 2, 0.9, this.chokes[PREVIEW_TRACK], null, this.samples);
       });
       return;
     }

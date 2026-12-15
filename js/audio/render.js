@@ -25,7 +25,12 @@ export function blockStartOf(p, row) { while (row > 0 && (p.song[row - 1] ?? [])
 
 /** Every sample an instrument of the project plays (samplers). */
 function samplesOf(p) {
-  return [...new Set(Object.values(p.instruments ?? {}).filter((i) => i?.type === 'sampler' && typeof i.sample === 'string').map((i) => i.sample))];
+  const ids = new Set();
+  for (const i of Object.values(p.instruments ?? {})) {
+    if (i?.type === 'sampler' && typeof i.sample === 'string') ids.add(i.sample);
+    if (i?.type === 'kit') for (const pad of i.pads ?? []) if (typeof pad?.sample === 'string') ids.add(pad.sample);
+  }
+  return [...ids];
 }
 
 /**

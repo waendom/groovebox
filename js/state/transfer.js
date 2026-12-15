@@ -14,6 +14,8 @@ export function usedUserSamples(project) {
   const ids = new Set();
   for (const inst of Object.values(project.instruments ?? {})) {
     if (inst?.type === 'sampler' && typeof inst.sample === 'string' && inst.sample.startsWith('U')) ids.add(inst.sample);
+    // SAMPLE pads of drum kits
+    if (inst?.type === 'kit') for (const pad of inst.pads ?? []) if (typeof pad?.sample === 'string' && pad.sample.startsWith('U')) ids.add(pad.sample);
   }
   return [...ids].sort();
 }
@@ -74,6 +76,7 @@ export function readProjectFile(text) {
 export function remapSamples(project, map) {
   for (const inst of Object.values(project.instruments ?? {})) {
     if (inst?.type === 'sampler' && map[inst.sample]) inst.sample = map[inst.sample];
+    if (inst?.type === 'kit') for (const pad of inst.pads ?? []) if (pad?.sample && map[pad.sample]) pad.sample = map[pad.sample];
   }
   return project;
 }

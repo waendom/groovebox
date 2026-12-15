@@ -681,6 +681,20 @@ def app_checks(browser, base):
       return { awake, slept, srcAsleep, after, woke }; }""")
     add(res, 'App', 'Leerlauf: Synth-Stimme schläft nach dem Ausklingen, nächster Ton weckt sie', zz['awake'] and zz['slept'] and zz['srcAsleep'] == 0 and zz['woke'], str(zz))
 
+    # SAMPLE pads: on the D page, MODEL to SAMPLE takes a sample, the sample column goes through the library
+    sp = page.evaluate("""async () => { const a = groovebox, p = a.project, u = a.ui;
+      const kit = Number(Object.keys(p.instruments).find((k) => p.instruments[k].type === 'kit')), pad = p.instruments[kit].pads[5];
+      const keep = JSON.stringify(pad);
+      u.instId = kit; u.pad = 5; u.pads.i = 5; a.go('voice'); u.voice.row = 0; u.voice.col = 1;
+      let guard = 0; while (pad.model !== 8 && guard++ < 12) a.screenInput({ type: 'edit', dir: 'right' });
+      const model = pad.model === 8, first = pad.sample;
+      u.voice.row = 1; u.voice.col = 2; a.dirty(); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const shown = document.querySelector('#screen').innerText.includes(first);
+      a.screenInput({ type: 'edit', dir: 'right' }); const next = pad.sample !== first;
+      for (const k of Object.keys(pad)) delete pad[k]; Object.assign(pad, JSON.parse(keep)); a.go('song');
+      return { model, first, shown, next }; }""")
+    add(res, 'App', 'SAMPLE-Pads: Modell SAMPLE nimmt ein Sample, Spalte blättert durch die Bibliothek', sp['model'] and bool(sp['first']) and sp['shown'] and sp['next'], str(sp))
+
     add(res, 'App', 'Konsole ohne Fehler', not errors, '; '.join(errors[:5]) if errors else 'keine Fehlermeldungen')
     ctx.close()
     res += roundtrip(browser, base)

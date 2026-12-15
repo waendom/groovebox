@@ -19,7 +19,7 @@ import { writeTuring } from '../js/screens/turing.js';
 import { euclid, applyTool } from '../js/screens/tools.js';
 import { migrateProject, VERSION } from '../js/state/migrate.js';
 import { CHANNELS, fxSlot } from '../js/state/fxdefs.js';
-import { MACRY_MODELS, FM_ALGOS, SLICE_FREE } from '../js/state/schema.js';
+import { MACRY_MODELS, FM_ALGOS, SLICE_FREE, DRUM_SAMPLE as SAMPLE_MODEL } from '../js/state/schema.js';
 import { modSlot } from '../js/state/mods.js';
 import { FM_PRESETS, macryPreset, fmPreset, synthPreset, kitPreset } from '../js/state/presets.js';
 import { feedbackShape } from '../js/audio/fmvoice.js';
@@ -751,6 +751,28 @@ async function modsTest() {
     `bei 0 % ${empty ? 'keine Knoten' : 'Knoten gebaut'}, danach auf +100 %: ${late.toFixed(1)} dB (ohne ${base.toFixed(1)} dB)`);
 }
 
+/** SAMPLE pads (SP-404 style): a pad plays its own sample; TUNE in semitones; DECAY FF plays it whole. */
+async function samplePadTest() {
+  const G = 'Drums';
+  const tone = new Float32Array(Math.round(SR * 0.4)); for (let i = 0; i < tone.length; i++) tone[i] = 0.5 * Math.sin((2 * Math.PI * 440 * i) / SR);
+  const run = async (tune, decay) => {
+    const p = project(); const k = kitPreset('909 KIT');
+    Object.assign(k.pads[3], { model: SAMPLE_MODEL, sample: 'T5' }); Object.assign(k.pads[3].p, { tune, decay, attack: 0, hold: 0, cutoff: 255, envmod: 0, drive: 0 });
+    p.instruments[0x30] = k; migrateProject(p);
+    const { off, e } = await engineFor(p, 1);
+    e.samples.entries.set('T5', { id: 'T5', name: 'TONE', src: 'U', root: 60, sr: SR, ch: [tone, tone] });
+    e.drum(0, 0x30, 3, 0.05, 0.9);
+    return (await off.startRendering()).getChannelData(0).subarray(LAT);
+  };
+  const whole = await run(128, 255), up = await run(128 + 64, 255), short = await run(128, 60);
+  const zc = (d, a, z) => { let n = 0; for (let i = Math.floor(a * SR) + 1; i < z * SR; i++) if (d[i - 1] < 0 && d[i] >= 0) n++; return n / (z - a); };
+  const f0 = zc(whole, 0.1, 0.3), f1 = zc(up, 0.08, 0.2);
+  const lenWhole = rmsOf(whole, 0.4, 0.44) > 0.01 && rmsOf(whole, 0.5, 0.6) < 1e-4, cut = rmsOf(short, 0.35, 0.44) < rmsOf(whole, 0.35, 0.44) / 10;
+  const ok = Math.abs(f0 - 440) < 10 && Math.abs(f1 - 880) < 20 && lenWhole && cut;
+  add(G, 'SAMPLE-Pad: spielt sein Sample, TUNE in Halbtönen, DECAY FF ganz', ok ? 'ok' : 'fail',
+    `Tonhöhe ${f0.toFixed(0)} Hz, TUNE +12 ST: ${f1.toFixed(0)} Hz; ganz gespielt bis 0,45 s: ${lenWhole}; kurzes DECAY schneidet ab: ${cut}`);
+}
+
 /** SLICES FREE: slice points at the hits of a sample, per instrument; notes from C-4 play them. */
 async function freeSlicesTest() {
   const G = 'Sampler';
@@ -1111,7 +1133,7 @@ export async function runOffline() {
     if (res.ok) baseline = await res.json();
   } catch { /* no baseline */ }
   const instruments = () => instrumentRender(baseline); // named, so ?only=instruments finds it
-  const steps = [clickTests, instruments, songTest, migrationTests, hintTests, clipperTest, mapTest, perfTest, toolsTest, turingTest, tableTest, demosTest, newInstTest, kitFilterTest, drumEnvTest, fmFeedbackTest, freeSlicesTest, modsTest, fxClockTest, exportTest, fxStopTest, previewAfterStopTest, trackSwingTest, newCommandsTest, transferTest, loadTest];
+  const steps = [clickTests, instruments, songTest, migrationTests, hintTests, clipperTest, mapTest, perfTest, toolsTest, turingTest, tableTest, demosTest, newInstTest, kitFilterTest, drumEnvTest, fmFeedbackTest, freeSlicesTest, samplePadTest, modsTest, fxClockTest, exportTest, fxStopTest, previewAfterStopTest, trackSwingTest, newCommandsTest, transferTest, loadTest];
   // ?only=name1,name2 runs just those steps (by function name), e.g. tests/index.html?auto&only=loadTest
   const only = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('only')?.split(',') : null;
   for (const step of steps) {

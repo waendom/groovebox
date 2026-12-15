@@ -91,7 +91,10 @@ export function portType(moduleType, port) {
 }
 
 /* ---------------- drum voices ---------------- */
-export const DRUM_MODELS = ['KICK', 'SNARE', 'HAT', 'CLAP', 'TOM', 'PERC', 'FM', 'NOISE'];
+export const DRUM_MODELS = ['KICK', 'SNARE', 'HAT', 'CLAP', 'TOM', 'PERC', 'FM', 'NOISE', 'SAMPLE'];
+/** SAMPLE pads (SP-404 style): each pad plays its own sample (pad.sample); TUNE is in semitones around 80. */
+export const DRUM_SAMPLE = 8;
+export const padSemis = (b) => Math.round(((b - 128) / 128) * 24);
 export const DRUM_WAVES = ['SIN', 'TRI', 'SAW', 'SQR'];
 // Drum voice: oscillator / noise models, then a resonant low-pass with its own envelope and an
 // accent, laid out like a bass-line synth's front panel (cutoff, resonance, env mod, decay, accent).

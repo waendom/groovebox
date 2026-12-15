@@ -13,7 +13,7 @@ import { filterGraph, envGraph, waveGraph, sampleGraph } from '../ui/graphs.js';
 import { cutsOf } from '../audio/onsets.js';
 import { hex, clamp } from '../state/notes.js';
 import {
-  MODULES, WAVES, FILTER_MODES, ROUTES, DRUM_MODELS, DRUM_PARAMS, DRUM_LAYOUT, DRUM_ROW_NAMES, SAMPLER_PARAMS, SLICE_COUNTS, SLICE_FREE, portType,
+  MODULES, WAVES, FILTER_MODES, ROUTES, DRUM_MODELS, DRUM_PARAMS, DRUM_LAYOUT, DRUM_ROW_NAMES, SAMPLER_PARAMS, SLICE_COUNTS, SLICE_FREE, DRUM_SAMPLE, padSemis, portType,
   MACRY_PARAMS, MACRY_ABOUT, FM_PARAMS, FM_ALGOS, FM_WIRING, KIT_FILTER,
 } from '../state/schema.js';
 import { encoder } from '../ui/knob.js';
@@ -325,7 +325,7 @@ export const inst = {
         if (c.row >= first && isKit) {
           const pad = obj.pads[sel];
           const s = Math.sign(STEP[ev.dir]);
-          if (c.col === 1) pad.model = wrap(pad.model + s, DRUM_MODELS.length);
+          if (c.col === 1) setPadModel(app, pad, wrap(pad.model + s, DRUM_MODELS.length));
           if (c.col === 2) pad.p.level = clamp(pad.p.level + STEP[ev.dir], 0, 255);
           if (c.col === 3) pad.route = (pad.route ?? 0) ? 0 : 1;
           if (c.col === 4) pad.choke = wrap(pad.choke + s, 4);
@@ -759,13 +759,41 @@ function audition(app, kitId) {
   lastAudition = performance.now();
   app.hitPad(kitId, app.ui.pad);
 }
+/**
+ * A pad's model. SAMPLE (SP-404 style: one sample per pad) takes a sample of the library the first
+ * time (the sampler's, else the first one) and TUNE to 0 semitones.
+ */
+export function setPadModel(app, pad, model) {
+  const was = pad.model;
+  pad.model = model;
+  if (model !== DRUM_SAMPLE || was === DRUM_SAMPLE) return;
+  pad.p.tune = 128;
+  pad.p.decay = 255; // the whole sample
+  if (!pad.sample) {
+    const smp = Object.values(app.project.instruments).find((i) => i?.type === 'sampler')?.sample;
+    setPadSample(app, pad, smp ?? app.engine.samples.list()[0]?.id ?? null);
+  }
+}
+
+/** The sample of a SAMPLE pad; its name becomes the pad's name. */
+export function setPadSample(app, pad, id) {
+  if (!id) return;
+  pad.sample = id;
+  app.engine.samples.ensure(id);
+  const e = app.engine.samples.info(id);
+  if (e) pad.name = e.name.slice(0, 8);
+}
+
 function drumEncoder(app, kitId, pad, key, active, focus) {
   if (key === 'choke') {
     return { label: 'CHOKE', max: 3, fmt: (v) => CHOKES[v], active, get: () => pad.choke, set: (v) => { pad.choke = clamp(Math.round(v), 0, 3); }, focus };
   }
   const pd = DRUM_PARAMS.find((x) => x.k === key);
+  // SAMPLE pads: TUNE in semitones, DECAY at the top plays the sample whole
+  const smp = pad.model === DRUM_SAMPLE;
+  const fmt = smp && key === 'tune' ? (v) => `${padSemis(v) > 0 ? '+' : ''}${padSemis(v)}ST` : smp && key === 'decay' ? (v) => (v >= 250 ? 'WHOLE' : pd.fmt(v)) : pd.fmt;
   return {
-    label: pd.label, max: pd.max, fmt: pd.fmt, active, bipolar: key === 'pan',
+    label: pd.label, max: pd.max, fmt, active, bipolar: key === 'pan' || (smp && key === 'tune'),
     get: () => pad.p[key],
     set: (v) => { const nv = clamp(Math.round(v), 0, pd.max); if (nv !== pad.p[key]) { pad.p[key] = nv; audition(app, kitId); } },
     focus,
@@ -797,12 +825,14 @@ export const voice = {
     g.put(14, 1, DRUM_MODELS[pad.model], sel(0, 1) ? 'i' : '').put(21, 1, ROUTES[pad.route ?? 0], sel(0, 2) ? 'i' : pad.route ? 'h' : 'd');
     g.zone(0, 1, 13, 1, 'Next pad', 'data-voice="pad"');
     g.put(0, 2, 'PRESET', 'd').put(7, 2, ' LOAD ', sel(1, 0) ? 'i' : '').put(14, 2, ' SAVE ', sel(1, 1) ? 'i' : '');
+    if (pad.model === DRUM_SAMPLE) g.put(21, 2, (pad.sample ?? '--').padEnd(8).slice(0, 8), sel(1, 2) ? 'i' : 'h');
     g.zone(7, 2, 6, 1, 'Load a drum sound', 'data-voice="load"');
     DRUM_LAYOUT.forEach((row, r) => row.forEach((key, k) => {
       encoder(g, k * 7, 3 + r * 4, 7, drumEncoder(app, kitId, pad, key, c.row === r + 2 && c.col === k, () => { c.row = r + 2; c.col = k; }));
     }));
     rightPanel(g, app, 'voice');
     if (c.row === 0) info(g, app, [[['PAD: EDIT+←→ OR OPT+←→', `MODEL: ${DRUM_MODELS.join(' ')}`.slice(0, 42), 'FX: THROUGH THE TRACK FX. DRY: PAST THEM'][c.col], 'd']]);
+    else if (c.row === 1 && c.col === 2) info(g, app, [[`SAMPLE ${sampleLabel(app, pad.sample)}`.slice(0, 30), 'h'], [' EDIT+←→: NEXT', 'd']]);
     else if (c.row === 1) info(g, app, [[c.col ? `SAVE "${pad.name}" AS USER SOUND` : 'LOAD: WELL-KNOWN DRUM SOUNDS AND KIT PADS', 'd']]);
     else {
       const key = DRUM_LAYOUT[c.row - 2][c.col];
@@ -821,24 +851,33 @@ export const voice = {
     if (!kit) return false;
     const pad = kit.pads[ui.pad];
     const c = ui.voice;
-    const cols = c.row === 0 ? 3 : c.row === 1 ? 2 : 4;
+    const rowCols = (r) => (r === 0 ? 3 : r === 1 ? (pad.model === DRUM_SAMPLE ? 3 : 2) : 4);
+    const cols = rowCols(c.row);
     switch (ev.type) {
       case 'b': app.go(ui.voiceBack ?? 'pads'); return true;
       case 'move':
-        if (ev.dir === 'up' || ev.dir === 'down') { c.row = wrap(c.row + (ev.dir === 'up' ? -1 : 1), 6); c.col = Math.min(c.col, (c.row === 0 ? 3 : c.row === 1 ? 2 : 4) - 1); }
+        if (ev.dir === 'up' || ev.dir === 'down') { c.row = wrap(c.row + (ev.dir === 'up' ? -1 : 1), 6); c.col = Math.min(c.col, rowCols(c.row) - 1); }
         else c.col = clamp(c.col + (ev.dir === 'left' ? -1 : 1), 0, cols - 1);
         return true;
       case 'opt': if (ev.dir === 'left' || ev.dir === 'right') { ui.pad = wrap(ui.pad + (ev.dir === 'left' ? -1 : 1), 16); ui.pads.i = ui.pad; } return true;
       case 'a':
-        if (c.row === 1) { if (c.col === 0) openPresets(app, 'voice'); else savePreset(app, 'voice', pad); return true; }
+        if (c.row === 1 && c.col < 2) { if (c.col === 0) openPresets(app, 'voice'); else savePreset(app, 'voice', pad); return true; }
         app.hitPad(kitId, ui.pad);
         return true;
       case 'edit': {
         const s = Math.sign(STEP[ev.dir]);
         if (c.row === 0) {
           if (c.col === 0) { ui.pad = wrap(ui.pad + (ev.dir === 'up' || ev.dir === 'down' ? s * 4 : s), 16); ui.pads.i = ui.pad; }
-          if (c.col === 1) pad.model = wrap(pad.model + s, DRUM_MODELS.length);
+          if (c.col === 1) setPadModel(app, pad, wrap(pad.model + s, DRUM_MODELS.length));
           if (c.col === 2) pad.route = pad.route ? 0 : 1;
+          audition(app, kitId);
+          return true;
+        }
+        if (c.row === 1 && c.col === 2) {
+          // the pad's sample: the next or previous one of the library
+          const list = app.engine.samples.list();
+          const i = list.findIndex((x) => x.id === pad.sample);
+          setPadSample(app, pad, list[wrap((i < 0 ? 0 : i) + s, list.length)]?.id);
           audition(app, kitId);
           return true;
         }

@@ -1,5 +1,5 @@
 // Drum synthesis: one-shot voices built per hit from the pad's parameters.
-import { conv, DRUM_MODELS, drumAttack, drumHold } from '../state/schema.js';
+import { conv, DRUM_MODELS, drumAttack, drumHold, padSemis } from '../state/schema.js';
 
 let noise = null;
 export function noiseBuffer(ctx) {
@@ -65,7 +65,8 @@ const DEFAULT_WAVE = { KICK: 0, SNARE: 1, TOM: 0, PERC: 1, FM: 0 };
  * Accent: volumes above 64 (of 7F) are accented, by the ACCENT amount: louder, with more
  * filter envelope, like a bass-line synth's accent.
  */
-export function playDrum(ctx, dest, pad, t, vel, chokes, onOsc = null) {
+/** lib: the sample library, for SAMPLE pads. */
+export function playDrum(ctx, dest, pad, t, vel, chokes, onOsc = null, lib = null) {
   const p = pad.p;
   const f = conv.drumFreq(p.tune);
   const dec = conv.drumDecay(p.decay) / 1000;
@@ -75,8 +76,13 @@ export function playDrum(ctx, dest, pad, t, vel, chokes, onOsc = null) {
   const ptime = (1 + p.ptime * 0.8) / 1000;
   const tone = Math.min(18000, 200 * 2 ** (p.tone / 32));
   const nAmt = p.noise / 255;
-  const end = t + atk + hold + dec + 0.08;
   const model = DRUM_MODELS[pad.model];
+  // SAMPLE pads: DECAY at FF plays the whole sample, else the amp envelope cuts it
+  const sbuf = model === 'SAMPLE' && pad.sample && lib ? lib.buffer(ctx, pad.sample, false) : null;
+  const srate = 2 ** (padSemis(p.tune) / 12);
+  const whole = model === 'SAMPLE' && p.decay >= 250;
+  const end = whole && sbuf ? t + atk + sbuf.duration / srate + 0.02 : t + atk + hold + dec + 0.08;
+  if (model === 'SAMPLE' && !sbuf) { if (pad.sample) lib?.ensure?.(pad.sample); return; } // nothing to play (yet)
   const wave = WAVE_TYPES[p.wave ?? DEFAULT_WAVE[model] ?? 0];
   // oscillators made for this hit; onOsc lets the kit's pitch modulation reach them
   const mk = (type) => { const o = osc(ctx, type, t, end); onOsc?.(o.detune, end); return o; };
@@ -135,6 +141,18 @@ export function playDrum(ctx, dest, pad, t, vel, chokes, onOsc = null) {
   };
 
   switch (model) {
+    case 'SAMPLE': {
+      const s = ctx.createBufferSource();
+      s.buffer = sbuf;
+      s.playbackRate.value = srate;
+      onOsc?.(s.detune, end);
+      s.connect(amp);
+      s.start(t);
+      s.stop(end);
+      if (whole) { amp.gain.setValueAtTime(1, t); amp.gain.setValueAtTime(1, end - 0.012); amp.gain.linearRampToValueAtTime(0, end); }
+      else body(1, dec);
+      break;
+    }
     case 'KICK': {
       pitched().connect(amp);
       body(1, dec);
