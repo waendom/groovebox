@@ -34,7 +34,7 @@ const RANDOM = Math.random;
 export const results = [];
 export const fingerprints = {};
 
-function add(group, name, status, detail) { results.push({ group, name, status, detail }); }
+export function add(group, name, status, detail) { results.push({ group, name, status, detail }); }
 const r4 = (x) => +x.toFixed(4);
 const db = (x) => (x > 0 ? 20 * Math.log10(x) : -999);
 

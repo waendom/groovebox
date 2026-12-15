@@ -7,10 +7,11 @@ line numbers: they drift. Keep this file up to date when a file, view or concept
 
 | What | How |
 |---|---|
-| Full test run (≈95 s) | `timeout 700 python3 tests/run.py --json /tmp/r.json > /tmp/r.txt; grep -E "FEHLER\|WARNUNG\|Tests in" /tmp/r.txt` |
+| Full test run (≈140 s) | `timeout 700 python3 tests/run.py --json /tmp/r.json > /tmp/r.txt; grep -E "FEHLER\|WARNUNG\|Tests in" /tmp/r.txt` |
 | One suite step only (browser) | `tests/index.html?auto&only=modsTest,loadTest` (function names in `steps` at the end of `tests/suite.js`; the instrument renders are `instruments`) |
 | Browser checks | `tests/run.py` → `app_checks(page, res)` (Playwright, headless Chrome, phone viewport), `wide_checks` (landscape), roundtrip |
 | Offline audio and logic tests | `tests/suite.js` → list `const steps = [...]` (export: `exportTest`, timing: `fxClockTest`) (OfflineAudioContext, stub engine `stubEngine`, helper `runPhrase`, `engineFor`, `renderInst`) |
+| Self test on the device (PROJECT > SELF TEST → `tests/index.html`) | buttons ALLES (offline suite, then device checks, stress test, scheduler), NUR GERÄT, STRESSTEST, MIKROFON; checks in `tests/device.js`: `deviceTests` (audio, worklet, wake lock, vibration, storage, downloads, sleeping voices, timing under load with `playbackStats`, `layoutCheck` in an iframe), `stressTest` (`LEVELS` tracks × chord voices, `stressProject`), `micTest`; capability gaps are `warn` on a phone, `known` under webdriver |
 | Local server for ad-hoc scripts | `from run import serve` (sys.path tests/) → `httpd, base = serve()`; open `{base}/index.html?demo&test#song` |
 | App handle in the page | `window.groovebox` = `app` (`app.go(id)`, `app.goView(id)`, `app.screenInput(ev)`, `app.dirty()`, `app.heldKeys()`, `app.player`, `app.engine`, `app.project`, `app.ui`) |
 | Deploy | `git -c push.negotiate=true push origin main`, then poll `gh api repos/waendom/groovebox/deployments` (+`/{id}/statuses`) until `success` |

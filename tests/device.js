@@ -1,0 +1,315 @@
+// Device checks for the self test (PROJECT > SELF TEST, on the phone itself). They look at what the
+// offline suite cannot: this browser's audio output, wake lock, vibration, storage, downloads, the
+// clock under load, sleeping voices on the real audio clock, the app's layout on this display and,
+// only after a tap, the microphone. A missing capability is a warning (in the automated test browser
+// it is marked "known", since that browser is not the phone).
+import { Engine } from '../js/audio/engine.js';
+import { Player } from '../js/sequencer/player.js';
+import { createDemo, emptyChain, emptyPhrase } from '../js/state/demo.js';
+import { migrateProject } from '../js/state/migrate.js';
+import { FM_PRESETS, MACRY_PRESETS } from '../js/state/presets.js';
+import { renderAudio } from '../js/audio/render.js';
+import { SampleLibrary } from '../js/audio/samples.js';
+
+const G = 'Gerät';
+const auto = typeof navigator !== 'undefined' && navigator.webdriver;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const db = (x) => 20 * Math.log10(Math.max(x, 1e-9));
+/** Not available here: a warning on the phone, known in the test browser. */
+const missing = () => (auto ? 'known' : 'warn');
+
+function browserName() {
+  const ua = navigator.userAgent;
+  const chrome = ua.match(/Chrome\/(\d+)/)?.[1];
+  const android = ua.match(/Android (\d+(\.\d+)?)/)?.[1];
+  const ios = /iPhone|iPad/.test(ua);
+  return `${chrome ? `Chrome ${chrome}` : /Firefox\/(\d+)/.test(ua) ? `Firefox ${ua.match(/Firefox\/(\d+)/)[1]}` : /Safari/.test(ua) ? 'Safari' : 'Browser'}${android ? `, Android ${android}` : ios ? ', iOS' : ''}`;
+}
+
+/** A project for the device checks: the demo, synth 02 with a table (TIC 01) and a chord in its phrase. */
+function loadProject() {
+  const p = createDemo();
+  migrateProject(p);
+  const rows = Array.from({ length: 16 }, (_, k) => ({ n: [0, 12, 7, 0][k % 4], v: k % 2 ? 0x50 : null, fx: [k === 3 ? { c: 'HOP', a: 0 } : null, k === 1 ? { c: 'CUT', a: 0x60 } : null, null] }));
+  p.instruments[2].tic = 1;
+  p.instruments[2].table = { rows };
+  for (const ph of Object.values(p.phrases)) for (const st of ph) if (st.i === 2 && st.n !== null && st.n >= 0) { st.fx[2] = { c: 'CHD', a: 0x20 }; break; }
+  return p;
+}
+
+export async function deviceTests({ ctx }, add) {
+  // the browser and the display
+  const touch = navigator.maxTouchPoints ?? 0;
+  add(G, 'Browser und Bildschirm', touch > 0 && touch < 3 ? missing() : 'ok',
+    `${browserName()}; ${innerWidth}×${innerHeight} CSS-px, Pixeldichte ${Math.round(devicePixelRatio * 100) / 100}; ${touch} Berührungspunkte${touch > 0 && touch < 3 ? ' (REDO mit drei Fingern geht hier nicht)' : ''}`);
+
+  // audio output
+  for (let i = 0; i < 10 && ctx.state !== 'running'; i++) await sleep(100);
+  const lat = (x) => (typeof x === 'number' && x > 0 ? `${Math.round(x * 1000)} ms` : 'nicht gemeldet');
+  add(G, 'Audio startet nach dem Tippen', ctx.state === 'running' ? 'ok' : 'fail',
+    `Zustand ${ctx.state}, ${ctx.sampleRate} Hz, Puffer ${lat(ctx.baseLatency)}, Ausgang ${lat(ctx.outputLatency)}`);
+  if (ctx.state !== 'running') return;
+
+  const p = loadProject();
+  const e = new Engine(p, ctx);
+  e.unlock();
+  await e.loadWorklet?.();
+  for (let i = 0; i < 10 && !e.limiter; i++) await sleep(50);
+  add(G, 'AudioWorklet (Limiter, Aufnahme)', e.worklet && e.limiter ? 'ok' : 'fail', e.worklet ? (e.limiter ? 'geladen, Limiter am Master' : 'geladen, Limiter fehlt') : 'nicht verfügbar: kein Limiter, keine Aufnahme');
+
+  // screen stays on while playing
+  if ('wakeLock' in navigator) {
+    try {
+      const lock = await navigator.wakeLock.request('screen');
+      await lock.release();
+      add(G, 'Bildschirm bleibt an (Wake Lock)', 'ok', 'angefordert und wieder freigegeben');
+    } catch (err) { add(G, 'Bildschirm bleibt an (Wake Lock)', missing(), `abgelehnt: ${err.name}`); }
+  } else add(G, 'Bildschirm bleibt an (Wake Lock)', missing(), 'dieser Browser kennt es nicht');
+
+  // vibration on key presses
+  if ('vibrate' in navigator) {
+    let took = false;
+    try { took = navigator.vibrate(120); } catch { took = false; }
+    add(G, 'Vibration', took ? 'ok' : missing(), took ? 'ein kurzer Impuls eben (spürbar, wenn das Handy Vibration erlaubt)' : 'der Browser hat den Impuls abgelehnt');
+  } else add(G, 'Vibration', missing(), 'dieser Browser kann nicht vibrieren (iOS: nie)');
+
+  // storage: kept for good, localStorage, IndexedDB
+  {
+    let persisted = null, quota = '';
+    try { persisted = await navigator.storage?.persisted?.(); if (!persisted) persisted = await navigator.storage?.persist?.(); } catch { persisted = null; }
+    try { const est = await navigator.storage?.estimate?.(); if (est) quota = `, belegt ${(est.usage / 1048576).toFixed(1)} von ${(est.quota / 1073741824).toFixed(1)} GB`; } catch { /* no estimate */ }
+    add(G, 'Speicher dauerhaft', persisted ? 'ok' : missing(), `${persisted ? 'der Browser löscht die Daten nicht von sich aus' : 'nicht zugesagt: bei Platzmangel darf der Browser löschen, Projekte exportieren'}${quota}`);
+    let ls = false;
+    try { localStorage.setItem('groovebox.selftest', '1'); ls = localStorage.getItem('groovebox.selftest') === '1'; localStorage.removeItem('groovebox.selftest'); } catch { ls = false; }
+    let idbOk = false;
+    try {
+      idbOk = await new Promise((res) => {
+        const rq = indexedDB.open('groovebox-selftest', 1);
+        rq.onupgradeneeded = () => rq.result.createObjectStore('x');
+        rq.onerror = () => res(false);
+        rq.onsuccess = () => {
+          const d = rq.result, tx = d.transaction('x', 'readwrite');
+          tx.objectStore('x').put(new Float32Array(1024), 'k');
+          tx.oncomplete = () => { d.close(); indexedDB.deleteDatabase('groovebox-selftest'); res(true); };
+          tx.onerror = () => { d.close(); res(false); };
+        };
+      });
+    } catch { idbOk = false; }
+    add(G, 'Song- und Sample-Speicher', ls && idbOk ? 'ok' : 'fail', `localStorage ${ls ? 'ja' : 'NEIN (kein Autosave)'}, IndexedDB ${idbOk ? 'ja' : 'NEIN (keine eigenen Samples)'}`);
+  }
+
+  // downloads (export of songs and WAV files): the browser part, without saving a file here
+  {
+    const a = document.createElement('a');
+    let url = '';
+    try { url = URL.createObjectURL(new Blob([new Uint8Array(44)], { type: 'audio/wav' })); URL.revokeObjectURL(url); } catch { url = ''; }
+    add(G, 'Downloads (Export, WAV)', 'download' in a && url ? 'ok' : 'fail', 'download' in a && url ? 'Dateien lassen sich speichern (ein echter Download fragt der Browser beim Export)' : 'der Browser speichert keine Dateien aus der Seite');
+  }
+
+  // a voice that died away sleeps, and the next note wakes it on the real audio clock
+  {
+    const tap = ctx.createAnalyser();
+    tap.fftSize = 2048;
+    e.outGate.connect(tap);
+    const v = e.voice(0, 2);
+    const t = ctx.currentTime + 0.05;
+    v.noteOn(48, 0.6, t, { glide: 0 });
+    v.noteOff(t + 0.15);
+    let slept = null;
+    const start = performance.now();
+    while (performance.now() - start < 4000) { await sleep(100); if (v.asleep) { slept = (performance.now() - start) / 1000; break; } }
+    let woke = false, level = 0;
+    if (slept !== null) {
+      v.noteOn(48, 0.6, ctx.currentTime + 0.05, { glide: 0 });
+      woke = !v.asleep;
+      const buf = new Float32Array(tap.fftSize);
+      for (let i = 0; i < 6; i++) { await sleep(50); tap.getFloatTimeDomainData(buf); for (const x of buf) level = Math.max(level, Math.abs(x)); }
+      v.noteOff(ctx.currentTime + 0.05);
+    }
+    try { e.outGate.disconnect(tap); } catch { /* gone */ }
+    const ok = slept !== null && woke && level > 0.005;
+    add(G, 'Ruhende Stimmen wachen auf', ok ? 'ok' : 'fail', slept === null ? 'die Stimme ist nach 4 s nicht eingeschlafen' : `eingeschlafen nach ${slept.toFixed(1)} s, beim nächsten Ton wach, Pegel ${db(level).toFixed(0)} dBFS`);
+  }
+
+  // tables and chords under load: the clock stays ahead of the audio, no step is skipped
+  {
+    const stats = ctx.playbackStats ?? ctx.playoutStats ?? null;
+    const under = () => stats ? (stats.underrunEvents ?? stats.fallbackFramesEvents ?? 0) : 0;
+    const u0 = under();
+    const pl = new Player(p, e);
+    const head = [];
+    const orig = pl.schedule.bind(pl);
+    pl.schedule = () => { orig(); if (pl.playing) head.push(pl.next - e.now); };
+    pl.start({ mode: 'song', row: 0 });
+    const secs = 4;
+    await sleep(secs * 1000);
+    pl.stop();
+    pl.worker?.terminate();
+    const min = head.length ? Math.min(...head) : 0;
+    const skipped = pl.skipped ?? 0;
+    const lost = stats ? under() - u0 : null;
+    const ok = head.length > secs * 15 && min > 0 && skipped === 0;
+    add(G, 'Tabellen und Akkorde im Takt (Demo mit Tabelle TIC 01 und Akkord)', ok ? (lost ? 'warn' : 'ok') : 'fail',
+      `${head.length} Takte des Taktgebers, kleinster Vorlauf ${(min * 1000).toFixed(0)} ms, ${skipped} übersprungen; Aussetzer laut Browser: ${lost === null ? 'misst dieser Browser nicht' : lost}`);
+  }
+  for (const v of e.voices.values()) v.dispose?.();
+
+  // the app on this display: the screen and every key fit, nothing is cut off
+  await layoutCheck(add);
+}
+
+/** The app (in test mode) in a hidden frame as big as this window: does it fit? */
+async function layoutCheck(add) {
+  const fr = document.createElement('iframe');
+  // in view but invisible: a frame outside the window gets no animation frames, so the app would not lay out
+  fr.style.cssText = `position:fixed;left:0;top:0;width:${innerWidth}px;height:${innerHeight}px;border:0;opacity:0;pointer-events:none`;
+  fr.src = new URL('../index.html?test', import.meta.url).href;
+  const errors = [];
+  document.body.appendChild(fr);
+  await new Promise((r) => { fr.onload = r; setTimeout(r, 8000); });
+  try { fr.contentWindow.addEventListener('error', (ev) => errors.push(ev.message)); } catch { /* not reachable */ }
+  await sleep(1200);
+  let detail = 'nicht geprüft', status = 'fail';
+  try {
+    const d = fr.contentDocument, W = fr.clientWidth, H = fr.clientHeight;
+    const r = d.querySelector('#screen').getBoundingClientRect();
+    // keys and piano keys; a key counts as cut off when less than 80% of it is on the display (the
+    // D-pad's touch areas reach a little over the edge on purpose)
+    const keys = [...d.querySelectorAll('[data-key],[data-note]')].map((k) => ({ k: k.dataset.key ?? k.dataset.note, piano: k.dataset.note !== undefined, r: k.getBoundingClientRect() })).filter((x) => x.r.width > 0);
+    const seen = (r) => (Math.max(0, Math.min(r.right, W) - Math.max(r.left, 0)) * Math.max(0, Math.min(r.bottom, H) - Math.max(r.top, 0))) / (r.width * r.height);
+    const out = keys.filter((x) => seen(x.r) < 0.8).map((x) => x.k);
+    // the buttons (D-pad, OPTION, EDIT, SHIFT, PLAY) and the white piano keys (the black ones are narrow by design)
+    const small = keys.filter((x) => !x.piano).reduce((m, x) => Math.min(m, x.r.width, x.r.height), Infinity);
+    const white = keys.filter((x) => x.piano && x.r.height > 60).reduce((m, x) => Math.min(m, x.r.width), Infinity);
+    const screenIn = r.left >= -1 && r.right <= W + 1 && r.top >= -1 && r.bottom <= H + 1;
+    const font = d.fonts?.check?.('16px Unifont') ?? null;
+    status = screenIn && !out.length && keys.length >= 20 && !errors.length ? (small < 40 || white < 30 ? 'warn' : 'ok') : 'fail';
+    detail = `Bildschirm ${Math.round(r.width)}×${Math.round(r.height)} px ${screenIn ? 'ganz sichtbar' : 'ABGESCHNITTEN'}; ${keys.length} Tasten${out.length ? `, abgeschnitten: ${out.join(' ')}` : ', alle sichtbar'}; kleinste Taste ${Math.round(small)} px, weiße Klaviertasten ${Math.round(white)} px breit${small < 40 || white < 30 ? ' (sehr klein)' : ''}; Pixelschrift ${font ? 'geladen' : font === false ? 'NICHT geladen' : 'unbekannt'}${errors.length ? `; Fehler: ${errors[0]}` : ''}`;
+  } catch (err) { detail = `Prüfung fehlgeschlagen: ${err.message}`; }
+  fr.remove();
+  add(G, 'App passt auf dieses Display', status, detail);
+}
+
+/** Only after its own tap: the microphone records 1.5 s, the level shows that sound arrives. */
+export async function micTest(add) {
+  const MG = 'Mikrofon';
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch (err) {
+    add(MG, 'Mikrofon', err.name === 'NotAllowedError' ? 'warn' : 'fail', `kein Zugriff: ${err.name}${err.name === 'NotAllowedError' ? ' (in den Website-Einstellungen erlauben)' : ''}`);
+    return;
+  }
+  const AC = window.AudioContext || window.webkitAudioContext;
+  const ctx = new AC();
+  await ctx.resume?.();
+  const src = ctx.createMediaStreamSource(stream);
+  const an = ctx.createAnalyser();
+  an.fftSize = 2048;
+  src.connect(an);
+  const buf = new Float32Array(an.fftSize);
+  let peak = 0, sum = 0, n = 0;
+  const t0 = performance.now();
+  while (performance.now() - t0 < 1500) {
+    await sleep(40);
+    an.getFloatTimeDomainData(buf);
+    for (const x of buf) { peak = Math.max(peak, Math.abs(x)); sum += x * x; n++; }
+  }
+  const set = stream.getAudioTracks()[0]?.getSettings?.() ?? {};
+  stream.getTracks().forEach((t) => t.stop());
+  await ctx.close();
+  const rms = Math.sqrt(sum / Math.max(1, n));
+  const flags = ['echoCancellation', 'noiseSuppression', 'autoGainControl'].filter((k) => set[k]).map((k) => ({ echoCancellation: 'Echounterdrückung', noiseSuppression: 'Rauschunterdrückung', autoGainControl: 'Pegelautomatik' }[k]));
+  add(MG, 'Mikrofon nimmt auf', peak > 1e-4 ? 'ok' : 'warn',
+    `Pegel ${db(rms).toFixed(0)} dBFS, Spitze ${db(peak).toFixed(0)} dBFS${set.sampleRate ? `, ${set.sampleRate} Hz` : ''}${flags.length ? `; an: ${flags.join(', ')}` : ''}${peak <= 1e-4 ? ' (still: stummgeschaltet?)' : ''}`);
+}
+
+/* ---------- stress test: more voices until the sound breaks up ---------- */
+// Every track plays a note on each step through its own instrument (synths, FM, MacrySyn, sampler),
+// with a table at TIC 01 on each one; chords (CHD) give 2, 3 or 4 voices per track. Each level plays
+// 2.5 s on the real audio clock. The browser counts dropouts (AudioContext.playbackStats) where it can;
+// where it cannot, the offline rendering speed is the measure.
+const LEVELS = [[1, 1], [2, 1], [4, 1], [8, 1], [8, 2], [8, 3], [8, 4]]; // tracks x voices per track
+const CHORD = { 2: 0x00, 3: 0x10, 4: 0x40 }; // CHD: octave, major, maj7
+
+export function stressProject(tracks, voices) {
+  const p = createDemo();
+  migrateProject(p);
+  p.instruments[7] = FM_PRESETS[0]();
+  p.instruments[8] = MACRY_PRESETS[0]();
+  migrateProject(p);
+  const insts = [2, 7, 3, 8, 4, 6, 5, 7];
+  for (const id of new Set(insts)) {
+    p.instruments[id].tic = 1;
+    p.instruments[id].table = { rows: Array.from({ length: 16 }, (_, k) => ({ n: [0, 7, 12, 7][k % 4], v: null, fx: [k === 3 ? { c: 'HOP', a: 0 } : null, null, null] })) };
+  }
+  p.song = p.song.map(() => Array(8).fill(null));
+  for (let t = 0; t < tracks; t++) {
+    const cid = 0xa0 + t, pid = 0xa0 + t;
+    p.chains[cid] = emptyChain();
+    p.chains[cid][0] = { p: pid, t: 0 };
+    p.phrases[pid] = emptyPhrase();
+    p.phrases[pid].forEach((st, k) => {
+      st.n = 48 + ((k * 5 + t * 3) % 12); st.v = 0x60; st.i = insts[t];
+      if (voices > 1) st.fx[0] = { c: 'CHD', a: CHORD[voices] };
+    });
+    p.song[0][t] = cid;
+  }
+  p.tracks.forEach((tr) => { tr.mute = false; tr.solo = false; });
+  return p;
+}
+
+export async function stressTest({ ctx }, add) {
+  const SG = 'Stresstest';
+  if (ctx.state !== 'running') { add(SG, 'Stresstest', 'fail', `Audio läuft nicht (${ctx.state})`); return; }
+  const stats = ctx.playbackStats ?? ctx.playoutStats ?? null;
+  const under = () => (stats ? (stats.underrunEvents ?? stats.fallbackFramesEvents ?? 0) : 0);
+  const rows = [];
+  let lastGood = null, broke = null;
+  // the sampler's sample is made once (factory samples are rendered from presets)
+  const lib = new SampleLibrary();
+  const sid = stressProject(1, 1).instruments[6].sample;
+  try { await lib.ensure(sid); } catch { /* the sampler stays silent then */ }
+  for (const [tracks, voices] of LEVELS) {
+    const p = stressProject(tracks, voices);
+    const e = new Engine(p, ctx);
+    e.samples = lib;
+    await e.loadWorklet?.();
+    const pl = new Player(p, e);
+    const head = [];
+    const orig = pl.schedule.bind(pl);
+    pl.schedule = () => { orig(); if (pl.playing) head.push(pl.next - e.now); };
+    await sleep(200);
+    const u0 = under();
+    pl.start({ mode: 'song', row: 0 });
+    await sleep(2500);
+    pl.stop();
+    pl.worker?.terminate();
+    await sleep(150);
+    const lost = under() - u0;
+    for (const v of e.voices.values()) v.dispose?.();
+    try { e.outGate.disconnect(); } catch { /* gone */ }
+    const minLead = head.length ? Math.min(...head) : 0;
+    const row = { n: tracks * voices, tracks, voices, lost, minLead, skipped: pl.skipped ?? 0 };
+    rows.push(row);
+    if (lost > 0 || minLead <= 0 || row.skipped > 0) { broke = row; break; }
+    lastGood = row;
+  }
+  // how fast this device renders the heaviest clean level (or the first one) offline
+  const ref = lastGood ?? rows[0];
+  let speed = null;
+  try {
+    const p = stressProject(ref.tracks, ref.voices);
+    const t0 = performance.now();
+    const r = await renderAudio(p, { kind: 'loop', samples: lib, sampleRate: ctx.sampleRate });
+    const secs = r.channels?.[0]?.length / r.sampleRate;
+    speed = secs / ((performance.now() - t0) / 1000);
+  } catch { speed = null; }
+  const desc = (r) => `${r.n} Stimme${r.n > 1 ? 'n' : ''} (${r.tracks} Spur${r.tracks > 1 ? 'en' : ''} × ${r.voices})`;
+  const why = (r) => [r.lost > 0 ? `${r.lost} Aussetzer` : '', r.minLead <= 0 ? 'Taktgeber zu spät' : '', r.skipped ? `${r.skipped} Steps übersprungen` : ''].filter(Boolean).join(', ');
+  const measured = stats ? '' : ' (Aussetzer misst dieser Browser nicht, nur der Taktgeber zählt)';
+  const status = !lastGood ? 'fail' : lastGood.n < 8 ? 'warn' : 'ok';
+  add(SG, 'Gleichzeitige Stimmen ohne Aussetzer', status,
+    `${lastGood ? `sauber bis ${desc(lastGood)}` : 'schon eine Stimme setzt aus'}${broke ? `; bei ${desc(broke)}: ${why(broke)}` : '; mehr wurde nicht geprüft'}${measured}. Mit Tabellen (TIC 01) auf jedem Instrument.`);
+  // the export renders in 50 ms pieces (the sequencer plans between them), so it is slower than playing
+  add(SG, 'Tempo des WAV-Exports', speed ? 'ok' : 'warn',
+    speed ? `${desc(ref)}: ${speed.toFixed(1)}× Echtzeit, eine Minute Song braucht etwa ${Math.round(60 / speed)} s` : 'nicht gemessen');
+}

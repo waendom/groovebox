@@ -22,16 +22,21 @@
 </head>
 <body>
 <h1>Groovebox Selbsttest</h1>
-<p>Prüft Knackser beim Neuanschlag, Offline-Renders aller Demo-Instrumente, den Demo-Song über den Sequencer, die Migration alter Stände, die Bildschirmtexte und den Scheduler mit echter Audio-Uhr. Zum Schluss laufen etwa 6 Sekunden Demo-Song hörbar.</p>
-<button id="go" type="button">Test starten</button> <a href="../index.html" style="color:var(--fg);margin-left:12px">Zurück zur App</a>
+<p>Nur Gerät prüft dieses Gerät (etwa 15 Sekunden, kurz hörbar): Audio, Bildschirm an, Vibration, Speicher, Downloads, ruhende Stimmen, der Takt unter Last mit Tabellen und Akkorden, die App auf diesem Display. Alles testen prüft dazu die Klang-Engine: Knackser beim Neuanschlag, Offline-Renders aller Instrumente, Befehle, Tabellen, Export, Migration alter Stände und der Scheduler mit echter Audio-Uhr (zusammen einige Minuten, zum Schluss etwa 6 Sekunden Demo-Song hörbar). Der Stresstest (etwa 25 Sekunden, laut) spielt immer mehr Stimmen, bis der Ton aussetzt, und nennt die Zahl, die dieses Gerät sauber schafft. Das Mikrofon prüft nur sein eigener Knopf.</p>
+<button id="go" type="button">Alles testen</button> <button id="dev" type="button">Nur Gerät</button> <button id="stress" type="button">Stresstest</button> <button id="mic" type="button">Mikrofon prüfen</button> <a href="../index.html" style="color:var(--fg);margin-left:12px">Zurück zur App</a>
 <div id="summary" role="status" aria-live="polite"></div>
 <table><tbody id="out"></tbody></table>
 <script type="module">
-import { runOffline, prepareScheduler, schedulerTest, results, fingerprints } from './suite.js';
+import { runOffline, prepareScheduler, schedulerTest, results, fingerprints, add } from './suite.js';
+import { deviceTests, micTest, stressTest } from './device.js';
 
 const out = document.getElementById('out');
 const summary = document.getElementById('summary');
 const btn = document.getElementById('go');
+const devBtn = document.getElementById('dev');
+const micBtn = document.getElementById('mic');
+const stressBtn = document.getElementById('stress');
+const buttons = [btn, devBtn, stressBtn, micBtn];
 const LABEL = { ok: 'OK', fail: 'FEHLER', warn: 'WARNUNG', known: 'BEKANNT' };
 const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 
@@ -46,23 +51,69 @@ function show() {
   summary.textContent = `${results.length} Tests: ${n('ok')} OK, ${n('fail')} Fehler, ${n('warn')} Warnungen`;
 }
 
+async function device(prep) {
+  summary.textContent = 'Gerät wird geprüft …';
+  try { await deviceTests(prep, add); } catch (err) { add('Gerät', 'Gerätetest', 'fail', `Abbruch: ${err.message}`); }
+  show();
+}
+
+async function stress(prep) {
+  summary.textContent = 'Stresstest läuft (laut) …';
+  try { await stressTest(prep, add); } catch (err) { add('Stresstest', 'Stresstest', 'fail', `Abbruch: ${err.message}`); }
+  show();
+}
+
 async function run() {
-  btn.disabled = true;
+  buttons.forEach((b) => { b.disabled = true; });
   results.length = 0;
   const prep = prepareScheduler(); // inside the tap: starts the audio clock
+  // offline first: its renders are compared with stored ones and must find the shared noise
+  // buffers made with their fixed seed, before the device checks make any
   summary.textContent = 'Offline-Tests laufen …';
   await runOffline();
   show();
+  await device(prep);
+  await stress(prep);
   summary.textContent += ' · Scheduler läuft …';
   await schedulerTest(prep);
   show();
   window.__results = results;
   window.__fingerprints = fingerprints;
   document.documentElement.dataset.done = 'true';
-  btn.disabled = false;
+  buttons.forEach((b) => { b.disabled = false; });
+}
+
+async function runDevice() {
+  buttons.forEach((b) => { b.disabled = true; });
+  results.length = 0;
+  const prep = prepareScheduler();
+  await device(prep);
+  await prep.ctx.close?.();
+  buttons.forEach((b) => { b.disabled = false; });
+}
+
+async function runStress() {
+  buttons.forEach((b) => { b.disabled = true; });
+  for (let i = results.length - 1; i >= 0; i--) if (results[i].group === 'Stresstest') results.splice(i, 1);
+  const prep = prepareScheduler();
+  await stress(prep);
+  await prep.ctx.close?.();
+  buttons.forEach((b) => { b.disabled = false; });
+}
+
+async function runMic() {
+  buttons.forEach((b) => { b.disabled = true; });
+  summary.textContent = 'Mikrofon: 1,5 Sekunden sprechen oder klopfen …';
+  for (let i = results.length - 1; i >= 0; i--) if (results[i].group === 'Mikrofon') results.splice(i, 1);
+  await micTest(add);
+  show();
+  buttons.forEach((b) => { b.disabled = false; });
 }
 
 btn.addEventListener('click', run);
+devBtn.addEventListener('click', runDevice);
+stressBtn.addEventListener('click', runStress);
+micBtn.addEventListener('click', runMic);
 if (new URLSearchParams(location.search).has('auto')) run();
 </script>
 </body>
