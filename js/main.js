@@ -18,6 +18,7 @@ import { Player } from './sequencer/player.js';
 import { createInput } from './input/buttons.js';
 import { renderDeck, deckNeedsLayout, setNoteDown, setNotePlaying, HOME, isWide, PIANO_CODES, keyboardC } from './ui/deck.js';
 import { Scope } from './ui/scope.js';
+import { ROWS } from './ui/grid.js';
 import { MASTER_CH, INPUT_CH } from './state/fxdefs.js';
 import { startRoll, stopRoll, padKitId } from './screens/drums.js';
 import { toggleFxSlot, openFxList, pickFx, bottomAction } from './screens/fx.js';
@@ -644,11 +645,36 @@ function scheduleAutosave() {
 }
 
 /* ---------- drawing ---------- */
+// The screen keeps one element per text row and one layer for graphics and touch targets.
+// A redraw replaces only the rows (and the layer) whose markup changed: while playing, that is
+// mostly the playhead row and the panel, not all 21 rows (pointer capture sits on the screen element,
+// so drags survive redraws either way).
+let rowEls = null, overlayEl = null;
+const shownRows = [];
+let shownOverlay = null;
+app.redrawnRows = 0; app.draws = 0; // rows replaced and redraws since the start, for the tests
+function paintScreen(g) {
+  if (!rowEls) {
+    screenEl.textContent = '';
+    rowEls = Array.from({ length: ROWS }, () => screenEl.appendChild(Object.assign(document.createElement('div'), { className: 'ln' })));
+    overlayEl = screenEl.appendChild(Object.assign(document.createElement('div'), { className: 'overlay' }));
+  }
+  g.lines().forEach((html, y) => {
+    if (shownRows[y] === html) return;
+    rowEls[y].innerHTML = html;
+    shownRows[y] = html;
+    app.redrawnRows++;
+  });
+  app.draws++;
+  const ov = g.overlayHtml();
+  if (ov !== shownOverlay) { overlayEl.innerHTML = ov; shownOverlay = ov; }
+}
+
 function draw() {
   engine.setPreviewTarget(ui.track);
   const screen = SCREENS[ui.screen];
   const g = ui.menu.open ? renderMenu(app, screen, ui.screen) : screen.render(app);
-  screenEl.innerHTML = g.html(); // pointer capture sits on the screen element, so drags survive redraws
+  paintScreen(g);
   encs = g.encs;
   const helpOpen = ui.menu.open && ui.menu.via === 'help';
   menuBtn.setAttribute('aria-current', String(ui.menu.open && !helpOpen));

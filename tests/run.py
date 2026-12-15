@@ -681,6 +681,16 @@ def app_checks(browser, base):
       return { awake, slept, srcAsleep, after, woke }; }""")
     add(res, 'App', 'Leerlauf: Synth-Stimme schläft nach dem Ausklingen, nächster Ton weckt sie', zz['awake'] and zz['slept'] and zz['srcAsleep'] == 0 and zz['woke'], str(zz))
 
+    # redraws replace only the rows that changed: while a phrase plays, a few rows per redraw, and the text stays whole
+    rd = page.evaluate("""async () => { const a = groovebox; a.go('phrase'); a.dirty();
+      await new Promise((r) => setTimeout(r, 300));
+      const r0 = a.redrawnRows, d0 = a.draws; a.player.start({ mode: 'phrase', track: a.ui.track, phraseId: a.ui.phraseId }, 0);
+      await new Promise((r) => setTimeout(r, 2000)); a.player.stop();
+      const rows = a.redrawnRows - r0, draws = a.draws - d0;
+      const lines = document.querySelector('#screen').innerText.split('\\n').length;
+      return { rows, draws, perDraw: Math.round(rows / Math.max(1, draws) * 10) / 10, lines, els: document.querySelectorAll('#screen > .ln').length }; }""")
+    add(res, 'App', 'Neuzeichnen: nur geänderte Zeilen, beim Abspielen wenige je Bild', rd['draws'] > 10 and rd['perDraw'] < 8 and rd['els'] == 21, str(rd))
+
     # SAMPLE pads: on the D page, MODEL to SAMPLE takes a sample, the sample column goes through the library
     sp = page.evaluate("""async () => { const a = groovebox, p = a.project, u = a.ui;
       const kit = Number(Object.keys(p.instruments).find((k) => p.instruments[k].type === 'kit')), pad = p.instruments[kit].pads[5];

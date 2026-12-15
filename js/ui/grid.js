@@ -49,8 +49,9 @@ export class Grid {
     return this;
   }
 
-  html() {
-    const lines = this.rows.map((row) => {
+  /** Inner markup of each text row; the screen keeps one element per row and replaces only rows that changed. */
+  lines() {
+    return this.rows.map((row) => {
       let out = '';
       let cur = null;
       let buf = '';
@@ -64,10 +65,14 @@ export class Grid {
         buf += ESC[ch] ?? ch;
       }
       flush();
-      return `<div class="ln">${out}</div>`;
+      return out;
     });
-    return lines.join('') + this.overlays.join('');
   }
+
+  /** Graphics and touch targets, drawn over the rows. */
+  overlayHtml() { return this.overlays.join(''); }
+
+  html() { return this.lines().map((l) => `<div class="ln">${l}</div>`).join('') + this.overlayHtml(); }
 }
 
 /** Horizontal bar from full and half blocks; returns [filled, empty]. */
