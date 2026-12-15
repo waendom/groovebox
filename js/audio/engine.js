@@ -256,6 +256,15 @@ export class Engine {
   }
 
   /** After the project object was replaced in place (load, undo). */
+  /** After undo or redo: only the instruments that changed lose their voices; effects keep running. */
+  restored(changedInsts) {
+    for (const id of changedInsts) this.instrumentReplaced(id);
+    if (!this.ctx) return;
+    this.applyAllFx();
+    this.updateMaster();
+    this.updateTracks();
+  }
+
   reload() {
     for (const v of this.voices.values()) v.dispose();
     this.voices.clear();

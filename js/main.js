@@ -102,10 +102,35 @@ let needsDraw = true;
 let lastDraw = 0;
 let saveTimer = null;
 const undoStack = [];
+// redo: each entry is the state an undo left (base) and the state it took back (redo); it stays
+// valid only while the project still equals base, so any new edit ends the redo chain by itself
+const redoStack = [];
 let lastSnap = 0;
 let lastSnapType = null;
 const EDIT_EVENTS = ['a', 'aDouble', 'edit', 'del', 'paste', 'clone', 'deepClone'];
 const ERASE_VIEWS = ['song', 'chain', 'phrase'];
+
+/**
+ * Undo and redo put a stored state back. Instruments that did not change keep their objects, so
+ * their voices play on, and effects are only rebuilt where their type changed: no gap in the sound.
+ */
+function restoreProject(json) {
+  const data = JSON.parse(json);
+  data.skin = project.skin;
+  const changed = [];
+  const old = project.instruments ?? {};
+  for (const [id, inst] of Object.entries(data.instruments ?? {})) {
+    if (old[id] && JSON.stringify(old[id]) === JSON.stringify(inst)) data.instruments[id] = old[id];
+    else changed.push(Number(id));
+  }
+  for (const id of Object.keys(old)) if (!data.instruments?.[id]) changed.push(Number(id));
+  for (const k of Object.keys(project)) delete project[k];
+  Object.assign(project, data);
+  engine.restored(changed);
+  lastSnap = 0;
+  needsDraw = true;
+  scheduleAutosave();
+}
 
 const app = {
   project, ui, engine, player,
@@ -208,6 +233,9 @@ const app = {
     if (!SCREENS[id]) { app.msg(VIEWS[id]?.soon ? `${VIEWS[id].name} COMES IN A LATER VERSION` : 'NO SUCH VIEW'); return; }
     if (id === 'cables' && project.instruments[ui.instId]?.type !== 'synth') { app.msg('ONLY SYNTHS HAVE CABLES'); return; }
     const from = ui.screen;
+    // CHAIN only from a song cell that holds a chain, PHRASE only from a chain row that holds a phrase
+    if (from === 'song' && id === 'chain' && (project.song[ui.song.row]?.[ui.song.col] ?? null) === null) { app.msg('EMPTY CELL, NO CHAIN TO OPEN'); return; }
+    if (from === 'chain' && id === 'phrase' && (ui.chainId == null ? null : project.chains[ui.chainId]?.[ui.chain.row]?.p ?? null) === null) { app.msg('EMPTY ROW, NO PHRASE TO OPEN'); return; }
     SCREENS[from].context?.(app);
     app.go(id);
     SCREENS[id].enter?.(app, from);
@@ -373,17 +401,29 @@ const app = {
     lastSnapType = ev?.type ?? null;
   },
   undoCount() { return undoStack.length; },
-  undo() {
+  redoCount() {
+    const top = redoStack[redoStack.length - 1];
+    if (top && top.base !== JSON.stringify(project)) redoStack.length = 0; // edited since the undo
+    return redoStack.length;
+  },
+  /** quiet: take back without a message and without a redo entry (the undo gesture's own first tap). */
+  undo({ quiet = false } = {}) {
     const s = undoStack.pop();
     if (!s) { app.msg('NOTHING TO UNDO'); return; }
-    const data = JSON.parse(s);
-    data.skin = project.skin;
-    for (const k of Object.keys(project)) delete project[k];
-    Object.assign(project, data);
-    engine.reload();
-    lastSnap = 0;
+    const before = JSON.stringify(project);
+    if (!quiet) app.redoCount(); // drops a redo chain that an edit has ended
+    restoreProject(s);
+    if (quiet) return;
+    redoStack.push({ redo: before, base: JSON.stringify(project) });
+    if (redoStack.length > 40) redoStack.shift();
     app.msg(`UNDONE (${undoStack.length} LEFT)`);
-    scheduleAutosave();
+  },
+  redo() {
+    if (!app.redoCount()) { app.msg('NOTHING TO REDO'); return; }
+    const { redo, base } = redoStack.pop();
+    if (undoStack[undoStack.length - 1] !== base) { undoStack.push(base); if (undoStack.length > 40) undoStack.shift(); }
+    restoreProject(redo);
+    app.msg(`REDONE (${redoStack.length} LEFT)`);
   },
 };
 window.groovebox = app; // handy in the browser console
@@ -752,6 +792,16 @@ function redrawDeck() {
 
 // top bar: ? opens the help of the page, the three lines the menu; only by touch, never by arrows
 /* ---------- computer keyboard: piano by position like the DAWs, R = REC, C/V = octave, Esc = close ---------- */
+// Ctrl+Z undo, Ctrl+Y or Ctrl+Shift+Z redo (Cmd on a Mac), as in other programs
+window.addEventListener('keydown', (e) => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+  const k = /^[a-z]$/i.test(e.key) ? e.key.toLowerCase() : e.code === 'KeyZ' ? 'z' : e.code === 'KeyY' ? 'y' : '';
+  if (k !== 'z' && k !== 'y') return;
+  e.preventDefault();
+  if (e.repeat) return;
+  if (k === 'y' || e.shiftKey) app.redo(); else app.undo();
+  needsDraw = true;
+});
 const kbdHeld = new Map();
 window.addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -945,13 +995,13 @@ const pianoAllUp = () => { for (const id of [...pianoFingers.keys()]) pianoRelea
 document.addEventListener('visibilitychange', () => { if (document.hidden) pianoAllUp(); });
 window.addEventListener('blur', pianoAllUp);
 
-/* ---------- undo gesture: two fingers on the screen, tapped twice quickly ---------- */
+/* ---------- undo and redo gestures: two (undo) or three (redo) fingers, tapped twice quickly ---------- */
 // Touch only (no mouse or pen). Runs in the capture phase, before the zones below. The first finger
 // of the first tap acts as usual (nothing waits for the gesture); every finger after it that belongs
-// to the gesture is held back, and what the first finger changed is taken back before the undo.
+// to the gesture is held back, and what the first finger changed is taken back first.
 // Fingers on the drum pads (L) never count, so two-finger rolls on the pads keep working.
 const GESTURE = { together: 150, hold: 350, gap: 400, move: 24, stale: 2000 }; // ms, ms, ms, px, ms
-const gesture = { down: new Map(), group: null, taps: 0, lastEnd: -1e9, markTop: null };
+const gesture = { down: new Map(), group: null, taps: 0, kind: 0, lastEnd: -1e9, markTop: null };
 const holdBack = (e) => { e.preventDefault(); e.stopImmediatePropagation(); };
 function cancelDrag() {
   if (!drag) return;
@@ -974,8 +1024,8 @@ screenEl.addEventListener('pointerdown', (e) => {
   } else {
     const grp = g.group;
     if (onPad || grp.failed) grp.failed = true; // a pad, or a group that is no gesture: act as usual
-    else if (g.down.size === 1 && grp.fingers === 1 && now - grp.start <= GESTURE.together) { grp.fingers = 2; cancelDrag(); holdBack(e); }
-    else grp.failed = true; // a late second finger or a third one acts as usual
+    else if (g.down.size === grp.fingers && grp.fingers < 3 && now - grp.start <= GESTURE.together) { grp.fingers++; cancelDrag(); holdBack(e); }
+    else grp.failed = true; // a late finger or a fourth one acts as usual
   }
   g.down.set(e.pointerId, { x: e.clientX, y: e.clientY, t: now });
 }, true);
@@ -987,13 +1037,14 @@ const gestureUp = (e) => {
   const g = gesture;
   if (!g.down.delete(e.pointerId) || g.down.size) return;
   const grp = g.group, now = e.timeStamp;
-  if (grp.fingers === 2 && !grp.failed && now - grp.start <= GESTURE.hold) {
-    g.taps++; g.lastEnd = now;
+  if (grp.fingers >= 2 && !grp.failed && now - grp.start <= GESTURE.hold) {
+    if (g.taps && g.kind !== grp.fingers) g.taps = 0; // two fingers, then three: no gesture
+    g.kind = grp.fingers; g.taps++; g.lastEnd = now;
     if (g.taps === 2) {
       g.taps = 0;
-      // the first finger's own change (a slot, a cell) goes first, then the step before it
-      if ((undoStack[undoStack.length - 1] ?? null) !== g.markTop) app.undo();
-      app.undo();
+      // the first finger's own change (a slot, a cell) goes first, quietly
+      if ((undoStack[undoStack.length - 1] ?? null) !== g.markTop) app.undo({ quiet: true });
+      if (g.kind === 2) app.undo(); else app.redo();
       needsDraw = true;
     }
   } else g.taps = 0;

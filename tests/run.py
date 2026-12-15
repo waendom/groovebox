@@ -93,9 +93,10 @@ def app_checks(browser, base):
     page.evaluate("() => { groovebox.ui.song.row = 0; groovebox.ui.song.col = 0; groovebox.dirty(); }")
     steps = []
     s0 = st(); press('[data-key=down]'); s = st(); steps.append(('↓', s['row'] == s0['row'] + 1))
+    page.evaluate("() => { const a = groovebox, p = a.project; for (let c = 0; c < 8; c++) { const r = p.song.findIndex((x) => x[c] !== null); if (r >= 0) { a.ui.song.row = r; a.ui.song.col = c; a.ui.track = c; break; } } a.dirty(); }")  # CHAIN opens only from a cell that holds one
     chord('[data-key=select]', '[data-key=right]'); steps.append(('SEL+→ öffnet CHAIN', st()['screen'] == 'chain'))
     chord('[data-key=select]', '[data-key=left]'); steps.append(('SEL+← zurück zu SONG', st()['screen'] == 'song'))
-    press('[data-key=up]'); steps.append(('↑', st()['row'] == s0['row']))
+    page.evaluate("() => { groovebox.ui.song.row = 1; groovebox.dirty(); }"); press('[data-key=up]'); steps.append(('↑', st()['row'] == 0))
     page.evaluate("() => { groovebox.ui.song.row = 4; groovebox.ui.song.col = 0; groovebox.project.song[4][0] = null; groovebox.dirty(); }")
     press('[data-key=a]'); steps.append(('EDIT setzt Chain', st()['cell'] is not None))
     chord('[data-key=b]', '[data-key=a]'); steps.append(('OPT+EDIT löscht', st()['cell'] is None))
@@ -533,8 +534,8 @@ def app_checks(browser, base):
     # undo gesture: two fingers on the screen, tapped twice quickly (real touch events through CDP)
     cdp = ctx.new_cdp_session(page)
     def tap(points, hold=0.04):
-        cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [dict(points[0], id=1)]})
-        if len(points) > 1: cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [dict(points[0], id=1), dict(points[1], id=2)]})
+        for n in range(1, len(points) + 1):
+            cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [dict(pt, id=k + 1) for k, pt in enumerate(points[:n])]})
         time.sleep(hold); cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
     def gesture(points, gap=0.08, times=2):
         for k in range(times):
@@ -566,6 +567,36 @@ def app_checks(browser, base):
     add(res, 'App', 'Undo-Geste: zwei Finger, zweimal schnell getippt', undone and one and slow and single and zone and padsOk,
         f'Doppeltipp mit zwei Fingern macht rückgängig: {undone}; ein Tipp: nichts {one}; zu langsam: nichts {slow}; ein Finger: nichts {single}; erster Finger auf FX-Slot: Slot und Schritt davor zurück {zone}; auf den Pads: vier Schläge, kein Undo {padsOk}')
 
+    # redo: menu/app, three-finger double tap, keyboard; a new edit ends the redo chain
+    rd = page.evaluate("""() => { const a = groovebox, p = a.project; a.go('song');
+      a.snapshot(); p.bpm = 171; a.undo(); const back = p.bpm !== 171; a.redo(); const again = p.bpm === 171;
+      a.undo(); a.snapshot(); p.bpm = 150; const ended = a.redoCount() === 0; return { back, again, ended }; }""")
+    three = [mid[0], mid[1], {'x': box[0] + box[2] * 0.5, 'y': box[1] + box[3] * 0.3}]
+    page.evaluate("() => { const a = groovebox; a.snapshot(); a.project.bpm = 172; a.undo(); a.ui.msg = null; }")
+    gesture(three); g3 = bpm() == 172 and 'REDONE' in page.evaluate("() => groovebox.ui.msg?.text ?? ''")
+    page.keyboard.press('Control+z'); kz = bpm() != 172
+    page.keyboard.press('Control+y'); ky = bpm() == 172
+    page.keyboard.press('Control+z'); page.keyboard.press('Control+Shift+z'); ksz = bpm() == 172
+    add(res, 'App', 'Redo: Menü, drei Finger doppelt, Strg+Z/Strg+Y/Strg+Shift+Z; neue Änderung beendet Redo', all(rd.values()) and g3 and kz and ky and ksz,
+        f'{rd}, drei Finger {g3}, Strg+Z {kz}, Strg+Y {ky}, Strg+Shift+Z {ksz}')
+    # undo while playing: voices and effects of unchanged instruments keep running
+    sm = page.evaluate("""async () => { const a = groovebox, p = a.project, e = a.engine; a.go('song'); a.player.start({ mode: 'song', row: 0 });
+      await new Promise((r) => setTimeout(r, 600));
+      const vs = [...e.voices.values()], fx = e.ch.flatMap((c) => c.slots.map((s) => s.fx));
+      a.snapshot(); const ph = Object.keys(p.phrases)[0]; p.phrases[ph][5].v = 0x33; a.undo();
+      await new Promise((r) => setTimeout(r, 100));
+      const same = vs.length > 0 && vs.every((v) => [...e.voices.values()].includes(v)), fxSame = e.ch.flatMap((c) => c.slots.map((s) => s.fx)).every((f, i) => f === fx[i]);
+      a.player.stop(); return { voices: vs.length, same, fxSame }; }""")
+    add(res, 'App', 'Undo während der Wiedergabe baut Stimmen und Effekte nicht neu', sm['same'] and sm['fxSame'], str(sm))
+    # SONG -> CHAIN only on a cell with a chain, CHAIN -> PHRASE only on a row with a phrase
+    vb = page.evaluate("""() => { const a = groovebox, p = a.project, u = a.ui; a.go('song');
+      const col = 7; let row = p.song.findIndex((r) => r[col] === null); u.song.col = col; u.song.row = row; u.track = col; a.goView('chain'); const blocked = u.screen === 'song' && /EMPTY CELL/.test(u.msg?.text ?? '');
+      let fr = -1, fc = -1; for (let c = 0; c < 8 && fr < 0; c++) { const r = p.song.findIndex((x) => x[c] !== null); if (r >= 0) { fr = r; fc = c; } }
+      u.song.col = fc; u.song.row = fr; u.track = fc; a.goView('chain'); const opened = u.screen === 'chain';
+      const ch = p.chains[u.chainId]; const er = ch.findIndex((r) => !r || r.p === null); u.chain.row = er; a.goView('phrase'); const blocked2 = er >= 0 && u.screen === 'chain' && /EMPTY ROW/.test(u.msg?.text ?? '');
+      u.chain.row = ch.findIndex((r) => r && r.p !== null); a.goView('phrase'); const opened2 = u.screen === 'phrase'; a.go('song'); return { row, blocked, opened, blocked2, opened2 }; }""")
+    add(res, 'App', 'SONG→CHAIN nur mit Chain in der Zelle, CHAIN→PHRASE nur mit Phrase in der Zeile', vb['blocked'] and vb['opened'] and vb['blocked2'] and vb['opened2'], str(vb))
+
     add(res, 'App', 'Konsole ohne Fehler', not errors, '; '.join(errors[:5]) if errors else 'keine Fehlermeldungen')
     ctx.close()
     res += roundtrip(browser, base)
@@ -594,6 +625,7 @@ def wide_checks(browser, base):
         if w == 1280:
             ks = []
             page.evaluate("() => { const a = groovebox; a.go('song'); a.ui.perf = false; a.dirty(); }")
+            page.evaluate("() => { const a = groovebox, p = a.project; for (let c = 0; c < 8; c++) { const r = p.song.findIndex((x) => x[c] !== null); if (r >= 0) { a.ui.song.row = r; a.ui.song.col = c; a.ui.track = c; break; } } a.dirty(); }")
             page.keyboard.down('ShiftLeft'); page.keyboard.press('ArrowRight'); page.keyboard.up('ShiftLeft'); time.sleep(0.1)
             ks.append(('LShift+→ wechselt die Ansicht', page.evaluate("() => groovebox.ui.screen") == 'chain'))
             page.evaluate("() => { const a = groovebox; a.ui.phraseId = 0x41; a.ensurePhrase(0x41); a.project.phrases[0x41][0].n = null; a.go('phrase'); a.ui.phrase.row = 0; a.ui.phrase.col = 0; a.dirty(); }")

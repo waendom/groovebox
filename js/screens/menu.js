@@ -19,7 +19,7 @@ export const GLOBAL = [
 const LABEL = { song: 'SONG', chain: 'CHAIN', phrase: 'PHRASE', inst: 'INST', project: 'PROJECT', mixer: 'MIXER', fx: 'FX', mods: 'MODS', pads: 'PADS', voice: 'DRUMSYN', turing: 'TURING', skip: 'SKIP', table: 'TABLE' };
 const COLX = [1, 5, 12, 20, 29, 36];
 const yOf = (r) => 4 + r * 2;
-const LIST = ['keys', 'undo'];
+const LIST = ['keys', 'undo', 'redo'];
 const LIST_Y = 11;
 const HELP_KEYS = 4;
 
@@ -104,11 +104,11 @@ export function renderMenu(app, screen, screenId) {
       if (app.ui.blink) g.put(COLX[0], yOf(0), 'F', perfHere ? 'i' : 'a');
       g.zone(COLX[0], yOf(0), 2, 1, 'Go to PERFORM', 'data-go="perform"');
     }
-    const n = app.undoCount();
-    const items = { keys: 'ALL KEYS', undo: n ? `UNDO (${n})` : 'UNDO (NOTHING TO UNDO)' };
+    const n = app.undoCount(), r = app.redoCount();
+    const items = { keys: 'ALL KEYS', undo: n ? `UNDO (${n})` : 'UNDO (NOTHING TO UNDO)', redo: r ? `REDO (${r})` : 'REDO (NOTHING TO REDO)' };
     LIST.forEach((id, i) => {
       const y = LIST_Y + i, l = items[id];
-      g.put(1, y, '▸', 'a').put(3, y, l, id === 'undo' && !n ? 'd' : '');
+      g.put(1, y, '▸', 'a').put(3, y, l, (id === 'undo' && !n) || (id === 'redo' && !r) ? 'd' : '');
       if (m.cur === id) g.put(2, y, '[', 'a').put(3 + l.length, y, ']', 'a');
       g.zone(1, y, l.length + 2, 1, l, `data-item="${id}"`);
     });
@@ -165,6 +165,7 @@ function open(app, what) {
   if (what === 'mprev') { m.mpage = Math.max(0, (m.mpage ?? 0) - 1); return; }
   if (what === 'mnext') { m.mpage = Math.min(manualPages(m.mcat).length - 1, (m.mpage ?? 0) + 1); return; }
   if (what === 'undo') { app.closeMenu(); app.undo(); return; }
+  if (what === 'redo') { app.closeMenu(); app.redo(); return; }
   if (what === 'keys') { m.level = what; m.cur = what; return; }
   if (what === 'more') { if (m.level === 'help') m.level = 'more'; return; }
   if (what === 'back') { back(app); return; }
