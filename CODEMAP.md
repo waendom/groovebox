@@ -34,7 +34,7 @@ line numbers: they drift. Keep this file up to date when a file, view or concept
 | Window fit, landscape zoom | `function fitWindow` |
 | `app` object (goView, togglePerf, toggleRec, skipBack, captureNotes, snapshot/undo …) | `const app = {` / method name |
 | Live recording of notes / motion | `live recording (piano and pads)`, `function motionWrite` |
-| Frame loop, blink, redraw | `function frame` |
+| Frame loop, blink, redraw | `function frame` ; the screen keeps 21 row elements + an `.overlay` layer and replaces only changed rows: `function paintScreen` (`Grid.lines()`, `Grid.overlayHtml()`; counters `app.redrawnRows`, `app.draws`) |
 | PLAY / SHIFT+PLAY / cue / solo / mute | `function playKey` |
 | Button events → screens (global keys first) | `function onInput` |
 | Deck redraw keeping held keys | `function redrawDeck` |
@@ -50,6 +50,7 @@ line numbers: they drift. Keep this file up to date when a file, view or concept
 | Touch on the screen: zones (`data-*`), encoders, drags | `touch on the screen:` → `screenEl.addEventListener('pointerdown'`, `function turn` |
 | Screen off / background → stop, engine.sleep() (phones and tablets only; a computer plays on: `handheld`) | `function goToSleep`, `const handheld` |
 | Screen stays on while playing (wake lock) | `function holdScreen` (called from `frame`) |
+| Key vibration (Android only, PROJECT > VIBRATE, stored per device `groovebox.vibrate`) | `VIBRATE_KEY`, `app.setVibrate`, `navigator.vibrate(` |
 
 ## Input: `js/input/buttons.js`
 
@@ -71,13 +72,14 @@ Map (letters, positions, SHIFT+arrow neighbours, hidden views): `js/screens/map.
 | P | `phrase`, `fxhelp` | `tracker.js` | columns `const COLS`, step clear on `del`, B marker for ticks |
 | (OPT tap in phrase) | `phtools` | `tools.js` | euclid, rotate, reverse, humanize, fit to key |
 | T (below P) | `turing` | `turing.js` | knob zone `g.enc(2, 2, 9, 5`, receiver `trackInst`/`nextReceiver`, mute `tmMuted` |
+| (A on SLICES FREE in the sampler) | `cuts` | `cuts.js` | slice editor; hit detection `js/audio/onsets.js` (`detectHits`, `evenCuts`, `cutsOf(inst, lib)` → `inst.cuts`, `inst.cutsFor`) |
 | (OPT tap or ENV zone on INST) | `env` | `envelope.js` | `envelopesOf(app, obj)`: every envelope (amp, ENV modules, FM mod env, MacrySyn decay, drum pad AMP/FILTER/PITCH, MODS envelopes) with shape, defs, values |
 | I | `inst`, `presets`, `samples`, `cables`, `module` | `instrument.js` | types `TYPES`, param-list types `PARAM_TYPES` (`renderParamInst`), sampler `renderSampler`, presets `openPresets`/`FACTORY`; `c.row` is clamped to `rowCount(obj)` in render and input (the row stays when the instrument changes) |
 | M (above I) | `mods` | `mods.js` | |
 | B (right of I) | `table` | `table.js` | step magnifier, `TABLE_SPEEDS` |
 | S (below I, after skip back) | `skip` | `skipback.js` | blink flag `ui.skipNew` |
-| L / D (below I, kit only) | `pads` / `voice` | `drums.js` / `instrument.js` (`export const voice`) | kit choice `padKitId` / `voiceKitId` (instId first, then `ui.voiceKit`) |
-| V / E (below S) | `mixer` / `fx`, `fxlist` | `fx.js` | |
+| L / D (below I, kit only) | `pads` / `voice` | `drums.js` / `instrument.js` (`export const voice`) | kit choice `padKitId` / `voiceKitId` (instId first, then `ui.voiceKit`); pad model SAMPLE: `setPadModel`, `setPadSample` (D row 1 col 2) |
+| V / E (below S) | `mixer` / `fx`, `fxlist` | `fx.js` | MIXER column SW = swing per track (`t.swing`, null follows the project; `ui.mixer.col`) |
 | menu + help + manual | — | `menu.js` (`renderMenu`, `COLX` map columns, `GLOBAL` keys, `manualPages`), `manual.js` (`MANUAL`) |
 
 Shared helpers: `common.js` (wrap, STEP, new/clone ids, selection/clipboard), `js/ui/panel.js` (`title`, `rightPanel`
@@ -91,8 +93,8 @@ mini map, `info` line 19, `hints` line 20), `js/ui/params.js` (`paramRows`, `edi
 |---|---|
 | Start / stop (calls `engine.fxTransport`) | `start(`, `stop(` |
 | Look-ahead loop | `schedule(`, `advance(`, `advanceLive(` (perform) |
-| One step for all tracks (+ TABLE ticks, Turing, ARP) | `playStep(` |
-| Commands of a step (C N Z A D R K G U F P V E X Y) | `trigger(` ; command list `js/sequencer/commands.js` |
+| One step for all tracks (+ TABLE ticks, Turing, ARP; per-track swing `swingAt`) | `playStep(t0, sd, odd)` |
+| Commands of a step (C N Z A D R K G U F P V E X Y H T B L O Q) | `trigger(` ; command list `js/sequencer/commands.js` ; H hop `hopOff`/`hopDone`, per-track step `ev.steps` ; Q chord `chordNotes(`, extra voices `engine.voice(track, instId, k)` |
 | Turing per step (receiver, mute, claim) | `turingStep(` |
 | Arpeggio | `runArp(`, `ARP_SHAPES` |
 | Clock worker | `js/sequencer/clock.js` (`startClock`) |
@@ -104,12 +106,13 @@ mini map, `info` line 19, `hints` line 20), `js/ui/params.js` (`paramRows`, `edi
 | Engine: context, graph, tracks, master, limiter, clipper, out gate | `engine.js` `build()`, `insertLimiter()` (`LIMIT_CEILING` -1 dBFS, `LIMIT_LOOKAHEAD` 3 ms; tests line renders up with `LAT`) |
 | Unlock (gesture), restart, sleep on screen off | `unlock()`, `restart()`, `sleep()` |
 | FX slots per channel, fade on stop; E/X/Y and motion on the audio clock (`fx.set(i, v, at)`, `svAt`/`tNow()` in fx.js, `trigger(at)`) | `applySlot(c, i, at)`, `fxCommand(`, `motionValue(`, `fxTransport(` ; effect implementations `fx.js` (`createFx`, kit `k.selfNoise()` gates hiss/crackle), catalogue `js/state/fxdefs.js` |
-| Voice per track × instrument | `voice(track, instId)` → `VOICE_OF` map (sampler, kit, macry, fm; else synth) |
+| Voice per track × instrument (k > 0: chord voices of Q, up to 4) | `voice(track, instId, k)` → `VOICE_OF` map (sampler, kit, macry, fm; else synth) |
+| Silent voices sleep (AnalyserNode check, -80 dBFS; never in offline renders), wake on noteOn | `idle.js` (`planSleep`, `wake`) ; used in `voice.js`, `macry.js` |
 | Modular synth | `voice.js` (`SynthVoice`), modules schema `js/state/schema.js` `MODULES` |
-| Drum kit / drum synthesis | `kitvoice.js` (bus filter from `inst.p.cutoff/reso`, INST row FILTER = row 3, pads from row 4), `drums.js` (`playDrum`, `noiseBuffer`; pad amp envelope ATTACK/HOLD `drumAttack`/`drumHold`, `body(` and `noisy(..., held)`) |
-| Sampler / sample library / skip back slot | `sampler.js`, `samples.js` (`SKIP_ID`, `setSkip`) |
+| Drum kit / drum synthesis | `kitvoice.js` (bus filter from `inst.p.cutoff/reso`, INST row FILTER = row 3, pads from row 4), `drums.js` (`playDrum`, `noiseBuffer`; pad amp envelope ATTACK/HOLD `drumAttack`/`drumHold`, `body(` and `noisy(..., held)`; model SAMPLE `DRUM_SAMPLE` = 8, `pad.sample`, `padSemis`) |
+| Sampler / sample library / skip back slot | `sampler.js` (SLICES FREE: `SLICE_FREE`, `sliceCountOf`, region from `cutsOf`), `samples.js` (`SKIP_ID`, `setSkip`) |
 | MacrySyn (Plaits-like models) | `macry.js` (`buildModel`, `update`) ; params `MACRY_PARAMS` |
-| FM SYNTH (4 ops, key sync, block-aligned note start) | `fmvoice.js` (`makeOps`) ; params `FM_PARAMS`, `FM_WIRING`, `FM_RATIOS` |
+| FM SYNTH (4 ops, key sync, block-aligned note start) | `fmvoice.js` (`makeOps`; op 4 FEEDBACK via cached PeriodicWave `feedbackWave`, `fbBeta`) ; params `FM_PARAMS`, `FM_WIRING`, `FM_RATIOS` |
 | Modulators (env, LFO, trig) | `mods.js` (`ModBank`: `make(` wires a slot, VOLUME: `u.bias` (+ shapes, − ducks) and `volumeChain()` (volume modulators multiply); others add to the param; a slot at 0 % (amt 128) builds no nodes, so the MODS page rebuilds when an amount leaves or reaches 0 %) ; definitions, ranges `MOD_SCALE` in `js/state/mods.js` ; page `js/screens/mods.js` |
 | Click-free envelopes | `smooth.js` (`EnvParam`, `LineParam`) |
 | Worklets (crusher, tap, skip back ring buffer, master limiter `gb-limit`) | `worklet.js` |
@@ -123,7 +126,7 @@ mini map, `info` line 19, `hints` line 20), `js/ui/params.js` (`paramRows`, `edi
 ## Rules that bite
 - A view that throws while drawing: `safeDraw()` in main.js sends it to INST (or SONG when INST itself fails, cursor reset). A view must never trust a cursor row that was set for another instrument or phrase.
 - Screen is 42×21 cells; right panel from col 30; info line 19, hints line 20. Param labels ≤ 8 chars, values from x=9.
-- Pixel font `assets/fonts/unifont-subset.woff` has no `±`, `»`, `☰`, umlauts (Ö/Ä fall back). Check new glyphs with fontTools.
+- Pixel font `assets/fonts/unifont-subset.woff` has `±` (added), but no `»`, `☰`, umlauts (Ö/Ä fall back). Check new glyphs with fontTools.
 - Instrument names ≤ 8 chars, project names ≤ 12.
 - UI text and manual: English, upper case. Replies to the user: German.
 - Every new project field → `migrate.js`; every new view → `index.js`, `map.js` `VIEWS`, `menu.js` `LABEL`, manual `PAGES AND MENU`.
