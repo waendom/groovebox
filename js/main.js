@@ -110,6 +110,16 @@ let lastSnapType = null;
 const EDIT_EVENTS = ['a', 'aDouble', 'edit', 'del', 'paste', 'clone', 'deepClone'];
 const ERASE_VIEWS = ['song', 'chain', 'phrase'];
 
+/** A file to the downloads (project file, WAV). */
+function saveBlob(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = name;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 120000);
+  app.lastDownload = { name, size: blob.size, blob: params.has('test') ? blob : null }; // tests read it back
+}
+
 /**
  * Undo and redo put a stored state back. Instruments that did not change keep their objects, so
  * their voices play on, and effects are only rebuilt where their type changed: no gap in the sound.
@@ -177,17 +187,51 @@ const app = {
       const entries = await Promise.all(ids.map((id) => engine.samples.ensure(id)));
       const samples = entries.filter((e) => e?.ch).map((e) => ({ id: e.id, name: e.name, root: e.root, sr: e.sr, ch: e.ch }));
       const text = makeProjectFile(project, samples);
-      const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
-      const a = document.createElement('a');
-      a.href = url; a.download = fileNameFor(project);
-      document.body.append(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      saveBlob(new Blob([text], { type: 'application/json' }), fileNameFor(project));
       const mb = (text.length / 1048576).toFixed(text.length < 104858 ? 2 : 1);
       const lost = ids.length - samples.length;
       app.msg(lost ? `EXPORTED, ${lost} SAMPLE(S) MISSING` : `EXPORTED ${samples.length} SAMPLE(S), ${mb} MB`);
       storage.persist();
     } catch (e) {
       app.msg(`EXPORT FAILED: ${String(e.message || e).toUpperCase().slice(0, 24)}`);
+    }
+  },
+  /**
+   * Audio export as 24 bit WAV (render.js): 'song', 'loop' or 'stems' (one file per track heard).
+   * It renders offline from a copy of the project; live playback stops first.
+   */
+  async exportWav(kind) {
+    if (ui.rendering) { app.msg('STILL RENDERING, ONE MOMENT'); return; }
+    const { renderAudio, renderPlan, tracksInPlan } = await import('./audio/render.js');
+    const { encodeWav } = await import('./state/wav.js');
+    const k = kind === 'stems' ? 'song' : kind;
+    const plan = renderPlan(project, k, ui.song.row);
+    if (plan.error) { app.msg(plan.error); return; }
+    const jobs = kind === 'stems' ? tracksInPlan(project, k, ui.song.row) : [null];
+    if (!jobs.length) { app.msg('NO TRACK IS HEARD IN THIS BLOCK'); return; }
+    if (player.playing) { player.stop(); stopRoll(app); }
+    ui.rendering = true;
+    const slug = fileNameFor(project).replace(/\.groovebox\.json$/, '');
+    const bpm = Math.round(project.bpm);
+    let files = 0, bytes = 0;
+    try {
+      for (const [j, stem] of jobs.entries()) {
+        const label = stem === null ? k : `t${stem + 1}`;
+        const of = jobs.length > 1 ? ` ${j + 1}/${jobs.length}` : '';
+        const r = await renderAudio(project, {
+          kind: k, cursorRow: ui.song.row, stem, samples: engine.samples, sampleRate: engine.ctx?.sampleRate ?? 48000,
+          onProgress: (x) => app.msg(`RENDERING ${label.toUpperCase()}${of}: ${Math.round(x * 100)}%`),
+        });
+        if (r.error) { app.msg(r.error); return; }
+        const wav = encodeWav(r.channels, r.sampleRate, { float: stem !== null }); // stems may go over 0 dBFS
+        saveBlob(new Blob([wav], { type: 'audio/wav' }), `${slug}-${label}-${bpm}bpm.wav`);
+        files++; bytes += wav.byteLength;
+      }
+      app.msg(`SAVED ${files} WAV FILE${files > 1 ? 'S' : ''}, ${(bytes / 1048576).toFixed(1)} MB`);
+    } catch (e) {
+      app.msg(`RENDER FAILED: ${String(e.message || e).toUpperCase().slice(0, 24)}`);
+    } finally {
+      ui.rendering = false;
     }
   },
   /** Open the file picker for a project file (touch grants it only after the finger lifts). */

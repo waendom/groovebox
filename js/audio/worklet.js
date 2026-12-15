@@ -73,3 +73,56 @@ class SkipBack extends AudioWorkletProcessor {
   }
 }
 registerProcessor('gb-skip', SkipBack);
+
+/**
+ * Brickwall limiter with lookahead for the master. Stereo-linked: the louder channel sets the gain.
+ * Per sample it works out the gain each sample needs to stay under the ceiling, takes the minimum
+ * over the lookahead window, lets it recover with the release time, and smooths it with a moving
+ * average of the window's length. Because every value in that average is already at or below what
+ * the loudest sample in the window needs, the output never goes over the ceiling, and the gain
+ * glides down over the lookahead time instead of jumping. The signal comes out `lookahead` later.
+ */
+class Limiter extends AudioWorkletProcessor {
+  constructor(o) {
+    super();
+    const p = o.processorOptions ?? {};
+    this.ceil = p.ceiling ?? 0.891;
+    const L = (this.L = Math.max(1, Math.round((p.lookahead ?? 0.003) * sampleRate)));
+    const W = (this.W = L + 1);
+    this.rel = Math.exp(-1 / ((p.release ?? 0.08) * sampleRate));
+    this.dl = new Float32Array(L); this.dr = new Float32Array(L); this.w = 0;
+    // monotonic queue (values rise from front to back) for the window minimum
+    this.qv = new Float32Array(W + 1); this.qi = new Float64Array(W + 1); this.qh = 0; this.qn = 0;
+    this.box = new Float64Array(W).fill(1); this.bi = 0; this.sum = W;
+    this.env = 1; this.n = 0; this.minGain = 1;
+    this.port.onmessage = (e) => { if (e.data === 'gain') { this.port.postMessage(this.minGain); this.minGain = 1; } };
+  }
+  process(inputs, outputs) {
+    const inp = inputs[0], out = outputs[0];
+    const il = inp?.[0], ir = inp?.[1] ?? il;
+    const ol = out[0], or = out[1] ?? out[0];
+    const { L, W, ceil, rel, dl, dr, qv, qi, box } = this;
+    const cap = W + 1;
+    let { w, qh, qn, bi, sum, env, n } = this;
+    for (let k = 0; k < ol.length; k++, n++) {
+      const xl = il ? il[k] : 0, xr = ir ? ir[k] : 0;
+      const a = Math.max(Math.abs(xl), Math.abs(xr));
+      const req = a > ceil ? ceil / a : 1;
+      // queue: drop larger values from the back, then the expired front
+      while (qn && qv[(qh + qn - 1) % cap] >= req) qn--;
+      const b = (qh + qn) % cap; qv[b] = req; qi[b] = n; qn++;
+      while (qi[qh] <= n - W) { qh = (qh + 1) % cap; qn--; }
+      const m = qv[qh];
+      env = m < env ? m : m + (env - m) * rel;
+      sum += env - box[bi]; box[bi] = env; bi = bi + 1 === W ? 0 : bi + 1;
+      const g = Math.min(1, sum / W);
+      if (g < this.minGain) this.minGain = g;
+      ol[k] = dl[w] * g; if (or !== ol) or[k] = dr[w] * g;
+      dl[w] = xl; dr[w] = xr; w = w + 1 === L ? 0 : w + 1;
+    }
+    if ((n & 0xffff) < ol.length) { sum = 0; for (let k = 0; k < W; k++) sum += box[k]; } // no drift
+    Object.assign(this, { w, qh, qn, bi, sum, env, n });
+    return true;
+  }
+}
+registerProcessor('gb-limit', Limiter);

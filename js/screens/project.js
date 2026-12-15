@@ -17,13 +17,20 @@ const ABOUT = [
   'STEP SNAPS NOTES. FINE KEEPS FEEL (D CMD)', 'PERFORM: START AT NEXT BAR OR CHAIN END',
   'SONG KEY: EDIT+←→ ROOT, EDIT+↑↓ SCALE', 'LCD, VFD OR AMBER CRT',
   'SAVE THIS PROJECT IN THE BROWSER', 'OPEN A SAVED PROJECT',
-  'SAVES THE SONG AND ITS SAMPLES AS A FILE', 'OPENS A SONG FILE, ADDS IT TO YOUR LIST',
+  null, 'OPENS A SONG FILE, ADDS IT TO YOUR LIST',
   'START AN EMPTY PROJECT', 'ONE OF THE DEMO SONGS, AT RANDOM',
   'KEPT = BROWSER KEEPS IT. EDIT ASKS AGAIN',
   'SOUND CRACKLES? EDIT RESTARTS THE AUDIO',
   'CHECKS SOUND, TIMING AND LOAD HERE',
 ];
 const CLICK = ['OFF', 'REC', 'ON'];
+// EXPORT: EDIT+LEFT/RIGHT picks what, EDIT does it
+const EXPORTS = [
+  { kind: 'file', label: 'FILE WITH SAMPLES', about: 'SAVES THE SONG AND ITS SAMPLES AS A FILE' },
+  { kind: 'song', label: 'WAV: SONG', about: 'FIRST BLOCK OF THE SONG ONCE, WITH TAILS' },
+  { kind: 'loop', label: 'WAV: LOOP', about: 'BLOCK AT SONG CURSOR, LOOPS SEAMLESSLY' },
+  { kind: 'stems', label: 'WAV: STEMS', about: 'ONE WAV PER TRACK, BEFORE THE MASTER' },
+];
 
 /** KEPT when the browser promised to keep this site's data, AT RISK when it may clear it. */
 function storageLabel() {
@@ -144,7 +151,7 @@ export const project = {
   help: {
     about: 'SONG SETTINGS AND STORAGE. YOUR WORK IS ALSO AUTOSAVED IN THIS BROWSER.',
     keys: [['UP/DOWN', 'CHOOSE'], ['A+ARROWS', 'CHANGE VALUE'], ['A ON NAME', 'NAME: RANDOM, KEYBOARD'],
-      ['CLICK, COUNT-IN', 'LIVE RECORDING HELPERS'], ['A ON SAVE/LOAD', 'SAVE / OPEN LIST'], ['A ON EXPORT', 'SONG + SAMPLES AS FILE'],
+      ['CLICK, COUNT-IN', 'LIVE RECORDING HELPERS'], ['A ON SAVE/LOAD', 'SAVE / OPEN LIST'], ['A+←→ ON EXPORT', 'FILE OR WAV'], ['A ON EXPORT', 'EXPORT IT'],
       ['A ON IMPORT', 'OPEN A SONG FILE'], ['A A ON NEW/DEMO', 'CONFIRM'], ['SHIFT+DOWN', 'SONG']],
   },
   render(app) {
@@ -160,7 +167,7 @@ export const project = {
       return g;
     }
     const vals = [null, p.bpm.toFixed(1), `${p.swing}%`, CLICK[p.rec.click], ['OFF', '1 BAR', '2 BARS'][p.rec.countIn] ?? 'OFF', p.rec.quant ? 'FINE' : 'STEP',
-      p.rec.launch ? 'CHAIN END' : 'NEXT BAR', keyName(p.key), p.skin.toUpperCase(), 'SAVE NOW', `${storage.projects().length} SAVED + DEMOS`, 'FILE WITH SAMPLES', 'OPEN A FILE', 'EMPTY SONG', 'RANDOM',
+      p.rec.launch ? 'CHAIN END' : 'NEXT BAR', keyName(p.key), p.skin.toUpperCase(), 'SAVE NOW', `${storage.projects().length} SAVED + DEMOS`, EXPORTS[c.exp ?? 0].label, 'OPEN A FILE', 'EMPTY SONG', 'RANDOM',
       storageLabel(), 'RESTART ENGINE', 'EDIT OPENS'];
     ROWS.forEach((label, i) => {
       const y = 1 + i;
@@ -178,8 +185,8 @@ export const project = {
       if (!ok) info(g, app, [['NO STORAGE HERE: EXPORT TO KEEP SONGS', 'r']]);
       else if (ui.saveError) info(g, app, [['AUTOSAVE FAILED: EXPORT YOUR SONG', 'r']]);
       else info(g, app, [[ui.savedAt ? `AUTOSAVED ${new Date(ui.savedAt).toTimeString().slice(0, 5)}. ` : 'AUTOSAVE ON. ', 'd'], ['EDIT: ASK TO KEEP', 'd']]);
-    } else info(g, app, [[ABOUT[c.row], 'd']]);
-    hints(g, c.row === 0 ? [['A', 'NAME, RANDOM, KEYBOARD']] : c.row === R.KEY ? [['A+←→', 'ROOT'], ['A+↑↓', 'SCALE']] : c.row < R.SAVE ? [['A+←→', 'CHANGE']] : [['A', c.row === R.NEW || c.row === R.DEMO ? 'TWICE TO CONFIRM' : 'DO IT']]);
+    } else info(g, app, [[c.row === R.EXPORT ? EXPORTS[c.exp ?? 0].about : ABOUT[c.row], 'd']]);
+    hints(g, c.row === 0 ? [['A', 'NAME, RANDOM, KEYBOARD']] : c.row === R.KEY ? [['A+←→', 'ROOT'], ['A+↑↓', 'SCALE']] : c.row < R.SAVE ? [['A+←→', 'CHANGE']] : c.row === R.EXPORT ? [['A+←→', 'FILE OR WAV'], ['A', 'EXPORT']] : [['A', c.row === R.NEW || c.row === R.DEMO ? 'TWICE TO CONFIRM' : 'DO IT']]);
     return g;
   },
   /** Leaving the page closes the name window. */
@@ -217,12 +224,13 @@ export const project = {
         else p.key.scale = wrap(p.key.scale + (ev.dir === 'up' ? 1 : -1), SCALES.length);
       }
       if (c.row === R.DISPLAY) { p.skin = SKINS[wrap(SKINS.indexOf(p.skin) + Math.sign(d), 3)]; app.applySkin(); }
+      if (c.row === R.EXPORT) c.exp = wrap((c.exp ?? 0) + Math.sign(d), EXPORTS.length);
       return true;
     }
     if (ev.type === 'a' || ev.type === 'aDouble') {
       if (c.row === 0) { openName(app); return true; }
       if (c.row === R.SAVE) { storage.saveProject(p).then((ok) => app.msg(ok ? `SAVED "${p.name}"` : 'SAVING NOT POSSIBLE IN THIS BROWSER')); return true; }
-      if (c.row === R.EXPORT) { app.exportProject(); return true; }
+      if (c.row === R.EXPORT) { const x = EXPORTS[c.exp ?? 0]; if (x.kind === 'file') app.exportProject(); else app.exportWav(x.kind); return true; }
       if (c.row === R.IMPORT) { app.requestProjectFile(); return true; }
       if (c.row === R.STORAGE) {
         storage.persist(true).then(async (kept) => {

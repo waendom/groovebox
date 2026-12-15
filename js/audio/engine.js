@@ -39,6 +39,8 @@ export const SKIP_SECONDS = 20;
 const VOICE_OF = { sampler: SamplerVoice, kit: KitVoice, macry: MacryVoice, fm: FmVoice };
 // stop: effects fade with this time constant (-40 dB after about 1.2 s), then start clean
 const FX_FADE_TAU = 0.25, FX_FADE_MS = 1400;
+// master limiter: peaks stay at or under -1 dBFS; the output comes 3 ms later
+export const LIMIT_CEILING = 10 ** (-1 / 20), LIMIT_LOOKAHEAD = 0.003;
 
 export class Engine {
   constructor(project, ctx = null) {
@@ -165,6 +167,8 @@ export class Engine {
     this.updateMaster(true);
     this.updateTracks();
     this.applyAllFx();
+    this.limiter = null;
+    this.loadWorklet().then(() => this.insertLimiter());
 
     // an interruption (screen off, call) can leave a resumed context distorted on iOS:
     // remember it and start a fresh context on the next tap
@@ -218,6 +222,21 @@ export class Engine {
       return this.worklet;
     })();
     return this.workletP;
+  }
+
+  /** The master limiter (an AudioWorklet) goes between the master level and the safety clipper. */
+  insertLimiter() {
+    const ctx = this.ctx;
+    if (!ctx || !this.worklet || this.limiter) return;
+    try {
+      const node = new AudioWorkletNode(ctx, 'gb-limit', {
+        numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2],
+        processorOptions: { ceiling: LIMIT_CEILING, lookahead: LIMIT_LOOKAHEAD, release: 0.08 },
+      });
+      this.masterG.disconnect(this.clipPre);
+      this.masterG.connect(node).connect(this.clipPre);
+      this.limiter = node;
+    } catch { /* stays with the safety clipper alone */ }
   }
 
   /** Throw the audio context away; the next tap builds a fresh one with the same project. */
@@ -282,12 +301,13 @@ export class Engine {
     s.bypass.gain.value = 1; s.wet.gain.value = 0;
   }
 
-  /** Bring one slot in line with the project. trigger: run one-shot effects (switching on). */
-  applySlot(c, i) {
+  /** Bring one slot in line with the project. at: the audio time of a tracker command (E), else now. */
+  applySlot(c, i, at = null) {
     if (!this.ctx) return;
     const s = this.ch[c].slots[i];
     const d = this.p.fx[c].slots[i];
-    const t = this.ctx.currentTime;
+    const t = Math.max(at ?? 0, this.ctx.currentTime);
+    const later = (t - this.ctx.currentTime) * 1000; // ms until then: old effects go only after it
     if (d.on) {
       if (d.type === 'crusher' && !this.worklet) this.loadWorklet();
       if (!s.fx || s.type !== d.type) {
@@ -296,17 +316,17 @@ export class Engine {
         s.type = d.type;
         s.in.connect(s.fx.input);
         s.fx.output.connect(s.wet);
-        if (old) setTimeout(() => old.dispose(), 80);
+        if (old) setTimeout(() => old.dispose(), later + 80);
       }
       s.bypass.gain.setTargetAtTime(0, t, 0.006);
       s.wet.gain.setTargetAtTime(1, t, 0.006);
-      if (!s.on) s.fx.trigger?.();
+      if (!s.on) s.fx.trigger?.(t);
       s.on = true;
     } else if (s.on || s.fx) {
       s.bypass.gain.setTargetAtTime(1, t, 0.006);
       s.wet.gain.setTargetAtTime(0, t, 0.006);
       const old = s.fx;
-      if (old) setTimeout(() => { if (!s.on && s.fx === old) { old.dispose(); s.fx = null; s.type = null; } }, 120);
+      if (old) setTimeout(() => { if (!s.on && s.fx === old) { old.dispose(); s.fx = null; s.type = null; } }, later + 120);
       s.on = false;
     }
   }
@@ -362,39 +382,40 @@ export class Engine {
     }
   }
 
-  setFxValue(c, i, k, v) {
+  /** at: the audio time the value belongs to (tracker command, motion step); none = now. */
+  setFxValue(c, i, k, v, at = null) {
     const d = this.p.fx[c].slots[i];
     slotValues(d)[k] = v;
     const s = this.ch?.[c]?.slots[i];
-    if (s?.fx && s.type === d.type) s.fx.set(k, v);
+    if (s?.fx && s.type === d.type) s.fx.set(k, v, at);
   }
 
   /** Re-run a one-shot effect (looper, tape stop ...) that is already on. */
-  retrigger(c, i) {
+  retrigger(c, i, at = null) {
     const s = this.ch?.[c]?.slots[i];
-    if (s?.fx && FX_TRIGGERED.includes(s.type)) s.fx.trigger?.();
+    if (s?.fx && FX_TRIGGERED.includes(s.type)) s.fx.trigger?.(at);
   }
 
-  /** Tracker commands E / X / Y, applied at the step's time. */
+  /**
+   * Tracker commands E / X / Y. The sequencer plans a little ahead; the change is scheduled on the
+   * audio clock for the step's own time (sample-accurate, also in an offline render), while the
+   * project data changes at once, so the next planned step already sees it.
+   */
   fxCommand(c, cmd, a, time) {
-    const run = () => {
-      const ch = this.p.fx[c];
-      if (cmd === 'E') {
-        const i = (a >> 4) & 1;
-        const v = a & 15;
-        const slot = ch.slots[i];
-        if (v >= 2 && slot.on) this.retrigger(c, i);
-        else { slot.on = v !== 0; this.applySlot(c, i); }
-      } else {
-        const i = cmd === 'X' ? 0 : 1;
-        const def = ch.slots[i];
-        const v = Math.min(255, a);
-        this.setFxValue(c, i, 0, Math.min(v, this.maxOf(def.type, 0)));
-      }
-      this.onFxChange();
-    };
-    const wait = Math.max(0, (time - this.now) * 1000);
-    if (wait < 4) run(); else setTimeout(run, wait);
+    const ch = this.p.fx[c];
+    if (cmd === 'E') {
+      const i = (a >> 4) & 1;
+      const v = a & 15;
+      const slot = ch.slots[i];
+      if (v >= 2 && slot.on) this.retrigger(c, i, time);
+      else { slot.on = v !== 0; this.applySlot(c, i, time); }
+    } else {
+      const i = cmd === 'X' ? 0 : 1;
+      const def = ch.slots[i];
+      const v = Math.min(255, a);
+      this.setFxValue(c, i, 0, Math.min(v, this.maxOf(def.type, 0)), time);
+    }
+    this.onFxChange();
   }
   maxOf(type, k) { return FX_DEFS[type]?.ctrl[k].max ?? 255; }
 
@@ -490,9 +511,8 @@ export class Engine {
     const i = key[0] === 'A' ? 0 : 1;
     const k = +key[1];
     if (this.motionHold?.(c, i, k)) return;
-    const run = () => { this.setFxValue(c, i, k, Math.min(v, this.maxOf(this.p.fx[c].slots[i].type, k))); this.onFxChange(); };
-    const wait = (time - this.now) * 1000;
-    if (wait < 4) run(); else setTimeout(run, wait);
+    this.setFxValue(c, i, k, Math.min(v, this.maxOf(this.p.fx[c].slots[i].type, k)), time);
+    this.onFxChange();
   }
 
   /* ---------- live input ---------- */

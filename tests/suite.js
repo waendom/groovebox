@@ -3,7 +3,9 @@
 // because a browser only starts audio after a user gesture.
 // Status per test: ok | fail | warn | known (a known gap, planned in a later phase).
 
-import { Engine, softClip } from '../js/audio/engine.js';
+import { Engine, softClip, LIMIT_CEILING, LIMIT_LOOKAHEAD } from '../js/audio/engine.js';
+import { renderAudio, blockSteps, tracksInPlan } from '../js/audio/render.js';
+import { encodeWav, decodeWav } from '../js/state/wav.js';
 import { neighbour } from '../js/screens/map.js';
 import { GLOBAL } from '../js/screens/menu.js';
 import { makeProjectFile, readProjectFile, remapSamples, usedUserSamples, freeName } from '../js/state/transfer.js';
@@ -128,10 +130,13 @@ async function clickTests() {
 
 /* ---------- 2. every demo instrument through its effects: finite, audible, level, fingerprint ---------- */
 
+// every render goes through the master limiter, which delays the output by its lookahead:
+// fingerprints and sample comparisons line the signal up again
+const LAT = Math.round(LIMIT_LOOKAHEAD * SR);
 function fingerprint(buf) {
   const win = Math.round(SR * 0.025);
   return [0, 1].map((c) => {
-    const d = buf.getChannelData(c), out = [];
+    const d = buf.getChannelData(c).subarray(LAT), out = [];
     for (let i = 0; i + win <= d.length; i += win) {
       let s = 0;
       for (let j = i; j < i + win; j++) s += d[j] * d[j];
@@ -157,7 +162,7 @@ function inspect(buf) {
 function levelStatus({ peak, bad }) {
   if (bad) return ['fail', `${bad} Werte NaN oder unendlich`];
   if (peak < 0.001) return ['fail', `stumm (Spitze ${db(peak).toFixed(1)} dBFS)`];
-  if (peak > 1) return ['warn', `Spitze ${db(peak).toFixed(1)} dBFS, über 0 dBFS (kein Limiter, kommt in Phase 2)`];
+  if (peak > LIMIT_CEILING + 1e-4) return ['fail', `Spitze ${db(peak).toFixed(1)} dBFS, über der Limiter-Decke von -1 dBFS`];
   return ['ok', `Spitze ${db(peak).toFixed(1)} dBFS`];
 }
 
@@ -364,17 +369,17 @@ async function clipperTest() {
     o.connect(g).connect(e.masterG);
     o.start(0);
     const mg = e.masterG.gain.value; // the master volume scales what enters masterG
-    const d = (await off.startRendering()).getChannelData(0);
+    const d = (await off.startRendering()).getChannelData(0).subarray(LAT);
     let peak = 0, diff = 0;
     for (let i = 0; i < d.length; i++) {
       peak = Math.max(peak, Math.abs(d[i]));
       diff = Math.max(diff, Math.abs(d[i] - mg * amp * Math.sin((2 * Math.PI * 220 * i) / SR)));
     }
-    return { peak, diff };
+    return { peak, diff, limiter: !!e.limiter };
   };
   const lo = await run(0.5), hi = await run(2.5);
-  const ok = curve && lo.diff < 1e-4 && hi.peak <= 1.0001;
-  add(G, 'Sicherheits-Clipper', ok ? 'ok' : 'fail', `leises Signal unverändert (Abweichung ${lo.diff.toExponential(1)}), 2,5-faches Signal begrenzt auf ${hi.peak.toFixed(3)}`);
+  const ok = curve && lo.limiter && lo.diff < 1e-4 && hi.peak <= LIMIT_CEILING + 1e-4;
+  add(G, 'Limiter und Sicherheits-Clipper', ok ? 'ok' : 'fail', `Limiter ${lo.limiter ? 'aktiv' : 'fehlt'}; leises Signal unverändert (Abweichung ${lo.diff.toExponential(1)}), 2,5-faches Signal begrenzt auf ${hi.peak.toFixed(3)} (Decke ${LIMIT_CEILING.toFixed(3)} = -1 dBFS)`);
 }
 
 async function loadTest() {
@@ -759,6 +764,72 @@ async function kitFilterTest() {
 }
 
 /** Stop: tape hiss of CASSETTE goes silent, effects fade out instead of hissing on. */
+/** E / X / Y land on the audio clock at the step's time, even when planned well ahead (offline: before rendering). */
+async function fxClockTest() {
+  const G = 'Timing';
+  const p = project();
+  p.fx[0].slots[0] = fxSlot('filterdrive', true, [255, 0, 0]);
+  p.fx[0].slots[1] = fxSlot('isolator', false, [0, 0, 0]);
+  const { off, e } = await engineFor(p, 1.4);
+  // a steady 440 Hz sine, so the level measurement does not beat
+  const tone = new Float32Array(SR * 2); for (let i = 0; i < tone.length; i++) tone[i] = 0.5 * Math.sin((2 * Math.PI * 440 * i) / SR);
+  e.samples.entries.set('T2', { id: 'T2', name: 'TONE', src: 'U', root: 60, sr: SR, ch: [tone, tone] });
+  Object.assign(p.instruments[6], { sample: 'T2' });
+  Object.assign(p.instruments[6].p, { slice: 0, play: 0, a: 0, d: 255, s: 255, fmode: 0 });
+  const v = e.voice(0, 6);
+  v.noteOn(60, 0.9, 0.05, { glide: 0 });
+  e.fxCommand(0, 'X', 0, 0.5);     // cutoff all the way down at 0.5 s
+  e.fxCommand(0, 'E', 0x11, 0.9);  // slot B (all bands killed) on at 0.9 s
+  const d = (await off.startRendering()).getChannelData(0);
+  // when does the level start to fall (1 dB below what it was)? 1 ms steps, 4 ms windows
+  const drop = (from, ref) => { for (let t = from; t < from + 0.3; t += 0.001) if (rmsOf(d, t, t + 0.004) < ref * 0.89) return t + 0.004; return null; };
+  const r1 = rmsOf(d, 0.3, 0.48), r2 = rmsOf(d, 0.75, 0.88);
+  const x = drop(0.4, r1), en = drop(0.8, r2);
+  // X glides the cutoff (12 ms time constant, as a knob turn): it starts at 0.5 s and is through by 0.6 s
+  const early = rmsOf(d, 0.44, 0.5) >= r1 * 0.97 && rmsOf(d, 0.84, 0.9) >= r2 * 0.97;
+  const ok = early && x !== null && en !== null && x >= 0.5 && x <= 0.6 && en >= 0.9 && en <= 0.92;
+  add(G, 'Befehle X und E wirken genau zum Step, auch weit im Voraus geplant', ok ? 'ok' : 'fail',
+    `X für 0,500 s geplant, der Pegel fällt ab ${x === null ? 'nie' : x.toFixed(3) + ' s'}; E für 0,900 s, wirkt ab ${en === null ? 'nie' : en.toFixed(3) + ' s'}; vorher unverändert: ${early}`);
+}
+
+/** WAV export: renders through the real sequencer offline; loop length exact and seamless, song tails, stems, 24 bit WAV. */
+async function exportTest() {
+  const G = 'Export';
+  const p = project({ fx: true });
+  // one song row is enough here: keep the render short
+  p.song = p.song.map((r, i) => (i === 0 ? r : r.map(() => null)));
+  const sd = 60 / p.bpm / 4, steps = blockSteps(p, 0), lib = new Engine(p, new OfflineAudioContext(2, 128, SR)).samples;
+  const t0 = performance.now();
+  const loop = await renderAudio(p, { kind: 'loop', samples: lib, sampleRate: SR, raw: true });
+  const ms = performance.now() - t0;
+  const L = loop.channels[0], n = Math.round(steps * sd * SR);
+  // seamless: the loop's end goes into its own start without a jump bigger than ordinary sample steps
+  const R = loop.raw[0], typical = (() => { const d = []; for (let i = 1; i < L.length; i += 7) d.push(Math.abs(L[i] - L[i - 1])); d.sort((a, b) => a - b); return d[Math.floor(d.length * 0.99)]; })();
+  const wrap = Math.abs(L[L.length - 1] - L[0]); // the loop's end into its own start
+  const peak = (ch) => ch.reduce((m, d) => Math.max(m, d.reduce((x, v) => Math.max(x, Math.abs(v)), 0)), 0);
+  const lp = peak(loop.channels);
+  add(G, 'WAV LOOP: Länge exakt, nahtlos, Spitzen unter -1 dBFS', L.length === n && wrap <= 3 * typical && lp <= LIMIT_CEILING + 1e-4 && lp > 0.01 ? 'ok' : 'fail',
+    `${L.length} von ${n} Samples (${steps} Steps), Abweichung an der Naht ${wrap.toFixed(4)} (Sample-Schritte typisch bis ${typical.toFixed(4)}), Spitze ${db(lp).toFixed(1)} dBFS, ${(ms / 1000).toFixed(1)} s für ${(2 * n / SR).toFixed(1)} s Audio`);
+  const song = await renderAudio(p, { kind: 'song', samples: lib, sampleRate: SR });
+  const S = song.channels[0], end = rmsOf(S, S.length / SR - 0.02, S.length / SR);
+  add(G, 'WAV SONG: ganzer Durchlauf, Ausklang bis zur Stille', S.length >= n && end < 0.001 && peak(song.channels) <= LIMIT_CEILING + 1e-4 ? 'ok' : 'fail',
+    `${(S.length / SR).toFixed(2)} s für ${(n / SR).toFixed(2)} s Song, letzte 20 ms ${db(end).toFixed(0)} dB`);
+  const tracks = tracksInPlan(p, 'song');
+  const stems = [];
+  for (const t of tracks.slice(0, 2)) stems.push(await renderAudio(p, { kind: 'song', stem: t, samples: lib, sampleRate: SR }));
+  const quiet = p.song[0].findIndex((c) => c === null);
+  const none = quiet >= 0 ? await renderAudio(p, { kind: 'song', stem: quiet, samples: lib, sampleRate: SR }) : null;
+  const stemOk = stems.length === Math.min(2, tracks.length) && stems.every((x) => peak(x.channels) > 0.005) && (!none || peak(none.channels) < 1e-6);
+  const fw = decodeWav(encodeWav(stems[0].channels, SR, { float: true }));
+  const fl = fw.float && fw.bits === 32 && fw.channels[1].every((x, i) => x === stems[0].channels[1][i]);
+  add(G, 'WAV STEMS: jede Spur einzeln, leere Spur still, 32 Bit Float ohne Verlust', stemOk && fl ? 'ok' : 'fail',
+    `Spuren mit Chains: ${tracks.map((t) => t + 1).join(', ')}; Spitzen ${stems.map((x) => db(peak(x.channels)).toFixed(1)).join(' / ')} dBFS${none ? `, leere Spur ${quiet + 1}: ${db(peak(none.channels) || 1e-9).toFixed(0)} dB` : ''}`);
+  const wav = decodeWav(encodeWav(loop.channels, SR));
+  let err = 0; for (let i = 0; i < L.length; i += 3) err = Math.max(err, Math.abs(wav.channels[0][i] - L[i]));
+  add(G, 'WAV-Datei: 24 Bit, Abtastrate, Inhalt', wav.bits === 24 && wav.sampleRate === SR && wav.channels[0].length === L.length && err < 2e-7 ? 'ok' : 'fail',
+    `${wav.bits} Bit, ${wav.sampleRate} Hz, größte Abweichung ${err.toExponential(1)}`);
+}
+
 async function fxStopTest() {
   const G = 'Stopp';
   const p = project();
@@ -892,7 +963,7 @@ export async function runOffline() {
     if (res.ok) baseline = await res.json();
   } catch { /* no baseline */ }
   const instruments = () => instrumentRender(baseline); // named, so ?only=instruments finds it
-  const steps = [clickTests, instruments, songTest, migrationTests, hintTests, clipperTest, mapTest, perfTest, toolsTest, turingTest, tableTest, demosTest, newInstTest, kitFilterTest, modsTest, fxStopTest, transferTest, loadTest];
+  const steps = [clickTests, instruments, songTest, migrationTests, hintTests, clipperTest, mapTest, perfTest, toolsTest, turingTest, tableTest, demosTest, newInstTest, kitFilterTest, modsTest, fxClockTest, exportTest, fxStopTest, transferTest, loadTest];
   // ?only=name1,name2 runs just those steps (by function name), e.g. tests/index.html?auto&only=loadTest
   const only = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('only')?.split(',') : null;
   for (const step of steps) {

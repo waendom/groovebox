@@ -59,11 +59,15 @@ function crackleBuffer(ctx) {
   return crackle;
 }
 
-// sv: glide a parameter to a new value in a few ms, so knob turns and motion steps do not click
+// sv: glide a parameter to a new value in a few ms, so knob turns and motion steps do not click.
+// svAt: while a tracker command or motion step is applied, the audio time it belongs to (set by
+// fx.set(i, v, at)); everything a setter schedules then starts exactly there, not when the timer ran
 let svCtx = null;
+let svAt = null;
+const tNow = () => (svAt !== null && svAt > svCtx.currentTime ? svAt : svCtx.currentTime);
 const sv = (param, v) => {
   if (!Number.isFinite(v)) return;
-  const t = svCtx.currentTime;
+  const t = tNow();
   param.cancelScheduledValues(t);
   param.setTargetAtTime(v, t, 0.012);
 };
@@ -73,6 +77,7 @@ function kit(env) {
   const ctx = env.ctx;
   const nodes = [];
   const timers = [];
+  const envTimers = [];
   const k = {
     ctx, env,
     n(x) { nodes.push(x); return x; },
@@ -86,12 +91,14 @@ function kit(env) {
     shaper(c, over = 'none') { const x = k.n(ctx.createWaveShaper()); x.curve = c; x.oversample = over; return x; },
     osc(type, f) { const o = k.n(ctx.createOscillator()); o.type = type; o.frequency.value = f; o.start(); return o; },
     cs(v = 0) { const c = k.n(ctx.createConstantSource()); c.offset.value = v; c.start(); return c; },
-    timer(fn, ms) { const id = setInterval(fn, ms); timers.push(id); return id; },
+    // an offline render (render.js) runs the timers with its own clock: env.addTimer
+    timer(fn, ms) { if (env.addTimer) { env.addTimer(fn); envTimers.push(fn); return null; } const id = setInterval(fn, ms); timers.push(id); return id; },
     // a sound the effect makes by itself (tape hiss, vinyl crackle) only runs while the song plays
     gates: [],
     selfNoise() { const x = k.g(env.running?.() ? 1 : 0); k.gates.push(x); return x; },
     dispose() {
       timers.forEach(clearInterval);
+      envTimers.forEach((fn) => env.removeTimer?.(fn));
       for (const x of nodes) { try { x.stop?.(); } catch { /* ok */ } try { x.disconnect(); } catch { /* ok */ } }
     },
   };
@@ -303,7 +310,7 @@ const BUILD = {
     let node, setBits;
     if (k.env.worklet) {
       node = k.n(new AudioWorkletNode(k.ctx, 'gb-crush', { outputChannelCount: [2] }));
-      setBits = (step, bits) => { node.parameters.get('step').value = step; node.parameters.get('bits').value = bits; };
+      setBits = (step, bits) => { const t = tNow(); node.parameters.get('step').setValueAtTime(step, t); node.parameters.get('bits').setValueAtTime(bits, t); };
     } else {
       node = k.shaper(bitCurve(8));
       setBits = (step, bits) => { node.curve = bitCurve(bits); };
@@ -477,8 +484,8 @@ const BUILD = {
     const lp = k.biq('lowpass', 18000);
     sh.out.connect(lp).connect(k.output);
     const vals = [];
-    k.trigger = () => {
-      const t = k.ctx.currentTime + 0.01;
+    k.trigger = (at = null) => {
+      const t = Math.max(at ?? 0, k.ctx.currentTime + 0.01);
       const dur = fxConv.downTime(vals[1]) / 1000;
       sh.setRatio(1, t);
       sh.setRatio(2 ** (-vals[0] / 12), t, dur);
@@ -519,7 +526,7 @@ const BUILD = {
     let time = 3;
     k.retime = () => {
       const t = Math.min(3.9, DELAY_STEPS[time] * k.env.stepDur());
-      dL.delayTime.setTargetAtTime(t, k.ctx.currentTime, 0.02); dR.delayTime.setTargetAtTime(t, k.ctx.currentTime, 0.02);
+      dL.delayTime.setTargetAtTime(t, tNow(), 0.02); dR.delayTime.setTargetAtTime(t, tNow(), 0.02);
     };
     return (v) => { time = v[0]; k.retime(); sv(fL.gain, (v[1] / 255) * 0.85); sv(fR.gain, (v[1] / 255) * 0.85); sv(wet.gain, v[2] / 255); };
   },
@@ -531,7 +538,7 @@ const BUILD = {
     const wet = k.g(), dry = k.g();
     k.input.connect(dry).connect(k.output); sat.connect(wet).connect(k.output);
     return (v) => {
-      d.delayTime.setTargetAtTime(fxConv.echoTime(v[0]) / 1000, k.ctx.currentTime, 0.15);
+      d.delayTime.setTargetAtTime(fxConv.echoTime(v[0]) / 1000, tNow(), 0.15);
       sv(fbG.gain, (v[1] / 255) * 1.08);
       sv(wet.gain, (v[2] / 255) * 0.9);
     };
@@ -553,7 +560,7 @@ const BUILD = {
     const setMix = k.dryWet(m);
     return (v) => {
       const base = 0.04 + (v[0] / 255) * 0.36;
-      lines.forEach((l) => { l.d.delayTime.setTargetAtTime(base * l.r, k.ctx.currentTime, 0.1); sv(l.fbG.gain, (v[1] / 255) * 0.82); });
+      lines.forEach((l) => { l.d.delayTime.setTargetAtTime(base * l.r, tNow(), 0.1); sv(l.fbG.gain, (v[1] / 255) * 0.82); });
       setMix(v[2] / 255);
     };
   },
@@ -623,9 +630,9 @@ const BUILD = {
     const setMix = k.dryWet(d);
     const vals = [2, 230, 255];
     const len = () => Math.min(5.9, LOOP_STEPS[vals[0]] * k.env.stepDur());
-    k.trigger = () => {
+    k.trigger = (at = null) => {
       // start on the next step of the grid, catch one loop length, then let it circulate
-      const t = k.env.gridTime(1, k.ctx.currentTime + 0.005);
+      const t = k.env.gridTime(1, Math.max(at ?? 0, k.ctx.currentTime) + 0.005);
       const L = len();
       d.delayTime.setValueAtTime(L, t);
       cap.gain.cancelScheduledValues(t); fbG.gain.cancelScheduledValues(t);
@@ -668,8 +675,8 @@ const BUILD = {
     k.input.connect(d).connect(lp).connect(vca);
     const setMix = k.dryWet(vca);
     const vals = [2, 200, 255];
-    k.trigger = () => {
-      const t = k.ctx.currentTime + 0.01;
+    k.trigger = (at = null) => {
+      const t = Math.max(at ?? 0, k.ctx.currentTime + 0.01);
       const T = Math.min(4, TAPESTOP_STEPS[vals[0]] * k.env.stepDur());
       const N = 64, c = new Float32Array(N);
       for (let i = 0; i < N; i++) { const tau = (i / (N - 1)) * T; c[i] = (tau * tau) / (2 * T); }
@@ -685,8 +692,8 @@ const BUILD = {
     k.input.connect(d).connect(vca);
     const setMix = k.dryWet(vca);
     const vals = [1, 150, 255];
-    k.trigger = () => {
-      const t = k.ctx.currentTime + 0.01;
+    k.trigger = (at = null) => {
+      const t = Math.max(at ?? 0, k.ctx.currentTime + 0.01);
       const T = Math.min(1, BACKSPIN_STEPS[vals[0]] * k.env.stepDur());
       const S = 1 + (vals[1] / 255) * 2;
       const N = 64, c = new Float32Array(N);
@@ -739,7 +746,8 @@ export function createFx(env, type, values) {
     input: k.input,
     output: k.output,
     values: vals,
-    set(i, v) { vals[i] = v; svCtx = env.ctx; set(vals); },
+    /** at: the audio time the new value belongs to (a tracker command or motion step); none = now. */
+    set(i, v, at = null) { vals[i] = v; svCtx = env.ctx; svAt = at; try { set(vals); } finally { svAt = null; } },
     trigger: k.trigger,
     duck: k.duck,
     retime() { svCtx = env.ctx; k.retime?.(); k.resync?.(); set(vals); },

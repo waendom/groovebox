@@ -597,6 +597,22 @@ def app_checks(browser, base):
       u.chain.row = ch.findIndex((r) => r && r.p !== null); a.goView('phrase'); const opened2 = u.screen === 'phrase'; a.go('song'); return { row, blocked, opened, blocked2, opened2 }; }""")
     add(res, 'App', 'SONG→CHAIN nur mit Chain in der Zelle, CHAIN→PHRASE nur mit Phrase in der Zeile', vb['blocked'] and vb['opened'] and vb['blocked2'] and vb['opened2'], str(vb))
 
+    # WAV export from the PROJECT page: EDIT+→ on EXPORT picks WAV: LOOP, EDIT renders and downloads it
+    wx = page.evaluate("""async () => { const a = groovebox, u = a.ui; a.go('project'); u.project.row = 11; u.project.exp = 0;
+      u.song.row = a.project.song.findIndex((r) => r.some((c) => c !== null));
+      a.screenInput({ type: 'edit', dir: 'right' }); a.screenInput({ type: 'edit', dir: 'right' });
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const label = document.querySelector('#screen').innerText.includes('WAV: LOOP');
+      a.lastDownload = null; const t0 = performance.now(); a.screenInput({ type: 'a' });
+      while (!a.lastDownload && performance.now() - t0 < 120000) await new Promise((r) => setTimeout(r, 200));
+      const d = a.lastDownload; if (!d) return { label, done: false, msg: u.msg?.text };
+      const { decodeWav } = await import('/js/state/wav.js'); const w = decodeWav(await d.blob.arrayBuffer());
+      let peak = 0; for (const c of w.channels) for (let i = 0; i < c.length; i += 5) peak = Math.max(peak, Math.abs(c[i]));
+      u.project.exp = 0; a.go('song');
+      return { label, done: true, name: d.name, mb: +(d.size / 1048576).toFixed(1), bits: w.bits, sr: w.sampleRate, sec: +(w.channels[0].length / w.sampleRate).toFixed(2), peakDb: +(20 * Math.log10(peak)).toFixed(1), s: +((performance.now() - t0) / 1000).toFixed(1) }; }""")
+    add(res, 'App', 'Export WAV: LOOP über die PROJECT-Seite (Datei, 24 Bit, Spitzen unter -1 dBFS)',
+        wx.get('label') and wx.get('done') and wx['name'].endswith('-loop-' + str(page.evaluate("() => Math.round(groovebox.project.bpm)")) + 'bpm.wav') and wx['bits'] == 24 and wx['sec'] > 1 and wx['peakDb'] <= -0.99, str(wx))
+
     add(res, 'App', 'Konsole ohne Fehler', not errors, '; '.join(errors[:5]) if errors else 'keine Fehlermeldungen')
     ctx.close()
     res += roundtrip(browser, base)
