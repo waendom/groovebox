@@ -4,6 +4,7 @@ import { MASTER_PARAMS, LFO_DIVS, defaults } from './schema.js';
 import { synthPreset, kitPreset, samplerPreset } from './presets.js';
 import { defaultFx, fxSlot, MASTER_CH } from './fxdefs.js';
 import { VERSION } from './migrate.js';
+import { LEGACY } from '../sequencer/commands.js';
 
 /* ---------- helpers ---------- */
 export function emptyStep() { return { n: null, v: null, i: null, fx: [null, null, null] }; }
@@ -19,7 +20,7 @@ export function ph(steps) {
     if (n && n !== '---') st.n = parseNote(n);
     if (v && v !== '--') st.v = parseInt(v, 16);
     if (i && i !== '--') st.i = parseInt(i, 16);
-    fx.forEach((f, k) => { if (f && f !== '---') st.fx[k] = { c: f[0], a: parseInt(f.slice(1), 16) }; });
+    fx.forEach((f, k) => { if (f && f !== '---' && f !== '-----') st.fx[k] = f.length === 3 ? { c: LEGACY[f[0]], a: parseInt(f.slice(1), 16) } : { c: f.slice(0, 3), a: parseInt(f.slice(3), 16) }; });
   }
   return out;
 }

@@ -4,12 +4,34 @@ import { defaultTuring } from './turing.js';
 import { defaultFx, defaultSlots, FX_DEFS, fxSlot, CHANNELS } from './fxdefs.js';
 import { DRUM_PARAMS, DRUM_MODELS, MACRY_PARAMS, FM_PARAMS, defaults } from './schema.js';
 import { defaultMods, modSlot } from './mods.js';
+import { LEGACY } from '../sequencer/commands.js';
 
-export const VERSION = 5;
+// v6: three-letter commands (F becomes CUT ...), instrument tables (TABLE TIC), no more step ticks
+export const VERSION = 6;
+
+/** One FX column entry of a phrase or table, brought to the three-letter codes. */
+export function migrateFx(f) {
+  if (!f || typeof f.c !== 'string') return null;
+  if (f.c.length === 1) { const c = LEGACY[f.c]; return c ? { c, a: f.a } : null; }
+  return f;
+}
+/** An instrument's table: 16 rows of transpose, volume and three commands. */
+export const emptyTableRow = () => ({ n: 0, v: null, fx: [null, null, null] });
+export function migrateTable(tb) {
+  if (!tb || !Array.isArray(tb.rows)) return null;
+  tb.rows = Array.from({ length: 16 }, (_, i) => {
+    const r = tb.rows[i];
+    if (!r) return emptyTableRow();
+    return { n: Number.isInteger(r.n) ? r.n & 255 : 0, v: Number.isInteger(r.v) ? r.v : null, fx: [0, 1, 2].map((k) => migrateFx(r.fx?.[k])) };
+  });
+  return tb;
+}
 
 export function migrateInst(inst) {
   if (!inst) return inst;
   if (!Array.isArray(inst.mods) || inst.mods.length !== 4) inst.mods = defaultMods();
+  // TABLE TIC: 00 = one table row per note, 01-FE = ticks per row (6 ticks = 1 step); kits have no table
+  if (inst.type !== 'kit') { if (!Number.isInteger(inst.tic) || inst.tic < 0 || inst.tic > 254) inst.tic = 1; inst.table = migrateTable(inst.table); if (!inst.table) delete inst.table; }
   inst.mods = inst.mods.map((m) => (m && m.p ? { ...modSlot(m.type, m.dest, m.amt), ...m, p: { ...modSlot().p, ...m.p } } : modSlot()));
   if (inst.type === 'kit') { for (const pad of inst.pads ?? []) migratePad(pad); inst.p = { cutoff: 255, reso: 0, ...(inst.p ?? {}) }; }
   if (inst.type === 'macry') inst.p = { ...defaults(MACRY_PARAMS), ...(inst.p ?? {}) };
@@ -57,6 +79,12 @@ export function migrateProject(p) {
   for (const tm of p.turing) if (tm.knob === undefined || tm.rnd !== 100 - Math.abs(tm.knob) || (tm.knob < 0) !== !!tm.dbl) tm.knob = tm.dbl ? -(100 - tm.rnd) : 100 - tm.rnd;
   p.input ??= { monitor: 1 };
   p.motion ??= {};
+  // commands: one-letter codes of older songs become three-letter ones; step ticks (the old TABLE) go
+  for (const ph of Object.values(p.phrases ?? {})) for (const st of ph ?? []) {
+    if (!st) continue;
+    if (Array.isArray(st.fx)) st.fx = [0, 1, 2].map((k) => migrateFx(st.fx[k]));
+    delete st.tk;
+  }
   p.v = VERSION;
   return p;
 }

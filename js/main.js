@@ -53,9 +53,9 @@ function initialUi() {
     pads: { i: 0, zone: 'pads', item: 1, fx: 1 }, roll: 1, rec: false, pad: 0, voice: { row: 2, col: 0 }, voiceKit: null, voiceBack: 'pads',
     mods: { slot: 0, row: 0 }, clipMod: null,
     env: { k: 0, row: 0 }, cuts: { row: 1, sel: 0 }, fx: { row: 1, col: 0 }, fxCh: 3, fxlist: { slot: 0, row: 0, top: 0 }, mixer: { row: 0 }, project: { row: 1, char: 0 }, projects: { row: 0 },
-    presets: { cat: 'synth', row: 0, top: 0 }, samples: { row: 3, top: 0, bars: 1, src: 0 }, fxhelp: { row: 0, f: 0, step: 0 },
+    presets: { cat: 'synth', row: 0, top: 0 }, samples: { row: 3, top: 0, bars: 1, src: 0 }, fxhelp: { src: 'phrase', step: 0, f: 0, inst: 1, open: 'seq', cur: 'g:seq', top: 0 },
     // first input of a session: note C-4, volume 64 (of 7F), instrument 01, chain and phrase 00
-    last: { note: 60, vol: 0x64, inst: 0x01, fx: { c: 'F', a: 0x40 }, chain: 0x00, phrase: 0x00, cable: null },
+    last: { note: 60, vol: 0x64, inst: 0x01, fx: { c: 'CUT', a: 0x40 }, chain: 0x00, phrase: 0x00, cable: null },
     kbdBase: HOME, mon: Array(8).fill(null), flash: {}, msg: null, play: null, sel: null, clip: null, clipInst: null, clipFx: null,
     rolling: null, perf: false, menu: { open: false, level: 'map', cur: 'song', mapCur: 'song' }, savedAt: null, resampling: false,
   };
@@ -613,7 +613,7 @@ app.onFxEdit = (c, s, i, v) => {
   touch = { c, s, i, until: dragging ? Infinity : performance.now() + 450 };
   if (motionRecording()) motionWrite(c, s, i, v);
 };
-/** Switching an effect while recording writes an E command, the tracker way. */
+/** Switching an effect while recording writes an FXO command, the tracker way. */
 app.onFxToggle = (c, s, on) => {
   if (c > 7 || !motionRecording()) return;
   const ev = player.eventAt(engine.heard);
@@ -621,14 +621,15 @@ app.onFxToggle = (c, s, on) => {
   if (pid === undefined || pid === null) return;
   if (!recTake) { app.snapshot(); recTake = true; }
   const st = project.phrases[pid][ev.step];
-  const k = st.fx.findIndex((f) => f?.c === 'E' && ((f.a >> 4) & 1) === s);
+  const k = st.fx.findIndex((f) => f?.c === 'FXO' && ((f.a >> 4) & 1) === s);
   const slot = k >= 0 ? k : st.fx.findIndex((f) => !f);
-  if (slot >= 0) st.fx[slot] = { c: 'E', a: (s << 4) | (on ? 1 : 0) };
+  if (slot >= 0) st.fx[slot] = { c: 'FXO', a: (s << 4) | (on ? 1 : 0) };
 };
 // while a hand is on a knob, its recorded motion does not fight it
 engine.motionHold = (c, s, i) => !!touch && touch.c === c && touch.s === s && touch.i === i && performance.now() < touch.until;
 
 function scheduleAutosave() {
+  engine.refreshCmdUse(); // a new MA, CUT or RES command may need nodes the voices do not have yet
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     const ok = storage.autosave(project);
@@ -1214,6 +1215,9 @@ screenEl.addEventListener('pointerdown', (e) => {
   else if (d.go) { ui.menu.open = false; if (d.go === 'undo') app.undo(); else app.goView(d.go); }
   else if (d.envnext !== undefined) { ui.env.row = 0; SCREENS.env.input(app, { type: 'move', dir: 'right' }); }
   else if (d.cutnext !== undefined) { ui.cuts.row = 1; SCREENS.cuts.input(app, { type: 'move', dir: 'right' }); }
+  // COMMANDS list: a tap opens a group or chooses a command, a second tap on a command uses it
+  else if (d.cmd !== undefined) { if (!d.cmd.startsWith('g:') && ui.fxhelp.cur === d.cmd) app.snapshot(); SCREENS.fxhelp.input(app, { type: 'tapCmd', key: d.cmd }); }
+  else if (d.tblrow !== undefined) { SCREENS.table.input(app, { type: 'tapRow', row: +d.tblrow }); }
   else if (d.micrec !== undefined) { ui.inst.row = 3; ui.inst.col = 1; app.toggleMicRec(); }
   else if (d.item) { menuTap(app, d.item); needsDraw = true; }
   else if (d.close) app.closeMenu();

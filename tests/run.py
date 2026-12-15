@@ -367,7 +367,7 @@ def app_checks(browser, base):
 
     # delete in the note column clears the whole step; an erase sweep never writes OFF
     dl = page.evaluate("""() => { const a = groovebox; a.ui.phraseId = 0x42; a.ensurePhrase(0x42); const ph = a.project.phrases[0x42];
-      Object.assign(ph[0], { n: 60, v: 0x40, i: 2, fx: [{ c: 'F', a: 0x20 }, null, null] }); a.go('phrase'); a.ui.phrase.row = 0; a.ui.phrase.col = 0;
+      Object.assign(ph[0], { n: 60, v: 0x40, i: 2, fx: [{ c: 'CUT', a: 0x20 }, null, null] }); a.go('phrase'); a.ui.phrase.row = 0; a.ui.phrase.col = 0;
       a.screenInput({ type: 'del' }); const cleared = ph[0].n === null && ph[0].v === null && ph[0].i === null && !ph[0].fx.some(Boolean);
       a.ui.phrase.row = 1; a.screenInput({ type: 'del', sweep: true }); const noOff = ph[1].n === null;
       a.screenInput({ type: 'del' }); const off = ph[1].n === -1; a.go('song'); return { cleared, noOff, off }; }""")
@@ -475,17 +475,27 @@ def app_checks(browser, base):
     add(res, 'App', 'D und L zeigen das zuletzt markierte Drumkit', kits == 'A A B B A A', kits)
     page.evaluate("() => { const a = groovebox; delete a.project.instruments[0x40]; delete a.project.instruments[0x41]; a.ui.instId = 2; a.go('song'); }")
 
-    # TABLE: right of INST; a step in ticks, written with the usual keys, marked B in the phrase
-    tb = page.evaluate("""async () => { const a = groovebox, p = a.project; const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-      a.ui.phraseId = 0x44; a.ensurePhrase(0x44); const ph = p.phrases[0x44]; ph.forEach((st) => { st.n = null; delete st.tk; }); ph[2].n = 60;
-      a.go('phrase'); a.ui.phrase.row = 2; a.goView('inst'); a.goView('table'); const here = a.ui.screen;
-      const I = (ev) => a.screenInput(ev); a.ui.table = { row: 0, col: 0 }; I({ type: 'edit', dir: 'right' }); const spd = ph[2].tk.spd;
-      I({ type: 'move', dir: 'down' }); I({ type: 'move', dir: 'down' }); a.ui.last.note = 64; I({ type: 'a' });
-      a.dirty(); await frame(); const txt = document.querySelector('#screen').innerText;
-      a.goView('phrase'); a.dirty(); await frame(); const row = document.querySelector('#screen').innerText.split('\\n')[5];
-      return { here, spd, tick1: ph[2].tk.rows[1].n, txt: txt.includes('STEP 02') && txt.includes('6 TICKS'), mark: row[27] === 'B', row }; }""")
-    ok = tb['here'] == 'table' and tb['spd'] == 6 and tb['tick1'] == 64 and tb['txt'] and tb['mark']
-    add(res, 'App', 'TABLE: rechts neben INST, Step in Ticks, B-Markierung in der Phrase', ok, str(tb))
+    # TABLE: right of INST, the table of the current instrument; TABLE TIC on the INST top row;
+    # the COMMANDS list writes into the table row; it shows every command, group by group (accordion)
+    tb = page.evaluate("""async () => { const a = groovebox, p = a.project, I = (ev) => a.screenInput(ev); const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const inst = p.instruments[2]; const keep = JSON.stringify({ tic: inst.tic, table: inst.table ?? null });
+      a.ui.instId = 2; a.go('inst'); a.ui.inst.row = 0; I({ type: 'move', dir: 'right' }); I({ type: 'edit', dir: 'right' }); I({ type: 'edit', dir: 'right' });
+      const tic = inst.tic; a.dirty(); await frame(); const instTxt = document.querySelector('#screen').innerText.split('\\n')[1];
+      I({ type: 'a' }); const here = a.ui.screen;
+      a.ui.table = { row: 1, col: 0 }; I({ type: 'edit', dir: 'up' }); const n = inst.table.rows[1].n;
+      a.ui.table.col = 2; a.ui.last.fx = { c: 'CUT', a: 0x30 }; I({ type: 'edit', dir: 'up' }); const list = a.ui.screen;
+      // walk the whole list: every group opened in turn shows all its commands
+      const seen = new Set(); const groups = ['g:seq', 'g:inst', 'g:mods', 'g:mix'];
+      for (const g of groups) { a.ui.fxhelp.cur = g; a.ui.fxhelp.open = null; I({ type: 'a' });
+        for (let k = 0; k < 14; k++) { I({ type: 'move', dir: 'down' }); a.dirty(); await frame(); const t = document.querySelector('#screen').innerText; for (const m of t.matchAll(/\\b([A-Z]{2}[A-Z0-9]) [A-Z]/g)) seen.add(m[1]); } }
+      const openCount = (await (async () => { a.ui.fxhelp.cur = 'g:mods'; a.ui.fxhelp.open = 'seq'; I({ type: 'a' }); return a.ui.fxhelp.open; })());
+      a.ui.fxhelp.cur = 'MR2'; I({ type: 'a' }); const back = a.ui.screen, cmd = inst.table.rows[1].fx[0]?.c;
+      a.dirty(); await frame(); const row = document.querySelector('#screen').innerText.split('\\n')[4];
+      const { COMMAND_ORDER } = await import('./js/sequencer/commands.js'); const missing = COMMAND_ORDER.filter((c) => !seen.has(c));
+      const r = JSON.parse(keep); inst.tic = r.tic; if (r.table) inst.table = r.table; else delete inst.table; a.go('song');
+      return { tic, instTic: instTxt.includes('TIC 03'), here, n, list, all: COMMAND_ORDER.length, missing: missing.join(' '), open: openCount, back, cmd, row }; }""")
+    ok = tb['tic'] == 3 and tb['instTic'] and tb['here'] == 'table' and tb['n'] == 12 and tb['list'] == 'fxhelp' and tb['all'] == 33 and not tb['missing'] and tb['open'] == 'mods' and tb['back'] == 'table' and tb['cmd'] == 'MR2' and 'MR2' in tb['row']
+    add(res, 'App', 'TABLE pro Instrument, TABLE TIC im INST, COMMANDS gruppiert (alle sichtbar, Akkordeon)', ok, str(tb))
 
     # screen dark: playback stops, the output goes silent at once and the audio engine is shut down;
     # the next tap builds it anew

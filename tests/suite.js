@@ -417,11 +417,12 @@ function mapTest() {
 function stubEngine(p, log) {
   let now = 0;
   const voices = new Map();
-  const voice = (tr, k = 0) => ({ noteOn: (n, v, t, o) => log.push({ on: tr, n, v, t, o, k }), noteOff: (t) => log.push({ off: tr, t, k }), setCutoff() {}, pan() {}, vibrato() {}, slide: (semis, t) => log.push({ slide: tr, semis, t }) });
+  const voice = (tr, k = 0, instId = null) => ({ instId, noteOn: (n, v, t, o) => log.push({ on: tr, n, v, t, o, k }), noteOff: (t) => log.push({ off: tr, t, k }), setCutoff() {}, pan() {}, vibrato() {},
+    slide: (semis, t) => log.push({ slide: tr, semis, t }), setBend: (c, t) => log.push({ bend: tr, c, t, k }), velP: { rampTo: (v, t) => log.push({ vol: tr, v, t, k }) } });
   return {
     get now() { return now; }, set now(v) { now = v; },
     stepDur: () => 60 / p.bpm / 4, grid: null, unlock() {}, resyncFx() {}, click() {}, drum() {}, hit() {},
-    voice: (tr, id, n = 0) => { const k = `${tr}:${id}:${n}`; if (!voices.has(k)) voices.set(k, voice(tr, n)); return voices.get(k); },
+    voice: (tr, id, n = 0) => { const k = `${tr}:${id}:${n}`; if (!voices.has(k)) voices.set(k, voice(tr, n, id)); return voices.get(k); },
     motionValue() {}, fxCommand() {}, allNotesOff() {},
   };
 }
@@ -534,36 +535,36 @@ function toolsTest() {
 
   // C: chance; same seed gives the same result
   const all16 = (fx) => Array.from({ length: 16 }, (_, i) => [i, { n: 60, fx: [fx, null, null] }]);
-  const c80 = runPhrase(all16({ c: 'C', a: 0x80 }), 8).ons.length;
-  const c80b = runPhrase(all16({ c: 'C', a: 0x80 }), 8).ons.length;
-  const c00 = runPhrase(all16({ c: 'C', a: 0x00 }), 2).ons.length;
-  const cff = runPhrase(all16({ c: 'C', a: 0xff }), 2).ons.length;
+  const c80 = runPhrase(all16({ c: 'CHA', a: 0x80 }), 8).ons.length;
+  const c80b = runPhrase(all16({ c: 'CHA', a: 0x80 }), 8).ons.length;
+  const c00 = runPhrase(all16({ c: 'CHA', a: 0x00 }), 2).ons.length;
+  const cff = runPhrase(all16({ c: 'CHA', a: 0xff }), 2).ons.length;
   const okC = c80 > 128 * 0.35 && c80 < 128 * 0.65 && c80 === c80b && c00 === 0 && cff === 32;
-  add(G, 'C (Chance)', okC ? 'ok' : 'fail', `C80: ${c80} von 128 (wiederholt ${c80b}), C00: ${c00}, CFF: ${cff} von 32`);
+  add(G, 'CHA (Chance)', okC ? 'ok' : 'fail', `C80: ${c80} von 128 (wiederholt ${c80b}), C00: ${c00}, CFF: ${cff} von 32`);
 
   // N: plays on pass k of every n
-  const n21 = runPhrase([[0, { n: 60, fx: [{ c: 'N', a: 0x21 }, null, null] }]], 6);
-  const n32 = runPhrase([[0, { n: 60, fx: [{ c: 'N', a: 0x32 }, null, null] }]], 6);
+  const n21 = runPhrase([[0, { n: 60, fx: [{ c: 'NTH', a: 0x21 }, null, null] }]], 6);
+  const n32 = runPhrase([[0, { n: 60, fx: [{ c: 'NTH', a: 0x32 }, null, null] }]], 6);
   const bars = (r) => r.ons.map((o) => Math.round(o.t / r.bar) + 1).join(',');
-  add(G, 'N (jede n-te Wiederholung)', bars(n21) === '1,3,5' && bars(n32) === '2,5' ? 'ok' : 'fail', `N21 in Takt ${bars(n21)}, N32 in Takt ${bars(n32)}`);
+  add(G, 'NTH (jede n-te Wiederholung)', bars(n21) === '1,3,5' && bars(n32) === '2,5' ? 'ok' : 'fail', `N21 in Takt ${bars(n21)}, N32 in Takt ${bars(n32)}`);
 
   // Z: random notes stay in the key and within the range; random velocities within ±8×low digit
-  const z = runPhrase(all16({ c: 'Z', a: 0x32 }), 4, am);
+  const z = runPhrase(all16({ c: 'RND', a: 0x32 }), 4, am);
   const offKey = z.ons.filter((o) => !inKey(o.n, am)).length;
   const range = z.ons.every((o) => o.n >= shiftDegrees(60, -3, am) && o.n <= shiftDegrees(60, 3, am));
   const vels = z.ons.map((o) => o.v);
   const velOk = vels.every((v) => Math.abs(v - 1) <= 16 / 127 + 1e-9) && new Set(vels).size > 3;
   const kinds = new Set(z.ons.map((o) => o.n)).size;
-  add(G, 'Z (Zufall in der Tonart)', !offKey && range && velOk && kinds >= 4 ? 'ok' : 'fail', `${z.ons.length} Noten, ${kinds} verschiedene, ${offKey} außerhalb der Tonart`);
+  add(G, 'RND (Zufall in der Tonart)', !offKey && range && velOk && kinds >= 4 ? 'ok' : 'fail', `${z.ons.length} Noten, ${kinds} verschiedene, ${offKey} außerhalb der Tonart`);
 
   // A: arpeggio on the tick grid; 13 = major every 3 ticks (half a step), 93 = the same up and down
-  const a13 = runPhrase([[0, { n: 60, fx: [{ c: 'A', a: 0x13 }, null, null] }]], 1).ons.slice(0, 6);
-  const a93 = runPhrase([[0, { n: 60, fx: [{ c: 'A', a: 0x93 }, null, null] }]], 1).ons.slice(0, 6);
+  const a13 = runPhrase([[0, { n: 60, fx: [{ c: 'ARP', a: 0x13 }, null, null] }]], 1).ons.slice(0, 6);
+  const a93 = runPhrase([[0, { n: 60, fx: [{ c: 'ARP', a: 0x93 }, null, null] }]], 1).ons.slice(0, 6);
   const sd = runPhrase([], 0).sd;
   const gaps = a13.slice(1).map((o, i) => o.t - a13[i].t);
   const okA = a13.map((o) => o.n).join(' ') === '60 64 67 60 64 67' && gaps.every((g) => Math.abs(g - sd / 2) < 1e-9)
     && a93.map((o) => o.n).join(' ') === '60 64 67 64 60 64';
-  add(G, 'A (Arpeggio im Tick-Raster)', okA ? 'ok' : 'fail', `A13 ${a13.map((o) => o.n).join(' ')} alle ${(gaps[0] / sd * 6).toFixed(0)}/6 Step; A93 ${a93.map((o) => o.n).join(' ')}`);
+  add(G, 'ARP (Arpeggio im Tick-Raster)', okA ? 'ok' : 'fail', `A13 ${a13.map((o) => o.n).join(' ')} alle ${(gaps[0] / sd * 6).toFixed(0)}/6 Step; A93 ${a93.map((o) => o.n).join(' ')}`);
 
   // phrase tools
   const e5 = euclid(5).map((h) => (h ? 'x' : '.')).join('');
@@ -632,17 +633,92 @@ function turingTest() {
 }
 
 /* ---------- factory songs: they play, every track sounds, the mix stays clean ---------- */
-/** TABLE: the ticks of a step play inside it, at 1/SPEED of a step each. */
+/** Instrument tables: every note starts the table; a row every TABLE TIC ticks; N transposes, V scales,
+ *  HOP jumps, RET retriggers; TIC 00 goes one row on per note. */
 function tableTest() {
   const G = 'TABLE';
-  const run = (spd, rows) => runPhrase([[4, { n: 60, tk: { spd, rows: Array.from({ length: 6 }, (_, k) => rows[k] ?? { n: null, v: null, fx: null }) } }]], 1);
-  const r4 = run(4, { 1: { n: 62, v: null, fx: null }, 3: { n: 64, v: 0x40, fx: null } });
-  const sd = r4.sd;
-  const at = (r) => r.ons.map((o) => `${o.n}@${((o.t - r.ons[0].t) / sd).toFixed(2)}`).join(' ');
-  const got = at(r4);
-  const r3 = run(3, { 2: { n: 67, v: null, fx: { c: 'R', a: 2 } } });
-  const got3 = at(r3);
-  add(G, 'Ticks spielen im Step (SPEED 4 und 3, mit Befehl)', got === '60@0.00 62@0.25 64@0.75' && got3 === '60@0.00 67@0.67 67@0.83' ? 'ok' : 'fail', `SPEED 4: ${got} | SPEED 3 mit R02: ${got3}`);
+  const R = (n = 0, v = null, fx = []) => ({ n, v, fx: [fx[0] ?? null, fx[1] ?? null, fx[2] ?? null] });
+  const run = (tic, rows, steps, bars = 1) => runPhrase(steps, bars, undefined, 1, (p) => {
+    p.instruments[2].tic = tic;
+    p.instruments[2].table = { rows: Array.from({ length: 16 }, (_, k) => rows[k] ?? R()) };
+  });
+  // TIC 01: a row every tick; row 1 +12, row 2 +7 with V 40, row 3 jumps back to row 0
+  const a = run(1, { 1: R(0x0c), 2: R(7, 0x40), 3: R(0, null, [{ c: 'HOP', a: 0 }]) }, [[4, { n: 60, v: 0x7f }]]);
+  const t0 = a.ons[0].t, sd = a.sd;
+  const bends = a.all.filter((x) => x.bend === 0 && x.t >= t0 - 1e-9 && x.t < t0 + sd - 1e-9).map((x) => `${x.c}@${((x.t - t0) / sd * 6).toFixed(0)}`).join(' ');
+  const vol = a.all.find((x) => x.vol === 0 && x.t > t0 + 1e-9);
+  const okA = bends === '0@0 1200@1 700@2 0@3 1200@5' && vol && Math.abs(vol.v - 0x40 / 0x7f) < 1e-6 && Math.abs((vol.t - t0) / sd * 6 - 2) < 1e-6;
+  add(G, 'TIC 01: Zeile pro Tick, N transponiert, V skaliert, HOP springt', okA ? 'ok' : 'fail', `Tonhöhe (Cent@Tick): ${bends}; V40 bei Tick ${vol ? ((vol.t - t0) / sd * 6).toFixed(0) : '-'}`);
+  // TIC 03: a row every half step; RET02 in row 1 plays the note twice in that row
+  const b = run(3, { 1: R(0, null, [{ c: 'RET', a: 2 }]) }, [[0, { n: 62 }]]);
+  const on = b.ons.filter((x) => x.t < b.sd * 2 - 1e-9).map((x) => ((x.t - b.ons[0].t) / b.sd).toFixed(2)).join(' ');
+  add(G, 'TIC 03: Zeile pro halbem Step, RET in der Zeile', on === '0.00 0.50 0.75' ? 'ok' : 'fail', `Anschläge (Step): ${on}`);
+  // TIC 00: one row per note, the table goes on with each note
+  const c = run(0, { 0: R(0), 1: R(3), 2: R(5), 3: R(7, null, [{ c: 'HOP', a: 0 }]) }, [0, 4, 8, 12].map((k) => [k, { n: 60 }]), 2);
+  const perNote = c.ons.map((o) => c.all.filter((x) => x.bend === 0 && Math.abs(x.t - o.t) < 1e-9).map((x) => x.c / 100).pop()).join(',');
+  add(G, 'TIC 00: eine Zeile pro Note', perNote === '0,3,5,7,0,3,5,7' ? 'ok' : 'fail', `Transpose je Note: ${perNote}`);
+  // a note of another instrument (here none with a table) stops the table; old songs lose step ticks
+  const p = createDemo(); p.phrases[0][0].fx[0] = { c: 'F', a: 0x40 }; p.phrases[0][1].tk = { spd: 4, rows: [] };
+  migrateProject(p);
+  const okM = p.phrases[0][0].fx[0]?.c === 'CUT' && !('tk' in p.phrases[0][1]) && p.instruments[2].tic === 1;
+  add(G, 'Alte Songs: Buchstaben-Befehle werden dreistellig, Ticks der Lupe entfallen', okM ? 'ok' : 'fail', `F40 → ${p.phrases[0][0].fx[0]?.c}${p.phrases[0][0].fx[0]?.a.toString(16)}, Ticks weg: ${!('tk' in p.phrases[0][1])}, TIC ${p.instruments[2].tic}`);
+}
+
+/** Instrument and mod commands with sound: PIT and FIN tune, MA raises a modulator at 0%, MR restarts one,
+ *  and the table's transpose reaches a sampler. */
+async function instCommandsTest() {
+  const G = 'Befehle';
+  const tone = new Float32Array(SR * 2); for (let i = 0; i < tone.length; i++) tone[i] = 0.5 * Math.sin((2 * Math.PI * 440 * i) / SR);
+  const zc = (d, a, z) => { let n = 0; for (let i = Math.floor(a * SR) + 1; i < z * SR; i++) if (d[i - 1] < 0 && d[i] >= 0) n++; return n / (z - a); };
+  const setup = async (prep, dur = 1.2) => {
+    const p = project();
+    Object.assign(p.instruments[6], { sample: 'T5' });
+    Object.assign(p.instruments[6].p, { slice: 0, play: 2, a: 0, d: 255, s: 255, r: 0, fmode: 0 });
+    prep?.(p);
+    const { off, e } = await engineFor(p, dur);
+    e.samples.entries.set('T5', { id: 'T5', name: 'TONE', src: 'U', root: 60, sr: SR, ch: [tone, tone] });
+    const pl = new Player(p, e); pl.worker?.terminate();
+    return { p, off, e, pl };
+  };
+  const step = (fx, n = 60, i = 6) => ({ n, v: 0x7f, i, fx: [fx[0] ?? null, fx[1] ?? null, fx[2] ?? null] });
+  // PIT 0C and FIN on a sampler note
+  const pitch = async (fx) => { const { off, pl } = await setup(); pl.trigger(0, step(fx), 0, 0.05, 1.0); return zc((await off.startRendering()).getChannelData(0), 0.2, 0.9); };
+  const f0 = await pitch([]), f12 = await pitch([{ c: 'PIT', a: 0x0c }]), fdn = await pitch([{ c: 'PIT', a: 0xf4 }, { c: 'FIN', a: 50 }]);
+  const okP = Math.abs(f0 - 440) < 4 && Math.abs(f12 - 880) < 8 && Math.abs(fdn - 220 * 2 ** (50 / 1200)) < 4;
+  add(G, 'PIT und FIN stimmen die Note', okP ? 'ok' : 'fail', `ohne ${f0.toFixed(0)} Hz, PIT0C ${f12.toFixed(0)} Hz, PITF4 + FIN32 ${fdn.toFixed(1)} Hz (erwartet ${(220 * 2 ** (50 / 1200)).toFixed(1)})`);
+  // MA: an LFO on VOLUME at 0% does nothing; MA1 FF on the note makes it move the level
+  const wob = async (ma) => {
+    const { off, p, pl } = await setup((p) => {
+      p.instruments[6].mods[0] = { type: 'lfo', dest: 'volume', amt: 128, p: { ...p.instruments[6].mods[0].p, shape: 4, trig: 1, rate: 3 } };
+      if (ma) p.phrases[0x00][0].fx[2] = { c: 'MA1', a: 0xff }; // the song uses MA1: the slot gets its nodes
+    });
+    pl.trigger(0, step(ma ? [{ c: 'MA1', a: 0xff }] : []), 0, 0.05, 1.0);
+    const d = (await off.startRendering()).getChannelData(0);
+    const w = []; for (let a = 0.1; a < 1.0; a += 0.02) w.push(rmsOf(d, a, a + 0.02));
+    return Math.min(...w) / Math.max(...w);
+  };
+  const still = await wob(false), moving = await wob(true);
+  add(G, 'MA hebt einen Modulator auf 0% an', still > 0.75 && moving < 0.2 ? 'ok' : 'fail', `Pegel min/max: ohne MA ${still.toFixed(2)}, mit MA1 FF ${moving.toFixed(2)}`);
+  // MR: an AHD envelope on VOLUME (+100%) has died away; MR1 on a step without a note starts it again
+  {
+    const { off, pl } = await setup((p) => { p.instruments[6].mods[0] = { type: 'ahd', dest: 'volume', amt: 255, p: { ...p.instruments[6].mods[0].p, a: 0, h: 20, d: 30 } }; });
+    pl.trigger(0, step([]), 0, 0.05, 1.0);
+    pl.trigger(0, { n: null, v: null, i: null, fx: [{ c: 'MR1', a: 0 }, null, null] }, 0, 0.6, 1.0);
+    const d = (await off.startRendering()).getChannelData(0);
+    const first = rmsOf(d, 0.05, 0.06), gone = rmsOf(d, 0.45, 0.55), back = rmsOf(d, 0.6, 0.61);
+    add(G, 'MR startet einen Modulator neu', gone < first / 100 && back > first / 2 ? 'ok' : 'fail', `Anschlag ${db(first).toFixed(0)} dB, ausgeklungen ${db(gone || 1e-9).toFixed(0)} dB, nach MR1 ${db(back).toFixed(0)} dB`);
+  }
+  // the table's N reaches a sampler: row 1 (+12) one step after the note (TIC 06)
+  {
+    const { off, pl } = await setup((p) => { p.instruments[6].tic = 6; p.instruments[6].table = { rows: Array.from({ length: 16 }, (_, k) => ({ n: k === 1 ? 0x0c : 0, v: null, fx: [null, null, null] })) }; });
+    pl.stepT = 0.05; pl.tblFrom = null;
+    pl.trigger(0, step([]), 0, 0.05, 0.5);
+    pl.runTable(0, 0.05, 0.5, pl.tblFrom ?? 1);
+    pl.runTable(0, 0.55, 0.5, 0);
+    const d = (await off.startRendering()).getChannelData(0);
+    const a = zc(d, 0.15, 0.5), b = zc(d, 0.65, 1.0);
+    add(G, 'Tabelle transponiert einen Sampler (N in Zeile 1)', Math.abs(a - 440) < 6 && Math.abs(b - 880) < 10 ? 'ok' : 'fail', `Zeile 0: ${a.toFixed(0)} Hz, Zeile 1: ${b.toFixed(0)} Hz`);
+  }
 }
 
 /** MacrySyn (every model) and FM SYNTH (every preset): a note sounds, stays finite and in range,
@@ -854,8 +930,8 @@ async function fxClockTest() {
   Object.assign(p.instruments[6].p, { slice: 0, play: 0, a: 0, d: 255, s: 255, fmode: 0 });
   const v = e.voice(0, 6);
   v.noteOn(60, 0.9, 0.05, { glide: 0 });
-  e.fxCommand(0, 'X', 0, 0.5);     // cutoff all the way down at 0.5 s
-  e.fxCommand(0, 'E', 0x11, 0.9);  // slot B (all bands killed) on at 0.9 s
+  e.fxCommand(0, 'FXA', 0, 0.5);     // cutoff all the way down at 0.5 s
+  e.fxCommand(0, 'FXO', 0x11, 0.9);  // slot B (all bands killed) on at 0.9 s
   const d = (await off.startRendering()).getChannelData(0);
   // when does the level start to fall (1 dB below what it was)? 1 ms steps, 4 ms windows
   const drop = (from, ref) => { for (let t = from; t < from + 0.3; t += 0.001) if (rmsOf(d, t, t + 0.004) < ref * 0.89) return t + 0.004; return null; };
@@ -864,7 +940,7 @@ async function fxClockTest() {
   // X glides the cutoff (12 ms time constant, as a knob turn): it starts at 0.5 s and is through by 0.6 s
   const early = rmsOf(d, 0.44, 0.5) >= r1 * 0.97 && rmsOf(d, 0.84, 0.9) >= r2 * 0.97;
   const ok = early && x !== null && en !== null && x >= 0.5 && x <= 0.6 && en >= 0.9 && en <= 0.92;
-  add(G, 'Befehle X und E wirken genau zum Step, auch weit im Voraus geplant', ok ? 'ok' : 'fail',
+  add(G, 'Befehle FXA und FXO wirken genau zum Step, auch weit im Voraus geplant', ok ? 'ok' : 'fail',
     `X für 0,500 s geplant, der Pegel fällt ab ${x === null ? 'nie' : x.toFixed(3) + ' s'}; E für 0,900 s, wirkt ab ${en === null ? 'nie' : en.toFixed(3) + ' s'}; vorher unverändert: ${early}`);
 }
 
@@ -933,22 +1009,22 @@ async function newCommandsTest() {
     pl.worker?.terminate();
     return { p, log, notes: log.filter((x) => x.on === 0).map((x) => x.n - 48), times: log.filter((x) => x.on === 0).map((x) => x.t) };
   };
-  const h = one((k) => (k === 3 ? { c: 'H', a: 0x00 } : null)).notes.slice(0, 16).join('');
-  const h1 = one((k) => (k === 3 ? { c: 'H', a: 0x10 } : null)).notes.slice(0, 10).join(',');
-  add(G, 'H HOP: springt im Phrasen-Step, mit Zähler nur so oft', h === '0123012301230123' && h1 === '0,1,2,3,0,1,2,3,4,5' ? 'ok' : 'fail', `H00 auf Step 3: ${h}; H10: ${h1}`);
-  const t = one((k) => (k === 4 ? { c: 'T', a: 120 } : null));
+  const h = one((k) => (k === 3 ? { c: 'HOP', a: 0x00 } : null)).notes.slice(0, 16).join('');
+  const h1 = one((k) => (k === 3 ? { c: 'HOP', a: 0x10 } : null)).notes.slice(0, 10).join(',');
+  add(G, 'HOP: springt im Phrasen-Step, mit Zähler nur so oft', h === '0123012301230123' && h1 === '0,1,2,3,0,1,2,3,4,5' ? 'ok' : 'fail', `H00 auf Step 3: ${h}; H10: ${h1}`);
+  const t = one((k) => (k === 4 ? { c: 'TPO', a: 120 } : null));
   // two steps apart (even to even), so swing does not count
   const d1 = (t.times[2] - t.times[0]) / 2, d2 = (t.times[8] - t.times[6]) / 2;
-  add(G, 'T TEMPO: ab dem nächsten Step gilt das neue Tempo', t.p.bpm === 120 && Math.abs(d2 - 0.125) < 1e-6 && Math.abs(d1 - 60 / project().bpm / 4) < 1e-6 ? 'ok' : 'fail', `Step vorher ${(d1 * 1000).toFixed(1)} ms, nachher ${(d2 * 1000).toFixed(1)} ms (120 BPM = 125 ms)`);
+  add(G, 'TPO: ab dem nächsten Step gilt das neue Tempo', t.p.bpm === 120 && Math.abs(d2 - 0.125) < 1e-6 && Math.abs(d1 - 60 / project().bpm / 4) < 1e-6 ? 'ok' : 'fail', `Step vorher ${(d1 * 1000).toFixed(1)} ms, nachher ${(d2 * 1000).toFixed(1)} ms (120 BPM = 125 ms)`);
   // Q: chords on up to 4 voices; the next plain note lets the extra voices go
-  const q = one((k) => (k === 0 ? { c: 'Q', a: 0x20 } : k === 1 ? { c: 'Q', a: 0x41 } : null)).log;
+  const q = one((k) => (k === 0 ? { c: 'CHD', a: 0x20 } : k === 1 ? { c: 'CHD', a: 0x41 } : null)).log;
   const ons = q.filter((x) => x.on === 0);
   const step0 = ons.filter((x) => x.t === ons[0].t).map((x) => x.n - 48), step1 = ons.filter((x) => x.t === ons[3].t).map((x) => x.n - 49);
   const offs = q.filter((x) => x.off === 0 && x.k > 0 && x.t === ons[7]?.t).length;
-  add(G, 'Q CHORD: Akkord auf bis zu 4 Stimmen, Umkehrung, danach Ausklang', step0.join(',') === '0,3,7' && step1.join(',') === '4,7,11,12' && offs === 3 ? 'ok' : 'fail',
+  add(G, 'CHD: Akkord auf bis zu 4 Stimmen, Umkehrung, danach Ausklang', step0.join(',') === '0,3,7' && step1.join(',') === '4,7,11,12' && offs === 3 ? 'ok' : 'fail',
     `Q20 (Moll): ${step0.join(' ')}; Q41 (Maj7, 1. Umkehrung): ${step1.join(' ')}; Stimmen, die beim nächsten Einzelton loslassen: ${offs}`);
-  const b = one((k) => (k === 0 ? { c: 'B', a: 5 } : null)).log.find((x) => x.slide === 0);
-  add(G, 'B PITCH DOWN: gleitet abwärts', b?.semis === -5 ? 'ok' : 'fail', `slide ${b?.semis}`);
+  const b = one((k) => (k === 0 ? { c: 'PDN', a: 5 } : null)).log.find((x) => x.slide === 0);
+  add(G, 'PDN: gleitet abwärts', b?.semis === -5 ? 'ok' : 'fail', `slide ${b?.semis}`);
   // L and O with sound: a sampler, a sample that is silent in its first half and a tone in the second
   const half = new Float32Array(SR * 2); for (let i = SR; i < half.length; i++) half[i] = 0.5 * Math.sin((2 * Math.PI * 440 * i) / SR);
   const play = async (fxs) => {
@@ -961,13 +1037,13 @@ async function newCommandsTest() {
     pl.trigger(0, { n: 60, v: 0x7f, i: 6, fx: [fxs[0] ?? null, fxs[1] ?? null, null] }, 0, 0.05, 1.0);
     return (await off.startRendering()).getChannelData(0);
   };
-  const o0 = await play([]), o80 = await play([{ c: 'O', a: 0x80 }]), l0 = await play([{ c: 'O', a: 0x80 }, { c: 'L', a: 0x00 }]);
+  const o0 = await play([]), o80 = await play([{ c: 'OFS', a: 0x80 }]), l0 = await play([{ c: 'OFS', a: 0x80 }, { c: 'VSL', a: 0x00 }]);
   const r = (d, a, z) => rmsOf(d, a, z);
   const oOk = r(o0, 0.15, 0.45) < 1e-4 && r(o80, 0.15, 0.45) > 0.01;
-  add(G, 'O OFFSET: Sample startet weiter hinten', oOk ? 'ok' : 'fail', `ohne O: ${db(r(o0, 0.15, 0.45) || 1e-9).toFixed(0)} dB (stille Hälfte), O80: ${db(r(o80, 0.15, 0.45)).toFixed(0)} dB (Ton)`);
+  add(G, 'OFS: Sample startet weiter hinten', oOk ? 'ok' : 'fail', `ohne O: ${db(r(o0, 0.15, 0.45) || 1e-9).toFixed(0)} dB (stille Hälfte), O80: ${db(r(o80, 0.15, 0.45)).toFixed(0)} dB (Ton)`);
   // L00 over a step of 1 s: the volume glides from full to nothing
   const early = r(l0, 0.1, 0.2) / r(o80, 0.1, 0.2), late = r(l0, 0.97, 1.03) / r(o80, 0.97, 1.03);
-  add(G, 'L LEVEL SLIDE: Lautstärke gleitet im Step zum Wert', early > 0.6 && late < 0.12 ? 'ok' : 'fail', `nach 0,1 s ${db(early).toFixed(1)} dB, am Step-Ende ${db(late).toFixed(1)} dB gegenüber ohne L`);
+  add(G, 'VSL: Lautstärke gleitet im Step zum Wert', early > 0.6 && late < 0.12 ? 'ok' : 'fail', `nach 0,1 s ${db(early).toFixed(1)} dB, am Step-Ende ${db(late).toFixed(1)} dB gegenüber ohne L`);
 }
 
 /** Swing per track (MIXER SW): a track with its own swing moves its odd steps, the others follow the project. */
@@ -1133,7 +1209,7 @@ export async function runOffline() {
     if (res.ok) baseline = await res.json();
   } catch { /* no baseline */ }
   const instruments = () => instrumentRender(baseline); // named, so ?only=instruments finds it
-  const steps = [clickTests, instruments, songTest, migrationTests, hintTests, clipperTest, mapTest, perfTest, toolsTest, turingTest, tableTest, demosTest, newInstTest, kitFilterTest, drumEnvTest, fmFeedbackTest, freeSlicesTest, samplePadTest, modsTest, fxClockTest, exportTest, fxStopTest, previewAfterStopTest, trackSwingTest, newCommandsTest, transferTest, loadTest];
+  const steps = [clickTests, instruments, songTest, migrationTests, hintTests, clipperTest, mapTest, perfTest, toolsTest, turingTest, tableTest, demosTest, newInstTest, kitFilterTest, drumEnvTest, fmFeedbackTest, freeSlicesTest, samplePadTest, modsTest, fxClockTest, exportTest, fxStopTest, previewAfterStopTest, trackSwingTest, newCommandsTest, instCommandsTest, transferTest, loadTest];
   // ?only=name1,name2 runs just those steps (by function name), e.g. tests/index.html?auto&only=loadTest
   const only = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('only')?.split(',') : null;
   for (const step of steps) {

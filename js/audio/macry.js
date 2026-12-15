@@ -3,7 +3,7 @@
 // knobs HARMONICS, TIMBRE and MORPH; then DEGRADE (fewer bits) and a low pass gate: COLOR 0 is a
 // plain VCA, turned up the gate also closes like a filter as the note decays (DECAY).
 // Same interface as the other voices (noteOn, noteOff, setCutoff, vibrato, pan, slide, mods).
-import { conv, MACRY_MODELS } from '../state/schema.js';
+import { conv, MACRY_MODELS, lowpassQ } from '../state/schema.js';
 import { ModBank } from './mods.js';
 import { SMOOTH, LineParam, EnvParam } from './smooth.js';
 import { noiseBuffer } from './drums.js';
@@ -62,6 +62,8 @@ export class MacryVoice {
     const src = (x) => { this.all.push(x); this.sources.push(x); x.start(); return x; };
     // pitch in cents (note, tune, glide, slide) and vibrato go into every oscillator's detune
     this.pitch = src(ctx.createConstantSource()); this.pitch.offset.value = 0;
+    // PIT, FIN and the table's transpose: cents on top of the note
+    this.bendSrc = src(ctx.createConstantSource()); this.bendSrc.offset.value = this.bendC ?? 0; this.bendSrc.connect(this.pitch.offset);
     this.vib = src(ctx.createOscillator()); this.vib.frequency.value = 5.5;
     this.vibGain = g(0); this.vib.connect(this.vibGain);
     this.out = g(1); // the model's sound
@@ -233,6 +235,8 @@ export class MacryVoice {
   }
 
   setCutoff(byte, t) { this.lpg.frequency.setValueAtTime(Math.min(conv.cutoff(byte), this.ctx.sampleRate / 2 - 100), t); }
+  setReso(byte, t) { this.lpg?.Q.setValueAtTime(lowpassQ(byte), t); }
+  setBend(cents, t) { this.bendC = cents; this.bendSrc?.offset.setValueAtTime(cents, t); }
   vibrato(depth, t) { this.vibGain?.gain.setValueAtTime(depth * 2, t); }
   pan(byte, t) { this.panner?.pan.setValueAtTime((byte - 128) / 128, t); }
   slide(semis, t, dur) {

@@ -98,6 +98,9 @@ export class SynthVoice {
         vib.frequency.value = 5.5;
         this.vibGain = this.gain(0);
         vib.connect(this.vibGain).connect(pitch.offset);
+        // PIT, FIN and the table's transpose: an offset in cents on top of the note (and its glide)
+        this.bendSrc = this.cs(this.bendC ?? 0);
+        this.bendSrc.connect(pitch.offset);
         this.pitch = pitch; this.gate = gate; this.vel = vel;
         this.velP = new LineParam(vel.offset, 1);
         return io({}, { PITCH: pitch, GATE: gate, VEL: vel });
@@ -147,6 +150,7 @@ export class SynthVoice {
         inG.connect(sh).connect(f1);
         if (p.mode === 0) { f2.type = 'lowpass'; f1.connect(f2).connect(out); } else f1.connect(out);
         this.filters = (this.filters ?? []).concat([f1, f2]);
+        f1.gbMode = p.mode; // RES command: the Q curve of this filter's mode
         let x = null;
         x = io({ IN: { targets: [inG], scale: 1 }, CUT: { targets: [f1.detune, f2.detune], scale: 7200 } }, { OUT: out }, () => {
           const fc = Math.min(conv.cutoff(p.cutoff), ctx.sampleRate / 2 - 100);
@@ -281,6 +285,11 @@ export class SynthVoice {
     const fc = Math.min(conv.cutoff(byte), this.ctx.sampleRate / 2 - 100);
     (this.filters ?? []).forEach((f) => f.frequency.setValueAtTime(fc, t));
   }
+  setReso(byte, t) {
+    for (const f of this.filters ?? []) if (f.gbMode !== undefined) f.Q.setValueAtTime(f.gbMode === 2 ? 0.7 + (byte / 255) * 14 : (byte / 255) * 20, t);
+  }
+  /** Pitch offset in cents (PIT, FIN, table transpose); it stays until set again. */
+  setBend(cents, t) { this.bendC = cents; this.bendSrc?.offset.setValueAtTime(cents, t); }
   vibrato(depth, t) { this.vibGain?.gain.setValueAtTime(depth * 2, t); }
   pan(byte, t) { this.outPan?.pan.setValueAtTime((byte - 128) / 128, t); }
   slide(semis, t, dur) {
@@ -295,6 +304,6 @@ export class SynthVoice {
     this.modBank = null;
     for (const s of this.sources) { try { s.stop(); } catch { /* already stopped */ } }
     for (const n of this.all) { try { n.disconnect(); } catch { /* not connected */ } }
-    this.all = []; this.sources = []; this.filters = []; this.pitch = null; this.gate = null; this.vel = null; this.velP = null; this.velGainP = null; this.vibGain = null; this.outPan = null; this.modVca = null;
+    this.all = []; this.sources = []; this.filters = []; this.pitch = null; this.gate = null; this.vel = null; this.velP = null; this.velGainP = null; this.vibGain = null; this.outPan = null; this.modVca = null; this.bendSrc = null;
   }
 }

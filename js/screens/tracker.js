@@ -3,8 +3,8 @@
 import { Grid } from '../ui/grid.js';
 import { rightPanel, info, hints, title } from '../ui/panel.js';
 import { hex, clamp, noteName, NOTE_MIN, NOTE_MAX, NOTE_OFF } from '../state/notes.js';
-import { COMMANDS, COMMAND_ORDER } from '../sequencer/commands.js';
-import { hasTicks } from './table.js';
+import { COMMANDS, COMMAND_ORDER, GROUPS } from '../sequencer/commands.js';
+import { tableOf } from './table.js';
 import { chainLength } from '../sequencer/player.js';
 import { emptyChain } from '../state/demo.js';
 import {
@@ -298,12 +298,14 @@ export const chain = {
 };
 
 /* ================= PHRASE ================= */
-// cursor columns: note, vol, inst, then command + value for each of the three FX columns
+// cursor columns: note, vol, inst, then command (three letters) + value for each of the three FX
+// columns. As on the M8 the step is one hex digit; it shows the playhead (inverse) and recorded
+// knob motion (accent) by its colour, so the three commands fit before the right panel.
 const COLS = [
-  { x: 4, k: 'n' }, { x: 8, k: 'v' }, { x: 11, k: 'i' },
-  { x: 14, f: 0, part: 'c' }, { x: 15, f: 0, part: 'a' },
-  { x: 18, f: 1, part: 'c' }, { x: 19, f: 1, part: 'a' },
-  { x: 22, f: 2, part: 'c' }, { x: 23, f: 2, part: 'a' },
+  { x: 2, k: 'n' }, { x: 6, k: 'v' }, { x: 9, k: 'i' },
+  { x: 12, f: 0, part: 'c' }, { x: 15, f: 0, part: 'a' },
+  { x: 18, f: 1, part: 'c' }, { x: 21, f: 1, part: 'a' },
+  { x: 24, f: 2, part: 'c' }, { x: 27, f: 2, part: 'a' },
 ];
 
 function instLabel(p, id) {
@@ -360,28 +362,26 @@ export const phrase = {
     const g = new Grid();
     title(g, 'PHRASE', hex(ui.phraseId));
     g.put(0, 1, 'TRACK', 'd').put(6, 1, String(ui.track + 1)).put(9, 1, 'INS', 'd').put(13, 1, instLabel(p, instAt(app, ph, c.row)));
-    g.put(4, 2, 'N', 'd').put(8, 2, 'V', 'd').put(11, 2, 'I', 'd').put(14, 2, 'FX1', 'd').put(18, 2, 'FX2', 'd').put(22, 2, 'FX3', 'd');
+    g.put(2, 2, 'N', 'd').put(6, 2, 'V', 'd').put(9, 2, 'I', 'd').put(12, 2, 'FX1', 'd').put(18, 2, 'FX2', 'd').put(24, 2, 'FX3', 'd');
     const e = ui.play;
     const play = e && e.phrases[ui.track] === ui.phraseId ? (e.steps?.[ui.track] ?? e.step) : -1;
     for (let s = 0; s < 16; s++) {
       const y = 3 + s;
       const st = ph[s];
-      if (s === play) g.put(0, y, '▶', 'a');
-      g.put(1, y, hex(s), s % 4 ? 'd' : '');
+      const moved = stepHasMotion(p, ui.phraseId, s);
+      g.put(0, y, s.toString(16).toUpperCase(), s === play ? (moved ? 'i a' : 'i') : moved ? 'a' : s % 4 ? 'd' : '');
       COLS.forEach((d, col) => {
         let text, cls;
         if (d.k === 'n') { text = noteName(st.n); cls = st.n === null ? 'd' : st.n === NOTE_OFF ? 'r' : 'h'; }
         else if (d.k) { const v = st[d.k]; text = v === null ? '--' : hex(v); cls = v === null ? 'd' : ''; }
         else {
           const fx = st.fx[d.f];
-          text = d.part === 'c' ? (fx ? fx.c : '-') : (fx ? hex(fx.a) : '--');
+          text = d.part === 'c' ? (fx ? fx.c : '---') : (fx ? hex(fx.a) : '--');
           cls = fx ? 'a' : 'd';
         }
         if (inRect(R, s, col) || (c.row === s && c.col === col)) cls = 'i';
         g.put(d.x, y, text, cls);
       });
-      if (stepHasMotion(p, ui.phraseId, s)) g.put(26, y, 'M', 'a');
-      if (hasTicks(st)) g.put(27, y, 'B', 'a'); // the step has ticks of its own (TABLE)
     }
     rightPanel(g, app, 'phrase');
 
@@ -405,7 +405,7 @@ export const phrase = {
       hints(g, [['A A', 'NEW'], ['A+←→', '±1'], ['SHIFT+→', 'INST']]);
     } else {
       const fx = st.fx[d.f];
-      info(g, app, fx ? [[fx.c + hex(fx.a), 'a'], [` ${COMMANDS[fx.c].help(fx.a)}`, '']] : [['EMPTY. EDIT INSERTS ', 'd'], [ui.last.fx.c + hex(ui.last.fx.a), 'h']]);
+      info(g, app, fx ? [[fx.c + hex(fx.a), 'a'], [` ${COMMANDS[fx.c]?.help(fx.a) ?? 'UNKNOWN COMMAND'}`, '']] : [['EMPTY. EDIT INSERTS ', 'd'], [ui.last.fx.c + hex(ui.last.fx.a), 'h']]);
       hints(g, d.part === 'c' ? [['A', 'INSERT'], ['A+↑↓', 'LIST'], ['A+←→', 'NEXT']] : [['A+←→', '±1'], ['A+↑↓', '±10'], ['A+B', 'DEL']]);
     }
     return g;
@@ -477,7 +477,7 @@ export const phrase = {
         else {
           const fx = st.fx[d.f] ?? { ...ui.last.fx };
           if (d.part === 'c') {
-            if (ev.dir === 'up' || ev.dir === 'down') { st.fx[d.f] = fx; ui.fxhelp = { row: COMMAND_ORDER.indexOf(fx.c), f: d.f, step: c.row }; app.go('fxhelp'); return true; }
+            if (ev.dir === 'up' || ev.dir === 'down') { st.fx[d.f] = fx; openCommands(app, 'phrase', c.row, d.f, fx.c); return true; }
             fx.c = COMMAND_ORDER[wrap(COMMAND_ORDER.indexOf(fx.c) + (ev.dir === 'right' ? 1 : -1), COMMAND_ORDER.length)];
           } else fx.a = clamp(fx.a + STEP[ev.dir], 0, 255);
           st.fx[d.f] = fx;
@@ -489,7 +489,7 @@ export const phrase = {
         // a single delete writes OFF, a sweep (EDIT+OPT held + arrows) never does
         if (d.k === 'n') {
           if (st.n === null && !st.v && st.i === null && !st.fx.some(Boolean)) { if (!ev.sweep) st.n = NOTE_OFF; }
-          else { if (st.v !== null) ui.last.vol = st.v; st.n = null; st.v = null; st.i = null; st.fx = [null, null, null]; delete st.tk; }
+          else { if (st.v !== null) ui.last.vol = st.v; st.n = null; st.v = null; st.i = null; st.fx = [null, null, null]; }
         } else if (d.k) { if (d.k === 'v' && st.v !== null) ui.last.vol = st.v; st[d.k] = null; }
         else { if (st.fx[d.f]) ui.last.fx = { ...st.fx[d.f] }; st.fx[d.f] = null; }
         return true;
@@ -528,44 +528,103 @@ export const phrase = {
 };
 
 /* ================= FX COMMAND LIST ================= */
-const p0 = (app) => { const h = app.ui.fxhelp; return app.project.phrases[app.ui.phraseId]?.[h.step]?.fx[h.f]?.a ?? app.ui.last.fx.a; };
+// All commands by group (SEQUENCER, CURRENT INSTRUMENT, INSTRUMENT MODS, MIXER/EFFECTS). One group is
+// open at a time (accordion); the list scrolls, so every command can be seen and picked. It writes
+// into the phrase step or the instrument table row it was opened from.
+const LIST_TOP = 3, LIST_ROWS = 16;
+
+/** Open the list for FX column f of a phrase step or a table row; the current command's group is open. */
+export function openCommands(app, src, step, f, code) {
+  const g = COMMANDS[code]?.g ?? GROUPS[0].id;
+  app.ui.fxhelp = { src, step, f, inst: app.ui.instId, open: g, cur: COMMANDS[code] ? code : `g:${g}`, top: 0 };
+  app.go('fxhelp');
+}
+function listItems(h) {
+  const out = [];
+  for (const gr of GROUPS) {
+    const codes = COMMAND_ORDER.filter((k) => COMMANDS[k].g === gr.id);
+    out.push({ key: `g:${gr.id}`, group: gr, count: codes.length });
+    if (h.open === gr.id) for (const k of codes) out.push({ key: k, code: k });
+  }
+  return out;
+}
+/** The FX entries the list writes into: the phrase step's or the table row's. */
+function targetFx(app, h, make = false) {
+  if (h.src === 'table') {
+    const inst = app.project.instruments[h.inst];
+    return inst ? tableOf(inst, make)?.rows[h.step]?.fx ?? null : null;
+  }
+  return app.project.phrases[app.ui.phraseId]?.[h.step]?.fx ?? null;
+}
 export const fxhelp = {
   help: {
-    about: 'ALL PHRASE FX COMMANDS. PICK ONE FOR THE CURSOR POSITION.',
-    keys: [['UP/DOWN', 'CHOOSE'], ['A', 'USE THIS COMMAND'], ['B', 'BACK WITHOUT CHANGE']],
+    about: 'ALL FX COMMANDS BY GROUP. PICK ONE FOR THE PHRASE STEP OR TABLE ROW.',
+    keys: [['UP/DOWN', 'CHOOSE'], ['A', 'OPEN GROUP / USE COMMAND'], ['LEFT/RIGHT', 'CLOSE / OPEN GROUP'], ['B', 'BACK WITHOUT CHANGE']],
   },
   render(app) {
     const h = app.ui.fxhelp;
     const g = new Grid();
-    title(g, 'PHRASE/COMMANDS');
-    g.put(0, 1, `PHRASE ${hex(app.ui.phraseId)} STEP ${hex(h.step)} FX${h.f + 1}`, 'd');
-    const cur = p0(app);
-    COMMAND_ORDER.forEach((k, i) => {
-      const y = 3 + i;
-      const sel = i === h.row;
-      g.put(0, y, ` ${k} `, sel ? 'i' : 'a').put(4, y, COMMANDS[k].name, sel ? 'h' : '');
+    title(g, h.src === 'table' ? 'TABLE/COMMANDS' : 'PHRASE/COMMANDS');
+    g.put(0, 1, h.src === 'table' ? `INST ${hex(h.inst)} ROW ${h.step.toString(16).toUpperCase()} FX${h.f + 1}` : `PHRASE ${hex(app.ui.phraseId)} STEP ${h.step.toString(16).toUpperCase()} FX${h.f + 1}`, 'd');
+    const items = listItems(h);
+    let i = items.findIndex((it) => it.key === h.cur);
+    if (i < 0) { i = Math.max(0, items.findIndex((it) => it.key === `g:${h.open}`)); h.cur = items[i].key; }
+    if (i < h.top) h.top = i;
+    if (i >= h.top + LIST_ROWS) h.top = i - LIST_ROWS + 1;
+    h.top = clamp(h.top, 0, Math.max(0, items.length - LIST_ROWS));
+    const cur = targetFx(app, h)?.[h.f]?.a ?? app.ui.last.fx.a;
+    items.slice(h.top, h.top + LIST_ROWS).forEach((it, k) => {
+      const y = LIST_TOP + k;
+      const sel = it.key === h.cur;
+      if (it.group) {
+        const open = h.open === it.group.id;
+        g.put(0, y, `${open ? '▼' : '▶'} ${it.group.name}`, sel ? 'i' : open ? 'h' : '').put(22, y, `(${it.count})`, 'd');
+      } else g.put(2, y, it.code, sel ? 'i' : 'a').put(6, y, COMMANDS[it.code].name, sel ? 'h' : '');
+      g.zone(0, y, 28, 1, it.group ? it.group.name : it.code, `data-cmd="${it.key}"`);
     });
+    if (h.top > 0) g.put(29, LIST_TOP, '▲', 'd');
+    if (h.top + LIST_ROWS < items.length) g.put(29, LIST_TOP + LIST_ROWS - 1, '▼', 'd');
     rightPanel(g, app, 'fxhelp');
-    const k = COMMAND_ORDER[h.row];
-    info(g, app, [[`${k}${hex(cur)} `, 'a'], [COMMANDS[k].help(cur).slice(0, 36), 'd']]);
-    hints(g, [['↑↓', 'CHOOSE'], ['A', 'USE'], ['B', 'BACK']]);
+    const it = items[i];
+    if (it.group) {
+      info(g, app, [[`${it.count} COMMANDS. `, 'd'], [h.open === it.group.id ? 'A CLOSES THE GROUP' : 'A OPENS THE GROUP', '']]);
+      hints(g, [['↑↓', 'CHOOSE'], ['A', h.open === it.group.id ? 'CLOSE' : 'OPEN'], ['B', 'BACK']]);
+    } else {
+      info(g, app, [[`${it.code}${hex(cur)} `, 'a'], [COMMANDS[it.code].help(cur).slice(0, 35), 'd']]);
+      hints(g, [['↑↓', 'CHOOSE'], ['A', 'USE'], ['←', 'CLOSE'], ['B', 'BACK']]);
+    }
     return g;
   },
   input(app, ev) {
-    const { ui, project: p } = app;
+    const { ui } = app;
     const h = ui.fxhelp;
-    if (ev.type === 'move' && (ev.dir === 'up' || ev.dir === 'down')) { h.row = wrap(h.row + (ev.dir === 'up' ? -1 : 1), COMMAND_ORDER.length); return true; }
-    if (ev.type === 'edit' && (ev.dir === 'up' || ev.dir === 'down')) { h.row = wrap(h.row + (ev.dir === 'up' ? -1 : 1), COMMAND_ORDER.length); return true; }
-    if (ev.type === 'a') {
-      const st = p.phrases[ui.phraseId][h.step];
-      const fx = st.fx[h.f] ?? { c: 'F', a: ui.last.fx.a };
-      fx.c = COMMAND_ORDER[h.row];
-      st.fx[h.f] = fx;
-      ui.last.fx = { ...fx };
-      app.go('phrase');
+    const items = listItems(h);
+    const i = Math.max(0, items.findIndex((it) => it.key === h.cur));
+    const it = items[i];
+    const back = () => app.go(h.src === 'table' ? 'table' : 'phrase');
+    const toggle = (gid) => { h.open = h.open === gid ? null : gid; h.cur = `g:${gid}`; };
+    if ((ev.type === 'move' || ev.type === 'edit') && (ev.dir === 'up' || ev.dir === 'down')) { h.cur = items[wrap(i + (ev.dir === 'up' ? -1 : 1), items.length)].key; return true; }
+    if (ev.type === 'move' && ev.dir === 'left') { if (h.open) { h.cur = `g:${h.open}`; h.open = null; } return true; }
+    if (ev.type === 'move' && ev.dir === 'right') {
+      if (it.group && h.open !== it.group.id) { h.open = it.group.id; h.cur = COMMAND_ORDER.find((k) => COMMANDS[k].g === h.open); }
       return true;
     }
-    if (ev.type === 'b') { app.go('phrase'); return true; }
+    if (ev.type === 'tapCmd') {
+      const t = items.find((x) => x.key === ev.key);
+      if (!t) return true;
+      if (t.group) { toggle(t.group.id); return true; }
+      if (h.cur !== t.key) { h.cur = t.key; return true; }
+    }
+    if (ev.type === 'a' || ev.type === 'tapCmd') {
+      if (it.group) { toggle(it.group.id); return true; }
+      const fx = targetFx(app, h, true);
+      if (!fx) { back(); return true; }
+      fx[h.f] = { c: it.code, a: fx[h.f]?.a ?? ui.last.fx.a };
+      ui.last.fx = { ...fx[h.f] };
+      back();
+      return true;
+    }
+    if (ev.type === 'b') { back(); return true; }
     return false;
   },
 };

@@ -119,6 +119,7 @@ export class SamplerVoice {
     const src = this.ctx.createBufferSource();
     src.buffer = buf;
     src.playbackRate.setValueAtTime(r.rate * this.rate, t);
+    if (src.detune) src.detune.setValueAtTime(this.bendC ?? 0, t); // PIT, FIN, table transpose
     const fade = this.ctx.createGain();
     fade.gain.value = open ? 0 : 1;
     const fadeP = new LineParam(fade.gain, fade.gain.value);
@@ -167,6 +168,13 @@ export class SamplerVoice {
     if (this.inst.p.fmode === 0) return;
     this.filter.frequency.setValueAtTime(Math.min(conv.cutoff(byte), this.ctx.sampleRate / 2 - 100), t);
   }
+  setReso(byte, t) {
+    const p = this.inst.p;
+    if (p.fmode === 0) return;
+    this.filter.Q.setValueAtTime(p.fmode === 3 ? 0.7 + (byte / 255) * 14 : (byte / 255) * 20, t);
+  }
+  /** Pitch offset in cents (PIT, FIN, table transpose) for the sounding sample and the next ones. */
+  setBend(cents, t) { this.bendC = cents; this.cur?.src.detune?.setValueAtTime(cents, t); }
   vibrato() {}
   pan(byte, t) { this.panner.pan.setValueAtTime((byte - 128) / 128, t); }
   slide(semis, t, dur) {

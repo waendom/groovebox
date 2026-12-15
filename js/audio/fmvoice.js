@@ -59,6 +59,8 @@ export class FmVoice {
     const g = (v = 1) => { const x = ctx.createGain(); x.gain.value = v; this.all.push(x); return x; };
     const src = (x) => { this.all.push(x); this.sources.push(x); x.start(); return x; };
     this.pitch = src(ctx.createConstantSource()); this.pitch.offset.value = 0;
+    // PIT, FIN and the table's transpose: cents on top of the note
+    this.bendSrc = src(ctx.createConstantSource()); this.bendSrc.offset.value = this.bendC ?? 0; this.bendSrc.connect(this.pitch.offset);
     this.vib = src(ctx.createOscillator()); this.vib.frequency.value = 5.5;
     this.vibGain = g(0); this.vib.connect(this.vibGain);
     // the modulators' envelope: one constant source whose level opens every modulation path
@@ -211,6 +213,8 @@ export class FmVoice {
   }
 
   setCutoff(byte, t) { this.filter.frequency.setValueAtTime(Math.min(conv.cutoff(byte), this.ctx.sampleRate / 2 - 100), t); }
+  setReso(byte, t) { this.filter?.Q.setValueAtTime(lowpassQ(byte), t); }
+  setBend(cents, t) { this.bendC = cents; this.bendSrc?.offset.setValueAtTime(cents, t); }
   vibrato(depth, t) { this.vibGain?.gain.setValueAtTime(depth * 2, t); }
   pan(byte, t) { this.panner?.pan.setValueAtTime((byte - 128) / 128, t); }
   slide(semis, t, dur) {

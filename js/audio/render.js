@@ -48,9 +48,11 @@ export function renderPlan(project, kind, cursorRow = 0) {
     if (row < 0) return { error: 'THE SONG IS EMPTY' };
   }
   const steps = blockSteps(p, row);
-  // T commands can slow the song down: plan the render for the slowest tempo it may reach
+  // TPO commands (in phrases and instrument tables) can slow the song down: plan the render for the slowest tempo it may reach
   let slowest = p.bpm;
-  for (const ph of Object.values(p.phrases ?? {})) for (const st of ph ?? []) for (const f of st?.fx ?? []) if (f?.c === 'T' && f.a >= 60 && f.a <= 240) slowest = Math.min(slowest, f.a);
+  const tpo = (fx) => { for (const f of fx ?? []) if (f?.c === 'TPO' && f.a >= 60 && f.a <= 240) slowest = Math.min(slowest, f.a); };
+  for (const ph of Object.values(p.phrases ?? {})) for (const st of ph ?? []) tpo(st?.fx);
+  for (const inst of Object.values(p.instruments ?? {})) for (const r of inst?.table?.rows ?? []) tpo(r.fx);
   const seconds = (steps * 60) / slowest / 4;
   const total = kind === 'loop' ? 2 * seconds : seconds + TAIL;
   if (total > MAX_SECONDS) return { error: `TOO LONG: ${Math.round(total / 60)} MIN, AT MOST ${MAX_SECONDS / 60}` };

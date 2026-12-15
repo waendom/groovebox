@@ -38,7 +38,7 @@ const SMP_VISIBLE = 10;
 export const currentInst = (app) => app.project.instruments[app.ui.instId];
 const instIds = (p) => Object.keys(p.instruments).map(Number).filter((x) => x > 0 && x < 256).sort((a, b) => a - b);
 
-function cycleInst(app, d) {
+export function cycleInst(app, d) {
   const ids = instIds(app.project);
   if (!ids.length) return;
   const i = ids.indexOf(app.ui.instId);
@@ -61,7 +61,10 @@ export function setInstType(app, id, type) {
   const cache = typeCache.get(id) ?? {};
   if (old) cache[old.type] = old;
   typeCache.set(id, cache);
-  p.instruments[id] = cache[type] ?? defaultOf(type);
+  p.instruments[id] = cache[type] ?? migrateInst(defaultOf(type));
+  // the table and TABLE TIC belong to the instrument slot: they come along to the new type (kits have none)
+  const now = p.instruments[id];
+  if (old && type !== 'kit' && old.type !== 'kit') { now.tic = old.tic ?? 1; if (old.table) now.table = old.table; else delete now.table; }
   app.engine.instrumentReplaced(id);
   if (type === 'sampler') app.engine.samples.ensure(p.instruments[id].sample);
 }
@@ -99,11 +102,14 @@ function summary(m) {
   }
 }
 
-function typeRow(g, y, obj, active) {
+/** The top row: the type, and right of it TABLE TIC (how fast the instrument's table runs; kits have none). */
+function typeRow(g, y, obj, active, tcol = 0) {
   g.put(0, y, 'TYPE', active ? 'h' : 'd');
   if (!obj) { g.put(9, y, '-------', active ? 'i' : 'd'); return; }
-  g.put(9, y, TYPE_NAMES[obj.type], active ? 'i' : 'h');
-  if (active) g.put(9 + TYPE_NAMES[obj.type].length + 1, y, '◀▶', 'a');
+  const onType = active && tcol === 0;
+  g.put(9, y, TYPE_NAMES[obj.type], onType ? 'i' : 'h');
+  if (onType) g.put(9 + TYPE_NAMES[obj.type].length + 1, y, '◀▶', 'a');
+  if (obj.type !== 'kit') g.put(21, y, 'TIC', active && tcol === 1 ? 'h' : 'd').put(25, y, hex(obj.tic ?? 1), active && tcol === 1 ? 'i' : obj.table ? 'a' : '');
 }
 function nameRow(g, y, name, cursorChar, active) {
   g.put(0, y, 'NAME', active ? 'h' : 'd');
@@ -185,7 +191,8 @@ export const inst = {
     title(g, 'INST', `${hex(ui.instId)} ${TYPE_NAMES[obj.type]}`);
     // the envelope page: OPT, or a tap here
     g.put(25, 0, 'ENV', 'a').zone(24, 0, 5, 1, 'Envelopes', 'data-go="env"');
-    typeRow(g, 1, obj, c.row === 0);
+    if (obj.type === 'kit') c.tcol = 0;
+    typeRow(g, 1, obj, c.row === 0, c.tcol ?? 0);
     nameRow(g, 2, obj.name, c.char, c.row === 1);
     presetRow(g, 3, c.row === 2, c.col, 'PRESET', obj.type === 'synth');
     if (obj.type === 'sampler') return renderSampler(app, g, obj);
@@ -273,6 +280,14 @@ export const inst = {
     }
     if (c.row === 0) {
       if (ev.type === 'move' && (ev.dir === 'up' || ev.dir === 'down')) { c.row = ev.dir === 'down' ? 1 : rowCount(obj) - 1; return true; }
+      // TABLE TIC, right of the type: 00 one row per note, 01-FE ticks per row
+      if (ev.type === 'move' && obj.type !== 'kit') { c.tcol = ev.dir === 'right' ? 1 : 0; return true; }
+      if (c.tcol === 1 && obj.type !== 'kit') {
+        if (ev.type === 'edit') { obj.tic = clamp((obj.tic ?? 1) + STEP[ev.dir], 0, 0xfe); return true; }
+        if (ev.type === 'del') { obj.tic = 1; return true; }
+        if (ev.type === 'a') { app.goView('table'); return true; }
+        return ev.type === 'move';
+      }
       if (ev.type === 'edit' && (ev.dir === 'left' || ev.dir === 'right')) {
         const type = TYPES[wrap(TYPES.indexOf(obj.type) + (ev.dir === 'left' ? -1 : 1), TYPES.length)];
         setInstType(app, ui.instId, type);
@@ -355,7 +370,11 @@ function rowCount(obj) {
 function headerInfo(app, g, obj) {
   const c = app.ui.inst;
   const cat = obj.type;
-  if (c.row === 0) {
+  if (c.row === 0 && c.tcol === 1) {
+    const tic = obj.tic ?? 1;
+    info(g, app, [['TABLE TIC ', 'd'], [hex(tic), 'h'], [tic === 0 ? ': ONE TABLE ROW PER NOTE' : `: A ROW EVERY ${tic} TICK${tic > 1 ? 'S' : ''} (6 = 1 STEP)`, 'd']]);
+    hints(g, [['A+←→', '±1'], ['A+↑↓', '±16'], ['A', 'TABLE']]);
+  } else if (c.row === 0) {
     info(g, app, [[TYPE_NAMES[obj.type], 'h'], ['. EDIT+←→ SWITCHES, KEEPS EDITS', 'd']]);
     hints(g, [['A+←→', 'TYPE'], ['B+←→', 'INST'], ['SHIFT+←', 'PHRASE']]);
   } else if (c.row === 1) {

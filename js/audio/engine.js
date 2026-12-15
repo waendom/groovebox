@@ -284,9 +284,32 @@ export class Engine {
     this.updateTracks();
   }
 
+  /**
+   * What the song's commands need in the voices: modulator slots that an MA command sets (built even
+   * at 0%) and a filter on drum kits for CUT and RES. When the need grows, the voices rebuild.
+   */
+  refreshCmdUse() {
+    const mods = new Set();
+    let kitFilter = false;
+    const scan = (fx) => {
+      for (const f of fx ?? []) {
+        if (!f) continue;
+        if (f.c.startsWith('MA')) mods.add(Number(f.c[2]) - 1);
+        else if (f.c === 'CUT' || f.c === 'RES') kitFilter = true;
+      }
+    };
+    for (const ph of Object.values(this.p.phrases ?? {})) for (const st of ph ?? []) scan(st?.fx);
+    for (const inst of Object.values(this.p.instruments ?? {})) for (const r of inst?.table?.rows ?? []) scan(r.fx);
+    const old = this.cmdUse ?? { mods: new Set(), kitFilter: false };
+    const grew = (kitFilter && !old.kitFilter) || [...mods].some((i) => !old.mods.has(i));
+    this.cmdUse = { mods: new Set([...old.mods, ...mods]), kitFilter: kitFilter || old.kitFilter };
+    if (grew) for (const v of this.voices.values()) { if (v instanceof KitVoice) v.build(); else v.buildMods?.(); }
+  }
+
   reload() {
     for (const v of this.voices.values()) v.dispose();
     this.voices.clear();
+    this.cmdUse = null;
     if (!this.ctx) return;
     for (const c of this.ch) for (const s of c.slots) this.killSlot(s);
     this.applyAllFx();
@@ -424,14 +447,14 @@ export class Engine {
    */
   fxCommand(c, cmd, a, time) {
     const ch = this.p.fx[c];
-    if (cmd === 'E') {
+    if (cmd === 'FXO') {
       const i = (a >> 4) & 1;
       const v = a & 15;
       const slot = ch.slots[i];
       if (v >= 2 && slot.on) this.retrigger(c, i, time);
       else { slot.on = v !== 0; this.applySlot(c, i, time); }
     } else {
-      const i = cmd === 'X' ? 0 : 1;
+      const i = cmd === 'FXA' ? 0 : 1;
       const def = ch.slots[i];
       const v = Math.min(255, a);
       this.setFxValue(c, i, 0, Math.min(v, this.maxOf(def.type, 0)), time);
@@ -509,6 +532,7 @@ export class Engine {
     const inst = this.p.instruments[instId];
     if (v && v.inst !== inst) { v.dispose(); this.voices.delete(key); v = null; }
     if (!v) {
+      if (!this.cmdUse) this.refreshCmdUse();
       const V = VOICE_OF[inst.type] ?? SynthVoice;
       v = new V(this, inst, this.tracks[track]);
       v.track = track;

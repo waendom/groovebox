@@ -80,8 +80,10 @@ export class ModBank {
 
   build() {
     // a modulator at 0% does nothing, so it gets no nodes at all (every voice would pay for them);
-    // the MODS page rebuilds the bank when an amount leaves or reaches 0%
-    this.units = this.slots.map((s, i) => (s && s.type !== 'off' && s.amt !== 128 ? this.make(s, i) : null));
+    // the MODS page rebuilds the bank when an amount leaves or reaches 0%. A slot that an MA command
+    // of the song sets (engine.cmdUse.mods) gets its nodes even at 0%, so the command can raise it.
+    const cmd = this.e.cmdUse?.mods;
+    this.units = this.slots.map((s, i) => (s && s.type !== 'off' && (s.amt !== 128 || cmd?.has(i)) ? this.make(s, i) : null));
     this.volumeChain();
     // MOD AMT: modulator i scales the depth of the next one (1 > 2 > 3 > 4 > 1)
     this.units.forEach((u, i) => {
@@ -189,10 +191,42 @@ export class ModBank {
     }
   }
 
-  /** A note starts on this voice. */
+  /** A note starts on this voice: every modulator starts, an amount set by MA goes back to its own. */
   noteOn(t, note, vel) {
     for (const u of this.units) {
       if (!u) continue;
+      if (u.cmdAmt) { this.amount(u, u.s.amt, t); u.cmdAmt = false; }
+      this.fire(u, t, note, vel);
+    }
+  }
+
+  /** MA command: the amount of slot i (byte, 80 = 0%) from time t until the next note. */
+  setAmount(i, byte, t) {
+    const u = this.units[i];
+    if (!u) return;
+    this.amount(u, byte, t);
+    u.cmdAmt = true;
+  }
+  amount(u, byte, t) {
+    u.out.gain.setTargetAtTime((MOD_SCALE[u.s.dest] ?? 0) * amtOf(byte), t, 0.003);
+    if (u.bias) u.bias.gain.setTargetAtTime(amtOf(byte) > 0 ? 1 : 0, t, 0.003);
+  }
+  /** MR command: slot i starts again at time t, as on a note (an envelope from the top, an LFO from its start). */
+  restart(i, t, note = 60, vel = 1) {
+    const u = this.units[i];
+    if (!u) return;
+    if (u.s.type === 'lfo') this.startLfo(u, t, false);
+    else if (u.s.type === 'trig') {
+      const o = u.env.offset, p = u.s.p;
+      o.cancelScheduledValues(t);
+      o.setTargetAtTime(1, t, Math.max(0.0004, secs(p.a) / 4));
+      o.setTargetAtTime(0, t + secs(p.a) + secs(p.h), Math.max(0.001, secs(p.d) / 4));
+    } else this.fire(u, t, note, vel);
+  }
+
+  /** One modulator starts with a note. */
+  fire(u, t, note, vel) {
+    {
       const s = u.s, p = s.p, o = u.env?.offset;
       switch (s.type) {
         case 'ahd':
