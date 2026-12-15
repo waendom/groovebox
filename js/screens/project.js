@@ -10,12 +10,12 @@ import { randomName } from '../state/names.js';
 
 const SKINS = ['lcd', 'vfd', 'crt'];
 const CHARS = ' ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.#';
-const ROWS = ['NAME', 'TEMPO', 'SWING', 'CLICK', 'COUNT-IN', 'QUANTIZE', 'LAUNCH', 'KEY', 'DISPLAY', 'SAVE', 'LOAD', 'EXPORT', 'IMPORT', 'NEW', 'DEMO', 'STORAGE', 'AUDIO', 'SELF TEST'];
+const ROWS = ['NAME', 'TEMPO', 'SWING', 'CLICK', 'COUNT-IN', 'QUANTIZE', 'LAUNCH', 'KEY', 'DISPLAY', 'VIBRATE', 'SAVE', 'LOAD', 'EXPORT', 'IMPORT', 'NEW', 'DEMO', 'STORAGE', 'AUDIO', 'SELF TEST'];
 const ABOUT = [
   'NAME OF THE SONG (USED WHEN SAVING)', 'TEMPO IN BPM', 'SHIFTS EVERY SECOND STEP',
   'CLICK: OFF, WHILE REC IS ARMED, OR ALWAYS', 'BARS OF CLICKS FIRST. REC×2 STARTS WITH IT',
   'STEP SNAPS NOTES. FINE KEEPS FEEL (D CMD)', 'PERFORM: START AT NEXT BAR OR CHAIN END',
-  'SONG KEY: EDIT+←→ ROOT, EDIT+↑↓ SCALE', 'LCD, VFD OR AMBER CRT',
+  'SONG KEY: EDIT+←→ ROOT, EDIT+↑↓ SCALE', 'LCD, VFD OR AMBER CRT', 'SHORT BUZZ ON EACH KEY (THIS DEVICE)',
   'SAVE THIS PROJECT IN THE BROWSER', 'OPEN A SAVED PROJECT',
   null, 'OPENS A SONG FILE, ADDS IT TO YOUR LIST',
   'START AN EMPTY PROJECT', 'ONE OF THE DEMO SONGS, AT RANDOM',
@@ -167,10 +167,14 @@ export const project = {
       return g;
     }
     const vals = [null, p.bpm.toFixed(1), `${p.swing}%`, CLICK[p.rec.click], ['OFF', '1 BAR', '2 BARS'][p.rec.countIn] ?? 'OFF', p.rec.quant ? 'FINE' : 'STEP',
-      p.rec.launch ? 'CHAIN END' : 'NEXT BAR', keyName(p.key), p.skin.toUpperCase(), 'SAVE NOW', `${storage.projects().length} SAVED + DEMOS`, EXPORTS[c.exp ?? 0].label, 'OPEN A FILE', 'EMPTY SONG', 'RANDOM',
+      p.rec.launch ? 'CHAIN END' : 'NEXT BAR', keyName(p.key), p.skin.toUpperCase(), app.vibrateSupported?.() ? (app.vibrateOn() ? 'ON' : 'OFF') : 'NOT ON THIS DEVICE', 'SAVE NOW', `${storage.projects().length} SAVED + DEMOS`, EXPORTS[c.exp ?? 0].label, 'OPEN A FILE', 'EMPTY SONG', 'RANDOM',
       storageLabel(), 'RESTART ENGINE', 'EDIT OPENS'];
+    // 19 rows, 18 lines: the list scrolls with the cursor
+    const VIS = 18;
+    c.top = clamp(c.top ?? 0, Math.max(0, c.row - VIS + 1), Math.min(c.row, ROWS.length - VIS));
     ROWS.forEach((label, i) => {
-      const y = 1 + i;
+      if (i < c.top || i >= c.top + VIS) return;
+      const y = 1 + i - c.top;
       const cur = c.row === i;
       g.put(0, y, label, cur ? 'h' : 'd');
       if (i === 0) {
@@ -224,6 +228,7 @@ export const project = {
         else p.key.scale = wrap(p.key.scale + (ev.dir === 'up' ? 1 : -1), SCALES.length);
       }
       if (c.row === R.DISPLAY) { p.skin = SKINS[wrap(SKINS.indexOf(p.skin) + Math.sign(d), 3)]; app.applySkin(); }
+      if (c.row === R.VIBRATE) { if (app.vibrateSupported()) { app.setVibrate(!app.vibrateOn()); if (app.vibrateOn()) navigator.vibrate(30); } else app.msg('THIS BROWSER CANNOT VIBRATE'); }
       if (c.row === R.EXPORT) c.exp = wrap((c.exp ?? 0) + Math.sign(d), EXPORTS.length);
       return true;
     }

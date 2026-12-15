@@ -356,23 +356,44 @@ export class Engine {
       g.setValueAtTime(g.value, t);
       g.setTargetAtTime(on ? 1 : 0, t, on ? 0.006 : FX_FADE_TAU);
     }
+    this.fading = on ? null : slots;
     if (on) return;
     setTimeout(() => {
       if (token !== this.fxFadeToken || !this.ctx || !this.ch) return;
-      const t2 = this.ctx.currentTime;
-      for (const [ci, i, s] of slots) {
-        const d = this.p.fx[ci]?.slots[i];
-        if (!s.on || !s.fx || !d || d.type !== s.type) continue;
-        const old = s.fx;
-        s.fx = createFx(this.fxEnv, s.type, slotValues(d));
-        s.in.connect(s.fx.input);
-        s.fx.output.connect(s.wet);
-        try { old.output.disconnect(); } catch { /* ok */ }
-        setTimeout(() => old.dispose(), 80);
-        s.wet.gain.cancelScheduledValues(t2);
-        s.wet.gain.setTargetAtTime(1, t2, 0.01);
-      }
+      this.refreshSlots(slots);
+      this.fading = null;
     }, FX_FADE_MS);
+  }
+
+  /** After the fade on stop: fresh effects at full level; the old ones' last tails fade out in 40 ms. */
+  refreshSlots(slots) {
+    const t2 = this.ctx.currentTime;
+    for (const [ci, i, s] of slots) {
+      const d = this.p.fx[ci]?.slots[i];
+      if (!s.on || !s.fx || !d || d.type !== s.type) continue;
+      const old = s.fx, tail = this.ctx.createGain();
+      tail.gain.value = s.wet.gain.value;
+      tail.gain.setTargetAtTime(0, t2, 0.012);
+      s.fx = createFx(this.fxEnv, s.type, slotValues(d));
+      s.in.connect(s.fx.input);
+      s.fx.output.connect(s.wet);
+      try { old.output.disconnect(); old.output.connect(tail).connect(s.out ?? s.wet); } catch { /* ok */ }
+      setTimeout(() => { old.dispose(); try { tail.disconnect(); } catch { /* ok */ } }, 120);
+      s.wet.gain.cancelScheduledValues(t2);
+      s.wet.gain.setTargetAtTime(1, t2, 0.01);
+    }
+  }
+
+  /**
+   * Something is auditioned while the effects still fade after a stop: the channels it plays
+   * through (its track and the master) get their fresh effects now, so it is not damped.
+   */
+  wakeFx() {
+    if (!this.fading || !this.ctx) return;
+    const now = this.fading.filter(([ci]) => ci === this.previewTarget || ci === MASTER_CH);
+    if (!now.length) return;
+    this.fading = this.fading.filter((x) => !now.includes(x));
+    this.refreshSlots(now);
   }
 
   rebuildType(type) {
@@ -481,6 +502,7 @@ export class Engine {
   }
 
   voice(track, instId) {
+    if (track === PREVIEW_TRACK && this.fading) this.wakeFx();
     const key = `${track}:${instId}`;
     let v = this.voices.get(key);
     const inst = this.p.instruments[instId];
@@ -598,6 +620,7 @@ export class Engine {
   /** Listen to a preset without loading it: a synth patch, a sampler, a kit or one drum voice. */
   audition(obj, kind, note = kind === 'sampler' ? 60 : 45) {
     this.unlock();
+    this.wakeFx();
     const t = this.ctx.currentTime + 0.02;
     const out = this.tracks[PREVIEW_TRACK];
     if (kind === 'voice') { playDrum(this.ctx, out[obj.route ?? 0], obj, t, 0.9, this.chokes[PREVIEW_TRACK]); return; }

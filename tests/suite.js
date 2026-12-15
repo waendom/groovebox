@@ -861,6 +861,27 @@ async function fxStopTest() {
   add(G, 'CASSETTE: Rauschen läuft beim Spielen, nach Stopp still', before > 0.002 && after < before / 100 ? 'ok' : 'fail', `vor Stopp ${db(before)} dB, 1,2 s danach ${db(after)} dB`);
 }
 
+/** Auditioning right after a stop: the effects of its track and the master come back at once (no damping). */
+async function previewAfterStopTest() {
+  const G = 'Stopp';
+  const run = async (stop) => {
+    const p = project();
+    p.fx[0].slots[0] = fxSlot('filterdrive', true, [200, 0, 0]);
+    const tone = new Float32Array(SR * 2); for (let i = 0; i < tone.length; i++) tone[i] = 0.5 * Math.sin((2 * Math.PI * 440 * i) / SR);
+    const { off, e } = await engineFor(p, 1);
+    e.samples.entries.set('T2', { id: 'T2', name: 'TONE', src: 'U', root: 60, sr: SR, ch: [tone, tone] });
+    Object.assign(p.instruments[6], { sample: 'T2' });
+    Object.assign(p.instruments[6].p, { slice: 0, play: 0, a: 0, d: 255, s: 255, fmode: 0 });
+    e.fxTransport(true);
+    off.suspend(0.2).then(() => { if (stop) e.fxTransport(false); e.preview(6, 60); off.resume(); });
+    const d = (await off.startRendering()).getChannelData(0);
+    return rmsOf(d, 0.3, 0.5);
+  };
+  const ref = await run(false), after = await run(true);
+  const diff = 20 * Math.log10(after / ref);
+  add(G, 'Vorhören direkt nach dem Stopp: nicht gedämpft', Math.abs(diff) < 1 ? 'ok' : 'fail', `${diff.toFixed(1)} dB gegenüber Vorhören ohne Stopp`);
+}
+
 async function demosTest() {
   const G = 'Demo-Songs';
   for (const d of DEMOS.slice(0, 3)) {
@@ -981,7 +1002,7 @@ export async function runOffline() {
     if (res.ok) baseline = await res.json();
   } catch { /* no baseline */ }
   const instruments = () => instrumentRender(baseline); // named, so ?only=instruments finds it
-  const steps = [clickTests, instruments, songTest, migrationTests, hintTests, clipperTest, mapTest, perfTest, toolsTest, turingTest, tableTest, demosTest, newInstTest, kitFilterTest, drumEnvTest, modsTest, fxClockTest, exportTest, fxStopTest, transferTest, loadTest];
+  const steps = [clickTests, instruments, songTest, migrationTests, hintTests, clipperTest, mapTest, perfTest, toolsTest, turingTest, tableTest, demosTest, newInstTest, kitFilterTest, drumEnvTest, modsTest, fxClockTest, exportTest, fxStopTest, previewAfterStopTest, transferTest, loadTest];
   // ?only=name1,name2 runs just those steps (by function name), e.g. tests/index.html?auto&only=loadTest
   const only = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('only')?.split(',') : null;
   for (const step of steps) {

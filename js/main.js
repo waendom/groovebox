@@ -853,6 +853,17 @@ window.addEventListener('keydown', (e) => {
   scheduleAutosave();
 }, true);
 const input = createInput(deckEl, onInput, () => engine.unlock());
+
+/* ---------- vibration on key press (Android Chrome; iOS has no vibration for web pages) ---------- */
+// a setting of this device, not of the song: kept in localStorage, on by default where it works
+const VIBRATE_KEY = 'groovebox.vibrate';
+app.vibrateSupported = () => typeof navigator.vibrate === 'function';
+app.vibrateOn = () => { try { return localStorage.getItem(VIBRATE_KEY) !== '0'; } catch { return true; } };
+app.setVibrate = (on) => { try { localStorage.setItem(VIBRATE_KEY, on ? '1' : '0'); } catch { /* private mode */ } };
+deckEl.addEventListener('pointerdown', (e) => {
+  if (!app.vibrateSupported() || !app.vibrateOn()) return;
+  if (e.target.closest('[data-key], [data-chord], [data-note]')) { try { navigator.vibrate(10); } catch { /* ignored */ } }
+}, true);
 app.heldKeys = () => [...input.held]; // the keys held right now (tests, console)
 /** The deck is drawn anew (REC, REH, octave, another height): keys and notes still held stay shown. */
 function redrawDeck() {

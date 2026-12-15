@@ -598,7 +598,7 @@ def app_checks(browser, base):
     add(res, 'App', 'SONG→CHAIN nur mit Chain in der Zelle, CHAIN→PHRASE nur mit Phrase in der Zeile', vb['blocked'] and vb['opened'] and vb['blocked2'] and vb['opened2'], str(vb))
 
     # WAV export from the PROJECT page: EDIT+→ on EXPORT picks WAV: LOOP, EDIT renders and downloads it
-    wx = page.evaluate("""async () => { const a = groovebox, u = a.ui; a.go('project'); u.project.row = 11; u.project.exp = 0;
+    wx = page.evaluate("""async () => { const a = groovebox, u = a.ui; a.go('project'); u.project.row = 12; u.project.exp = 0;
       u.song.row = a.project.song.findIndex((r) => r.some((c) => c !== null));
       a.screenInput({ type: 'edit', dir: 'right' }); a.screenInput({ type: 'edit', dir: 'right' });
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
