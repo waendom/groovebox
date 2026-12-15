@@ -861,6 +861,28 @@ async function fxStopTest() {
   add(G, 'CASSETTE: Rauschen läuft beim Spielen, nach Stopp still', before > 0.002 && after < before / 100 ? 'ok' : 'fail', `vor Stopp ${db(before)} dB, 1,2 s danach ${db(after)} dB`);
 }
 
+/** Swing per track (MIXER SW): a track with its own swing moves its odd steps, the others follow the project. */
+async function trackSwingTest() {
+  const G = 'Sequencer';
+  const p = project();
+  p.swing = 50; p.tracks[1].swing = 75;
+  p.phrases[0x00] = Array.from({ length: 16 }, () => ({ n: 48, v: 0x60, i: 2, fx: [null, null, null] }));
+  p.phrases[0x01] = Array.from({ length: 16 }, () => ({ n: 48, v: 0x60, i: 2, fx: [null, null, null] }));
+  p.chains[0x00] = Array.from({ length: 16 }, (_, k) => (k === 0 ? { p: 0x00, t: 0 } : { p: null, t: 0 }));
+  p.chains[0x01] = Array.from({ length: 16 }, (_, k) => (k === 0 ? { p: 0x01, t: 0 } : { p: null, t: 0 }));
+  p.song = p.song.map((r, i) => (i === 0 ? [0x00, 0x01, null, null, null, null, null, null] : r.map(() => null)));
+  const log = [], e = stubEngine(p, log), pl = new Player(p, e);
+  pl.start({ mode: 'song', row: 0 }); pl.stopClock();
+  while (e.now < 1) { pl.schedule(); e.now += 0.05; }
+  pl.worker?.terminate();
+  const sd = e.stepDur(), on = (tr) => log.filter((x) => x.on === tr).map((x) => x.t);
+  const a = on(0), b = on(1);
+  const off0 = a[1] - a[0], off1 = b[1] - b[0];
+  const ok = Math.abs(off0 - sd) < 1e-6 && Math.abs(off1 - sd * 1.5) < 1e-6 && Math.abs(b[2] - b[0] - 2 * sd) < 1e-6;
+  add(G, 'Swing pro Spur: eigene Spur verschiebt jeden zweiten Step, die andere folgt dem Projekt', ok ? 'ok' : 'fail',
+    `Abstand Step 1→2: Spur 1 ${(off0 / sd).toFixed(2)} Steps (Projekt 50 %), Spur 2 ${(off1 / sd).toFixed(2)} Steps (eigene 75 %)`);
+}
+
 /** Auditioning right after a stop: the effects of its track and the master come back at once (no damping). */
 async function previewAfterStopTest() {
   const G = 'Stopp';
@@ -1002,7 +1024,7 @@ export async function runOffline() {
     if (res.ok) baseline = await res.json();
   } catch { /* no baseline */ }
   const instruments = () => instrumentRender(baseline); // named, so ?only=instruments finds it
-  const steps = [clickTests, instruments, songTest, migrationTests, hintTests, clipperTest, mapTest, perfTest, toolsTest, turingTest, tableTest, demosTest, newInstTest, kitFilterTest, drumEnvTest, modsTest, fxClockTest, exportTest, fxStopTest, previewAfterStopTest, transferTest, loadTest];
+  const steps = [clickTests, instruments, songTest, migrationTests, hintTests, clipperTest, mapTest, perfTest, toolsTest, turingTest, tableTest, demosTest, newInstTest, kitFilterTest, drumEnvTest, modsTest, fxClockTest, exportTest, fxStopTest, previewAfterStopTest, trackSwingTest, transferTest, loadTest];
   // ?only=name1,name2 runs just those steps (by function name), e.g. tests/index.html?auto&only=loadTest
   const only = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('only')?.split(',') : null;
   for (const step of steps) {

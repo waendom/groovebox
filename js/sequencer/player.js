@@ -149,9 +149,8 @@ export class Player {
     let guard = 0;
     while (this.next < horizon && guard++ < 512) {
       const sd = this.e.stepDur();
-      const swing = this.stepIndex % 2 ? sd * (2 * this.p.swing / 100 - 1) : 0;
       this.e.grid = { time: this.next, step: this.stepIndex };
-      this.playStep(this.next + swing, sd);
+      this.playStep(this.next, sd, this.stepIndex % 2 === 1);
       this.advance(this.next + sd);
       this.next += sd;
       this.stepIndex++;
@@ -278,12 +277,18 @@ export class Player {
     return cr && cr.p !== null ? { p: cr.p, t: cr.t, cid, crow: r } : null;
   }
 
-  playStep(t, sd) {
+  /**
+   * t: the step's straight time; odd: every second step, which swing delays. Each track swings by
+   * its own amount (MIXER, column SW) or by the project's SWING.
+   */
+  playStep(t0, sd, odd = false) {
     this.tmClaim.clear();
     const { row, crow, step } = this.pos;
-    const ev = { time: t, dur: sd, mode: this.mode.mode, row, crow, step, notes: [], phrases: [], chains: [], crows: [] };
-    if (step % 4 === 0 && this.clickOn?.()) this.e.click(t, step === 0);
+    const swingAt = (tr) => (odd ? sd * (2 * (this.p.tracks[tr]?.swing ?? this.p.swing) / 100 - 1) : 0);
+    const ev = { time: t0 + (odd ? sd * (2 * this.p.swing / 100 - 1) : 0), dur: sd, mode: this.mode.mode, row, crow, step, notes: [], phrases: [], chains: [], crows: [] };
+    if (step % 4 === 0 && this.clickOn?.()) this.e.click(t0, step === 0);
     for (let tr = 0; tr < 8; tr++) {
+      const t = t0 + swingAt(tr);
       const at = this.phraseAt(tr);
       if (!at) { this.arp[tr] = null; continue; }
       if (step === 0) this.passes[tr].set(at.p, (this.passes[tr].get(at.p) ?? 0) + 1);

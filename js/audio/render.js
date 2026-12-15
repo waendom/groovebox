@@ -100,8 +100,8 @@ export async function renderAudio(project, { kind = 'song', cursorRow = 0, stem 
   pl.worker?.terminate(); pl.worker = null;
   const playStep = pl.playStep.bind(pl);
   let endAt = null;
-  pl.playStep = (t, stepDur) => {
-    if (pl.stepIndex < steps) return playStep(t, stepDur);
+  pl.playStep = (t, stepDur, odd) => {
+    if (pl.stepIndex < steps) return playStep(t, stepDur, odd);
     if (endAt === null) {
       // the end: notes let go and the effects' own noise stops, tails ring on
       endAt = pl.stepIndex * stepDur;

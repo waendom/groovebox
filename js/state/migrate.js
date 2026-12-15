@@ -45,6 +45,7 @@ export function migrateProject(p) {
   while (p.fx.length < CHANNELS) p.fx.push({ slots: defaultSlots(p.fx.length) });
   for (const ch of p.fx) for (const s of ch.slots) if (!s.params) Object.assign(s, fxSlot(s.type, s.on));
   delete p.bus;
+  for (const t of p.tracks ?? []) if (t.swing === undefined) t.swing = null; // own swing (MIXER SW), null = project SWING
   for (const inst of Object.values(p.instruments ?? {})) migrateInst(inst);
   p.rec = { click: 1, countIn: 1, quant: 0, motion: 1, launch: 0, ...(p.rec ?? {}) };
   p.key = { root: 0, scale: 0, ...(p.key ?? {}) };

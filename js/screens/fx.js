@@ -298,12 +298,15 @@ export const mixer = {
     const row = ui.mixer.row;
     const g = new Grid();
     title(g, 'MIXER');
-    g.put(2, 1, 'TRACK', 'd').put(9, 1, 'VOL', 'd').put(21, 1, 'FX', 'd').put(24, 1, 'M', 'd').put(26, 1, 'S', 'd');
+    const col = ui.mixer.col ?? 0;
+    g.put(2, 1, 'TRACK', 'd').put(9, 1, 'VOL', 'd').put(21, 1, 'FX', 'd').put(24, 1, 'M', 'd').put(26, 1, 'S', 'd').put(28, 1, 'SW', 'd');
     p.tracks.forEach((t, i) => {
       const y = 2 + i;
       const cur = row === i;
-      g.put(0, y, String(i + 1), 'd').put(2, y, t.name.slice(0, 6).padEnd(6), cur ? 'i' : 'h');
+      g.put(0, y, String(i + 1), 'd').put(2, y, t.name.slice(0, 6).padEnd(6), cur && col === 0 ? 'i' : 'h');
       g.put(9, y, hex(t.vol), cur ? 'h' : '');
+      // SW: the track's own swing; dim = it follows the project's SWING
+      g.put(28, y, String(t.swing ?? p.swing).padStart(2), cur && col === 1 ? 'i' : t.swing === null || t.swing === undefined ? 'd' : 'h');
       const [on, off] = bar(t.vol / 255, 8);
       g.put(12, y, on, cur ? 'h' : '').put(12 + on.length, y, off, 'd');
       p.fx[i].slots.forEach((s, k) => g.put(21 + k, y, s.on ? '●' : '○', s.on ? 'h' : 'd'));
@@ -313,9 +316,11 @@ export const mixer = {
     p.fx[MASTER_CH].slots.forEach((s, k) => g.put(21 + k, 11, s.on ? '●' : '○', s.on ? 'h' : 'd'));
     paramRows(g, 12, MASTER_PARAMS, p.master, row - 8);
     rightPanel(g, app, 'mixer');
-    if (row < 8) { const t = p.tracks[row]; info(g, app, [[`TRACK ${row + 1} ${t.name}`, 'h'], [`  ${conv.db(t.vol)}`, '']]); }
+    const tsw = row < 8 ? p.tracks[row].swing ?? null : null;
+    if (row < 8 && col === 1) info(g, app, tsw === null ? [[`T${row + 1} SWING ${p.swing}%: `, 'h'], ['FOLLOWS PROJECT SWING', 'd']] : [[`T${row + 1} SWING ${tsw}%: `, 'h'], ['OWN, A+B = PROJECT', 'd']]);
+    else if (row < 8) { const t = p.tracks[row]; info(g, app, [[`TRACK ${row + 1} ${t.name}`, 'h'], [`  ${conv.db(t.vol)}`, '']]); }
     else { const d = MASTER_PARAMS[row - 8]; info(g, app, [[d.label, 'd'], [` ${d.fmt(p.master[d.k])}`, 'h']]); }
-    hints(g, row < 8 ? [['A+←→', 'VOLUME'], ['A', 'MUTE'], ['B+PLAY', 'SOLO']] : [...PARAM_HINTS, ['SHIFT+↓', 'FX']]);
+    hints(g, row < 8 && col === 1 ? [['A+←→', '±1'], ['A+↑↓', '±5'], ['A+B', 'PROJECT'], ['←', 'VOL']] : row < 8 ? [['A+←→', 'VOLUME'], ['A', 'MUTE'], ['→', 'SWING']] : [...PARAM_HINTS, ['SHIFT+↓', 'FX']]);
     return g;
   },
   input(app, ev) {
@@ -328,6 +333,13 @@ export const mixer = {
     }
     if (row < 8) {
       const t = p.tracks[row];
+      if (ev.type === 'move') { ui.mixer.col = ev.dir === 'right' ? 1 : 0; return true; }
+      if (ev.type === 'edit' && ui.mixer.col === 1) {
+        const d = ev.dir === 'left' ? -1 : ev.dir === 'right' ? 1 : ev.dir === 'up' ? 5 : -5;
+        t.swing = clamp((t.swing ?? p.swing) + d, 50, 75);
+        return true;
+      }
+      if (ev.type === 'del' && ui.mixer.col === 1) { t.swing = null; return true; }
       if (ev.type === 'edit') { t.vol = clamp(t.vol + STEP[ev.dir], 0, 255); app.engine.updateTracks(); return true; }
       if (ev.type === 'a') { t.mute = !t.mute; app.engine.updateTracks(); return true; }
       return false;
