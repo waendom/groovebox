@@ -42,6 +42,7 @@ line numbers: they drift. Keep this file up to date when a file, view or concept
 | Menu and help buttons (top bar) | `menuBtn.addEventListener` |
 | Double-tap / pinch zoom guard | `No zoom by double tap` |
 | Mini piano (which instrument, audition, step entry) | `function pianoInstrument`, `function pianoDown` |
+| Undo gesture: two fingers, double tap on the screen (touch only, not on pads) | `undo gesture:` → `GESTURE` (timings), capture `pointerdown`, `gestureUp` |
 | Touch on the screen: zones (`data-*`), encoders, drags | `touch on the screen:` → `screenEl.addEventListener('pointerdown'`, `function turn` |
 | Screen off / background → stop, engine.sleep() | `function goToSleep` |
 | Screen stays on while playing (wake lock) | `function holdScreen` (called from `frame`) |

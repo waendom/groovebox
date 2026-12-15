@@ -530,6 +530,42 @@ def app_checks(browser, base):
       delete p.instruments[0x42]; a.go('song'); return out; }""")
     add(res, 'App', 'INST bleibt bedienbar, wenn das Instrument unter einer zu tiefen Cursor-Zeile wechselt', all(x.startswith('inst ') and 'FAILED' not in x and x.endswith('true') for x in ir), str(ir))
 
+    # undo gesture: two fingers on the screen, tapped twice quickly (real touch events through CDP)
+    cdp = ctx.new_cdp_session(page)
+    def tap(points, hold=0.04):
+        cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [dict(points[0], id=1)]})
+        if len(points) > 1: cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [dict(points[0], id=1), dict(points[1], id=2)]})
+        time.sleep(hold); cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
+    def gesture(points, gap=0.08, times=2):
+        for k in range(times):
+            tap(points); time.sleep(gap if k < times - 1 else 0)
+        time.sleep(0.15)
+    box = page.evaluate("() => { const r = document.querySelector('#screen').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }")
+    mid = [{'x': box[0] + box[2] * 0.35, 'y': box[1] + box[3] * 0.5}, {'x': box[0] + box[2] * 0.6, 'y': box[1] + box[3] * 0.55}]
+    setup = "(bpm) => { const a = groovebox; a.go('song'); a.ui.menu.open = false; a.snapshot(); a.project.bpm = bpm; a.ui.msg = null; a.dirty(); }"
+    bpm = lambda: page.evaluate("() => groovebox.project.bpm")
+    page.evaluate(setup, 177); b0 = page.evaluate("() => groovebox.undoCount()"); gesture(mid)
+    undone = bpm() != 177 and 'UNDONE' in (page.evaluate("() => groovebox.ui.msg?.text ?? ''"))
+    page.evaluate(setup, 166); gesture(mid, times=1); time.sleep(0.5); one = bpm() == 166
+    gesture(mid, gap=0.7); slow = bpm() == 166
+    gesture(mid[:1]); single = bpm() == 166
+    # the first finger lands on an effect slot (which switches it and takes a snapshot): both come back
+    page.evaluate("() => { const a = groovebox; a.goView('fx'); a.snapshot(); a.project.bpm = 155; a.dirty(); }"); time.sleep(0.2)
+    slot = page.evaluate("() => { const z = document.querySelector('.zone[data-fxslot]'); if (!z) return null; const r = z.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }")
+    before = page.evaluate("() => JSON.stringify(groovebox.project.fx)")
+    if slot: gesture([{'x': slot[0], 'y': slot[1]}, mid[1]])
+    after = page.evaluate("() => JSON.stringify(groovebox.project.fx)")
+    zone = bool(slot) and before == after and bpm() == 166
+    # two fingers on the drum pads (L) stay a musical double hit: four hits, no undo
+    page.evaluate("() => { const a = groovebox, p = a.project; a.ui.instId = Number(Object.keys(p.instruments).find((k) => p.instruments[k].type === 'kit')); a.goView('pads'); a.dirty(); }"); time.sleep(0.2)
+    pads = page.evaluate("() => [...document.querySelectorAll('.zone[data-pad]')].slice(0, 2).map((z) => { const r = z.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })")
+    page.evaluate("() => { const a = groovebox, orig = a.hitPad; a.padCount = 0; a.hitPad = (...x) => { a.padCount++; return orig.apply(a, x); }; a.hitPadOrig = orig; }")
+    if len(pads) == 2: gesture(pads)
+    padsOk = len(pads) == 2 and bpm() == 166 and page.evaluate("() => groovebox.padCount") == 4
+    page.evaluate("() => { const a = groovebox; a.hitPad = a.hitPadOrig; delete a.hitPadOrig; delete a.padCount; a.go('song'); }")
+    add(res, 'App', 'Undo-Geste: zwei Finger, zweimal schnell getippt', undone and one and slow and single and zone and padsOk,
+        f'Doppeltipp mit zwei Fingern macht rückgängig: {undone}; ein Tipp: nichts {one}; zu langsam: nichts {slow}; ein Finger: nichts {single}; erster Finger auf FX-Slot: Slot und Schritt davor zurück {zone}; auf den Pads: vier Schläge, kein Undo {padsOk}')
+
     add(res, 'App', 'Konsole ohne Fehler', not errors, '; '.join(errors[:5]) if errors else 'keine Fehlermeldungen')
     ctx.close()
     res += roundtrip(browser, base)

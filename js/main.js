@@ -945,6 +945,62 @@ const pianoAllUp = () => { for (const id of [...pianoFingers.keys()]) pianoRelea
 document.addEventListener('visibilitychange', () => { if (document.hidden) pianoAllUp(); });
 window.addEventListener('blur', pianoAllUp);
 
+/* ---------- undo gesture: two fingers on the screen, tapped twice quickly ---------- */
+// Touch only (no mouse or pen). Runs in the capture phase, before the zones below. The first finger
+// of the first tap acts as usual (nothing waits for the gesture); every finger after it that belongs
+// to the gesture is held back, and what the first finger changed is taken back before the undo.
+// Fingers on the drum pads (L) never count, so two-finger rolls on the pads keep working.
+const GESTURE = { together: 150, hold: 350, gap: 400, move: 24, stale: 2000 }; // ms, ms, ms, px, ms
+const gesture = { down: new Map(), group: null, taps: 0, lastEnd: -1e9, markTop: null };
+const holdBack = (e) => { e.preventDefault(); e.stopImmediatePropagation(); };
+function cancelDrag() {
+  if (!drag) return;
+  if (drag.roll) stopRoll(app);
+  if (drag.enc) { dragging = false; if (touch) touch.until = performance.now(); }
+  drag = null;
+}
+screenEl.addEventListener('pointerdown', (e) => {
+  if (e.pointerType !== 'touch') return;
+  const g = gesture, now = e.timeStamp;
+  for (const [id, f] of g.down) if (now - f.t > GESTURE.stale) g.down.delete(id); // an up that never came
+  g.down.delete(e.pointerId);
+  const onPad = !!e.target.closest?.('.zone[data-pad]');
+  if (!g.down.size) {
+    if (now - g.lastEnd > GESTURE.gap) g.taps = 0;
+    g.group = { start: now, fingers: 1, failed: onPad };
+    if (onPad) g.taps = 0;
+    else if (g.taps === 0) g.markTop = undoStack[undoStack.length - 1] ?? null; // before the first finger acts
+    else holdBack(e); // the second tap: nothing acts
+  } else {
+    const grp = g.group;
+    if (onPad || grp.failed) grp.failed = true; // a pad, or a group that is no gesture: act as usual
+    else if (g.down.size === 1 && grp.fingers === 1 && now - grp.start <= GESTURE.together) { grp.fingers = 2; cancelDrag(); holdBack(e); }
+    else grp.failed = true; // a late second finger or a third one acts as usual
+  }
+  g.down.set(e.pointerId, { x: e.clientX, y: e.clientY, t: now });
+}, true);
+window.addEventListener('pointermove', (e) => {
+  const f = gesture.down.get(e.pointerId);
+  if (f && Math.hypot(e.clientX - f.x, e.clientY - f.y) > GESTURE.move) gesture.group.failed = true;
+}, true);
+const gestureUp = (e) => {
+  const g = gesture;
+  if (!g.down.delete(e.pointerId) || g.down.size) return;
+  const grp = g.group, now = e.timeStamp;
+  if (grp.fingers === 2 && !grp.failed && now - grp.start <= GESTURE.hold) {
+    g.taps++; g.lastEnd = now;
+    if (g.taps === 2) {
+      g.taps = 0;
+      // the first finger's own change (a slot, a cell) goes first, then the step before it
+      if ((undoStack[undoStack.length - 1] ?? null) !== g.markTop) app.undo();
+      app.undo();
+      needsDraw = true;
+    }
+  } else g.taps = 0;
+};
+window.addEventListener('pointerup', gestureUp, true);
+window.addEventListener('pointercancel', gestureUp, true);
+
 /* ---------- touch on the screen: pads, encoders, effect slots, lists, menu ---------- */
 // Encoders turn by dragging: up or right turns up, about 170 px for the whole range.
 let drag = null;
