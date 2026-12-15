@@ -415,7 +415,7 @@ function mapTest() {
 function stubEngine(p, log) {
   let now = 0;
   const voices = new Map();
-  const voice = (tr) => ({ noteOn: (n, v, t) => log.push({ on: tr, n, v, t }), noteOff: (t) => log.push({ off: tr, t }), setCutoff() {}, pan() {}, vibrato() {}, slide() {} });
+  const voice = (tr) => ({ noteOn: (n, v, t, o) => log.push({ on: tr, n, v, t, o }), noteOff: (t) => log.push({ off: tr, t }), setCutoff() {}, pan() {}, vibrato() {}, slide: (semis, t) => log.push({ slide: tr, semis, t }) });
   return {
     get now() { return now; }, set now(v) { now = v; },
     stepDur: () => 60 / p.bpm / 4, grid: null, unlock() {}, resyncFx() {}, click() {}, drum() {}, hit() {},
@@ -861,6 +861,50 @@ async function fxStopTest() {
   add(G, 'CASSETTE: Rauschen läuft beim Spielen, nach Stopp still', before > 0.002 && after < before / 100 ? 'ok' : 'fail', `vor Stopp ${db(before)} dB, 1,2 s danach ${db(after)} dB`);
 }
 
+/** New commands: H (hop), T (tempo), B (pitch down), L (level slide), O (sample offset). */
+async function newCommandsTest() {
+  const G = 'Befehle';
+  const one = (fxAt) => {
+    const p = project();
+    p.phrases[0x00] = Array.from({ length: 16 }, (_, k) => ({ n: 48 + k, v: 0x60, i: 2, fx: [fxAt(k), null, null] }));
+    p.chains[0x00] = Array.from({ length: 16 }, (_, k) => (k === 0 ? { p: 0x00, t: 0 } : { p: null, t: 0 }));
+    p.song = p.song.map((r, i) => (i === 0 ? [0x00, null, null, null, null, null, null, null] : r.map(() => null)));
+    const log = [], e = stubEngine(p, log), pl = new Player(p, e);
+    pl.start({ mode: 'song', row: 0 }); pl.stopClock();
+    while (e.now < 2.5) { pl.schedule(); e.now += 0.05; }
+    pl.worker?.terminate();
+    return { p, log, notes: log.filter((x) => x.on === 0).map((x) => x.n - 48), times: log.filter((x) => x.on === 0).map((x) => x.t) };
+  };
+  const h = one((k) => (k === 3 ? { c: 'H', a: 0x00 } : null)).notes.slice(0, 16).join('');
+  const h1 = one((k) => (k === 3 ? { c: 'H', a: 0x10 } : null)).notes.slice(0, 10).join(',');
+  add(G, 'H HOP: springt im Phrasen-Step, mit Zähler nur so oft', h === '0123012301230123' && h1 === '0,1,2,3,0,1,2,3,4,5' ? 'ok' : 'fail', `H00 auf Step 3: ${h}; H10: ${h1}`);
+  const t = one((k) => (k === 4 ? { c: 'T', a: 120 } : null));
+  // two steps apart (even to even), so swing does not count
+  const d1 = (t.times[2] - t.times[0]) / 2, d2 = (t.times[8] - t.times[6]) / 2;
+  add(G, 'T TEMPO: ab dem nächsten Step gilt das neue Tempo', t.p.bpm === 120 && Math.abs(d2 - 0.125) < 1e-6 && Math.abs(d1 - 60 / project().bpm / 4) < 1e-6 ? 'ok' : 'fail', `Step vorher ${(d1 * 1000).toFixed(1)} ms, nachher ${(d2 * 1000).toFixed(1)} ms (120 BPM = 125 ms)`);
+  const b = one((k) => (k === 0 ? { c: 'B', a: 5 } : null)).log.find((x) => x.slide === 0);
+  add(G, 'B PITCH DOWN: gleitet abwärts', b?.semis === -5 ? 'ok' : 'fail', `slide ${b?.semis}`);
+  // L and O with sound: a sampler, a sample that is silent in its first half and a tone in the second
+  const half = new Float32Array(SR * 2); for (let i = SR; i < half.length; i++) half[i] = 0.5 * Math.sin((2 * Math.PI * 440 * i) / SR);
+  const play = async (fxs) => {
+    const p = project();
+    const { off, e } = await engineFor(p, 1.2);
+    e.samples.entries.set('T3', { id: 'T3', name: 'HALF', src: 'U', root: 60, sr: SR, ch: [half, half] });
+    Object.assign(p.instruments[6], { sample: 'T3' });
+    Object.assign(p.instruments[6].p, { slice: 0, play: 0, a: 0, d: 255, s: 255, fmode: 0 });
+    const pl = new Player(p, e); pl.worker?.terminate();
+    pl.trigger(0, { n: 60, v: 0x7f, i: 6, fx: [fxs[0] ?? null, fxs[1] ?? null, null] }, 0, 0.05, 1.0);
+    return (await off.startRendering()).getChannelData(0);
+  };
+  const o0 = await play([]), o80 = await play([{ c: 'O', a: 0x80 }]), l0 = await play([{ c: 'O', a: 0x80 }, { c: 'L', a: 0x00 }]);
+  const r = (d, a, z) => rmsOf(d, a, z);
+  const oOk = r(o0, 0.15, 0.45) < 1e-4 && r(o80, 0.15, 0.45) > 0.01;
+  add(G, 'O OFFSET: Sample startet weiter hinten', oOk ? 'ok' : 'fail', `ohne O: ${db(r(o0, 0.15, 0.45) || 1e-9).toFixed(0)} dB (stille Hälfte), O80: ${db(r(o80, 0.15, 0.45)).toFixed(0)} dB (Ton)`);
+  // L00 over a step of 1 s: the volume glides from full to nothing
+  const early = r(l0, 0.1, 0.2) / r(o80, 0.1, 0.2), late = r(l0, 0.97, 1.03) / r(o80, 0.97, 1.03);
+  add(G, 'L LEVEL SLIDE: Lautstärke gleitet im Step zum Wert', early > 0.6 && late < 0.12 ? 'ok' : 'fail', `nach 0,1 s ${db(early).toFixed(1)} dB, am Step-Ende ${db(late).toFixed(1)} dB gegenüber ohne L`);
+}
+
 /** Swing per track (MIXER SW): a track with its own swing moves its odd steps, the others follow the project. */
 async function trackSwingTest() {
   const G = 'Sequencer';
@@ -1024,7 +1068,7 @@ export async function runOffline() {
     if (res.ok) baseline = await res.json();
   } catch { /* no baseline */ }
   const instruments = () => instrumentRender(baseline); // named, so ?only=instruments finds it
-  const steps = [clickTests, instruments, songTest, migrationTests, hintTests, clipperTest, mapTest, perfTest, toolsTest, turingTest, tableTest, demosTest, newInstTest, kitFilterTest, drumEnvTest, modsTest, fxClockTest, exportTest, fxStopTest, previewAfterStopTest, trackSwingTest, transferTest, loadTest];
+  const steps = [clickTests, instruments, songTest, migrationTests, hintTests, clipperTest, mapTest, perfTest, toolsTest, turingTest, tableTest, demosTest, newInstTest, kitFilterTest, drumEnvTest, modsTest, fxClockTest, exportTest, fxStopTest, previewAfterStopTest, trackSwingTest, newCommandsTest, transferTest, loadTest];
   // ?only=name1,name2 runs just those steps (by function name), e.g. tests/index.html?auto&only=loadTest
   const only = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('only')?.split(',') : null;
   for (const step of steps) {

@@ -38,6 +38,8 @@ export class Player {
     this.curVoice = Array(8).fill(null);
     this.arp = Array(8).fill(null); // running arpeggio per track
     this.passes = Array.from({ length: 8 }, () => new Map()); // how often each phrase started, per track (N command)
+    this.hopOff = Array(8).fill(0); // H: how far the track's phrase position is ahead of the song step
+    this.hopDone = Array(8).fill(0);
     this.rand = rng(1);
     this.tmHist = Array.from({ length: 8 }, () => []); // last notes of each track's Turing machine
     this.tmInst = Array(8).fill(null); // the instrument each Turing machine sends to (its receiver)
@@ -285,22 +287,27 @@ export class Player {
     this.tmClaim.clear();
     const { row, crow, step } = this.pos;
     const swingAt = (tr) => (odd ? sd * (2 * (this.p.tracks[tr]?.swing ?? this.p.swing) / 100 - 1) : 0);
-    const ev = { time: t0 + (odd ? sd * (2 * this.p.swing / 100 - 1) : 0), dur: sd, mode: this.mode.mode, row, crow, step, notes: [], phrases: [], chains: [], crows: [] };
+    const ev = { time: t0 + (odd ? sd * (2 * this.p.swing / 100 - 1) : 0), dur: sd, mode: this.mode.mode, row, crow, step, steps: [], notes: [], phrases: [], chains: [], crows: [] };
     if (step % 4 === 0 && this.clickOn?.()) this.e.click(t0, step === 0);
     for (let tr = 0; tr < 8; tr++) {
       const t = t0 + swingAt(tr);
       const at = this.phraseAt(tr);
       if (!at) { this.arp[tr] = null; continue; }
-      if (step === 0) this.passes[tr].set(at.p, (this.passes[tr].get(at.p) ?? 0) + 1);
+      if (step === 0) { this.passes[tr].set(at.p, (this.passes[tr].get(at.p) ?? 0) + 1); this.hopOff[tr] = 0; this.hopDone[tr] = 0; }
       ev.phrases[tr] = at.p;
       ev.chains[tr] = at.cid;
       ev.crows[tr] = at.crow;
       const ph = this.p.phrases[at.p];
-      let st = ph?.[step], transpose = at.t;
+      const ps = (step + this.hopOff[tr]) % 16; // the phrase step this track plays (H moves it)
+      ev.steps[tr] = ps;
+      let st = ph?.[ps], transpose = at.t;
       // Turing machine of this track: PITCH gives the phrase's notes its pitches, FREE plays on its own
       const tm = this.p.turing?.[tr];
-      if (tm?.mode) ({ st, transpose } = this.turingStep(tr, tm, st, step, at, t));
+      if (tm?.mode) ({ st, transpose } = this.turingStep(tr, tm, st, ps, at, t));
       if (st) ev.notes[tr] = this.trigger(tr, st, transpose, t, sd, at.p);
+      // H (hop): the next step of this track is another step of the phrase; high digit = how often
+      const hop = ph?.[ps]?.fx.find((f) => f?.c === 'H');
+      if (hop && (!(hop.a >> 4) || this.hopDone[tr] < hop.a >> 4)) { this.hopDone[tr]++; this.hopOff[tr] = ((hop.a & 15) - ((step + 1) % 16) + 32) % 16; }
       // TABLE: the ticks of the step, each one a small step of its own inside it
       const tk = st?.tk;
       if (tk) for (let k = 1; k < tk.spd; k++) {
@@ -310,7 +317,7 @@ export class Player {
       if (this.arp[tr]) this.runArp(tr, t, sd);
       // recorded knob movements (motion lanes) of this phrase, applied to this track's effects
       const mo = this.p.motion?.[at.p];
-      if (mo) for (const k in mo) { const v = mo[k]?.[step]; if (v !== null && v !== undefined) this.e.motionValue(tr, k, v, t); }
+      if (mo) for (const k in mo) { const v = mo[k]?.[ps]; if (v !== null && v !== undefined) this.e.motionValue(tr, k, v, t); }
     }
     this.events.push(ev);
   }
@@ -329,7 +336,7 @@ export class Player {
       if (f.c === 'Z') rnd = f.a;
       if (f.c === 'A') arp = f.a;
     }
-    let delay = 0, retrig = 1, kill = null, glide = null, slide = 0, cutoff = null, pan = null, vib = null;
+    let delay = 0, retrig = 1, kill = null, glide = null, slide = 0, cutoff = null, pan = null, vib = null, level = null, offset = 0;
     for (const f of st.fx) {
       if (!f) continue;
       const a = f.a;
@@ -338,6 +345,11 @@ export class Player {
       if (f.c === 'K') kill = ((a & 15) / 16) * sd;
       if (f.c === 'G') glide = (a * 4) / 1000;
       if (f.c === 'U') slide = a;
+      if (f.c === 'B') slide = -a;
+      if (f.c === 'L') level = Math.min(a, 0x7f) / 0x7f;
+      if (f.c === 'O') offset = a / 256;
+      // T: tempo from the next step on (the step length is worked out per step)
+      if (f.c === 'T' && a >= 60 && a <= 240 && a !== this.p.bpm) { this.p.bpm = a; this.e.retime?.(); this.onTempo?.(); }
       if (f.c === 'F') cutoff = a;
       if (f.c === 'P') pan = a;
       if (f.c === 'V') vib = a;
@@ -360,6 +372,7 @@ export class Player {
         if (pan !== null) cur.pan(pan, time);
         if (vib !== null) cur.vibrato(vib, time);
         if (slide) cur.slide(slide, time, sd);
+        if (level !== null) (cur.velGainP ?? cur.velP)?.rampTo(level, time, sd);
         if (kill !== null) cur.noteOff(time + kill);
       }
       return undefined;
@@ -384,9 +397,11 @@ export class Player {
     for (let r = 0; r < retrig; r++) {
       const rt = time + (r * sd) / retrig;
       if (r) v.noteOff(rt - 0.004);
-      v.noteOn(n, vel, rt, { glide: r ? 0 : glide });
+      v.noteOn(n, vel, rt, { glide: r ? 0 : glide, offset });
     }
     if (slide) v.slide(slide, time, sd);
+    // L: the volume glides to the value over the step, starting from the note's own volume
+    if (level !== null) (v.velGainP ?? v.velP)?.rampTo(level, time + 0.012, Math.max(0.01, sd - 0.012));
     if (kill !== null) v.noteOff(time + kill);
     this.e.hit(tr, time, vel);
     // A: an arpeggio runs from this note on, until the next note, an OFF or A with speed 0

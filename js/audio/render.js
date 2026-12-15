@@ -43,7 +43,10 @@ export function renderPlan(project, kind, cursorRow = 0) {
     if (row < 0) return { error: 'THE SONG IS EMPTY' };
   }
   const steps = blockSteps(p, row);
-  const seconds = (steps * 60) / p.bpm / 4;
+  // T commands can slow the song down: plan the render for the slowest tempo it may reach
+  let slowest = p.bpm;
+  for (const ph of Object.values(p.phrases ?? {})) for (const st of ph ?? []) for (const f of st?.fx ?? []) if (f?.c === 'T' && f.a >= 60 && f.a <= 240) slowest = Math.min(slowest, f.a);
+  const seconds = (steps * 60) / slowest / 4;
   const total = kind === 'loop' ? 2 * seconds : seconds + TAIL;
   if (total > MAX_SECONDS) return { error: `TOO LONG: ${Math.round(total / 60)} MIN, AT MOST ${MAX_SECONDS / 60}` };
   return { row, steps, seconds };
@@ -66,11 +69,10 @@ export async function renderAudio(project, { kind = 'song', cursorRow = 0, stem 
   const plan = renderPlan(p, kind, cursorRow);
   if (plan.error) return plan;
   if (stem !== null) p.tracks.forEach((t) => { t.mute = false; t.solo = false; });
-  const sd = 60 / p.bpm / 4;
   const passes = kind === 'loop' ? 2 : 1;
   const steps = plan.steps * passes;
-  const playTime = steps * sd;
-  const dur = playTime + (kind === 'loop' ? 0.05 : TAIL) + LIMIT_LOOKAHEAD;
+  const maxPlay = plan.seconds * passes; // at the slowest tempo (T commands)
+  const dur = maxPlay + (kind === 'loop' ? 0.05 : TAIL) + LIMIT_LOOKAHEAD;
   const off = new OfflineAudioContext(2, Math.ceil(dur * sampleRate), sampleRate);
 
   const e = new Engine(p, off);
@@ -99,12 +101,13 @@ export async function renderAudio(project, { kind = 'song', cursorRow = 0, stem 
   const pl = new Player(p, e);
   pl.worker?.terminate(); pl.worker = null;
   const playStep = pl.playStep.bind(pl);
-  let endAt = null;
+  let endAt = null, passAt = null;
   pl.playStep = (t, stepDur, odd) => {
+    if (pl.stepIndex === plan.steps && passAt === null) passAt = t; // where the second pass starts (loop)
     if (pl.stepIndex < steps) return playStep(t, stepDur, odd);
     if (endAt === null) {
       // the end: notes let go and the effects' own noise stops, tails ring on
-      endAt = pl.stepIndex * stepDur;
+      endAt = t;
       for (const v of e.voices.values()) v.noteOff?.(endAt);
       for (const c of e.ch) for (const s of c.slots) s.fx?.transport?.(false, endAt);
     }
@@ -131,10 +134,11 @@ export async function renderAudio(project, { kind = 'song', cursorRow = 0, stem 
 
   // cut out the pass(es) we want, lined up for the limiter's delay
   const ch = [buf.getChannelData(0), buf.getChannelData(1)];
+  const playTime = endAt ?? maxPlay;
   let from = latency, to;
   if (kind === 'loop') {
-    from = latency + Math.round(plan.steps * sd * sampleRate);
-    to = from + Math.round(plan.steps * sd * sampleRate);
+    from = latency + Math.round((passAt ?? plan.seconds) * sampleRate);
+    to = latency + Math.round(playTime * sampleRate);
   } else {
     // keep the tails up to where they fall under -66 dBFS (at least the whole song), then fade out in 50 ms
     let last = Math.round(playTime * sampleRate) + latency;

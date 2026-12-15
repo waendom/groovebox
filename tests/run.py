@@ -728,7 +728,7 @@ def roundtrip(browser, base):
     def tap(sel):
         b = page.locator(sel).first.bounding_box(); page.touchscreen.tap(b['x'] + b['width'] / 2, b['y'] + b['height'] / 2); time.sleep(0.2)
     def project_row(name):
-        page.evaluate("""(name) => { const a = groovebox; a.go('project'); a.ui.project.row = ['NAME','TEMPO','SWING','CLICK','COUNT-IN','QUANTIZE','LAUNCH','KEY','DISPLAY','SAVE','LOAD','EXPORT','IMPORT','NEW','DEMO','STORAGE','AUDIO','SELF TEST'].indexOf(name); a.dirty(); }""", name)
+        page.evaluate("""(name) => { const a = groovebox; a.go('project'); a.ui.project.row = ['NAME','TEMPO','SWING','CLICK','COUNT-IN','QUANTIZE','LAUNCH','KEY','DISPLAY','VIBRATE','SAVE','LOAD','EXPORT','IMPORT','NEW','DEMO','STORAGE','AUDIO','SELF TEST'].indexOf(name); a.dirty(); }""", name)
         time.sleep(0.15)
     FP = """async () => { const a = groovebox, p = a.project; const id = p.instruments[6].sample; const e = await a.engine.samples.ensure(id);
       let h = 0; if (e?.ch) for (const c of e.ch) for (let i = 0; i < c.length; i += 1) h = (h * 31 + Math.round(c[i] * 1e7)) % 2147483647;

@@ -320,7 +320,7 @@ export const mixer = {
     if (row < 8 && col === 1) info(g, app, tsw === null ? [[`T${row + 1} SWING ${p.swing}%: `, 'h'], ['FOLLOWS PROJECT SWING', 'd']] : [[`T${row + 1} SWING ${tsw}%: `, 'h'], ['OWN, A+B = PROJECT', 'd']]);
     else if (row < 8) { const t = p.tracks[row]; info(g, app, [[`TRACK ${row + 1} ${t.name}`, 'h'], [`  ${conv.db(t.vol)}`, '']]); }
     else { const d = MASTER_PARAMS[row - 8]; info(g, app, [[d.label, 'd'], [` ${d.fmt(p.master[d.k])}`, 'h']]); }
-    hints(g, row < 8 && col === 1 ? [['A+←→', '±1'], ['A+↑↓', '±5'], ['A+B', 'PROJECT'], ['←', 'VOL']] : row < 8 ? [['A+←→', 'VOLUME'], ['A', 'MUTE'], ['→', 'SWING']] : [...PARAM_HINTS, ['SHIFT+↓', 'FX']]);
+    hints(g, row < 8 && col === 1 ? [['A+←→', '±1'], ['A+↑↓', '±5'], ['A+B', 'PROJECT']] : row < 8 ? [['A+←→', 'VOLUME'], ['A', 'MUTE'], ['→', 'SWING']] : [...PARAM_HINTS, ['SHIFT+↓', 'FX']]);
     return g;
   },
   input(app, ev) {

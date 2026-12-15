@@ -362,7 +362,7 @@ export const phrase = {
     g.put(0, 1, 'TRACK', 'd').put(6, 1, String(ui.track + 1)).put(9, 1, 'INS', 'd').put(13, 1, instLabel(p, instAt(app, ph, c.row)));
     g.put(4, 2, 'N', 'd').put(8, 2, 'V', 'd').put(11, 2, 'I', 'd').put(14, 2, 'FX1', 'd').put(18, 2, 'FX2', 'd').put(22, 2, 'FX3', 'd');
     const e = ui.play;
-    const play = e && e.phrases[ui.track] === ui.phraseId ? e.step : -1;
+    const play = e && e.phrases[ui.track] === ui.phraseId ? (e.steps?.[ui.track] ?? e.step) : -1;
     for (let s = 0; s < 16; s++) {
       const y = 3 + s;
       const st = ph[s];

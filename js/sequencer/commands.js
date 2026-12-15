@@ -2,6 +2,7 @@
 import { conv } from '../state/schema.js';
 import { ARP_NAMES } from './player.js';
 
+const hx = (v) => v.toString(16).toUpperCase().padStart(2, '0');
 const hz = (v) => (v < 1000 ? `${Math.round(v)} HZ` : `${(v / 1000).toFixed(1)} KHZ`);
 
 export const COMMANDS = {
@@ -20,5 +21,10 @@ export const COMMANDS = {
   N: { name: 'NTH PASS', help: (a) => (a >> 4 && a & 15 ? `PLAY ON PASS ${a & 15} OF EVERY ${a >> 4}` : 'HIGH DIGIT: EVERY N, LOW: WHICH PASS') },
   Z: { name: 'RANDOM', help: (a) => `RANDOM NOTE ±${a >> 4} KEY STEPS, VEL ±${(a & 15) * 8}` },
   A: { name: 'ARPEGGIO', help: (a) => (a & 15 ? `ARP ${ARP_NAMES[(a >> 4) & 7]}${a >> 4 >= 8 ? ' UP/DN' : ''} EVERY ${a & 15}/6 STEP` : 'ARPEGGIO OFF') },
+  H: { name: 'HOP', help: (a) => `GO ON AT STEP ${hx(a & 15)}${a >> 4 ? `, ${a >> 4} TIME${a >> 4 > 1 ? 'S' : ''} PER PHRASE` : ''}` },
+  T: { name: 'TEMPO', help: (a) => (a >= 60 && a <= 240 ? `SET TEMPO TO ${a} BPM` : 'TEMPO: 3C TO F0 (60 TO 240 BPM)') },
+  B: { name: 'PITCH DOWN', help: (a) => `SLIDE DOWN ${a} SEMITONES IN STEP` },
+  L: { name: 'LEVEL SLIDE', help: (a) => `SLIDE VOLUME TO ${hx(Math.min(a, 0x7f))} IN STEP` },
+  O: { name: 'OFFSET', help: (a) => `START THE SAMPLE AT ${Math.round((a / 256) * 100)}%` },
 };
 export const COMMAND_ORDER = Object.keys(COMMANDS);

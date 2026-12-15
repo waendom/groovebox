@@ -89,7 +89,8 @@ export class SamplerVoice {
     return { start: s0, len, rate: 2 ** ((n - (info?.root ?? 60) + tune) / 12) };
   }
 
-  noteOn(n, vel, t) {
+  /** offset (O command): start this far into the sample's region, 0..1. */
+  noteOn(n, vel, t, { offset = 0 } = {}) {
     const p = this.inst.p;
     const rev = p.play === 1 || p.play === 3;
     const loop = p.play >= 2;
@@ -98,7 +99,9 @@ export class SamplerVoice {
     const r = this.region(buf, n);
     if (!r) return;
     // reverse: the reversed buffer is mirrored, so the region moves to the other end
-    const start = rev ? buf.duration - r.start - r.len : r.start;
+    const start0 = rev ? buf.duration - r.start - r.len : r.start;
+    const skip = Math.min(0.999, Math.max(0, offset)) * r.len;
+    const start = start0 + skip;
     // Retrigger while the envelope is open: the envelope goes on from its level, the old sample
     // fades out and the new one fades in, and the velocity glides. From silence nothing changes:
     // the envelope starts at 0 with its attack (at least 2 ms), as it always did.
@@ -114,10 +117,10 @@ export class SamplerVoice {
     src.connect(fade).connect(this.inG);
     if (loop) {
       src.loop = true;
-      src.loopStart = start + (p.loopst / 255) * r.len * 0.98;
-      src.loopEnd = start + r.len;
+      src.loopStart = start0 + (p.loopst / 255) * r.len * 0.98;
+      src.loopEnd = start0 + r.len;
       src.start(t, start);
-    } else src.start(t, start, r.len);
+    } else src.start(t, start, r.len - skip);
     this.cur = { src, fade, fadeP, base: r.rate };
     const bank = this.modBank;
     if (bank?.hasPitch && src.detune) bank.connectPitch(src.detune);
