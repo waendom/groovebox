@@ -661,6 +661,15 @@ def wide_checks(browser, base):
             ks.append(('Y+X (QWERTZ) löscht', page.evaluate("() => groovebox.project.song[0][0]") is None))
             failed = [n for n, ok in ks if not ok]
             add(res, 'Querformat', f'Tastatur ({len(ks)} Schritte)', not failed, ('fehlgeschlagen: ' + ', '.join(failed)) if failed else 'Shift, Pfeile, Y, X, Leertaste und Klaviatur wie geplant')
+            # a computer: the song plays on in a hidden tab (a phone stops, see the mobile checks)
+            page.evaluate("() => { const a = groovebox; a.go('song'); a.engine.unlock(); a.project.song[0][0] = a.project.song[0][0] ?? 0; a.player.start({ mode: 'song', row: 0 }); }"); time.sleep(0.3)
+            bg = page.evaluate("""async () => { const a = groovebox; const pc = a.playsInBackground();
+              Object.defineProperty(document, 'hidden', { value: true, configurable: true }); document.dispatchEvent(new Event('visibilitychange'));
+              const t0 = a.engine.ctx.currentTime; await new Promise((r) => setTimeout(r, 600));
+              const res = { pc, playing: a.player.playing, ctx: a.engine.ctx?.state, moved: +(a.engine.ctx.currentTime - t0).toFixed(2) };
+              Object.defineProperty(document, 'hidden', { value: false, configurable: true }); document.dispatchEvent(new Event('visibilitychange'));
+              a.player.stop(); return res; }""")
+            add(res, 'Querformat', 'Computer: Song läuft in verstecktem Tab weiter', bg['pc'] and bg['playing'] and bg['ctx'] == 'running' and bg['moved'] > 0.4, str(bg))
         ctx.close()
     return res
 

@@ -1229,7 +1229,18 @@ function goToSleep() {
   if (was) app.msg('SCREEN OFF: STOPPED. PLAY TO GO ON');
   needsDraw = true;
 }
-document.addEventListener('visibilitychange', () => { if (document.hidden) goToSleep(); else needsDraw = true; });
+// Only phones and tablets stop when the page is hidden. On a computer the song plays on in a
+// background tab or a minimised window: Chrome does not slow down pages that play audible sound,
+// and the sequencer's clock runs in a worker anyway. Leaving or closing the page always stops.
+const handheld = (() => {
+  try {
+    return !!navigator.userAgentData?.mobile || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)
+      || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) // iPad as "desktop"
+      || matchMedia('(pointer: coarse)').matches;
+  } catch { return true; }
+})();
+app.playsInBackground = () => !handheld;
+document.addEventListener('visibilitychange', () => { if (document.hidden && handheld) goToSleep(); else needsDraw = true; });
 window.addEventListener('pagehide', goToSleep);
 document.addEventListener('freeze', goToSleep);
 engine.onState = (state) => {
