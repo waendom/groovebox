@@ -161,7 +161,7 @@ export const inst = {
     about: 'THE INSTRUMENT UNDER THE PHRASE CURSOR. TYPE ON TOP: SYNTH, DRUMS OR SAMPLER.',
     keys: [['A+LEFT/RIGHT ON TYPE', 'CHANGE TYPE'], ['A ON LOAD/SAVE', 'PRESETS'], ['A ON SAMPLE', 'SAMPLES, IMPORT, RESAMPLE'],
       ['A ON MODULE/PAD', 'ITS KNOBS / PARAMETERS'], ['A ON PATCH', 'SYNTH CABLES'], ['B+LEFT/RIGHT', 'PREV/NEXT INSTRUMENT'],
-      ['SHIFT+UP', 'MODS (LFOS, ENVELOPES)'], ['SHIFT+DOWN', 'LIVE PADS'], ['SHIFT+B / SHIFT+A', 'COPY/PASTE INST']],
+      ['OPT', 'ENVELOPES, DRAWN'], ['SHIFT+UP', 'MODS (LFOS, ENVELOPES)'], ['SHIFT+DOWN', 'LIVE PADS'], ['SHIFT+B / SHIFT+A', 'COPY/PASTE INST']],
   },
   render(app) {
     const { ui } = app;
@@ -182,6 +182,8 @@ export const inst = {
     // the cursor row stays when the instrument changes (phrase cursor, OPT, MODS): keep it inside this one's rows
     c.row = clamp(c.row, 0, rowCount(obj) - 1);
     title(g, 'INST', `${hex(ui.instId)} ${TYPE_NAMES[obj.type]}`);
+    // the envelope page: OPT, or a tap here
+    g.put(25, 0, 'ENV', 'a').zone(24, 0, 5, 1, 'Envelopes', 'data-go="env"');
     typeRow(g, 1, obj, c.row === 0);
     nameRow(g, 2, obj.name, c.char, c.row === 1);
     presetRow(g, 3, c.row === 2, c.col, 'PRESET', obj.type === 'synth');
@@ -256,6 +258,8 @@ export const inst = {
       return false;
     }
     c.row = clamp(c.row, 0, rowCount(obj) - 1);
+    // an OPT tap (not part of a combination) opens the envelopes of this instrument
+    if (ev.type === 'b') { if (obj.type === 'kit' && c.row >= 4) { ui.pad = c.row - 4; ui.pads.i = ui.pad; } app.goView('env'); return true; }
     switch (ev.type) {
       case 'selToggle': ui.clipInst = clone(obj); app.msg(`INSTRUMENT ${hex(ui.instId)} COPIED`); return true;
       case 'paste':

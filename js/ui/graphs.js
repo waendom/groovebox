@@ -70,14 +70,22 @@ export function waveGraph(wave, w, h, cycles = 2) {
   return plot(w, h, fn, { fill: false });
 }
 
+/** Any level over time: fn(ms) in 0..1, drawn from 0 to totalMs; mark: a time to show as a dotted line. */
+export function levelGraph(fn, totalMs, w, h, { mark = null } = {}) {
+  let out = '';
+  if (mark !== null) { const x = snap((mark / totalMs) * w); for (let y = 0; y < h - 4; y += 6) out += `<rect class="px-a" x="${x}" y="${y}" width="2" height="4"/>`; }
+  return out + plot(w, h, (t) => fn(t * totalMs));
+}
+
 /** Drum preview: amplitude envelope (filled) and pitch drop (accent line). */
 export function drumGraph(pad, w, h) {
   const p = pad.p;
   const dec = conv.drumDecay(p.decay);
-  const span = Math.max(150, dec * 1.2);
+  const atk = p.attack ? conv.time(p.attack) : 0, hold = p.hold ? conv.time(p.hold) : 0;
+  const span = Math.max(150, (atk + hold + dec) * 1.2);
   const semis = (p.pitch / 255) * 48;
   const pt = 1 + p.ptime * 0.8;
-  const amp = (t) => Math.exp(-((t * span) / dec) * 4.5);
+  const amp = (t) => { const ms = t * span; return ms < atk ? ms / atk : ms < atk + hold ? 1 : Math.exp(-((ms - atk - hold) / dec) * 4.5); };
   const pitch = (t) => (semis ? 0.15 + 0.8 * (Math.max(0, 1 - (t * span) / pt) ** 2) : 0.15);
   return plot(w, h, amp) + (semis ? plot(w, h, pitch, { fill: false, cls: 'px-a' }) : '');
 }

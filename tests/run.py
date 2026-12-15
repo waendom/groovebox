@@ -613,6 +613,29 @@ def app_checks(browser, base):
     add(res, 'App', 'Export WAV: LOOP über die PROJECT-Seite (Datei, 24 Bit, Spitzen unter -1 dBFS)',
         wx.get('label') and wx.get('done') and wx['name'].endswith('-loop-' + str(page.evaluate("() => Math.round(groovebox.project.bpm)")) + 'bpm.wav') and wx['bits'] == 24 and wx['sec'] > 1 and wx['peakDb'] <= -0.99, str(wx))
 
+    # ENVELOPES: OPT on INST opens them; drums per pad (AMP attack edits the pad), ←→ cycles, OPT goes back; ENV zone opens too
+    ev = page.evaluate("""async () => { const a = groovebox, p = a.project, u = a.ui;
+      const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const kit = Number(Object.keys(p.instruments).find((k) => p.instruments[k].type === 'kit'));
+      u.instId = kit; a.go('inst'); u.inst.row = 6; a.screenInput({ type: 'b' }); await frame();
+      u.env.row = 0;
+      const opened = u.screen === 'env', pad = u.pad, txt = document.querySelector('#screen').innerText;
+      u.env.k = 0; u.env.row = 2; const a0 = p.instruments[kit].pads[pad].p.attack; a.screenInput({ type: 'edit', dir: 'right' });
+      const edited = p.instruments[kit].pads[pad].p.attack === a0 + 1; p.instruments[kit].pads[pad].p.attack = a0;
+      u.env.row = 0; a.screenInput({ type: 'move', dir: 'right' }); const cycled = u.env.k === 1;
+      a.screenInput({ type: 'b' }); const back = u.screen === 'inst';
+      const syn = Number(Object.keys(p.instruments).find((k) => p.instruments[k].type === 'synth')); u.instId = syn; u.inst.row = 0; a.dirty(); await frame();
+      const z = document.querySelector('.zone[data-go="env"]'); const r = z?.getBoundingClientRect();
+      return { opened, pad, graph: txt.includes('AMP') && txt.includes('ATTACK') && txt.includes('HOLD') && txt.includes('DECAY'), edited, cycled, back,
+        zone: r ? [r.left + r.width / 2, r.top + r.height / 2] : null }; }""")
+    if ev.get('zone'):
+        page.mouse.click(*ev['zone']); time.sleep(0.2)
+        ev['zoneOpens'] = page.evaluate("() => groovebox.ui.screen") == 'env'
+        ev['synthEnv'] = 'ENV 1' in page.evaluate("() => document.querySelector('#screen').innerText")
+        page.evaluate("() => groovebox.go('song')")
+    add(res, 'App', 'ENVELOPES: OPT auf INST öffnet, Drums pro Pad (A/H/D), Werte bearbeitbar, ENV-Feld öffnet auch',
+        ev['opened'] and ev['pad'] == 2 and ev['graph'] and ev['edited'] and ev['cycled'] and ev['back'] and ev.get('zoneOpens') and ev.get('synthEnv'), str(ev))
+
     add(res, 'App', 'Konsole ohne Fehler', not errors, '; '.join(errors[:5]) if errors else 'keine Fehlermeldungen')
     ctx.close()
     res += roundtrip(browser, base)

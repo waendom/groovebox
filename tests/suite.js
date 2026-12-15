@@ -749,6 +749,24 @@ async function modsTest() {
     `bei 0 % ${empty ? 'keine Knoten' : 'Knoten gebaut'}, danach auf +100 %: ${late.toFixed(1)} dB (ohne ${base.toFixed(1)} dB)`);
 }
 
+/** Drum pad amp envelope (as on drum machines): ATTACK fades the hit in, HOLD keeps the body up; 0 = as before. */
+async function drumEnvTest() {
+  const G = 'Neue Instrumente';
+  const render = async (attack, hold) => {
+    const p = project(); const k = kitPreset('909 KIT'); Object.assign(k.pads[0].p, { attack, hold }); p.instruments[0x30] = k; migrateProject(p);
+    const { off, e } = await engineFor(p, 0.8);
+    e.drum(0, 0x30, 0, 0.05, 0.9); // the kick
+    return (await off.startRendering()).getChannelData(0).subarray(LAT);
+  };
+  const plain = await render(0, 0), slow = await render(140, 0), held = await render(0, 150);
+  const r = (d, a, b) => rmsOf(d, a, b);
+  let t0 = 0.05; for (let i = 0; i < plain.length; i++) if (Math.abs(plain[i]) > 1e-4) { t0 = i / SR; break; } // the hit's onset
+  const first = (d) => r(d, t0, t0 + 0.005), late = (d) => r(d, t0 + 0.25, t0 + 0.35);
+  const ok = first(slow) < first(plain) / 4 && late(held) > late(plain) * 2;
+  add(G, 'Drum-Pad: ATTACK blendet ein, HOLD hält den Körper', ok ? 'ok' : 'fail',
+    `erste 5 ms nach dem Anschlag: ohne ${db(first(plain)).toFixed(0)} dB, ATTACK 8C ${db(first(slow)).toFixed(0)} dB;  0,25–0,35 s danach: ohne ${db(late(plain)).toFixed(0)} dB, HOLD 96 ${db(late(held)).toFixed(0)} dB`);
+}
+
 /** Drum kit FILTER (INST): a lower CUT makes every pad darker; at FF nothing changes. */
 async function kitFilterTest() {
   const G = 'Neue Instrumente';
@@ -963,7 +981,7 @@ export async function runOffline() {
     if (res.ok) baseline = await res.json();
   } catch { /* no baseline */ }
   const instruments = () => instrumentRender(baseline); // named, so ?only=instruments finds it
-  const steps = [clickTests, instruments, songTest, migrationTests, hintTests, clipperTest, mapTest, perfTest, toolsTest, turingTest, tableTest, demosTest, newInstTest, kitFilterTest, modsTest, fxClockTest, exportTest, fxStopTest, transferTest, loadTest];
+  const steps = [clickTests, instruments, songTest, migrationTests, hintTests, clipperTest, mapTest, perfTest, toolsTest, turingTest, tableTest, demosTest, newInstTest, kitFilterTest, drumEnvTest, modsTest, fxClockTest, exportTest, fxStopTest, transferTest, loadTest];
   // ?only=name1,name2 runs just those steps (by function name), e.g. tests/index.html?auto&only=loadTest
   const only = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('only')?.split(',') : null;
   for (const step of steps) {

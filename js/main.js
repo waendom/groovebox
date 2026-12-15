@@ -51,7 +51,7 @@ function initialUi() {
     instId: 0x02, inst: { row: 3, col: 0, char: 0, top: 0 }, cables: { row: 0, col: 2, top: 0 }, moduleId: 'filt', module: { row: 0 },
     pads: { i: 0, zone: 'pads', item: 1, fx: 1 }, roll: 1, rec: false, pad: 0, voice: { row: 2, col: 0 }, voiceKit: null, voiceBack: 'pads',
     mods: { slot: 0, row: 0 }, clipMod: null,
-    fx: { row: 1, col: 0 }, fxCh: 3, fxlist: { slot: 0, row: 0, top: 0 }, mixer: { row: 0 }, project: { row: 1, char: 0 }, projects: { row: 0 },
+    env: { k: 0, row: 0 }, fx: { row: 1, col: 0 }, fxCh: 3, fxlist: { slot: 0, row: 0, top: 0 }, mixer: { row: 0 }, project: { row: 1, char: 0 }, projects: { row: 0 },
     presets: { cat: 'synth', row: 0, top: 0 }, samples: { row: 3, top: 0, bars: 1, src: 0 }, fxhelp: { row: 0, f: 0, step: 0 },
     // first input of a session: note C-4, volume 64 (of 7F), instrument 01, chain and phrase 00
     last: { note: 60, vol: 0x64, inst: 0x01, fx: { c: 'F', a: 0x40 }, chain: 0x00, phrase: 0x00, cable: null },
@@ -1147,6 +1147,7 @@ screenEl.addEventListener('pointerdown', (e) => {
   } else if (d.go === 'perform') { ui.menu.open = false; app.goView('song'); if (!ui.perf) app.togglePerf(); }
   else if (d.go === 'song' && ui.perf && home(ui.screen) === 'song' && !ui.menu.open) app.togglePerf();
   else if (d.go) { ui.menu.open = false; if (d.go === 'undo') app.undo(); else app.goView(d.go); }
+  else if (d.envnext !== undefined) { ui.env.row = 0; SCREENS.env.input(app, { type: 'move', dir: 'right' }); }
   else if (d.item) { menuTap(app, d.item); needsDraw = true; }
   else if (d.close) app.closeMenu();
   else if (d.pad !== undefined) {

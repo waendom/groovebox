@@ -1,5 +1,5 @@
 // Drum synthesis: one-shot voices built per hit from the pad's parameters.
-import { conv, DRUM_MODELS } from '../state/schema.js';
+import { conv, DRUM_MODELS, drumAttack, drumHold } from '../state/schema.js';
 
 let noise = null;
 export function noiseBuffer(ctx) {
@@ -24,10 +24,11 @@ export function driveCurve(amount) {
   return c;
 }
 
-function decayEnv(param, t, peak, decay, attack = 0.001) {
+function decayEnv(param, t, peak, decay, attack = 0.001, hold = 0) {
   param.setValueAtTime(0.0001, t);
   param.linearRampToValueAtTime(peak, t + attack);
-  param.exponentialRampToValueAtTime(0.0001, t + attack + Math.max(0.005, decay));
+  if (hold > 0) param.setValueAtTime(peak, t + attack + hold);
+  param.exponentialRampToValueAtTime(0.0001, t + attack + hold + Math.max(0.005, decay));
 }
 
 function noiseSrc(ctx, t, end) {
@@ -68,11 +69,13 @@ export function playDrum(ctx, dest, pad, t, vel, chokes, onOsc = null) {
   const p = pad.p;
   const f = conv.drumFreq(p.tune);
   const dec = conv.drumDecay(p.decay) / 1000;
+  // the pad's amp envelope: ATTACK fades the whole hit in, HOLD keeps the body up before DECAY
+  const atk = drumAttack(p), hold = drumHold(p);
   const semis = (p.pitch / 255) * 48;
   const ptime = (1 + p.ptime * 0.8) / 1000;
   const tone = Math.min(18000, 200 * 2 ** (p.tone / 32));
   const nAmt = p.noise / 255;
-  const end = t + dec + 0.08;
+  const end = t + atk + hold + dec + 0.08;
   const model = DRUM_MODELS[pad.model];
   const wave = WAVE_TYPES[p.wave ?? DEFAULT_WAVE[model] ?? 0];
   // oscillators made for this hit; onOsc lets the kit's pitch modulation reach them
@@ -81,6 +84,7 @@ export function playDrum(ctx, dest, pad, t, vel, chokes, onOsc = null) {
 
   const out = ctx.createGain();
   out.gain.value = conv.level(p.level) * vel * (1 + acc * 0.8);
+  if (atk > 0) { const lv = out.gain.value; out.gain.setValueAtTime(0, t); out.gain.linearRampToValueAtTime(lv, t + atk); }
   const pan = ctx.createStereoPanner();
   pan.pan.value = (p.pan - 128) / 128;
   out.connect(pan).connect(dest);
@@ -119,10 +123,12 @@ export function playDrum(ctx, dest, pad, t, vel, chokes, onOsc = null) {
     o.frequency.exponentialRampToValueAtTime(f, t + ptime);
     return o;
   };
-  const noisy = (amount, decay, chain) => {
+  // the body of the sound (amp, and noise that lasts as long) holds; short clicks do not
+  const body = (peak, d, a = 0.001) => decayEnv(amp.gain, t, peak, d, a, hold);
+  const noisy = (amount, decay, chain, held = false) => {
     if (amount <= 0.01) return;
     const g = ctx.createGain();
-    decayEnv(g.gain, t, amount, decay);
+    decayEnv(g.gain, t, amount, decay, 0.001, held ? hold : 0);
     let node = noiseSrc(ctx, t, end);
     for (const c of chain) { node.connect(c); node = c; }
     node.connect(g).connect(head);
@@ -131,14 +137,14 @@ export function playDrum(ctx, dest, pad, t, vel, chokes, onOsc = null) {
   switch (model) {
     case 'KICK': {
       pitched().connect(amp);
-      decayEnv(amp.gain, t, 1, dec);
+      body(1, dec);
       noisy(nAmt * 0.5, 0.006, [filt(ctx, 'highpass', 1500), filt(ctx, 'lowpass', tone)]);
       break;
     }
     case 'SNARE': {
       pitched().connect(amp);
-      decayEnv(amp.gain, t, 0.9 - nAmt * 0.4, dec * 0.5);
-      noisy(nAmt, dec, [filt(ctx, 'highpass', 900), filt(ctx, 'lowpass', tone)]);
+      body(0.9 - nAmt * 0.4, dec * 0.5);
+      noisy(nAmt, dec, [filt(ctx, 'highpass', 900), filt(ctx, 'lowpass', tone)], true);
       break;
     }
     case 'HAT': {
@@ -152,8 +158,8 @@ export function playDrum(ctx, dest, pad, t, vel, chokes, onOsc = null) {
       const bp = filt(ctx, 'bandpass', 10000, 0.8);
       const hp = filt(ctx, 'highpass', Math.max(3000, tone * 0.6));
       mix.connect(bp).connect(hp).connect(amp);
-      decayEnv(amp.gain, t, 1, dec);
-      noisy(nAmt * 0.6, dec, [filt(ctx, 'highpass', 6000)]);
+      body(1, dec);
+      noisy(nAmt * 0.6, dec, [filt(ctx, 'highpass', 6000)], true);
       break;
     }
     case 'CLAP': {
@@ -167,18 +173,19 @@ export function playDrum(ctx, dest, pad, t, vel, chokes, onOsc = null) {
         g.exponentialRampToValueAtTime(0.12, s + 0.009);
       }
       g.setValueAtTime(0.85, t + 0.033);
-      g.exponentialRampToValueAtTime(0.0001, t + 0.033 + dec);
+      if (hold > 0) g.setValueAtTime(0.85, t + 0.033 + hold);
+      g.exponentialRampToValueAtTime(0.0001, t + 0.033 + hold + dec);
       break;
     }
     case 'TOM': {
       pitched().connect(amp);
-      decayEnv(amp.gain, t, 1, dec);
+      body(1, dec);
       noisy(nAmt * 0.3, 0.02, [filt(ctx, 'bandpass', tone, 1)]);
       break;
     }
     case 'PERC': {
       pitched().connect(amp);
-      decayEnv(amp.gain, t, 1, dec);
+      body(1, dec);
       noisy(Math.max(nAmt, 0.15), 0.01, [filt(ctx, 'bandpass', tone, 1.5)]);
       break;
     }
@@ -191,7 +198,7 @@ export function playDrum(ctx, dest, pad, t, vel, chokes, onOsc = null) {
       decayEnv(idx.gain, t, f * (semis / 6 + 0.5), Math.max(ptime * 4, 0.02));
       m.connect(idx).connect(car.frequency);
       car.connect(amp);
-      decayEnv(amp.gain, t, 1, dec);
+      body(1, dec);
       break;
     }
     default: { // NOISE: shakers and sweeps
@@ -199,7 +206,7 @@ export function playDrum(ctx, dest, pad, t, vel, chokes, onOsc = null) {
       bp.frequency.setValueAtTime(Math.min(16000, tone * 2 ** (semis / 12)), t);
       bp.frequency.exponentialRampToValueAtTime(Math.max(60, tone), t + dec);
       noiseSrc(ctx, t, end).connect(bp).connect(amp);
-      decayEnv(amp.gain, t, 1, dec, 0.004);
+      body(1, dec, 0.004);
     }
   }
 

@@ -111,7 +111,13 @@ export const DRUM_PARAMS = [
   p('noise', 'NOISE', 0, pct),
   p('tone', 'TONE', 180, (b) => hz(Math.min(18000, 200 * 2 ** (b / 32)))),
   p('pan', 'PAN', 128, (b) => (b === 128 ? 'C' : b < 128 ? `L${128 - b}` : `R${b - 128}`)),
+  // amp envelope of the pad as on drum machines (attack, hold, decay): 0 = as before (instant, no hold)
+  p('attack', 'ATTACK', 0, (b) => (b ? ms(conv.time(b)) : '0MS')),
+  p('hold', 'HOLD', 0, (b) => (b ? ms(conv.time(b)) : '0MS')),
 ];
+/** Pad amp envelope times in seconds (0 = off). */
+export const drumAttack = (p) => (p.attack ? conv.time(p.attack) / 1000 : 0);
+export const drumHold = (p) => (p.hold ? conv.time(p.hold) / 1000 : 0);
 /** Knob rows of the drum synth page: oscillator, filter (the 303-like part), amp, noise / out. */
 export const DRUM_LAYOUT = [
   ['tune', 'pitch', 'ptime', 'wave'],
