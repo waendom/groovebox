@@ -672,6 +672,42 @@ export class Engine {
   }
 
   /* ---------- resampling: record the master, one track or the input (after their effects) ---------- */
+  /**
+   * Record from src until stop() (or maxSec): for the sampler's microphone recording.
+   * Returns { done: Promise<{ ch, sr }>, stop(), level() (peak since the last call), seconds() }.
+   */
+  startRecording(src, maxSec = 30) {
+    const ctx = this.ensure();
+    const sr = ctx.sampleRate, total = Math.round(maxSec * sr);
+    const L = new Float32Array(total), R = new Float32Array(total);
+    let n = 0, peak = 0, stopped = false, node = null, resolve;
+    const done = new Promise((r) => { resolve = r; });
+    const sink = ctx.createGain();
+    sink.gain.value = 0;
+    sink.connect(ctx.destination);
+    const stop = () => {
+      if (stopped) return;
+      stopped = true;
+      try { src.disconnect(node); node.disconnect(); sink.disconnect(); } catch { /* ok */ }
+      resolve({ ch: [L.slice(0, n), R.slice(0, n)], sr });
+    };
+    const take = (l, r) => {
+      if (stopped) return;
+      for (let i = 0; i < l.length && n < total; i++, n++) { L[n] = l[i]; R[n] = r[i]; const a = Math.abs(l[i]); if (a > peak) peak = a; }
+      if (n >= total) stop();
+    };
+    if (this.worklet) {
+      node = new AudioWorkletNode(ctx, 'gb-tap', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] });
+      node.port.onmessage = (e) => take(e.data.l, e.data.r);
+    } else {
+      node = ctx.createScriptProcessor(4096, 2, 1);
+      node.onaudioprocess = (e) => { const b = e.inputBuffer; take(b.getChannelData(0), b.getChannelData(1)); };
+    }
+    src.connect(node);
+    node.connect(sink);
+    return { done, stop, level: () => { const p = peak; peak = 0; return p; }, seconds: () => n / sr, max: maxSec };
+  }
+
   record(t0, dur, src = this.masterG) {
     const ctx = this.ensure();
     const sr = ctx.sampleRate;

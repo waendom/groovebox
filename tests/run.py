@@ -636,6 +636,23 @@ def app_checks(browser, base):
     add(res, 'App', 'ENVELOPES: OPT auf INST öffnet, Drums pro Pad (A/H/D), Werte bearbeitbar, ENV-Feld öffnet auch',
         ev['opened'] and ev['pad'] == 2 and ev['graph'] and ev['edited'] and ev['cycled'] and ev['back'] and ev.get('zoneOpens') and ev.get('synthEnv'), str(ev))
 
+    # sampler: ●REC records the microphone (a fake one here) into a new sample of this sampler
+    ctx.grant_permissions(['microphone'])
+    mr = page.evaluate("""async () => { const a = groovebox, p = a.project, u = a.ui;
+      const smp = Number(Object.keys(p.instruments).find((k) => p.instruments[k].type === 'sampler'));
+      u.instId = smp; a.go('inst'); u.inst.row = 3; u.inst.col = 1; const before = p.instruments[smp].sample;
+      a.screenInput({ type: 'a' });
+      const t0 = performance.now(); while (!u.micRec && performance.now() - t0 < 5000) await new Promise((r) => setTimeout(r, 50));
+      const started = !!u.micRec; await new Promise((r) => setTimeout(r, 1200));
+      const txt = document.querySelector('#screen').innerText;
+      a.screenInput({ type: 'a' });
+      const t1 = performance.now(); while (p.instruments[smp].sample === before && performance.now() - t1 < 5000) await new Promise((r) => setTimeout(r, 50));
+      const id = p.instruments[smp].sample, e = await a.engine.samples.ensure(id);
+      let peak = 0; for (const x of e?.ch?.[0] ?? []) peak = Math.max(peak, Math.abs(x));
+      u.inst.col = 0; a.go('song');
+      return { started, shown: txt.includes('REC') && txt.includes('STOP'), before, id, secs: e?.ch ? +(e.ch[0].length / e.sr).toFixed(2) : 0, peak: +peak.toFixed(3), msg: u.msg?.text }; }""")
+    add(res, 'App', 'Sampler ●REC: Mikrofon aufnehmen, wird neues Sample im Sampler', mr['started'] and mr['shown'] and mr['id'] != mr['before'] and 0.8 < mr['secs'] < 2.5 and mr['peak'] > 0.001, str(mr))
+
     add(res, 'App', 'Konsole ohne Fehler', not errors, '; '.join(errors[:5]) if errors else 'keine Fehlermeldungen')
     ctx.close()
     res += roundtrip(browser, base)
@@ -790,7 +807,7 @@ def main():
     httpd, base = serve()
     t0 = time.time()
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(executable_path=CHROME, args=['--autoplay-policy=no-user-gesture-required'])
+        browser = pw.chromium.launch(executable_path=CHROME, args=['--autoplay-policy=no-user-gesture-required', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'])
         res, fp = suite(browser, base)
         res += app_checks(browser, base)
         browser.close()

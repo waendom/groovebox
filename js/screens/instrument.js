@@ -425,11 +425,18 @@ function renderSampler(app, g, obj) {
   const c = app.ui.inst;
   const lib = app.engine.samples;
   const e = lib.info(obj.sample);
-  g.put(0, 4, 'SAMPLE', c.row === 3 ? 'h' : 'd').put(9, 4, sampleLabel(app, obj.sample).slice(0, 14), c.row === 3 ? 'i' : 'h');
-  const st = sampleState(app, obj.sample);
-  g.put(28 - st.length, 4, st, 'd');
+  // SAMPLE row: the sample (column 0) and ●REC (column 1), which records the microphone into a new sample
+  const recCol = c.row === 3 && c.col === 1, rec = app.ui.micRec;
+  g.put(0, 4, 'SAMPLE', c.row === 3 ? 'h' : 'd').put(9, 4, sampleLabel(app, obj.sample).slice(0, 13), c.row === 3 && !recCol ? 'i' : 'h');
+  g.put(23, 4, rec ? '■STOP' : '●REC', recCol ? 'i' : rec ? 'r' : 'a').zone(22, 4, 7, 1, rec ? 'Stop recording' : 'Record the microphone', 'data-micrec="1"');
   const slices = SLICE_COUNTS[obj.p.slice];
-  if (e?.peaks) g.gfx(0, 5, 28, 3, sampleGraph(e.peaks, obj.p, slices, 28 * 8, 3 * 17));
+  if (rec) {
+    // recording: time and a level bar instead of the waveform
+    const lv = rec.level(), n = Math.round(Math.min(1, lv) * 28);
+    g.put(0, 5, `● REC ${rec.seconds().toFixed(1)}S OF ${rec.max}S`, 'r');
+    g.put(0, 6, '■'.repeat(n), lv > 0.89 ? 'r' : 'a').put(n, 6, '·'.repeat(28 - n), 'd');
+    g.put(0, 7, 'EDIT ON ■STOP ENDS IT', 'd');
+  } else if (e?.peaks) g.gfx(0, 5, 28, 3, sampleGraph(e.peaks, obj.p, slices, 28 * 8, 3 * 17));
   else g.put(0, 6, e?.failed ? 'SAMPLE NOT FOUND IN THIS BROWSER' : '· · ·', 'd');
   const sel = c.row - 4;
   if (sel >= 0) { if (sel < c.top) c.top = sel; if (sel >= c.top + SMP_VISIBLE) c.top = sel - SMP_VISIBLE + 1; } else c.top = 0;
@@ -439,9 +446,12 @@ function renderSampler(app, g, obj) {
   if (c.top > 0) g.put(29, 8, '▲', 'd');
   rightPanel(g, app, 'inst');
   if (c.row < 3) headerInfo(app, g, obj);
-  else if (c.row === 3) {
-    info(g, app, [['EDIT: SAMPLES, FILE IMPORT, RESAMPLING', 'd']]);
-    hints(g, [['A', 'SAMPLES'], ['A+PLAY', 'PLAY'], ['B+←→', 'INST']]);
+  else if (c.row === 3 && recCol) {
+    info(g, app, [['RECORDS THE MIC (AFTER THE INPUT FX), UP TO 30 S', 'd']]);
+    hints(g, [['A', rec ? 'STOP' : 'RECORD'], ['←', 'SAMPLE']]);
+  } else if (c.row === 3) {
+    info(g, app, [[`${sampleState(app, obj.sample)}. `, 'h'], ['EDIT: SAMPLES, IMPORT, RESAMPLING', 'd']]);
+    hints(g, [['A', 'SAMPLES'], ['→', '●REC'], ['B+←→', 'INST']]);
   } else {
     const pd = SAMPLER_PARAMS[sel];
     const extra = pd.k === 'slice' ? (slices ? `  SLICES ON C-4 UPWARDS` : '  PLAYED ACROSS THE KEYS') : pd.k === 'route' ? '  FX=TRACK FX, DR=DRY' : '';
@@ -459,16 +469,17 @@ function samplerInput(app, ev, obj) {
     case 'move':
       if (ev.dir === 'up' || ev.dir === 'down') { c.row = wrap(c.row + (ev.dir === 'up' ? -1 : 1), rows); return true; }
       if (c.row === 1) c.char = clamp(c.char + (ev.dir === 'left' ? -1 : 1), 0, 7);
-      else if (c.row === 2) c.col = c.col ? 0 : 1;
+      else if (c.row === 2 || c.row === 3) c.col = c.col ? 0 : 1;
       return true;
     case 'a':
       if (c.row === 2) { if (c.col === 0) openPresets(app, 'sampler'); else savePreset(app, 'sampler', obj); return true; }
+      if (c.row === 3 && c.col === 1) { app.toggleMicRec(); return true; }
       if (c.row === 3) { openSamples(app); return true; }
       if (c.row >= 4) engine.preview(ui.instId, SLICE_COUNTS[obj.p.slice] ? 60 : 60);
       return true;
     case 'edit': {
       if (c.row === 1) { editName(obj, ui, ev.dir); return true; }
-      if (c.row === 3) { cycleSample(app, obj, ev.dir === 'left' || ev.dir === 'down' ? -1 : 1); return true; }
+      if (c.row === 3) { if (c.col !== 1) cycleSample(app, obj, ev.dir === 'left' || ev.dir === 'down' ? -1 : 1); return true; }
       if (c.row < 4) return true;
       const pd = SAMPLER_PARAMS[c.row - 4];
       if (!editParam(pd, obj.p, ev.dir)) return true;

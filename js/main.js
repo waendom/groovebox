@@ -435,6 +435,34 @@ const app = {
     } catch (e) { app.msg(`SAMPLE NOT SAVED: ${String(e.message || e).toUpperCase().slice(0, 24)}`); }
     scheduleAutosave();
   },
+  /**
+   * The sampler's ●REC: records the microphone (or line in), after the input's effects, until it is
+   * pressed again (at most 30 s). The recording becomes a new sample in this sampler.
+   */
+  async toggleMicRec() {
+    if (ui.micRec) { ui.micRec.stop(); return; }
+    const obj = currentInst(app);
+    if (obj?.type !== 'sampler') return;
+    const instId = ui.instId;
+    engine.unlock();
+    try { await engine.openInput(); } catch { app.msg('NO INPUT: MICROPHONE BLOCKED OR MISSING'); return; }
+    await engine.loadWorklet();
+    const rec = engine.startRecording(engine.recordSource('input'), 30);
+    ui.micRec = rec;
+    app.msg('RECORDING. EDIT ON ■STOP ENDS IT');
+    const res = await rec.done;
+    ui.micRec = null;
+    needsDraw = true;
+    const secs = res.ch[0].length / res.sr;
+    if (secs < 0.05) { app.msg('TOO SHORT, NOTHING SAVED'); return; }
+    try {
+      const r = await engine.samples.add('MIC', res.ch, res.sr);
+      const inst = project.instruments[instId];
+      if (inst?.type === 'sampler') { app.snapshot(); inst.sample = r.id; engine.paramChanged(instId); }
+      app.msg(`RECORDED ${secs.toFixed(1)}S TO ${r.id}${secs >= 29.9 ? ' (30 S MAX)' : ''}`);
+    } catch (e) { app.msg(`SAMPLE NOT SAVED: ${String(e.message || e).toUpperCase().slice(0, 24)}`); }
+    scheduleAutosave();
+  },
   /** Snapshot before each edit; a held A+arrow (repeats, or edits in quick succession) is one step. */
   snapshot(ev = null) {
     const now = performance.now();
@@ -676,7 +704,7 @@ function frame(now) {
   // the mix went over 0 dBFS: the safety clipper caught it, the panel shows CLIP for a moment
   if (engine.running && engine.clipped()) { if (!(ui.clipUntil > now)) needsDraw = true; ui.clipUntil = now + 1500; }
   const t = engine.now;
-  const animating = player.playing || ui.resampling || engine.hits.some((x) => x.time >= 0 && t - x.time < 1)
+  const animating = player.playing || ui.resampling || ui.micRec || engine.hits.some((x) => x.time >= 0 && t - x.time < 1)
     || Object.values(ui.flash).some((f) => now - f < 200) || (ui.msg && now < ui.msg.until + 60) || ui.clipUntil > now - 60;
   if (needsDraw || (animating && now - lastDraw > 45)) safeDraw();
   drawScope();
@@ -1148,6 +1176,7 @@ screenEl.addEventListener('pointerdown', (e) => {
   else if (d.go === 'song' && ui.perf && home(ui.screen) === 'song' && !ui.menu.open) app.togglePerf();
   else if (d.go) { ui.menu.open = false; if (d.go === 'undo') app.undo(); else app.goView(d.go); }
   else if (d.envnext !== undefined) { ui.env.row = 0; SCREENS.env.input(app, { type: 'move', dir: 'right' }); }
+  else if (d.micrec !== undefined) { ui.inst.row = 3; ui.inst.col = 1; app.toggleMicRec(); }
   else if (d.item) { menuTap(app, d.item); needsDraw = true; }
   else if (d.close) app.closeMenu();
   else if (d.pad !== undefined) {
