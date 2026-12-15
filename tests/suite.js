@@ -417,11 +417,11 @@ function mapTest() {
 function stubEngine(p, log) {
   let now = 0;
   const voices = new Map();
-  const voice = (tr) => ({ noteOn: (n, v, t, o) => log.push({ on: tr, n, v, t, o }), noteOff: (t) => log.push({ off: tr, t }), setCutoff() {}, pan() {}, vibrato() {}, slide: (semis, t) => log.push({ slide: tr, semis, t }) });
+  const voice = (tr, k = 0) => ({ noteOn: (n, v, t, o) => log.push({ on: tr, n, v, t, o, k }), noteOff: (t) => log.push({ off: tr, t, k }), setCutoff() {}, pan() {}, vibrato() {}, slide: (semis, t) => log.push({ slide: tr, semis, t }) });
   return {
     get now() { return now; }, set now(v) { now = v; },
     stepDur: () => 60 / p.bpm / 4, grid: null, unlock() {}, resyncFx() {}, click() {}, drum() {}, hit() {},
-    voice: (tr, id) => { const k = `${tr}:${id}`; if (!voices.has(k)) voices.set(k, voice(tr)); return voices.get(k); },
+    voice: (tr, id, n = 0) => { const k = `${tr}:${id}:${n}`; if (!voices.has(k)) voices.set(k, voice(tr, n)); return voices.get(k); },
     motionValue() {}, fxCommand() {}, allNotesOff() {},
   };
 }
@@ -918,6 +918,13 @@ async function newCommandsTest() {
   // two steps apart (even to even), so swing does not count
   const d1 = (t.times[2] - t.times[0]) / 2, d2 = (t.times[8] - t.times[6]) / 2;
   add(G, 'T TEMPO: ab dem nächsten Step gilt das neue Tempo', t.p.bpm === 120 && Math.abs(d2 - 0.125) < 1e-6 && Math.abs(d1 - 60 / project().bpm / 4) < 1e-6 ? 'ok' : 'fail', `Step vorher ${(d1 * 1000).toFixed(1)} ms, nachher ${(d2 * 1000).toFixed(1)} ms (120 BPM = 125 ms)`);
+  // Q: chords on up to 4 voices; the next plain note lets the extra voices go
+  const q = one((k) => (k === 0 ? { c: 'Q', a: 0x20 } : k === 1 ? { c: 'Q', a: 0x41 } : null)).log;
+  const ons = q.filter((x) => x.on === 0);
+  const step0 = ons.filter((x) => x.t === ons[0].t).map((x) => x.n - 48), step1 = ons.filter((x) => x.t === ons[3].t).map((x) => x.n - 49);
+  const offs = q.filter((x) => x.off === 0 && x.k > 0 && x.t === ons[7]?.t).length;
+  add(G, 'Q CHORD: Akkord auf bis zu 4 Stimmen, Umkehrung, danach Ausklang', step0.join(',') === '0,3,7' && step1.join(',') === '4,7,11,12' && offs === 3 ? 'ok' : 'fail',
+    `Q20 (Moll): ${step0.join(' ')}; Q41 (Maj7, 1. Umkehrung): ${step1.join(' ')}; Stimmen, die beim nächsten Einzelton loslassen: ${offs}`);
   const b = one((k) => (k === 0 ? { c: 'B', a: 5 } : null)).log.find((x) => x.slide === 0);
   add(G, 'B PITCH DOWN: gleitet abwärts', b?.semis === -5 ? 'ok' : 'fail', `slide ${b?.semis}`);
   // L and O with sound: a sampler, a sample that is silent in its first half and a tone in the second

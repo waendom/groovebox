@@ -26,5 +26,6 @@ export const COMMANDS = {
   B: { name: 'PITCH DOWN', help: (a) => `SLIDE DOWN ${a} SEMITONES IN STEP` },
   L: { name: 'LEVEL SLIDE', help: (a) => `SLIDE VOLUME TO ${hx(Math.min(a, 0x7f))} IN STEP` },
   O: { name: 'OFFSET', help: (a) => `START THE SAMPLE AT ${Math.round((a / 256) * 100)}%` },
+  Q: { name: 'CHORD', help: (a) => `PLAY ${ARP_NAMES[(a >> 4) & 7]} CHORD${a & 3 ? `, INVERSION ${a & 3}` : ''}` },
 };
 export const COMMAND_ORDER = Object.keys(COMMANDS);

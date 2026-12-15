@@ -36,6 +36,7 @@ export class Player {
     this.cue = null;
     this.lastInst = Array(8).fill(null);
     this.curVoice = Array(8).fill(null);
+    this.chordV = Array(8).fill(null); // the extra voices of a chord that sounds on each track (Q)
     this.arp = Array(8).fill(null); // running arpeggio per track
     this.passes = Array.from({ length: 8 }, () => new Map()); // how often each phrase started, per track (N command)
     this.hopOff = Array(8).fill(0); // H: how far the track's phrase position is ahead of the song step
@@ -119,6 +120,7 @@ export class Player {
     this.passes.forEach((m) => m.clear());
     this.rand = rng(this.p.seed ?? 1); // same song, same random choices on every play
     this.curVoice.fill(null);
+    this.chordV.fill(null);
     this.events = [];
     this.playing = true;
     this.startClock();
@@ -173,6 +175,7 @@ export class Player {
     this.events = [];
     this.e.allNotesOff();
     this.curVoice.fill(null);
+    this.chordV.fill(null);
     this.e.grid = { time: this.next, step: this.stepIndex };
     this.e.resyncFx();
     this.skipped = (this.skipped ?? 0) + 1;
@@ -336,7 +339,7 @@ export class Player {
       if (f.c === 'Z') rnd = f.a;
       if (f.c === 'A') arp = f.a;
     }
-    let delay = 0, retrig = 1, kill = null, glide = null, slide = 0, cutoff = null, pan = null, vib = null, level = null, offset = 0;
+    let delay = 0, retrig = 1, kill = null, glide = null, slide = 0, cutoff = null, pan = null, vib = null, level = null, offset = 0, chord = null;
     for (const f of st.fx) {
       if (!f) continue;
       const a = f.a;
@@ -348,6 +351,7 @@ export class Player {
       if (f.c === 'B') slide = -a;
       if (f.c === 'L') level = Math.min(a, 0x7f) / 0x7f;
       if (f.c === 'O') offset = a / 256;
+      if (f.c === 'Q') chord = a;
       // T: tempo from the next step on (the step length is worked out per step)
       if (f.c === 'T' && a >= 60 && a <= 240 && a !== this.p.bpm) { this.p.bpm = a; this.e.retime?.(); this.onTempo?.(); }
       if (f.c === 'F') cutoff = a;
@@ -363,17 +367,18 @@ export class Player {
     // Z: random velocity, ± low digit × 8
     if (rnd & 15 && st.n !== null && st.n !== NOTE_OFF) vel = Math.min(1, Math.max(0.05, vel + (this.rand() * 2 - 1) * ((rnd & 15) * 8) / 0x7f));
     const cur = this.curVoice[tr];
+    const sounding = cur ? [cur, ...(this.chordV[tr] ?? [])] : [];
 
-    if (st.n === NOTE_OFF) { cur?.noteOff(time); this.arp[tr] = null; return { n: NOTE_OFF, vel: 0 }; }
+    if (st.n === NOTE_OFF) { sounding.forEach((x) => x.noteOff(time)); this.chordV[tr] = null; this.arp[tr] = null; return { n: NOTE_OFF, vel: 0 }; }
 
     if (st.n === null || !inst) {
-      if (cur) {
-        if (cutoff !== null) cur.setCutoff(cutoff, time);
-        if (pan !== null) cur.pan(pan, time);
-        if (vib !== null) cur.vibrato(vib, time);
-        if (slide) cur.slide(slide, time, sd);
-        if (level !== null) (cur.velGainP ?? cur.velP)?.rampTo(level, time, sd);
-        if (kill !== null) cur.noteOff(time + kill);
+      for (const x of sounding) {
+        if (cutoff !== null) x.setCutoff(cutoff, time);
+        if (pan !== null) x.pan(pan, time);
+        if (vib !== null) x.vibrato(vib, time);
+        if (slide) x.slide(slide, time, sd);
+        if (level !== null) (x.velGainP ?? x.velP)?.rampTo(level, time, sd);
+        if (kill !== null) x.noteOff(time + kill);
       }
       return undefined;
     }
@@ -391,18 +396,28 @@ export class Player {
     const v = this.e.voice(tr, instId);
     if (cur && cur !== v) cur.noteOff(time);
     this.curVoice[tr] = v;
-    if (cutoff !== null) v.setCutoff(cutoff, time);
-    if (pan !== null) v.pan(pan, time);
-    v.vibrato(vib ?? 0, time);
-    for (let r = 0; r < retrig; r++) {
-      const rt = time + (r * sd) / retrig;
-      if (r) v.noteOff(rt - 0.004);
-      v.noteOn(n, vel, rt, { glide: r ? 0 : glide, offset });
-    }
-    if (slide) v.slide(slide, time, sd);
-    // L: the volume glides to the value over the step, starting from the note's own volume
-    if (level !== null) (v.velGainP ?? v.velP)?.rampTo(level, time + 0.012, Math.max(0.01, sd - 0.012));
-    if (kill !== null) v.noteOff(time + kill);
+    // Q: a chord. The track's own voice plays the lowest note, up to 3 more voices the others;
+    // the chord of the step before lets go (its release rings on). Without Q only one voice plays.
+    const notes = chord !== null ? this.chordNotes(n, chord) : [n];
+    for (const x of this.chordV[tr] ?? []) x.noteOff(time);
+    const extra = notes.slice(1).map((_, k) => this.e.voice(tr, instId, k + 1));
+    this.chordV[tr] = extra.length ? extra : null;
+    const all = [v, ...extra];
+    all.forEach((x, k) => {
+      if (cutoff !== null) x.setCutoff(cutoff, time);
+      if (pan !== null) x.pan(pan, time);
+      x.vibrato(vib ?? 0, time);
+      for (let r = 0; r < retrig; r++) {
+        const rt = time + (r * sd) / retrig;
+        if (r) x.noteOff(rt - 0.004);
+        x.noteOn(notes[k], vel, rt, { glide: r || k ? 0 : glide, offset });
+      }
+      if (slide) x.slide(slide, time, sd);
+      // L: the volume glides to the value over the step, starting from the note's own volume
+      if (level !== null) (x.velGainP ?? x.velP)?.rampTo(level, time + 0.012, Math.max(0.01, sd - 0.012));
+      if (kill !== null) x.noteOff(time + kill);
+    });
+    n = notes[0];
     this.e.hit(tr, time, vel);
     // A: an arpeggio runs from this note on, until the next note, an OFF or A with speed 0
     this.arp[tr] = arp !== null && arp & 15 ? { base: n, shape: arp >> 4, ticks: arp & 15, k: 0, tick: 0, vel, voice: v } : null;
@@ -454,6 +469,15 @@ export class Player {
       A.k++;
       A.voice.noteOn(this.arpNote(A), A.vel, t + (k * sd) / TICKS, { glide: 0 });
     }
+  }
+
+  /** Q: the notes of a chord on n (shapes as the arpeggio; low digit: inversion, 1 to 3). */
+  chordNotes(n, a) {
+    const s = (a >> 4) & 7, shape = ARP_SHAPES[s];
+    const key = this.p.key?.scale ? this.p.key : { root: 0, scale: 1 };
+    let notes = shape === 'KEY' ? [0, 1, 2].map((i) => shiftDegrees(n, i * 2, key)) : shape.map((o) => n + o);
+    for (let i = 0; i < (a & 3); i++) notes = [...notes.slice(1), notes[0] + 12];
+    return notes.slice(0, 4);
   }
 
   arpNote(A) {

@@ -670,6 +670,17 @@ def app_checks(browser, base):
       a.go('song'); return { opened, n0, added, moved, deleted, back }; }""")
     add(res, 'App', 'SLICES FREE: Editor öffnet, Slice hinzufügen, verschieben, löschen', sl['opened'] and sl['n0'] >= 1 and sl['added'] and sl['moved'] and sl['deleted'] and sl['back'], str(sl))
 
+    # idle voices sleep: a synth note dies away, the voice stops its oscillators; the next note wakes it
+    zz = page.evaluate("""async () => { const a = groovebox, p = a.project, e = a.engine;
+      const syn = Number(Object.keys(p.instruments).find((k) => p.instruments[k].type === 'synth'));
+      e.unlock(); e.preview(syn, 48); const v = e.voice(8, syn);
+      const awake = !v.asleep && v.sources.length > 0;
+      const t0 = performance.now(); while (!v.asleep && performance.now() - t0 < 6000) await new Promise((r) => setTimeout(r, 100));
+      const slept = !!v.asleep, srcAsleep = v.sources.length, after = +((performance.now() - t0) / 1000).toFixed(1);
+      e.preview(syn, 48); const woke = !v.asleep && v.sources.length > 0;
+      return { awake, slept, srcAsleep, after, woke }; }""")
+    add(res, 'App', 'Leerlauf: Synth-Stimme schläft nach dem Ausklingen, nächster Ton weckt sie', zz['awake'] and zz['slept'] and zz['srcAsleep'] == 0 and zz['woke'], str(zz))
+
     add(res, 'App', 'Konsole ohne Fehler', not errors, '; '.join(errors[:5]) if errors else 'keine Fehlermeldungen')
     ctx.close()
     res += roundtrip(browser, base)

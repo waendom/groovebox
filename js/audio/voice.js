@@ -5,6 +5,7 @@ import { conv, LFO_STEPS, lfoDiv } from '../state/schema.js';
 import { noiseBuffer, driveCurve } from './drums.js';
 import { ModBank } from './mods.js';
 import { SMOOTH, LineParam } from './smooth.js';
+import { planSleep, wake } from './idle.js';
 
 const C4 = 261.6256;
 const WAVE = ['sine', 'triangle', 'sawtooth', 'square'];
@@ -61,6 +62,14 @@ export class SynthVoice {
       .map((c) => mods[c.to.split('.')[0]])
       .filter((m) => m && m.trigger);
     this.buildMods();
+    if (!this.gateOn) planSleep(this, this.ctx.currentTime + 0.5); // built but not playing yet
+  }
+
+  /** How long the envelopes of the patch need after the key is let go (seconds, at most 4). */
+  releaseTime() {
+    let r = 0;
+    for (const m of this.inst.modules) if (m.type === 'env' && !m.off) r = Math.max(r, conv.time(m.p.r ?? 0) / 1000);
+    return Math.min(4, r * 2) + 0.05;
   }
 
   /** The instrument's modulators (MODS page) on this voice. */
@@ -238,6 +247,7 @@ export class SynthVoice {
   update(modId) { this.mods[modId]?.upd(); }
 
   noteOn(n, vel, t, { glide = null } = {}) {
+    wake(this);
     if (!this.pitch) return;
     const nm = this.inst.modules.find((m) => m.type === 'note');
     const cents = (n - 60) * 100;
@@ -263,6 +273,7 @@ export class SynthVoice {
     this.gateEnvs.forEach((e) => e.release(t));
     this.modBank?.noteOff(t);
     this.gateOn = false;
+    planSleep(this, t + this.releaseTime());
   }
 
   /* tracker effect commands */

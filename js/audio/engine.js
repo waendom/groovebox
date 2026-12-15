@@ -501,9 +501,10 @@ export class Engine {
     this.hit(track, time, vel * Math.min(1, conv.level(pad.p.level)));
   }
 
-  voice(track, instId) {
+  /** k: 0 is the track's own voice; 1..3 the other notes of a chord (Q command, 4 voices). */
+  voice(track, instId, k = 0) {
     if (track === PREVIEW_TRACK && this.fading) this.wakeFx();
-    const key = `${track}:${instId}`;
+    const key = k ? `${track}:${instId}:${k}` : `${track}:${instId}`;
     let v = this.voices.get(key);
     const inst = this.p.instruments[instId];
     if (v && v.inst !== inst) { v.dispose(); this.voices.delete(key); v = null; }
@@ -512,6 +513,7 @@ export class Engine {
       v = new V(this, inst, this.tracks[track]);
       v.track = track;
       v.instId = instId;
+      v.chordSlot = k;
       this.voices.set(key, v);
     }
     return v;

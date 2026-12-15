@@ -7,6 +7,7 @@ import { conv, MACRY_MODELS } from '../state/schema.js';
 import { ModBank } from './mods.js';
 import { SMOOTH, LineParam, EnvParam } from './smooth.js';
 import { noiseBuffer } from './drums.js';
+import { planSleep, wake } from './idle.js';
 
 export const F0 = 440 * 2 ** (-9 / 12); // C-4 (note 60): every oscillator is tuned from here in cents
 const H = 64; // harmonics of the computed waves
@@ -80,6 +81,7 @@ export class MacryVoice {
     for (const d of this.detunes) { this.pitch.connect(d); this.vibGain.connect(d); }
     this.update();
     this.buildMods();
+    planSleep(this, ctx.currentTime + 0.5); // built but not playing yet
   }
 
   /** The oscillators of the model; they run all the time, a note only moves pitch and envelope. */
@@ -202,6 +204,7 @@ export class MacryVoice {
   retime() { this.modBank?.retime(); }
 
   noteOn(n, vel, t, { glide = null } = {}) {
+    wake(this);
     const p = this.inst.p;
     const cents = (n - 60 + (p.tune - 24)) * 100;
     const gl = glide ?? (p.glide * 4) / 1000;
@@ -217,6 +220,7 @@ export class MacryVoice {
     this.velP.rampTo(vel, t, SMOOTH.vel);
     this.modBank?.noteOn(t, n, vel);
     this.started = true;
+    if (d !== null) planSleep(this, t + 7 * d); // the gate closes by itself after DECAY
   }
 
   noteOff(t) {
@@ -225,6 +229,7 @@ export class MacryVoice {
     this.envP.release(t, tau);
     this.fenvP.release(t, tau);
     this.modBank?.noteOff(t);
+    planSleep(this, t + 7 * tau);
   }
 
   setCutoff(byte, t) { this.lpg.frequency.setValueAtTime(Math.min(conv.cutoff(byte), this.ctx.sampleRate / 2 - 100), t); }
