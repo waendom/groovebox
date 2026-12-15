@@ -10,7 +10,7 @@ line numbers: they drift. Keep this file up to date when a file, view or concept
 | Full test run (≈95 s) | `timeout 700 python3 tests/run.py --json /tmp/r.json > /tmp/r.txt; grep -E "FEHLER\|WARNUNG\|Tests in" /tmp/r.txt` |
 | One suite step only (browser) | `tests/index.html?auto&only=modsTest,loadTest` (function names in `steps` at the end of `tests/suite.js`; the instrument renders are `instruments`) |
 | Browser checks | `tests/run.py` → `app_checks(page, res)` (Playwright, headless Chrome, phone viewport), `wide_checks` (landscape), roundtrip |
-| Offline audio and logic tests | `tests/suite.js` → list `const steps = [...]` (OfflineAudioContext, stub engine `stubEngine`, helper `runPhrase`, `engineFor`, `renderInst`) |
+| Offline audio and logic tests | `tests/suite.js` → list `const steps = [...]` (export: `exportTest`, timing: `fxClockTest`) (OfflineAudioContext, stub engine `stubEngine`, helper `runPhrase`, `engineFor`, `renderInst`) |
 | Local server for ad-hoc scripts | `from run import serve` (sys.path tests/) → `httpd, base = serve()`; open `{base}/index.html?demo&test#song` |
 | App handle in the page | `window.groovebox` = `app` (`app.go(id)`, `app.goView(id)`, `app.screenInput(ev)`, `app.dirty()`, `app.heldKeys()`, `app.player`, `app.engine`, `app.project`, `app.ui`) |
 | Deploy | `git -c push.negotiate=true push origin main`, then poll `gh api repos/waendom/groovebox/deployments` (+`/{id}/statuses`) until `success` |
@@ -42,9 +42,13 @@ line numbers: they drift. Keep this file up to date when a file, view or concept
 | Menu and help buttons (top bar) | `menuBtn.addEventListener` |
 | Double-tap / pinch zoom guard | `No zoom by double tap` |
 | Mini piano (which instrument, audition, step entry) | `function pianoInstrument`, `function pianoDown` |
-| Undo gesture: two fingers, double tap on the screen (touch only, not on pads) | `undo gesture:` → `GESTURE` (timings), capture `pointerdown`, `gestureUp` |
+| Undo/redo: stacks `undoStack`, `redoStack` (entry `{ redo, base }`, valid while project == base); `restoreProject` keeps unchanged instruments' objects → `engine.restored(changed)` (no reload, no gap) | `function restoreProject`, `undo({ quiet })`, `redo()`, `redoCount()` |
+| Undo/redo gestures: two (undo) / three (redo) fingers, double tap on the screen (touch only, not on pads); Ctrl+Z, Ctrl+Y, Ctrl+Shift+Z | `undo and redo gestures:` → `GESTURE`, `gestureUp` ; keys: `Ctrl+Z undo` |
+| SONG→CHAIN and CHAIN→PHRASE only from filled cells | `goView(` (`EMPTY CELL`, `EMPTY ROW`) |
+| WAV export (PROJECT > EXPORT, EDIT+←→ picks FILE / WAV SONG / LOOP / STEMS) | `exportWav(` → `js/audio/render.js` (`renderAudio`, `renderPlan`, `tracksInPlan`), `js/state/wav.js` (`encodeWav` 24 bit / 32 bit float, `decodeWav`), downloads `function saveBlob` |
+| Sampler ●REC (microphone into a new sample) | `toggleMicRec(` → `engine.startRecording(` |
 | Touch on the screen: zones (`data-*`), encoders, drags | `touch on the screen:` → `screenEl.addEventListener('pointerdown'`, `function turn` |
-| Screen off / background → stop, engine.sleep() | `function goToSleep` |
+| Screen off / background → stop, engine.sleep() (phones and tablets only; a computer plays on: `handheld`) | `function goToSleep`, `const handheld` |
 | Screen stays on while playing (wake lock) | `function holdScreen` (called from `frame`) |
 
 ## Input: `js/input/buttons.js`
@@ -67,6 +71,7 @@ Map (letters, positions, SHIFT+arrow neighbours, hidden views): `js/screens/map.
 | P | `phrase`, `fxhelp` | `tracker.js` | columns `const COLS`, step clear on `del`, B marker for ticks |
 | (OPT tap in phrase) | `phtools` | `tools.js` | euclid, rotate, reverse, humanize, fit to key |
 | T (below P) | `turing` | `turing.js` | knob zone `g.enc(2, 2, 9, 5`, receiver `trackInst`/`nextReceiver`, mute `tmMuted` |
+| (OPT tap or ENV zone on INST) | `env` | `envelope.js` | `envelopesOf(app, obj)`: every envelope (amp, ENV modules, FM mod env, MacrySyn decay, drum pad AMP/FILTER/PITCH, MODS envelopes) with shape, defs, values |
 | I | `inst`, `presets`, `samples`, `cables`, `module` | `instrument.js` | types `TYPES`, param-list types `PARAM_TYPES` (`renderParamInst`), sampler `renderSampler`, presets `openPresets`/`FACTORY`; `c.row` is clamped to `rowCount(obj)` in render and input (the row stays when the instrument changes) |
 | M (above I) | `mods` | `mods.js` | |
 | B (right of I) | `table` | `table.js` | step magnifier, `TABLE_SPEEDS` |
@@ -96,18 +101,18 @@ mini map, `info` line 19, `hints` line 20), `js/ui/params.js` (`paramRows`, `edi
 
 | What | File / search |
 |---|---|
-| Engine: context, graph, tracks, master, clipper, out gate | `engine.js` `build()` |
+| Engine: context, graph, tracks, master, limiter, clipper, out gate | `engine.js` `build()`, `insertLimiter()` (`LIMIT_CEILING` -1 dBFS, `LIMIT_LOOKAHEAD` 3 ms; tests line renders up with `LAT`) |
 | Unlock (gesture), restart, sleep on screen off | `unlock()`, `restart()`, `sleep()` |
-| FX slots per channel, fade on stop | `applySlot(`, `fxTransport(` ; effect implementations `fx.js` (`createFx`, kit `k.selfNoise()` gates hiss/crackle), catalogue `js/state/fxdefs.js` |
+| FX slots per channel, fade on stop; E/X/Y and motion on the audio clock (`fx.set(i, v, at)`, `svAt`/`tNow()` in fx.js, `trigger(at)`) | `applySlot(c, i, at)`, `fxCommand(`, `motionValue(`, `fxTransport(` ; effect implementations `fx.js` (`createFx`, kit `k.selfNoise()` gates hiss/crackle), catalogue `js/state/fxdefs.js` |
 | Voice per track × instrument | `voice(track, instId)` → `VOICE_OF` map (sampler, kit, macry, fm; else synth) |
 | Modular synth | `voice.js` (`SynthVoice`), modules schema `js/state/schema.js` `MODULES` |
-| Drum kit / drum synthesis | `kitvoice.js` (bus filter from `inst.p.cutoff/reso`, INST row FILTER = row 3, pads from row 4), `drums.js` (`playDrum`, `noiseBuffer`) |
+| Drum kit / drum synthesis | `kitvoice.js` (bus filter from `inst.p.cutoff/reso`, INST row FILTER = row 3, pads from row 4), `drums.js` (`playDrum`, `noiseBuffer`; pad amp envelope ATTACK/HOLD `drumAttack`/`drumHold`, `body(` and `noisy(..., held)`) |
 | Sampler / sample library / skip back slot | `sampler.js`, `samples.js` (`SKIP_ID`, `setSkip`) |
 | MacrySyn (Plaits-like models) | `macry.js` (`buildModel`, `update`) ; params `MACRY_PARAMS` |
 | FM SYNTH (4 ops, key sync, block-aligned note start) | `fmvoice.js` (`makeOps`) ; params `FM_PARAMS`, `FM_WIRING`, `FM_RATIOS` |
 | Modulators (env, LFO, trig) | `mods.js` (`ModBank`: `make(` wires a slot, VOLUME: `u.bias` (+ shapes, − ducks) and `volumeChain()` (volume modulators multiply); others add to the param; a slot at 0 % (amt 128) builds no nodes, so the MODS page rebuilds when an amount leaves or reaches 0 %) ; definitions, ranges `MOD_SCALE` in `js/state/mods.js` ; page `js/screens/mods.js` |
 | Click-free envelopes | `smooth.js` (`EnvParam`, `LineParam`) |
-| Worklets (crusher, tap, skip back ring buffer) | `worklet.js` |
+| Worklets (crusher, tap, skip back ring buffer, master limiter `gb-limit`) | `worklet.js` |
 | Previews / auditions | `engine.js` `preview(`, `audition(`, `auditionSample(` |
 
 ## State helpers: `js/state/*`
