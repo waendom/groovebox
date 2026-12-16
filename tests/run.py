@@ -415,6 +415,38 @@ def app_checks(browser, base):
       const codes = p.phrases[a.ui.phraseId].flatMap((st) => st.fx.filter(Boolean).map((f) => f.c));
       return { codes: [...new Set(codes)], single: codes.filter((c) => c.length !== 3) }; }""")
     add(res, 'App', 'Live-Aufnahme schreibt DEL/KIL (keine alten Ein-Buchstaben-Befehle)', not lr['single'] and ('DEL' in lr['codes'] or 'KIL' in lr['codes']), str(lr))
+
+    # TOUR: 12 bubbles; NEXT on the first starts the song; it walks SONG, CHAIN, PHRASE, INST, PROJECT; every
+    # bubble stays on screen; keys do not reach the app while it is open; SKIP and PROJECT > TOUR
+    tour = page.evaluate("""async () => { const a = groovebox, wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      a.player.stop(); a.go('song'); a.ui.song.row = 5; a.dirty(); await wait(100);
+      const tap = (sel) => { const b = document.querySelector(sel); const o = { bubbles: true, pointerId: 77, pointerType: 'touch' };
+        b.dispatchEvent(new PointerEvent('pointerdown', o)); b.dispatchEvent(new PointerEvent('pointerup', o)); };
+      a.startTour(); await wait(120);
+      const screens = [], off = [], words = [];
+      for (let k = 0; k < 12; k++) {
+        await wait(80);
+        screens.push(a.ui.screen);
+        const r = document.querySelector('.tour-bubble').getBoundingClientRect();
+        if (r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight) off.push(k + 1);
+        words.push(document.querySelector('.tour-text').textContent.split(/\s+/).length);
+        if (k === 1) { const row = a.ui.song.row; document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', code: 'ArrowDown', bubbles: true })); screens.push(a.ui.song.row === row ? 'keys-held' : 'keys-leaked'); }
+        if (k === 0) { tap('[data-tour="next"]'); await wait(150); screens.push(a.player.playing ? 'playing' : 'silent'); continue; }
+        tap('[data-tour="next"]');
+      }
+      await wait(100);
+      const closed = !document.querySelector('.tour') && a.ui.screen === 'song';
+      a.startTour(); await wait(80); tap('[data-tour="skip"]'); await wait(50);
+      const skipped = !document.querySelector('.tour');
+      a.go('project'); a.ui.project.row = 16; a.dirty(); a.screenInput({ type: 'a' }); await wait(80);
+      const fromProject = !!document.querySelector('.tour');
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await wait(50);
+      const esc = !document.querySelector('.tour');
+      a.player.stop();
+      return { screens: screens.join(' '), off, words: words.reduce((x, y) => x + y, 0), closed, skipped, fromProject, esc }; }""")
+    want = 'song playing song keys-held song chain phrase phrase inst inst inst inst project song'
+    add(res, 'App', 'Tour: 12 Sprechblasen, startet den Song, führt durch die Seiten, SKIP, PROJECT > TOUR',
+        tour['screens'] == want and not tour['off'] and tour['closed'] and tour['skipped'] and tour['fromProject'] and tour['esc'] and tour['words'] <= 230, str(tour))
     # skip back: one recording slot, S blinks under I until visited, trim/save/delete on its page
     sk = page.evaluate("""async () => { const a = groovebox, S = a.engine.samples; a.engine.unlock(); a.go('song'); a.ui.song.row = 0; a.ui.perf = false;
       const users0 = S.user().length;
@@ -874,6 +906,8 @@ def roundtrip(browser, base):
     Runs in a fresh browser profile without ?test, so storage is real but belongs to this test alone."""
     res = []
     ctx = browser.new_context(viewport={'width': 390, 'height': 844}, is_mobile=True, has_touch=True, accept_downloads=True)
+    # these pages run without ?test (real storage): the tour of a first visit would cover the keys
+    ctx.add_init_script("try { localStorage.setItem('groovebox.tour', 'done'); } catch (e) {}")
     page = ctx.new_page()
     errors = []
     page.on('pageerror', lambda e: errors.append(str(e)))
@@ -883,7 +917,7 @@ def roundtrip(browser, base):
     def tap(sel):
         b = page.locator(sel).first.bounding_box(); page.touchscreen.tap(b['x'] + b['width'] / 2, b['y'] + b['height'] / 2); time.sleep(0.2)
     def project_row(name):
-        page.evaluate("""(name) => { const a = groovebox; a.go('project'); a.ui.project.row = ['NAME','TEMPO','SWING','CLICK','COUNT-IN','QUANTIZE','LAUNCH','KEY','DISPLAY','VIBRATE','SAVE','LOAD','EXPORT','IMPORT','NEW','DEMO','STORAGE','AUDIO','SELF TEST'].indexOf(name); a.dirty(); }""", name)
+        page.evaluate("""(name) => { const a = groovebox; a.go('project'); a.ui.project.row = ['NAME','TEMPO','SWING','CLICK','COUNT-IN','QUANTIZE','LAUNCH','KEY','DISPLAY','VIBRATE','SAVE','LOAD','EXPORT','IMPORT','NEW','DEMO','TOUR','STORAGE','AUDIO','SELF TEST'].indexOf(name); a.dirty(); }""", name)
         time.sleep(0.15)
     FP = """async () => { const a = groovebox, p = a.project; const id = p.instruments[6].sample; const e = await a.engine.samples.ensure(id);
       let h = 0; if (e?.ch) for (const c of e.ch) for (let i = 0; i < c.length; i += 1) h = (h * 31 + Math.round(c[i] * 1e7)) % 2147483647;

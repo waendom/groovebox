@@ -19,7 +19,10 @@ import { writeTuring } from '../js/screens/turing.js';
 import { euclid, applyTool } from '../js/screens/tools.js';
 import { migrateProject, VERSION } from '../js/state/migrate.js';
 import { CHANNELS, fxSlot } from '../js/state/fxdefs.js';
-import { MACRY_MODELS, FM_ALGOS, SLICE_FREE, DRUM_SAMPLE as SAMPLE_MODEL } from '../js/state/schema.js';
+import { MACRY_MODELS, FM_ALGOS, SLICE_FREE, DRUM_SAMPLE as SAMPLE_MODEL, DRUM_MODELS, PLAY_MODES, SAMPLER_FILTERS } from '../js/state/schema.js';
+import { COMMANDS } from '../js/sequencer/commands.js';
+import { FX_DEFS } from '../js/state/fxdefs.js';
+import { MOD_TYPE_ORDER, MOD_DESTS } from '../js/state/mods.js';
 import { modSlot } from '../js/state/mods.js';
 import { FM_PRESETS, macryPreset, fmPreset, synthPreset, kitPreset } from '../js/state/presets.js';
 import { feedbackShape } from '../js/audio/fmvoice.js';
@@ -1154,7 +1157,7 @@ async function previewAfterStopTest() {
 
 async function demosTest() {
   const G = 'Demo-Songs';
-  for (const d of DEMOS.slice(0, 3)) {
+  for (const d of DEMOS) {
     // the whole arrangement through the sequencer: every track has to play notes
     const p = d.make();
     migrateProject(p);
@@ -1183,6 +1186,49 @@ async function demosTest() {
     const ok = !lv.bad && lv.peak <= 1 && lv.peak > 0.05 && !silent.length && rms > -30;
     add(G, d.name, ok ? 'ok' : 'fail', `${p.bpm} BPM, ${(len).toFixed(0)} s; Noten je Spur ${counts.join('/')}${silent.length ? ` (stumm: ${silent.join(', ')})` : ''}; Spitze ${db(lv.peak).toFixed(1)} dBFS, RMS ${rms.toFixed(1)} dBFS`);
   }
+}
+
+/** Together the demo songs use every feature: commands, instrument types and models, mods, tables, effects ... */
+function demoCoverageTest() {
+  const G = 'Demo-Songs';
+  const seen = new Map();
+  const mark = (k, who) => { if (!seen.has(k)) seen.set(k, new Set()); seen.get(k).add(who); };
+  for (const d of DEMOS) {
+    const p = migrateProject(d.make()), w = d.name;
+    const fxOn = new Set();
+    p.tracks.forEach((t, tr) => { if (t.groove) mark(p.grooves[t.groove].t.join() === (['7,5', '8,4', '9,3', '5,7'][t.groove - 1] ?? '') ? 'GROOVE (VORLAGE)' : 'GROOVE (EIGENER)', w); if (t.swing !== null && t.swing !== undefined) mark('SWING PRO SPUR', w); });
+    for (const [pid, ph] of Object.entries(p.phrases)) for (const st of ph) for (const f of st.fx) {
+      if (!f) continue;
+      mark(`BEFEHL ${f.c}`, w);
+      if (f.c === 'FXO' && (f.a & 15)) for (const [, row] of Object.entries(p.song)) row.forEach((cid, tr) => { if (cid !== null && p.chains[cid]?.some((r) => r.p === +pid)) fxOn.add(p.fx[tr].slots[(f.a >> 4) & 1].type); });
+    }
+    for (const inst of Object.values(p.instruments)) {
+      mark(`TYP ${inst.type.toUpperCase()}`, w);
+      if (inst.table) { mark(`TABELLE ${inst.type.toUpperCase()}`, w); mark(inst.tic ? 'TABLE TIC 01-FE' : 'TABLE TIC 00', w); if (inst.table.rows.some((r) => r.fx.some((f) => f?.c === 'HOP'))) mark('HOP IN TABELLE', w); }
+      for (const m of inst.mods ?? []) if (m.type !== 'off' && m.amt !== 128) { mark(`MOD ${m.type.toUpperCase()}`, w); mark(`MOD-ZIEL ${m.dest.toUpperCase()}`, w); }
+      if (inst.type === 'kit') { for (const pad of inst.pads) mark(`PAD ${DRUM_MODELS[pad.model]}`, w); if ((inst.p?.cutoff ?? 255) < 255) mark('KIT-FILTER', w); if (inst.pads.some((x) => x.p.attack || x.p.hold)) mark('PAD ATTACK/HOLD', w); }
+      if (inst.type === 'macry') mark(`MACRYSYN ${MACRY_MODELS[inst.p.model]}`, w);
+      if (inst.type === 'fm') mark(`FM ${FM_ALGOS[inst.p.algo]}`, w);
+      if (inst.type === 'sampler') { mark(`PLAY ${PLAY_MODES[inst.p.play]}`, w); mark(`SLICES ${['OFF', '4', '8', '16', 'FREE'][inst.p.slice]}`, w); mark(`FILTER ${SAMPLER_FILTERS[inst.p.fmode]}`, w); }
+    }
+    p.fx.forEach((ch) => ch.slots.forEach((sl) => { if (sl.on || fxOn.has(sl.type)) mark(`EFFEKT ${sl.type.toUpperCase()}`, w); }));
+    for (const tm of p.turing) if (tm.mode) mark(`TURING ${['', 'PITCH', 'FREE'][tm.mode]}`, w);
+    if (Object.keys(p.motion ?? {}).length) mark('MOTION', w);
+    if (Object.values(p.chains).some((c) => c.some((r) => r.t))) mark('CHAIN-TRANSPOSE', w);
+    if (p.key.scale) mark('TONART', w);
+  }
+  const want = [
+    ...Object.keys(COMMANDS).map((c) => `BEFEHL ${c}`),
+    ...['SYNTH', 'SAMPLER', 'KIT', 'MACRY', 'FM'].map((t) => `TYP ${t}`),
+    ...DRUM_MODELS.map((m) => `PAD ${m}`), ...MACRY_MODELS.map((m) => `MACRYSYN ${m}`), ...FM_ALGOS.map((m) => `FM ${m}`),
+    ...PLAY_MODES.map((m) => `PLAY ${m}`), ...['4', '8', '16', 'FREE'].map((m) => `SLICES ${m}`), ...['LP', 'HP', 'BP'].map((m) => `FILTER ${m}`),
+    ...MOD_TYPE_ORDER.filter((t) => t !== 'off').map((t) => `MOD ${t.toUpperCase()}`), ...MOD_DESTS.map((d) => `MOD-ZIEL ${d.toUpperCase()}`),
+    'TABLE TIC 00', 'TABLE TIC 01-FE', 'TABELLE KIT', 'HOP IN TABELLE', 'GROOVE (VORLAGE)', 'GROOVE (EIGENER)', 'SWING PRO SPUR', 'TURING PITCH', 'TURING FREE',
+    'MOTION', 'CHAIN-TRANSPOSE', 'TONART', 'KIT-FILTER', 'PAD ATTACK/HOLD',
+    ...Object.keys(FX_DEFS).map((f) => `EFFEKT ${f.toUpperCase()}`),
+  ];
+  const missing = want.filter((k) => !seen.has(k));
+  add(G, `Alle Funktionen in den Demos (${want.length})`, missing.length ? 'fail' : 'ok', missing.length ? `fehlt: ${missing.join(', ')}` : `${want.length} von ${want.length}, verteilt auf ${DEMOS.length} Songs`);
 }
 
 function transferTest() {
@@ -1272,7 +1318,7 @@ export async function runOffline() {
     if (res.ok) baseline = await res.json();
   } catch { /* no baseline */ }
   const instruments = () => instrumentRender(baseline); // named, so ?only=instruments finds it
-  const steps = [clickTests, instruments, songTest, migrationTests, hintTests, clipperTest, mapTest, perfTest, toolsTest, turingTest, tableTest, demosTest, newInstTest, kitFilterTest, drumEnvTest, fmFeedbackTest, freeSlicesTest, sampleEditTest, samplePadTest, modsTest, fxClockTest, exportTest, fxStopTest, previewAfterStopTest, trackSwingTest, grooveTest, newCommandsTest, instCommandsTest, transferTest, loadTest];
+  const steps = [clickTests, instruments, songTest, migrationTests, hintTests, clipperTest, mapTest, perfTest, toolsTest, turingTest, tableTest, demosTest, demoCoverageTest, newInstTest, kitFilterTest, drumEnvTest, fmFeedbackTest, freeSlicesTest, sampleEditTest, samplePadTest, modsTest, fxClockTest, exportTest, fxStopTest, previewAfterStopTest, trackSwingTest, grooveTest, newCommandsTest, instCommandsTest, transferTest, loadTest];
   // ?only=name1,name2 runs just those steps (by function name), e.g. tests/index.html?auto&only=loadTest
   const only = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('only')?.split(',') : null;
   for (const step of steps) {

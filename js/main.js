@@ -25,13 +25,14 @@ import { toggleFxSlot, openFxList, pickFx, bottomAction } from './screens/fx.js'
 import { useSample, currentInst, clearTypeCache } from './screens/instrument.js';
 import { instAt, songLimit } from './screens/tracker.js';
 import { toggleLock } from './screens/turing.js';
+import { startTour, tourSeen, TOUR_KEY } from './ui/tour.js';
 
 const root = document.documentElement;
 const params = new URLSearchParams(location.search);
 if (params.has('sim')) root.classList.add('sim');
 if (params.has('test')) setStorageReadonly(true);
 
-/* ---------- project: last session, else one of the demo songs at random (?test and ?demo: NIGHT BUS) ---------- */
+/* ---------- project: last session, else one of the demo songs at random (?test and ?demo: the test fixture, createDemo) ---------- */
 const project = params.has('test') || params.has('demo') ? createDemo() : randomDemo();
 let restored = false;
 if (!params.has('demo')) {
@@ -289,6 +290,14 @@ const app = {
     SCREENS[id].enter?.(app, from);
   },
   closeMenu() { ui.menu.open = false; needsDraw = true; },
+  /** The tour (speech bubbles); its first NEXT starts the song from the top. Seen once = not again by itself. */
+  startTour() {
+    if (ui.rec) ui.rec = false;
+    return startTour(app, {
+      play: () => { engine.unlock(); if (!player.playing) { ui.song.row = 0; ui.song.top = 0; startPlayback({ mode: 'song', row: 0 }, 'PLAYING THE DEMO'); } },
+      end: () => { if (!params.has('test')) { try { localStorage.setItem(TOUR_KEY, 'done'); } catch { /* private mode */ } } needsDraw = true; },
+    });
+  },
   /** The piano keys (deck, computer keyboard, tests). */
   pianoDown(n) { pianoDown(n); }, pianoUp(n) { pianoUp(n); },
   /** One input event straight to the current view (tests, keyboard). */
@@ -1350,3 +1359,5 @@ if (restored) app.msg('LAST SESSION RESTORED');
 storage.init().catch(() => null).then(() => { needsDraw = true; root.dataset.storage = 'ready'; });
 document.fonts.ready.then(() => { needsDraw = true; root.dataset.ready = 'true'; });
 requestAnimationFrame(frame);
+// the first visit (no autosave yet, not a test page) opens the tour; ?tour opens it always
+if (params.has('tour') || (!restored && !params.has('test') && !params.has('demo') && !tourSeen())) document.fonts.ready.then(() => app.startTour());

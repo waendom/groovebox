@@ -32,6 +32,7 @@ line numbers: they drift. Keep this file up to date when a file, view or concept
 | Topic | Search string |
 |---|---|
 | Start project (autosave, else random demo) | `project: last session` |
+| First-visit tour (12 speech bubbles, PROJECT > TOUR, `?tour`) | `js/ui/tour.js` (`TOUR`, `startTour`, `goTo`; styles `.tour` in `css/device.css`); `app.startTour` in main.js; seen flag `groovebox.tour` in localStorage |
 | Window fit, landscape zoom | `function fitWindow` |
 | `app` object (goView, togglePerf, toggleRec, skipBack, captureNotes, snapshot/undo …) | `const app = {` / method name |
 | Live recording of notes / motion | `live recording (piano and pads)`, `function motionWrite` |
@@ -67,7 +68,7 @@ Map (letters, positions, SHIFT+arrow neighbours, hidden views): `js/screens/map.
 
 | Map | View id | File | Notes |
 |---|---|---|---|
-| P (above S) | `project`, `projects` | `project.js` | name window (`openName`, `nameType`, `nameRandom`, `nameKeyboard`), names pool `js/state/names.js` |
+| P (above S) | `project`, `projects` | `project.js` | name window (`openName`, `nameType`, `nameRandom`, `nameKeyboard`), names pool `js/state/names.js`; row TOUR starts the tour |
 | S | `song` | `tracker.js` (`export const song`) | perform mode inside (`ui.perf`), cursor limit `songLimit` |
 | C | `chain` | `tracker.js` | |
 | P | `phrase`, `fxhelp` | `tracker.js` | columns `const COLS` (3-letter commands, step = one hex digit, playhead/motion by its colour), step clear on `del`; COMMANDS list `fxhelp` (groups as accordion, scrolls; `openCommands(app, src, step, f, code)` for phrase or table, `listItems`, `targetFx`) |
@@ -129,7 +130,7 @@ mini map: letters at `mx(c)` with class `m` = half a cell left, centred under HE
 Migration `migrate.js` (`VERSION` 6: `migrateFx` letters → 3-letter codes, step ticks dropped, `migrateTable`, `inst.tic`).
 
 `schema.js` (all byte parameters + `conv`), `presets.js` (synth/kit/voice/sampler/macry/fm factory presets, `kit(`, `P(`, `fm(`),
-`turing.js`, `scale.js` (keys, quantize, `rng`), `notes.js` (`hex`, `clamp`, `noteName`), `demos.js` (factory songs), `motion.js`.
+`turing.js`, `scale.js` (keys, quantize, `rng`), `notes.js` (`hex`, `clamp`, `noteName`), `demos.js` (the four factory songs; together they use every feature, checked by `demoCoverageTest` in tests/suite.js; `createDemo` in demo.js is the old NIGHT BUS, kept as the `?test` fixture), `motion.js`.
 
 ## Rules that bite
 - A view that throws while drawing: `safeDraw()` in main.js sends it to INST (or SONG when INST itself fails, cursor reset). A view must never trust a cursor row that was set for another instrument or phrase.

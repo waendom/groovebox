@@ -10,7 +10,7 @@ import { randomName } from '../state/names.js';
 
 const SKINS = ['lcd', 'vfd', 'crt'];
 const CHARS = ' ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.#';
-const ROWS = ['NAME', 'TEMPO', 'SWING', 'CLICK', 'COUNT-IN', 'QUANTIZE', 'LAUNCH', 'KEY', 'DISPLAY', 'VIBRATE', 'SAVE', 'LOAD', 'EXPORT', 'IMPORT', 'NEW', 'DEMO', 'STORAGE', 'AUDIO', 'SELF TEST'];
+const ROWS = ['NAME', 'TEMPO', 'SWING', 'CLICK', 'COUNT-IN', 'QUANTIZE', 'LAUNCH', 'KEY', 'DISPLAY', 'VIBRATE', 'SAVE', 'LOAD', 'EXPORT', 'IMPORT', 'NEW', 'DEMO', 'TOUR', 'STORAGE', 'AUDIO', 'SELF TEST'];
 const ABOUT = [
   'NAME OF THE SONG (USED WHEN SAVING)', 'TEMPO IN BPM', 'SHIFTS EVERY SECOND STEP',
   'CLICK: OFF, WHILE REC IS ARMED, OR ALWAYS', 'BARS OF CLICKS FIRST. REC×2 STARTS WITH IT',
@@ -18,7 +18,7 @@ const ABOUT = [
   'SONG KEY: EDIT+←→ ROOT, EDIT+↑↓ SCALE', 'LCD, VFD OR AMBER CRT', 'SHORT BUZZ ON EACH KEY (THIS DEVICE)',
   'SAVE THIS PROJECT IN THE BROWSER', 'OPEN A SAVED PROJECT',
   null, 'OPENS A SONG FILE, ADDS IT TO YOUR LIST',
-  'START AN EMPTY PROJECT', 'ONE OF THE DEMO SONGS, AT RANDOM',
+  'START AN EMPTY PROJECT', 'ONE OF THE DEMO SONGS, AT RANDOM', 'A ONE-MINUTE TOUR OF THE APP',
   'KEPT = BROWSER KEEPS IT. EDIT ASKS AGAIN',
   'SOUND CRACKLES? EDIT RESTARTS THE AUDIO',
   'CHECKS THIS DEVICE, SOUND AND LOAD',
@@ -152,7 +152,7 @@ export const project = {
     about: 'SONG SETTINGS AND STORAGE. YOUR WORK IS ALSO AUTOSAVED IN THIS BROWSER.',
     keys: [['UP/DOWN', 'CHOOSE'], ['A+ARROWS', 'CHANGE VALUE'], ['A ON NAME', 'NAME: RANDOM, KEYBOARD'],
       ['CLICK, COUNT-IN', 'LIVE RECORDING HELPERS'], ['A ON SAVE/LOAD', 'SAVE / OPEN LIST'], ['A+←→ ON EXPORT', 'FILE OR WAV'], ['A ON EXPORT', 'EXPORT IT'],
-      ['A ON IMPORT', 'OPEN A SONG FILE'], ['A A ON NEW/DEMO', 'CONFIRM'], ['SHIFT+DOWN', 'SONG']],
+      ['A ON IMPORT', 'OPEN A SONG FILE'], ['A A ON NEW/DEMO', 'CONFIRM'], ['A ON TOUR', 'SHOW THE TOUR AGAIN'], ['SHIFT+DOWN', 'SONG']],
   },
   render(app) {
     const { project: p, ui } = app;
@@ -167,9 +167,9 @@ export const project = {
       return g;
     }
     const vals = [null, p.bpm.toFixed(1), `${p.swing}%`, CLICK[p.rec.click], ['OFF', '1 BAR', '2 BARS'][p.rec.countIn] ?? 'OFF', p.rec.quant ? 'FINE' : 'STEP',
-      p.rec.launch ? 'CHAIN END' : 'NEXT BAR', keyName(p.key), p.skin.toUpperCase(), app.vibrateSupported?.() ? (app.vibrateOn() ? 'ON' : 'OFF') : 'NOT ON THIS DEVICE', 'SAVE NOW', `${storage.projects().length} SAVED + DEMOS`, EXPORTS[c.exp ?? 0].label, 'OPEN A FILE', 'EMPTY SONG', 'RANDOM',
+      p.rec.launch ? 'CHAIN END' : 'NEXT BAR', keyName(p.key), p.skin.toUpperCase(), app.vibrateSupported?.() ? (app.vibrateOn() ? 'ON' : 'OFF') : 'NOT ON THIS DEVICE', 'SAVE NOW', `${storage.projects().length} SAVED + DEMOS`, EXPORTS[c.exp ?? 0].label, 'OPEN A FILE', 'EMPTY SONG', 'RANDOM', 'START',
       storageLabel(), 'RESTART ENGINE', 'EDIT OPENS'];
-    // 19 rows, 18 lines: the list scrolls with the cursor
+    // 20 rows, 18 lines: the list scrolls with the cursor
     const VIS = 18;
     c.top = clamp(c.top ?? 0, Math.max(0, c.row - VIS + 1), Math.min(c.row, ROWS.length - VIS));
     ROWS.forEach((label, i) => {
@@ -247,6 +247,7 @@ export const project = {
       if (c.row === R.LOAD) { ui.projects = { row: 0 }; app.go('projects'); return true; }
       if (c.row === R.NEW && confirm(app, R.NEW)) { app.loadProject('new'); app.msg('NEW EMPTY PROJECT'); }
       if (c.row === R.DEMO && confirm(app, R.DEMO)) { app.loadProject('demo'); app.msg('DEMO LOADED'); }
+      if (c.row === R.TOUR) app.startTour();
       if (c.row === R.AUDIO) app.audioReset();
       // a fresh address each time: GitHub Pages lets browsers keep files 10 minutes, the test page must be the current one
       if (c.row === R['SELF TEST']) { app.player.stop(); location.href = new URL(`tests/index.html?v=${Date.now()}`, location.href).href; }

@@ -1,4 +1,5 @@
-// Demo project "NIGHT BUS": a short DnB loop at 174 BPM (4 song rows, 8 bars).
+// Test fixture: the first demo song (a short DnB loop at 174 BPM, 4 song rows, 8 bars), loaded by ?test and
+// ?demo pages. The factory songs of the LOAD list are in demos.js (their NIGHT BUS is a new song).
 import { parseNote } from './notes.js';
 import { MASTER_PARAMS, LFO_DIVS, defaults } from './schema.js';
 import { synthPreset, kitPreset, samplerPreset } from './presets.js';
