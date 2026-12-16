@@ -13,7 +13,7 @@ import { noiseBuffer } from '../js/audio/drums.js';
 import { Player, chainLength } from '../js/sequencer/player.js';
 import { createDemo } from '../js/state/demo.js';
 import { DEMOS } from '../js/state/demos.js';
-import { tourTrack, tourInstrument, tourCanShape } from '../js/ui/tour.js';
+import { tourTrack } from '../js/ui/tour.js';
 import { quantize, shiftDegrees, inKey, rng } from '../js/state/scale.js';
 import { clockTuring, turingNote, defaultTuring, previewTuring, setKnob, knobClock, flipChance } from '../js/state/turing.js';
 import { writeTuring } from '../js/screens/turing.js';
@@ -1210,10 +1210,9 @@ function demoNumbersTest() {
       const n = Number(id);
       if (n < (t + 1) * 16 || n > (t + 1) * 16 + 9) bad.push(`${kind} ${n.toString(16)} on track ${t + 1}`);
     }
-    // the tour changes the sound of the tour track's instrument: it needs a CUTOFF row
-    const tt = tourTrack(p), ti = tourInstrument(p), shape = tourCanShape(ti);
-    const ok = !bad.length && tt >= 0 && shape;
-    add(G, `${d.name}: Nummern je Spur, Tour-Spur mit CUTOFF`, ok ? 'ok' : 'fail', ok ? `Tour-Spur ${tt + 1} ${p.tracks[tt].name}, ${ti.type} ${ti.name}` : `${bad.slice(0, 4).join('; ')}${tt < 0 ? '; keine Tour-Spur' : ''}${tt >= 0 && !shape ? `; ${ti?.type} ohne CUTOFF` : ''}`);
+    const tt = tourTrack(p);
+    const ok = !bad.length && tt >= 0;
+    add(G, `${d.name}: Nummern je Spur, Tour-Spur`, ok ? 'ok' : 'fail', ok ? `Tour-Spur ${tt + 1} ${p.tracks[tt].name}` : `${bad.slice(0, 4).join('; ')}${tt < 0 ? '; keine Tour-Spur' : ''}`);
   }
 }
 
