@@ -11,6 +11,11 @@
 //   NIGHT BUS     late-night house, 118 then 122 BPM (TPO), A minor: acid bass with a table and four
 //                 mods, KEY chords over chain transposes, Turing machine (PITCH) on the lead, FOLD, FM
 //                 marimba, a BRANCH blip, 16 chops with LOOPER, a reversed riser, TAPE STOP at the end
+// Numbered as a good example (byTrack): track 1 uses chains, phrases and instruments 10–19, track 2
+// 20–29 and so on; what several tracks share keeps the number of the leftmost one (a kit for kick and
+// hats is 10). Each song has one track that is not drums and runs through the whole song on one chain
+// of one phrase with transposes (the tour goes down it, the playhead always in view): DUSTY CRATES
+// KEYS, VELVET HOUR KEYS, ROLLING SOUL PAD, NIGHT BUS CHORDS.
 // A first visit (no autosave yet) and DEMO in PROJECT open one of the four at random. The old NIGHT BUS
 // (`createDemo` in demo.js) stays the test fixture for `?test` pages.
 import { ph, emptyProject, emptyChain } from './demo.js';
@@ -62,6 +67,36 @@ const samplePad = (name, sample, p = {}) => ({ name, model: DRUM_SAMPLE, route: 
 const turing = (tr, mode, recv, values) => { const tm = { ...defaultTuring(tr), mode, recv, ...values }; tm.rnd = 100 - Math.abs(tm.knob); tm.dbl = tm.knob < 0 ? 1 : 0; return tm; };
 const turings = (list) => Array.from({ length: 8 }, (_, i) => list[i] ?? defaultTuring(i));
 
+/**
+ * Numbers by track: chains, phrases and instruments of track 1 become 10–19, of track 2 20–29 … in the
+ * order they come up; one that several tracks share gets the number of the leftmost. Chains and phrases
+ * no track uses are dropped. Also renumbers recorded motion (by phrase) and Turing receivers.
+ */
+function byTrack(p) {
+  const maps = { c: {}, p: {}, i: {} };
+  const count = { c: Array(8).fill(0), p: Array(8).fill(0), i: Array(8).fill(0) };
+  const take = (kind, t, id) => {
+    if (id === null || id === undefined || maps[kind][id] !== undefined) return;
+    if (count[kind][t] >= 10) throw new Error(`${p.name}: track ${t + 1} has more than 10 ${kind}`);
+    maps[kind][id] = (t + 1) * 16 + count[kind][t]++;
+  };
+  const chainsOf = (t) => [...new Set(p.song.map((r) => r[t]).filter((v) => v !== null))];
+  const phrasesOf = (t) => [...new Set(chainsOf(t).flatMap((c) => p.chains[c].map((r) => r.p).filter((v) => v !== null)))];
+  for (let t = 0; t < 8; t++) chainsOf(t).forEach((c) => take('c', t, c));
+  for (let t = 0; t < 8; t++) phrasesOf(t).forEach((ph0) => take('p', t, ph0));
+  for (let t = 0; t < 8; t++) phrasesOf(t).forEach((ph0) => p.phrases[ph0].forEach((st) => take('i', t, st.i)));
+  p.turing.forEach((tm, t) => take('i', t, tm.recv));
+  for (const id of Object.keys(p.instruments)) if (maps.i[id] === undefined) throw new Error(`${p.name}: instrument ${id} is not used`);
+  const re = (kind, id) => (id === null || id === undefined ? id : maps[kind][id]);
+  p.song = p.song.map((row) => row.map((v) => re('c', v)));
+  p.chains = Object.fromEntries(Object.entries(maps.c).map(([old, n]) => [n, p.chains[old].map((r) => ({ ...r, p: re('p', r.p) }))]));
+  p.phrases = Object.fromEntries(Object.entries(maps.p).map(([old, n]) => [n, p.phrases[old].map((st) => ({ ...st, i: re('i', st.i) }))]));
+  p.instruments = Object.fromEntries(Object.entries(maps.i).map(([old, n]) => [n, p.instruments[old]]));
+  p.motion = Object.fromEntries(Object.entries(p.motion ?? {}).filter(([old]) => maps.p[old] !== undefined).map(([old, m]) => [maps.p[old], m]));
+  p.turing.forEach((tm) => { tm.recv = re('i', tm.recv) ?? null; });
+  return p;
+}
+
 function base(name, bpm, swing, key) {
   const b = emptyProject();
   // field order as after migrateProject (turing, then grooves), so a saved and reloaded demo compares equal
@@ -84,8 +119,9 @@ function dustyCrates() {
     0x07: ph({ 0: 'F-3 58 02', 3: 'F-3 38 02 KIL08', 6: 'F-3 48 02 KIL06', 10: 'G#2 58 02', 14: 'G-2 40 02', 15: '--- -- -- PITFE' }),
     0x08: ph({ 0: 'C-2 70 03', 6: 'C-2 40 03 KIL08', 7: 'D#2 50 03 GLD10', 10: 'C-2 60 03', 13: 'A#1 50 03', 15: 'OFF' }),
     0x09: ph({ 0: 'F-1 70 03', 6: 'F-1 40 03 KIL08', 7: 'G#1 50 03 GLD10', 10: 'G#1 60 03', 13: 'G-1 55 03 GLD10' }),
-    0x0a: ph({ 2: 'G-4 40 04', 5: 'D#4 30 04', 8: 'D-4 38 04', 11: 'C-4 30 04 VIB10' }),
-    0x0b: ph({ 2: 'G#4 40 04', 5: 'F-4 30 04', 8: 'D#4 38 04', 12: 'D-4 34 04 VIB10', 14: '--- -- -- VSL10' }),
+    // E.PIANO comping: min7 chords (CHD50, an inversion on the offbeat), vibrato on the last one; the
+    // chain plays it as Cm7, then a fourth up as Fm7 (the tour's track: one chain through the song)
+    0x0a: ph({ 0: 'C-4 38 04 CHD50', 6: 'C-4 28 04 CHD51 KIL0C', 10: 'C-4 30 04 CHD50 VIB10', 14: '--- -- -- VSL10' }),
     // the break in 8 slices: as recorded, then rearranged with a retrigger and a sample offset (OFS)
     0x0c: ph({ ...steps(0, 2, (s) => `${['C-4', 'C#4', 'D-4', 'D#4', 'E-4', 'F-4', 'F#4', 'G-4'][s / 2]} ${s % 4 ? '20' : '2A'} 05`), 0: 'C-4 2A 05 FXO10' }),
     0x0d: ph({ 0: 'C-4 2A 05', 2: 'C#4 20 05', 4: 'D-4 2A 05', 6: 'C#4 20 05', 8: 'E-4 2A 05', 10: 'F-4 20 05', 12: 'D-4 2A 05 RET02', 14: 'G-4 20 05 OFS40' }),
@@ -106,7 +142,7 @@ function dustyCrates() {
   };
   const chains = {
     0x00: chain(0x00, 0x01), 0x01: chain(0x02, 0x03), 0x02: chain(0x02, 0x17), 0x03: chain(0x04, 0x05), 0x04: chain(0x06, 0x07),
-    0x05: chain(0x08, 0x09), 0x06: chain(0x0a, 0x0b), 0x07: chain(0x0c, 0x0d), 0x08: chain(0x0c, 0x0e), 0x09: chain(0x11, 0x12),
+    0x05: chain(0x08, 0x09), 0x06: chain([0x0a, 0], [0x0a, 5]), 0x07: chain(0x0c, 0x0d), 0x08: chain(0x0c, 0x0e), 0x09: chain(0x11, 0x12),
     0x0a: chain(0x13, 0x14), 0x0b: chain(0x13, 0x15), 0x0c: chain(0x16, 0x16), 0x0d: chain(0x0f, 0x0f), 0x0e: chain(0x06, 0x10),
   };
   const kit = kitPreset('LOFI KIT');
@@ -119,8 +155,8 @@ function dustyCrates() {
   const p = {
     ...base('DUSTY CRATES', 89, 62, { root: 0, scale: 2 }),
     song: songRows([
-      [0x0c, null, 0x03, 0x04, null, null, 0x0d, 0x09],
-      [0x00, 0x01, 0x03, 0x04, 0x05, null, null, 0x09],
+      [0x0c, null, 0x03, 0x04, null, 0x06, 0x0d, 0x09],
+      [0x00, 0x01, 0x03, 0x04, 0x05, 0x06, null, 0x09],
       [0x00, 0x01, 0x03, 0x04, 0x05, 0x06, 0x07, 0x09],
       [0x00, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x0a],
       [null, null, 0x03, 0x0e, null, 0x06, null, 0x0b],
@@ -179,9 +215,9 @@ function velvetHour() {
     // wah guitar: CUT and RES on single notes, the echo time set per section (FXB)
     0x07: ph({ 0: '--- -- -- FXB02', 2: 'B-4 50 03 KIL04', 6: 'D-5 45 03 KIL04', 7: 'B-4 30 03 KIL03', 10: 'E-5 50 03 KIL04 CUT90', 14: 'D-5 45 03 KIL04 RESC0', 15: 'B-4 30 03 KIL03' }),
     0x08: ph({ 2: 'C#5 50 03 KIL04', 6: 'E-5 45 03 KIL04', 7: 'C#5 30 03 KIL03', 10: 'A-5 50 03 KIL04', 14: 'E-5 45 03 KIL04', 15: 'C#5 30 03 KIL03' }),
-    // organ chords from single notes (CHD: MIN7 on E, DOM7 on A)
-    0x09: ph({ 0: 'E-4 40 04 CHD50', 6: 'E-4 30 04 CHD50 KIL0C', 10: 'E-4 38 04 CHD50' }),
-    0x0a: ph({ 0: 'A-3 40 04 CHD60', 6: 'A-3 30 04 CHD60 KIL0C', 10: 'A-3 38 04 CHD60' }),
+    // organ chords from single notes (CHD70: the key's triads): Em, and under the chain's +5 A major,
+    // dorian's bright fourth (the tour's track: one chain through the song)
+    0x09: ph({ 0: 'E-4 40 04 CHD70', 6: 'E-4 30 04 CHD70 KIL0C', 10: 'E-4 38 04 CHD70' }),
     // MacrySyn lead: slides up and down, vibrato, a bluesy detune; MR2 restarts its filter LFO, MA1 sets the vibrato depth
     0x0b: ph({ 0: 'B-4 50 05 MR200', 3: 'D-5 45 05 PUP02', 6: 'E-5 55 05 VIB18', 10: 'D-5 40 05 FINF0', 12: 'B-4 45 05 PDN02', 14: 'A-4 40 05' }),
     0x0c: ph({ 0: 'C#5 50 05 MA1C0', 2: 'B-4 40 05', 4: 'A-4 55 05 VIB30', 10: 'OFF', 12: 'E-4 40 05 MA180', 14: 'F#4 45 05 PUP01' }),
@@ -193,14 +229,14 @@ function velvetHour() {
     0x10: ph({ 0: 'F#4 40 0A', 6: 'F#4 30 0A', 10: 'F#4 38 0A' }),
     // the stab sample in 4 slices, through a band pass
     0x11: ph({ 0: 'C-4 40 09 FXB04', 3: 'C#4 30 09', 6: 'D-4 40 09', 10: 'D#4 35 09', 14: 'C#4 30 09' }),
-    // brass stabs: chords on every note
+    // brass stabs: chords on every note (on the ARP track while the arpeggio rests)
     0x12: ph({ 0: 'E-4 50 08 CHD20', 3: 'E-4 30 08 CHD20 KIL06', 6: 'G-4 45 08 CHD10', 10: 'A-4 50 08 CHD60', 14: 'B-4 40 08 CHD20' }),
     // the Turing percussion again, now through REVERSE
     0x13: ph({ 0: 'C-4 30 07 FXO11' }),
   };
   const chains = {
     0x00: chain(0x00, 0x00), 0x01: chain(0x00, 0x01), 0x02: chain(0x02, 0x02), 0x03: chain(0x02, 0x03), 0x04: chain(0x04, 0x04),
-    0x05: chain(0x05, 0x06), 0x06: chain(0x07, 0x08), 0x07: chain(0x09, 0x0a), 0x08: chain(0x0b, 0x0c),
+    0x05: chain(0x05, 0x06), 0x06: chain(0x07, 0x08), 0x07: chain([0x09, 0], [0x09, 5]), 0x08: chain(0x0b, 0x0c),
     // the same arpeggio phrase a fourth up in the second bar (chain transpose)
     0x09: chain([0x0d, 0], [0x0e, 5]),
     0x0a: chain(0x0f, 0x10), 0x0b: chain(0x11, 0x11), 0x0c: chain(0x12, 0x12), 0x0d: chain(0x13, 0x13),
@@ -212,8 +248,8 @@ function velvetHour() {
       [null, 0x02, 0x04, null, null, 0x07, 0x0a, 0x09],
       [0x00, 0x02, 0x04, 0x05, 0x06, 0x07, 0x0a, 0x09],
       [0x00, 0x02, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09],
-      [0x01, 0x03, 0x0d, 0x05, 0x0b, 0x0c, 0x08, null],
-      [null, null, 0x0d, 0x05, 0x0b, 0x0c, null, 0x09],
+      [0x01, 0x03, 0x0d, 0x05, 0x0b, 0x07, 0x08, 0x0c],
+      [null, null, 0x0d, 0x05, 0x0b, 0x07, null, 0x09],
       [0x01, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09],
     ]),
     chains,
@@ -277,14 +313,13 @@ function rollingSoul() {
     0x0c: ph({ 0: 'F-2 50 04 CUT30 MR100 FXAAA', 8: 'F-2 40 04 CUT70', 12: 'G#2 45 04 GLD10 CUT90' }),
     0x0d: ph({ 0: 'A#1 50 04 CUT30 MA2E0', 8: 'C#2 45 04 GLD10 CUT80 MR100' }),
     0x0e: ph({ 0: 'C-2 50 04 CUT40 MA280', 8: 'D#2 45 04 GLD10 CUT90', 15: '--- -- -- FXA60' }),
+    // the pad: one note a bar, the chain moves it F, F, Bb, C (the tour's track: one chain through the song)
     0x0f: ph({ 0: 'F-3 40 05' }),
-    0x10: ph({ 0: 'A#2 40 05' }),
-    0x11: ph({ 0: 'C-3 40 05' }),
     0x12: ph({ 0: 'C-5 45 06', 3: 'G#4 35 06', 6: 'G-4 40 06', 10: 'F-4 45 06', 14: 'D#4 30 06' }),
     0x13: ph({ 2: 'F-4 40 06', 4: 'G-4 35 06', 6: 'G#4 45 06', 10: 'C-5 40 06', 13: 'A#4 30 06' }),
     0x14: ph({ 0: 'C#5 45 06', 3: 'C-5 35 06', 6: 'A#4 40 06', 10: 'F-4 40 06' }),
     0x15: ph({ 0: 'C-5 40 06', 4: 'A#4 35 06', 8: 'G-4 45 06', 12: 'E-4 35 06' }),
-    // MacrySyn SWARM instead of the pad in the breakdown
+    // MacrySyn SWARM in the breakdown, on the reese's track
     0x16: ph({ 0: 'F-3 30 07' }),
     0x17: ph({ 0: 'A#2 30 07' }),
     0x18: ph({ 0: 'C-3 30 07' }),
@@ -295,7 +330,7 @@ function rollingSoul() {
   };
   const chains = {
     0x00: chain(0x00, 0x00, 0x00, 0x01), 0x01: chain(0x00, 0x01, 0x02, 0x03), 0x02: chain(0x04, 0x04, 0x04, 0x05), 0x03: chain(0x06, 0x06, 0x06, 0x19),
-    0x04: chain(0x07, 0x07, 0x07, 0x07), 0x05: chain(0x08, 0x09, 0x0a, 0x0b), 0x06: chain(0x0c, 0x0c, 0x0d, 0x0e), 0x07: chain(0x0f, 0x0f, 0x10, 0x11),
+    0x04: chain(0x07, 0x07, 0x07, 0x07), 0x05: chain(0x08, 0x09, 0x0a, 0x0b), 0x06: chain(0x0c, 0x0c, 0x0d, 0x0e), 0x07: chain([0x0f, 0], [0x0f, 0], [0x0f, 5], [0x0f, 7]),
     0x08: chain(0x12, 0x13, 0x14, 0x15), 0x09: chain(0x16, 0x16, 0x17, 0x18), 0x0a: chain(0x1a, 0x1a, 0x1a, 0x1a), 0x0b: chain(0x06, 0x06, 0x06, 0x06),
   };
   const brk = named(samplerPreset('CHOPS'), 'BREAK FREE', { slice: 4 });
@@ -305,7 +340,7 @@ function rollingSoul() {
       [null, null, null, 0x0a, null, null, 0x07, 0x08],
       [0x01, 0x02, 0x0b, 0x04, 0x05, null, 0x07, 0x08],
       [0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, null],
-      [0x00, null, null, 0x04, null, null, 0x09, 0x08],
+      [0x00, null, null, 0x04, null, 0x09, 0x07, 0x08],
       [0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08],
     ]),
     chains,
@@ -358,9 +393,9 @@ function nightBus() {
     // MacrySyn FOLD: PIT throws single notes an octave up or down
     0x09: ph({ 0: 'A-1 60 03', 6: 'A-1 40 03 PIT0C', 8: 'A-1 50 03', 10: 'E-2 50 03', 12: 'A-1 55 03 PITF4', 14: 'E-1 45 03' }),
     // KEY chords (CHD70) follow the key under every chain transpose: Am, F, G, Am
+    // (the tour's track: one chain through the song)
     0x0b: ph({ 0: 'A-3 40 04 CHD70', 6: 'A-3 28 04 CHD70', 10: 'A-3 34 04 CHD70' }),
-    0x0c: ph({ 0: 'A-3 40 04 CHD70', 8: '--- -- -- VSL08' }),
-    // the stab through a high pass, slightly sharp (FIN)
+    // the stab through a high pass, slightly sharp (FIN), on the bells' track in the breakdown
     0x0d: ph({ 2: 'C-4 40 05', 10: 'C-4 30 05 FIN0C', 14: 'C-4 24 05' }),
     // the lead's rhythm; the Turing machine (PITCH, locked) picks the notes
     0x10: ph({ 0: 'A-4 50 06', 3: 'A-4 40 06', 6: 'A-4 45 06', 8: 'A-4 50 06', 11: 'A-4 40 06', 14: 'A-4 35 06' }),
@@ -378,7 +413,6 @@ function nightBus() {
     0x06: chain([0x07, 0], [0x08, 0], [0x08, 2], [0x07, 0]),
     0x07: chain([0x09, 0], [0x09, -4], [0x09, -2], [0x09, 0]),
     0x08: chain([0x0b, 0], [0x0b, -4], [0x0b, -2], [0x0b, 0]),
-    0x09: chain([0x0b, 0], [0x0b, -4], [0x0b, -2], [0x0c, 0]),
     0x0a: chain(0x0d, null, null, 0x0d),
     0x0b: chain(0x10, 0x10, 0x10, 0x10), 0x0c: chain(0x11, 0x11, 0x11, 0x11), 0x0d: chain(null, null, null, 0x12), 0x0e: chain(0x13, 0x14, 0x13, 0x14),
   };
@@ -393,8 +427,8 @@ function nightBus() {
       [0x00, null, 0x04, null, 0x08, null, 0x0c, 0x0d],
       [0x01, 0x03, 0x04, 0x06, 0x08, 0x0b, 0x0c, null],
       [0x01, 0x03, 0x05, 0x06, 0x08, 0x0b, 0x0c, 0x0e],
-      [null, null, 0x05, 0x07, 0x0a, 0x0b, null, 0x0d],
-      [0x02, 0x03, 0x04, 0x06, 0x09, 0x0b, 0x0c, 0x0e],
+      [null, null, 0x05, 0x07, 0x08, 0x0b, 0x0a, 0x0d],
+      [0x02, 0x03, 0x04, 0x06, 0x08, 0x0b, 0x0c, 0x0e],
     ]),
     chains,
     phrases,
@@ -438,10 +472,10 @@ function nightBus() {
 
 /** The factory songs of the LOAD list. */
 export const DEMOS = [
-  { name: 'DUSTY CRATES', make: dustyCrates },
-  { name: 'VELVET HOUR', make: velvetHour },
-  { name: 'ROLLING SOUL', make: rollingSoul },
-  { name: 'NIGHT BUS', make: nightBus },
+  { name: 'DUSTY CRATES', make: () => byTrack(dustyCrates()) },
+  { name: 'VELVET HOUR', make: () => byTrack(velvetHour()) },
+  { name: 'ROLLING SOUL', make: () => byTrack(rollingSoul()) },
+  { name: 'NIGHT BUS', make: () => byTrack(nightBus()) },
 ];
 
 /** One of the four, at random. */

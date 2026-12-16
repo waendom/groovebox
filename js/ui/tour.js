@@ -15,8 +15,9 @@ export const TOUR_KEY = 'groovebox.tour';
 
 const key = (k) => ({ sel: `[data-key="${k}"]`, live: true });
 const arrow = (d) => ({ sel: `.dpad [data-key="${d}"]`, live: true });
+// one page deeper: SHIFT + →, the map (where you are) stays in view
 const DEEPER = (say, result, page, spots, setup) => ({
-  say, result, page, spots: [...spots, key('select'), arrow('right')], codes: ['ShiftLeft', 'ArrowRight'], setup,
+  say, result, page, spots: [...spots, { map: true }, key('select'), arrow('right')], codes: ['ShiftLeft', 'ArrowRight'], setup,
   allow: (ev) => ev.type === 'nav' && ev.dir === 'right', done: (app) => app.ui.screen === page,
 });
 
@@ -38,11 +39,11 @@ export const TOUR = [
     { say: 'PRESS [↓] ONCE', result: 'THE CURSOR MOVED ONE ROW DOWN', spots: [arrow('down'), { area: 'navrows' }], codes: ['ArrowDown'],
       setup: (app, s) => { const c = navCell(app.project); Object.assign(app.ui.song, { row: c.row, col: c.col }); s.row = c.row; },
       allow: (ev) => ev.type === 'move' && ev.dir === 'down', done: (app, s) => app.ui.song.row === s.row + 1 },
-    DEEPER('NOW HOLD [SHIFT] AND PRESS [→]', 'THE CHAIN UNDER THE CURSOR IS OPEN', 'chain', [{ area: 'navrows' }, { map: true }]),
+    DEEPER('NOW HOLD [SHIFT] AND PRESS [→]', 'THE CHAIN UNDER THE CURSOR IS OPEN', 'chain', [{ area: 'navrows' }]),
   ] },
   { page: 'chain', text: 'A CHAIN LINES UP PHRASES AND CAN TRANSPOSE EACH ONE. GO ONE LEVEL DEEPER:', tasks: [
     DEEPER('HOLD [SHIFT] AND PRESS [→]', 'THE PHRASE IS OPEN', 'phrase', [{ area: 'chain' }],
-      (app) => { const rows = app.project.chains[app.ui.chainId] ?? []; app.ui.chain.row = Math.max(0, rows.findIndex((r) => r.p !== null)); }),
+      (app) => { app.ui.chain.row = chainRow(app); }),
   ] },
   { page: 'phrase', text: 'A PHRASE HOLDS 16 STEPS: NOTE, VOLUME, INSTRUMENT AND 3 COMMANDS, SUCH AS CHORD, RETRIG OR SLIDE.', spots: [{ area: 'phrase' }] },
   { page: 'phrase', text: 'NOW YOU: WRITE A NOTE INTO AN EMPTY STEP, CHANGE IT AND DELETE IT AGAIN. THE SONG STAYS AS IT WAS.', edit: true, tasks: [
@@ -50,7 +51,8 @@ export const TOUR = [
       allow: (ev) => ev.type === 'a', done: (app, s) => s.ph[s.row].n !== null },
     { say: 'HOLD [EDIT], THEN PRESS [↑]', result: 'THE NOTE IS AN OCTAVE HIGHER', spots: [key('a'), arrow('up'), { area: 'editrows' }], codes: ['KeyX', 'ArrowUp'],
       setup: (app, s) => { s.n = s.ph[s.row].n; }, allow: (ev) => ev.type === 'edit' && ev.dir === 'up', done: (app, s) => s.ph[s.row].n !== null && s.ph[s.row].n !== s.n },
-    { say: 'TAP [+] BETWEEN [OPTION] AND [EDIT]', result: 'THE NOTE IS DELETED', spots: [{ sel: '[data-chord]', live: true }, { area: 'editrows' }], codes: ['KeyZ', 'KeyX'],
+    // the lit part is the whole touch area of the link: the gap between the two keys, not just its small +
+    { say: 'TAP THE LIT GAP BETWEEN [OPTION] AND [EDIT], NO NEED TO HIT THE SMALL [+]', result: 'THE NOTE IS DELETED', spots: [{ sel: '[data-chord] .k-hit', live: true }, { area: 'editrows' }], codes: ['KeyZ', 'KeyX'],
       allow: (ev) => ev.type === 'del', done: (app, s) => s.ph[s.row].n === null },
   ] },
   { page: 'phrase', text: 'EVERY NOTE PLAYS AN INSTRUMENT. OPEN THE ONE OF THE FIRST NOTE:', tasks: [
@@ -69,8 +71,32 @@ export function tourSeen() {
 }
 
 /* ---------- pages ---------- */
-/** A song cell to open: the first row with at least half the tracks, a melodic track first. */
+/**
+ * The track the tour goes down: not drums, the same chain in every row of the song, and that chain one
+ * phrase throughout, so the playhead is in view on SONG, CHAIN and PHRASE (each demo song has one). -1: none.
+ */
+export function tourTrack(p) {
+  const last = p.song.reduce((m, row, r) => (row.some((v) => v !== null) ? r : m), -1);
+  for (const t of [4, 5, 6, 3, 7, 2, 1, 0]) {
+    const rows = p.song.slice(0, last + 1).map((r) => r[t]);
+    if (last < 0 || rows.some((v) => v === null) || new Set(rows).size !== 1) continue;
+    const phs = new Set((p.chains[rows[0]] ?? []).map((r) => r.p).filter((v) => v !== null));
+    if (phs.size !== 1) continue;
+    const st = p.phrases[[...phs][0]]?.find((x) => x.i !== null);
+    if (st && p.instruments[st.i] && p.instruments[st.i].type !== 'kit') return t;
+  }
+  return -1;
+}
+/** The chain row to stand on: the one playing now on this track, else the first with a phrase. */
+function chainRow(app) {
+  const rows = app.project.chains[app.ui.chainId] ?? [];
+  const now = app.ui.play?.crows?.[app.ui.track];
+  return now !== undefined && now !== null && rows[now]?.p !== null && rows[now]?.p !== undefined ? now : Math.max(0, rows.findIndex((r) => r.p !== null));
+}
+/** A song cell to open: on the tour's track if there is one, else the first row with at least half the tracks, a melodic track first. */
 export function songCell(p) {
+  const tt = tourTrack(p);
+  if (tt >= 0) return { row: 0, col: tt };
   const rows = p.song.map((r, i) => [i, r.filter((c) => c !== null).length]).filter(([, n]) => n);
   const row = (rows.find(([, n]) => n >= 4) ?? rows[0] ?? [0])[0];
   const col = [5, 4, 3, 6, 7, 0, 1, 2].find((c) => p.song[row]?.[c] !== null && p.song[row]?.[c] !== undefined) ?? 0;
@@ -79,6 +105,8 @@ export function songCell(p) {
 
 /** A song cell with a chain and another chain right below it (for ↓, then SHIFT + → into that chain). */
 export function navCell(p) {
+  const tt = tourTrack(p);
+  if (tt >= 0) return { row: 0, col: tt };
   const has = (r, c) => p.song[r]?.[c] !== null && p.song[r]?.[c] !== undefined;
   for (let r = 0; r < p.song.length - 1; r++) for (const c of [5, 4, 3, 6, 7, 0, 1, 2]) if (has(r, c) && has(r + 1, c)) return { row: r, col: c };
   return { ...songCell(p), row: Math.max(0, songCell(p).row - 1) };
@@ -99,8 +127,7 @@ function goTo(app, id) {
   }
   if (id === 'phrase') {
     if (ui.screen !== 'chain') goTo(app, 'chain');
-    const rows = p.chains[ui.chainId] ?? [];
-    ui.chain.row = Math.max(0, rows.findIndex((r) => r.p !== null));
+    ui.chain.row = chainRow(app);
     app.goView('phrase');
     return;
   }
@@ -150,7 +177,7 @@ function spotRects(app, spots) {
   for (const s0 of spots ?? []) {
     const s = typeof s0 === 'string' ? { sel: s0 } : s0;
     if (s.sel) { const r = rectOfEls(document.querySelectorAll(s.sel)); if (r) out.push({ ...r, live: !!s.live }); }
-    else if (s.map) { const r = rectOfEls(document.querySelectorAll('#screen .s-m')); if (r) out.push({ ...r, live: false }); }
+    else if (s.map) { const r = rectOfEls(document.querySelectorAll('#screen .s-m')); if (r) out.push({ ...r, live: false, keep: true }); }
     else if (s.mapLetter) {
       // the letter on the map (P: the topmost one, PROJECT above SONG)
       const el = [...document.querySelectorAll('#screen .s-m')].filter((x) => x.textContent === s.mapLetter).sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)[0];
@@ -288,7 +315,11 @@ export function startTour(app, hooks = {}) {
   el.className = 'tour';
   el.setAttribute('role', 'dialog');
   el.setAttribute('aria-label', 'Tour of the app');
-  el.innerHTML = `<svg class="tour-dim" aria-hidden="true"><path fill-rule="evenodd"/></svg><div class="tour-lights"></div><div class="tour-hands"></div>
+  // the darkening: a shade with soft, rounded holes (a mask of blurred rounded rectangles) and, apart
+  // from it, an invisible path with sharp holes that takes the taps outside the lights
+  el.innerHTML = `<svg class="tour-dim" aria-hidden="true"><defs><filter id="tour-soft" filterUnits="userSpaceOnUse"><feGaussianBlur stdDeviation="6"/></filter>
+      <mask id="tour-mask" maskUnits="userSpaceOnUse"><rect class="tour-m-all" fill="white"/><g class="tour-m-holes" fill="black" filter="url(#tour-soft)"></g></mask></defs>
+      <rect class="tour-shade" mask="url(#tour-mask)"/><path class="tour-hit" fill-rule="evenodd"/></svg><div class="tour-lights"></div><div class="tour-hands"></div>
     <div class="tour-bubble" aria-live="polite">
       <div class="tour-text"></div>
       <div class="tour-cap" hidden></div>
@@ -296,11 +327,13 @@ export function startTour(app, hooks = {}) {
       <div class="tour-tail"></div>
     </div>`;
   document.body.appendChild(el);
-  const svg = el.querySelector('.tour-dim'), path = svg.querySelector('path'), lights = el.querySelector('.tour-lights'), handsEl = el.querySelector('.tour-hands');
+  const svg = el.querySelector('.tour-dim'), path = svg.querySelector('.tour-hit'), lights = el.querySelector('.tour-lights'), handsEl = el.querySelector('.tour-hands');
+  const shade = svg.querySelector('.tour-shade'), maskAll = svg.querySelector('.tour-m-all'), maskHoles = svg.querySelector('.tour-m-holes'), soft = svg.querySelector('#tour-soft');
   const bubble = el.querySelector('.tour-bubble'), tail = el.querySelector('.tour-tail'), cap = el.querySelector('.tour-cap'), textEl = el.querySelector('.tour-text');
   const nextBtn = el.querySelector('[data-tour="next"]'), label = el.querySelector('.tour-label');
   const deck = document.getElementById('deck');
   let i = 0, alive = true, raf = 0, watch = 0, timer = 0, typeT = 0, ready = 0;
+  let layout = null; // where this bubble sits: worked out once from all its tasks, so it does not jump between them
   let task = -1, taskDone = false, state = {}, editCopy = null; // the task of this bubble, its state, the phrase the edit tasks change
   let typing = false, typed = false, finishTyping = () => {}, playAt = Infinity;
 
@@ -329,57 +362,100 @@ export function startTour(app, hooks = {}) {
   /** A hand points at the keys to press: once the text is there, while the task (or PLAY) waits for you. */
   const pointing = () => typed && (TOUR[i].tasks ? task >= 0 && !taskDone : TOUR[i].play ? !app.player.playing : true);
 
-  function place() {
-    if (!alive) return;
-    const vw = window.innerWidth, vh = window.innerHeight;
-    const raw = spotRects(app, current().spots ?? TOUR[i].spots).map((r) => ({ ...grow(r), live: r.live }));
-    const holes = merge(raw);
-    // the darkening: the whole page with a hole for every light; it also takes the taps outside them
-    svg.setAttribute('width', vw); svg.setAttribute('height', vh); svg.setAttribute('viewBox', `0 0 ${vw} ${vh}`);
-    path.setAttribute('d', `M0 0H${vw}V${vh}H0Z` + holes.map((r) => `M${r.left} ${r.top}V${r.bottom}H${r.right}V${r.top}Z`).join(''));
-    // a frame on every light; lights that are not live (or not yet: the text still types) keep their taps
-    const html = holes.map((r) => `<div class="tour-ring" style="left:${r.left}px;top:${r.top}px;width:${r.right - r.left}px;height:${r.bottom - r.top}px"></div>`).join('')
-      + raw.filter((r) => !r.live || !typed).map((r) => `<div class="tour-block" style="left:${r.left}px;top:${r.top}px;width:${r.right - r.left}px;height:${r.bottom - r.top}px"></div>`).join('');
-    if (lights.innerHTML !== html) lights.innerHTML = html;
-    // the hands for the live lights: worked out from the start, so the bubble keeps clear of them
+  /** The hands for the live lights of one set of lights (from the left first, clear of the others). */
+  const handsOf = (raw, holes, vw, vh) => {
     const hands = [];
     for (const r of raw.filter((x) => x.live)) {
       const h = handFor(r, [...holes, ...hands.map((x) => x.box)], vw, vh);
       if (h) hands.push(h);
     }
+    return hands;
+  };
+  const lightsOf = (spots) => spotRects(app, spots).map((r) => ({ ...grow(r), live: r.live, keep: r.keep }));
+
+  /**
+   * The bubble's place for the whole bubble: over the lights and hands of all its tasks together, it covers
+   * the smallest share of them (never a live key, a hand or the map, if it can help it), narrower if that
+   * helps, then the nearest to the first light. Its height is kept for the longest YOUR TURN / GOOD! line.
+   */
+  function layoutNow(vw, vh) {
+    const step = TOUR[i];
+    const raws = (step.tasks ? step.tasks.map((t) => t.spots ?? []) : [step.spots ?? []]).map(lightsOf);
+    const all = raws.flat();
+    // the longest line under the text, to keep its room from the start
+    const lines = (step.tasks ?? []).flatMap((t) => [`YOUR TURN: ${t.say}`, `GOOD! ${t.result}`]).sort((x, y) => y.length - x.length);
+    const measure = () => {
+      if (!lines.length) return bubble.offsetHeight;
+      const was = { hidden: cap.hidden, html: cap.innerHTML };
+      cap.hidden = false; cap.innerHTML = keyHtml(lines[0]);
+      const h = bubble.offsetHeight;
+      cap.hidden = was.hidden; cap.innerHTML = was.html;
+      return h;
+    };
+    bubble.style.minHeight = '';
+    if (!all.length) {
+      bubble.style.width = '';
+      const w = bubble.offsetWidth, h = measure();
+      return { left: Math.round((vw - w) / 2), top: Math.round((vh - h) / 2), h, side: null };
+    }
+    const holes = merge(all);
+    const hands = raws.flatMap((raw) => handsOf(raw, merge(raw), vw, vh)).map((x) => x.box);
+    const keep = [...all.filter((r) => r.live || r.keep), ...hands];
+    const anchor = holes.find((r) => meets(r, raws.find((x) => x.length)[0])) ?? holes[0];
+    const cx = (anchor.left + anchor.right) / 2;
+    const area = (r) => Math.max(1, (r.right - r.left) * (r.bottom - r.top));
+    let best = null;
+    for (const width of [null, 270, 230]) {
+      bubble.style.width = width ? `${width}px` : '';
+      const w = bubble.offsetWidth, h = measure();
+      if (width && w >= best?.w) continue;
+      const lefts = [clamp(Math.round(cx - w / 2), 8, Math.max(8, vw - w - 8)), 8, Math.max(8, vw - w - 8)];
+      const tops = [anchor.bottom + 16, anchor.top - h - 16, ...[...holes, ...hands].flatMap((r) => [r.bottom + 16, r.top - h - 16]), vh - h - 8, 8]
+        .map((t) => clamp(t, 8, Math.max(8, vh - h - 8)));
+      for (const left of lefts) for (const top of tops) {
+        const box = { left, top, right: left + w, bottom: top + h };
+        const cost = holes.reduce((sum, r) => sum + overlap(box, r) / area(r), 0) + keep.reduce((sum, r) => sum + 10 * overlap(box, r) / area(r), 0) + (width ? 0.05 : 0);
+        const dist = Math.min(Math.abs(top - anchor.bottom), Math.abs(top + h - anchor.top)) + Math.abs(left + w / 2 - cx) / 4;
+        if (!best || cost < best.cost - 0.01 || (Math.abs(cost - best.cost) <= 0.01 && dist < best.dist)) best = { width, w, h, left, top, cost, dist };
+      }
+    }
+    bubble.style.width = best.width ? `${best.width}px` : '';
+    // the tail when the bubble sits right above or below its first light
+    const over = cx > best.left + 16 && cx < best.left + best.w - 16;
+    const side = !over ? null : Math.abs(best.top - (anchor.bottom + 16)) < 1 ? 'top' : Math.abs(best.top + best.h - (anchor.top - 16)) < 1 ? 'bottom' : null;
+    return { left: best.left, top: best.top, h: best.h, side, tail: Math.round(cx - best.left) };
+  }
+
+  function place() {
+    if (!alive) return;
+    const vw = window.innerWidth, vh = window.innerHeight;
+    const raw = lightsOf(current().spots ?? TOUR[i].spots);
+    const holes = merge(raw);
+    // the darkening: soft, rounded holes in the shade; the invisible path takes the taps outside them
+    for (const x of [svg]) { x.setAttribute('width', vw); x.setAttribute('height', vh); x.setAttribute('viewBox', `0 0 ${vw} ${vh}`); }
+    for (const x of [shade, maskAll]) { x.setAttribute('width', vw); x.setAttribute('height', vh); }
+    soft.setAttribute('x', 0); soft.setAttribute('y', 0); soft.setAttribute('width', vw); soft.setAttribute('height', vh);
+    const mh = holes.map((r) => `<rect x="${r.left - 3}" y="${r.top - 3}" width="${r.right - r.left + 6}" height="${r.bottom - r.top + 6}" rx="12"/>`).join('');
+    if (maskHoles.innerHTML !== mh) maskHoles.innerHTML = mh;
+    path.setAttribute('d', `M0 0H${vw}V${vh}H0Z` + holes.map((r) => `M${r.left} ${r.top}V${r.bottom}H${r.right}V${r.top}Z`).join(''));
+    // a soft frame on every light; lights that are not live (or not yet: the text still types) keep their taps
+    const html = holes.map((r) => `<div class="tour-ring" style="left:${r.left}px;top:${r.top}px;width:${r.right - r.left}px;height:${r.bottom - r.top}px"></div>`).join('')
+      + raw.filter((r) => !r.live || !typed).map((r) => `<div class="tour-block" style="left:${r.left}px;top:${r.top}px;width:${r.right - r.left}px;height:${r.bottom - r.top}px"></div>`).join('');
+    if (lights.innerHTML !== html) lights.innerHTML = html;
+    // the hands for the live lights of this task, once it is your turn
+    const hands = handsOf(raw, holes, vw, vh);
     const hhtml = pointing() ? hands.map(({ dir, box }) => `<div class="tour-hand" style="left:${Math.round(box.left)}px;top:${Math.round(box.top)}px;--bx:${HANDS[dir].bob[0]}px;--by:${HANDS[dir].bob[1]}px">${HANDS[dir].svg}</div>`).join('') : '';
     if (handsEl.innerHTML !== hhtml) handsEl.innerHTML = hhtml;
-    const w = bubble.offsetWidth, h = bubble.offsetHeight;
-    if (!holes.length) {
-      bubble.style.left = `${Math.round((vw - w) / 2)}px`;
-      bubble.style.top = `${Math.round((vh - h) / 2)}px`;
-      tail.hidden = true;
-      return;
-    }
-    // where the bubble covers the smallest share of the lights (never a live one or a hand, if it can
-    // help it), then: nearest to the first light
-    const area = (r) => Math.max(1, (r.right - r.left) * (r.bottom - r.top));
-    const keep = [...raw.filter((r) => r.live), ...hands.map((x) => x.box)];
-    const anchor = holes.find((r) => meets(r, grow(raw[0]))) ?? holes[0];
-    const cx = (anchor.left + anchor.right) / 2;
-    const left = clamp(Math.round(cx - w / 2), 8, Math.max(8, vw - w - 8));
-    const tops = [anchor.bottom + 16, anchor.top - h - 16, ...[...holes, ...hands.map((x) => x.box)].flatMap((r) => [r.bottom + 16, r.top - h - 16]), vh - h - 8, 8]
-      .map((t) => clamp(t, 8, Math.max(8, vh - h - 8)));
-    let best = null;
-    for (const top of tops) {
-      const box = { left, top, right: left + w, bottom: top + h };
-      const cost = holes.reduce((sum, r) => sum + overlap(box, r) / area(r), 0) + keep.reduce((sum, r) => sum + 10 * overlap(box, r) / area(r), 0);
-      const dist = Math.min(Math.abs(top - anchor.bottom), Math.abs(top + h - anchor.top));
-      if (!best || cost < best.cost - 0.01 || (Math.abs(cost - best.cost) <= 0.01 && dist < best.dist)) best = { top, cost, dist };
-    }
-    bubble.style.left = `${left}px`;
-    bubble.style.top = `${Math.round(best.top)}px`;
-    // the tail when the bubble sits right above or below its light
-    const side = Math.abs(best.top - (anchor.bottom + 16)) < 1 ? 'top' : Math.abs(best.top + h - (anchor.top - 16)) < 1 ? 'bottom' : null;
-    tail.hidden = !side;
-    if (side) {
-      tail.dataset.side = side;
-      tail.style.left = `${Math.round(clamp(cx - left, 16, w - 16))}px`;
+    // the bubble: one place per bubble (again only when the window changes size)
+    const key = `${i}|${vw}|${vh}`;
+    if (layout?.key !== key) layout = { key, ...layoutNow(vw, vh) };
+    bubble.style.minHeight = `${layout.h}px`;
+    bubble.style.left = `${layout.left}px`;
+    bubble.style.top = `${Math.round(layout.top)}px`;
+    tail.hidden = !layout.side;
+    if (layout.side) {
+      tail.dataset.side = layout.side;
+      tail.style.left = `${clamp(layout.tail, 16, bubble.offsetWidth - 16)}px`;
     }
   }
   const replace = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { raf = requestAnimationFrame(place); }); };
@@ -440,7 +516,7 @@ export function startTour(app, hooks = {}) {
   function startTask(k) {
     task = k; taskDone = false; used = false;
     const t = TOUR[i].tasks[k];
-    t.setup?.(app, state);
+    if (k > 0) t.setup?.(app, state); // the first one ran when the bubble opened
     app.dirty?.();
     caption(t.say, 'turn');
     waitNext('NEXT');
@@ -463,7 +539,7 @@ export function startTour(app, hooks = {}) {
     const step = TOUR[i];
     clearInterval(watch); clearTimeout(timer); clearTimeout(nextBtn.s);
     restoreEdit();
-    task = -1; taskDone = false; state = {}; playAt = Infinity;
+    task = -1; taskDone = false; state = {}; playAt = Infinity; layout = null;
     cap.hidden = true; cap.textContent = ''; cap.dataset.t = '';
     handsEl.innerHTML = '';
     // the page this bubble is about, before anything is measured
@@ -477,6 +553,8 @@ export function startTour(app, hooks = {}) {
       app.ui.phrase.row = row; app.ui.phrase.col = 0;
       Object.assign(state, { ph, row });
     }
+    // the first task's cursor from the start: its lights are in place while the text types
+    step.tasks?.[0].setup?.(app, state);
     app.dirty?.();
     el.querySelector('.tour-count').textContent = `${i + 1}/${TOUR.length}`;
     waitNext(i === TOUR.length - 1 ? 'DONE' : 'NEXT');

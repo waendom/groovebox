@@ -32,7 +32,7 @@ line numbers: they drift. Keep this file up to date when a file, view or concept
 | Topic | Search string |
 |---|---|
 | Start project (autosave, else random demo) | `project: last session` |
-| First-visit tour (12 speech bubbles, PROJECT > TOUR, `?tour`) | `js/ui/tour.js`: `TOUR` (page, text, spots, tasks per bubble; thread: one demo song from SONG down to the instrument), `goTo` (page check), `spotRects` / `areaCells` (what stays bright), tasks with `setup` / `allow` / `done` / `result` (real keys through live lights, `codes` for the keyboard), the input gate (`app.setInputGate`: nothing while the text types, then only the task's own input, once, re-armed after 400 ms if it did not finish the task), console-tutorial style: `type` (text letter by letter, a tap shows it all), `pieces` / `keyHtml` (`[SHIFT]` in a text = key picture, arrows as D-pad triangles), `HANDS` / `handFor` (pixel hand at each live key when it is your turn), `jingle` (GOOD!), no auto-advance, SKIP STEP after 20 s, `place` (darkening with holes, bubble where it covers the least, clear of the hands); styles `.tour` in `css/device.css`. `app.startTour(fromProject)` in main.js: runs on a demo (`useProject`), holds the autosave (`tourHold`), gives song, pages and undo back; seen flag `groovebox.tour` in localStorage. `onInput` asks `inputGate` first |
+| First-visit tour (12 speech bubbles, PROJECT > TOUR, `?tour`) | `js/ui/tour.js`: `TOUR` (page, text, spots, tasks per bubble; thread: one demo song from SONG down to the instrument, along its through-running track `tourTrack(p)`), `goTo` / `chainRow` (page check; the playing chain row), `navCell` / `songCell`, `spotRects` / `areaCells` (what stays bright), tasks with `setup` / `allow` / `done` / `result` (real keys through live lights, `codes` for the keyboard), the input gate (`app.setInputGate`: nothing while the text types, then only the task's own input, once, re-armed after 400 ms if it did not finish the task), console-tutorial style: `type` (text letter by letter, a tap shows it all), `pieces` / `keyHtml` (`[SHIFT]` in a text = key picture, arrows as D-pad triangles), `HANDS` / `handFor` (pixel hand at each live key when it is your turn), `jingle` (GOOD!), no auto-advance, SKIP STEP after 20 s, `layoutNow` (one bubble place per bubble over the lights and hands of all its tasks, keeps live keys, hands and the map clear, narrower widths, height kept for the longest YOUR TURN / GOOD! line), `place` (shade with soft rounded holes: SVG mask `#tour-mask` of blurred rounded rects; the invisible `.tour-hit` path takes taps outside; lights, blocks, hands); styles `.tour` in `css/device.css`. `app.startTour(fromProject)` in main.js: runs on a demo (`useProject`), holds the autosave (`tourHold`), gives song, pages and undo back; seen flag `groovebox.tour` in localStorage. `onInput` asks `inputGate` first |
 | Window fit, landscape zoom | `function fitWindow` |
 | `app` object (goView, togglePerf, toggleRec, skipBack, captureNotes, snapshot/undo …) | `const app = {` / method name |
 | Live recording of notes / motion | `live recording (piano and pads)`, `function motionWrite` |
@@ -69,7 +69,7 @@ Map (letters, positions, SHIFT+arrow neighbours, hidden views): `js/screens/map.
 | Map | View id | File | Notes |
 |---|---|---|---|
 | P (above S) | `project`, `projects` | `project.js` | name window (`openName`, `nameType`, `nameRandom`, `nameKeyboard`), names pool `js/state/names.js`; row TOUR starts the tour |
-| S | `song` | `tracker.js` (`export const song`) | perform mode inside (`ui.perf`), cursor limit `songLimit` |
+| S | `song` | `tracker.js` (`export const song`) | perform mode inside (`ui.perf`); the cursor reaches all 64×8 cells, SHIFT+→ only from a cell with a chain (`goView`) |
 | C | `chain` | `tracker.js` | |
 | P | `phrase`, `fxhelp` | `tracker.js` | columns `const COLS` (3-letter commands, step = one hex digit, playhead/motion by its colour), step clear on `del`; COMMANDS list `fxhelp` (groups as accordion, scrolls; `openCommands(app, src, step, f, code)` for phrase or table, `listItems`, `targetFx`) |
 | (OPT tap in phrase) | `phtools` | `tools.js` | euclid, rotate, reverse, humanize, fit to key |
@@ -86,7 +86,7 @@ Map (letters, positions, SHIFT+arrow neighbours, hidden views): `js/screens/map.
 | V / E (below S) | `mixer` / `fx`, `fxlist` | `fx.js` | MIXER column SW = swing per track (`t.swing`, null follows the project; `ui.mixer.col`) |
 | menu + help + manual | — | `menu.js` (`renderMenu`, `COLX` map columns, `GLOBAL` keys, `manualPages`), `manual.js` (`MANUAL`) |
 
-Shared helpers: `common.js` (wrap, STEP, new/clone ids, selection/clipboard), `js/ui/panel.js` (`title`, `rightPanel`
+Shared helpers: `common.js` (wrap, STEP, new/clone ids; selection, clipboard, paste and move for SONG/CHAIN/PHRASE/TABLE: each view gives a spec `songSpec`/`chainSpec`/`phraseSpec` in tracker.js, `tableSpec` in table.js with fields and kinds; `gridEdit` (SHIFT+OPT green selection, OPT copy, EDIT+OPT cut, OPT+arrows move, SHIFT+EDIT paste) puts a waiting block in `ui.place`, drawn red with its values by `withPlacing` + `markOf`, placed by EDIT; `selLines`, `pasteHint`; the quick-second-EDIT guard `ui.placedAt` in main.js `onInput`), `js/ui/panel.js` (`title`, `rightPanel`
 mini map: letters at `mx(c)` with class `m` = half a cell left, centred under HELP, MENU; `.s-m` in screen.css), `info` line 19, `hints` line 20), `js/ui/params.js` (`paramRows`, `editParam`), `js/ui/grid.js` (42×21 cells:
 `put`, `zone`, `enc`, `gfx`), `js/ui/knob.js`, `js/ui/graphs.js`, `js/ui/deck.js` (controls, piano, wide layout,
 `PIANO_CODES`; portrait: D-pad left side and EDIT/PLAY right side halfway between the piano row (`PIANO_X0`) and the emulated display's edges, `frameEdges`), `js/ui/scope.js`.
@@ -130,7 +130,7 @@ mini map: letters at `mx(c)` with class `m` = half a cell left, centred under HE
 Migration `migrate.js` (`VERSION` 6: `migrateFx` letters → 3-letter codes, step ticks dropped, `migrateTable`, `inst.tic`).
 
 `schema.js` (all byte parameters + `conv`), `presets.js` (synth/kit/voice/sampler/macry/fm factory presets, `kit(`, `P(`, `fm(`),
-`turing.js`, `scale.js` (keys, quantize, `rng`), `notes.js` (`hex`, `clamp`, `noteName`), `demos.js` (the four factory songs; together they use every feature, checked by `demoCoverageTest` in tests/suite.js; `createDemo` in demo.js is the old NIGHT BUS, kept as the `?test` fixture), `motion.js`.
+`turing.js`, `scale.js` (keys, quantize, `rng`), `notes.js` (`hex`, `clamp`, `noteName`), `demos.js` (the four factory songs; together they use every feature, checked by `demoCoverageTest` in tests/suite.js; numbered by track with `byTrack` (track n: chains, phrases, instruments n0–n9, shared ones by the leftmost track; `demoNumbersTest`), each with a through-running tour track; `createDemo` in demo.js is the old NIGHT BUS, kept as the `?test` fixture), `motion.js`.
 
 ## Rules that bite
 - A view that throws while drawing: `safeDraw()` in main.js sends it to INST (or SONG when INST itself fails, cursor reset). A view must never trust a cursor row that was set for another instrument or phrase.

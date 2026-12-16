@@ -13,6 +13,7 @@ import { noiseBuffer } from '../js/audio/drums.js';
 import { Player, chainLength } from '../js/sequencer/player.js';
 import { createDemo } from '../js/state/demo.js';
 import { DEMOS } from '../js/state/demos.js';
+import { tourTrack } from '../js/ui/tour.js';
 import { quantize, shiftDegrees, inKey, rng } from '../js/state/scale.js';
 import { clockTuring, turingNote, defaultTuring, previewTuring, setKnob, knobClock, flipChance } from '../js/state/turing.js';
 import { writeTuring } from '../js/screens/turing.js';
@@ -1188,6 +1189,33 @@ async function demosTest() {
   }
 }
 
+/**
+ * The demo songs are numbered as a good example: track n uses chains, phrases and instruments n0–n9; what
+ * several tracks share keeps the number of the leftmost. Each has a tour track: not drums, one chain through
+ * the whole song, one phrase in it.
+ */
+function demoNumbersTest() {
+  const G = 'Demo-Songs';
+  for (const d of DEMOS) {
+    const p = migrateProject(d.make());
+    const bad = [];
+    const first = { c: {}, p: {}, i: {} }; // the leftmost track that uses each number
+    for (let t = 0; t < 8; t++) for (const row of p.song) {
+      const c = row[t];
+      if (c === null) continue;
+      first.c[c] ??= t;
+      for (const r of p.chains[c]) if (r.p !== null) { first.p[r.p] ??= t; for (const st of p.phrases[r.p]) if (st.i !== null) first.i[st.i] ??= t; }
+    }
+    for (const [kind, map] of Object.entries(first)) for (const [id, t] of Object.entries(map)) {
+      const n = Number(id);
+      if (n < (t + 1) * 16 || n > (t + 1) * 16 + 9) bad.push(`${kind} ${n.toString(16)} on track ${t + 1}`);
+    }
+    const tt = tourTrack(p);
+    const ok = !bad.length && tt >= 0;
+    add(G, `${d.name}: Nummern je Spur, Tour-Spur`, ok ? 'ok' : 'fail', ok ? `Tour-Spur ${tt + 1} ${p.tracks[tt].name}` : `${bad.slice(0, 4).join('; ')}${tt < 0 ? '; keine Tour-Spur' : ''}`);
+  }
+}
+
 /** Together the demo songs use every feature: commands, instrument types and models, mods, tables, effects ... */
 function demoCoverageTest() {
   const G = 'Demo-Songs';
@@ -1318,7 +1346,7 @@ export async function runOffline() {
     if (res.ok) baseline = await res.json();
   } catch { /* no baseline */ }
   const instruments = () => instrumentRender(baseline); // named, so ?only=instruments finds it
-  const steps = [clickTests, instruments, songTest, migrationTests, hintTests, clipperTest, mapTest, perfTest, toolsTest, turingTest, tableTest, demosTest, demoCoverageTest, newInstTest, kitFilterTest, drumEnvTest, fmFeedbackTest, freeSlicesTest, sampleEditTest, samplePadTest, modsTest, fxClockTest, exportTest, fxStopTest, previewAfterStopTest, trackSwingTest, grooveTest, newCommandsTest, instCommandsTest, transferTest, loadTest];
+  const steps = [clickTests, instruments, songTest, migrationTests, hintTests, clipperTest, mapTest, perfTest, toolsTest, turingTest, tableTest, demosTest, demoCoverageTest, demoNumbersTest, newInstTest, kitFilterTest, drumEnvTest, fmFeedbackTest, freeSlicesTest, sampleEditTest, samplePadTest, modsTest, fxClockTest, exportTest, fxStopTest, previewAfterStopTest, trackSwingTest, grooveTest, newCommandsTest, instCommandsTest, transferTest, loadTest];
   // ?only=name1,name2 runs just those steps (by function name), e.g. tests/index.html?auto&only=loadTest
   const only = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('only')?.split(',') : null;
   for (const step of steps) {

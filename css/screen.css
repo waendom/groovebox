@@ -19,7 +19,10 @@
 .s-i { background: var(--fg); color: var(--bg); text-shadow: none; }
 .s-i.s-a { background: var(--acc); }
 .s-i.s-r { background: var(--alert); }
-.s-i.s-a, .s-i.s-h, .s-i.s-d, .s-i.s-r { color: var(--bg); }
+/* green: a selection (SHIFT+OPT); red (s-i s-r): where a pasted or moved block would go */
+.s-g { color: var(--sel); }
+.s-i.s-g { background: var(--sel); }
+.s-i.s-a, .s-i.s-h, .s-i.s-d, .s-i.s-r, .s-i.s-g { color: var(--bg); }
 /* the mini-map's letters stand half a cell left of their cells (centred under HELP, MENU) */
 .s-m { position: relative; left: calc(var(--cw) / -2); }
 

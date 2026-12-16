@@ -64,54 +64,142 @@ export function cloneInstrument(p, id) {
   return n;
 }
 
-/* ---------- selection mode and clipboard ---------- */
-export function selRect(sel, r, c) {
+/* ---------- selection, clipboard and placing (SONG, CHAIN, PHRASE, TABLE) ----------
+   A grid view describes itself as a spec: { view, rows, fields, field(col), colOf(f), kind(f),
+   get(r, f), set(r, f, v), cur() → { r, c }, goto(r, c) }. A field is one value of a row (a phrase
+   command spans two cursor columns but is one field); kinds say where a value may go (a note only
+   into a note column, a command into any command column).
+   SHIFT+OPT selects (green), arrows extend it; OPT copies, EDIT+OPT cuts, OPT+arrows lifts the block to
+   move it. SHIFT+EDIT with something copied in this view: the block waits at the cursor in red, with
+   its values, over the cells it would overwrite; arrows (or OPT+arrows) move it, EDIT places it, OPT
+   cancels. Moving waits the same way. Nothing changes before EDIT, so one undo takes it back. */
+export function selRect(sel, r, f) {
   if (!sel) return null;
-  return { r0: Math.min(sel.r, r), r1: Math.max(sel.r, r), c0: Math.min(sel.c, c), c1: Math.max(sel.c, c) };
+  return { r0: Math.min(sel.r, r), r1: Math.max(sel.r, r), f0: Math.min(sel.f, f), f1: Math.max(sel.f, f) };
 }
-export const inRect = (R, r, c) => !!R && r >= R.r0 && r <= R.r1 && c >= R.c0 && c <= R.c1;
+export const inRect = (R, r, f) => !!R && r >= R.r0 && r <= R.r1 && f >= R.f0 && f <= R.f1;
 
-export function copyRect(ui, view, R, get) {
+const cellsOf = (spec, R) => {
   const cells = [];
   for (let r = R.r0; r <= R.r1; r++) {
     const row = [];
-    for (let c = R.c0; c <= R.c1; c++) row.push(clone(get(r, c) ?? null));
+    for (let f = R.f0; f <= R.f1; f++) row.push(clone(spec.get(r, f) ?? null));
     cells.push(row);
   }
-  ui.clip = { view, cells };
+  return cells;
+};
+const kindsOf = (spec, R) => Array.from({ length: R.f1 - R.f0 + 1 }, (_, j) => spec.kind(R.f0 + j));
+const fitsAt = (spec, kinds, f) => f >= 0 && f + kinds.length <= spec.fields && kinds.every((k, j) => spec.kind(f + j) === k);
+/** The field nearest to want where a block of these kinds fits, or null. */
+function fitField(spec, kinds, want) {
+  for (let d = 0; d < spec.fields; d++) {
+    if (fitsAt(spec, kinds, want - d)) return want - d;
+    if (fitsAt(spec, kinds, want + d)) return want + d;
+  }
+  return null;
 }
-export function clearRect(R, set) {
-  for (let r = R.r0; r <= R.r1; r++) for (let c = R.c0; c <= R.c1; c++) set(r, c, null);
+/** The waiting block one step on: rows stay inside the view, fields go to the next place they fit. */
+function shiftPlace(spec, P, dir) {
+  const h = P.cells.length;
+  if (dir === 'up' || dir === 'down') P.r = Math.max(0, Math.min(spec.rows - h, P.r + (dir === 'up' ? -1 : 1)));
+  else {
+    const d = dir === 'left' ? -1 : 1;
+    for (let f = P.f + d; f >= 0 && f < spec.fields; f += d) if (fitsAt(spec, P.kinds, f)) { P.f = f; break; }
+  }
+  spec.goto(P.r, spec.colOf(P.f));
 }
-export function pasteAt(ui, view, r0, c0, set, rows, cols) {
-  const cl = ui.clip;
-  if (!cl || cl.view !== view) return false;
-  cl.cells.forEach((row, i) => row.forEach((v, j) => {
-    const r = r0 + i, c = c0 + j;
-    if (r < rows && c < cols) set(r, c, clone(v));
-  }));
-  return true;
+const placing = (app, spec) => (app.ui.place?.view === spec.view ? app.ui.place : null);
+
+/** The text a cell of a grid view gets for selection and placing: 'i r' red (where the block goes), 'i g' green (selected), '' none. */
+export function markOf(app, spec) {
+  const P = placing(app, spec);
+  if (P) {
+    const h = P.cells.length, w = P.kinds.length;
+    return (r, col) => { const f = spec.field(col); return r >= P.r && r < P.r + h && f >= P.f && f < P.f + w ? 'i r' : ''; };
+  }
+  const cur = spec.cur();
+  const R = app.ui.sel?.view === spec.view ? selRect(app.ui.sel, cur.r, spec.field(cur.c)) : null;
+  return (r, col) => (R && inRect(R, r, spec.field(col)) ? 'i g' : '');
+}
+/** The selection of this view as rows × fields, or null. */
+export function selectionOf(app, spec) {
+  const cur = spec.cur();
+  return app.ui.sel?.view === spec.view ? selRect(app.ui.sel, cur.r, spec.field(cur.c)) : null;
+}
+/** Info and hints while selecting or placing, else null (the view shows its own). */
+export function selLines(app, spec) {
+  const P = placing(app, spec);
+  if (P) return { info: [[`${P.from ? 'MOVE' : 'PASTE'} ${P.cells.length}x${P.kinds.length}: `, 'h'], ['RED CELLS GET OVERWRITTEN', '']], hints: [['A', 'PLACE'], ['ARROWS', 'MOVE'], ['B', 'CANCEL']] };
+  const R = selectionOf(app, spec);
+  if (R) return { info: [[`${R.r1 - R.r0 + 1} ROWS x ${R.f1 - R.f0 + 1} COLUMNS SELECTED`, 'h']], hints: [['B', 'COPY'], ['A+B', 'CUT'], ['B+ARROWS', 'MOVE']] };
+  return null;
+}
+/** SHIFT+EDIT PASTE first in the hints while something copied in this view waits. */
+export const pasteHint = (app, view, pairs) => (app.ui.clip?.view === view ? [['SHIFT+A', 'PASTE'], ...pairs] : pairs);
+/** Draws the view with the waiting block written in (and, when moving, taken from where it was), then puts every cell back. */
+export function withPlacing(app, spec, draw) {
+  const P = placing(app, spec);
+  if (!P) return draw();
+  const keep = [];
+  const put = (r, f, v) => { if (r < 0 || r >= spec.rows || f < 0 || f >= spec.fields) return; keep.push([r, f, clone(spec.get(r, f) ?? null)]); spec.set(r, f, v); };
+  if (P.from) for (let r = P.from.r0; r <= P.from.r1; r++) for (let f = P.from.f0; f <= P.from.f1; f++) put(r, f, null);
+  P.cells.forEach((row, i) => row.forEach((v, j) => put(P.r + i, P.f + j, clone(v))));
+  try { return draw(); } finally { for (const [r, f, v] of keep.reverse()) spec.set(r, f, v); }
 }
 
 /**
- * Selection-mode events for a grid view. get/set read and write one cell.
- * Returns true when the event was used.
+ * Selection, copy, cut, paste and move for a grid view. Returns true when the event was used.
  */
-export function selectionInput(app, ev, view, cur, get, set, rows, cols) {
+export function gridEdit(app, ev, spec) {
   const { ui } = app;
+  const cur = spec.cur();
+  const P = placing(app, spec);
+  if (P) {
+    if (ev.type === 'move' || ev.type === 'opt') { shiftPlace(spec, P, ev.dir); return true; }
+    if (ev.type === 'a' || ev.type === 'aDouble' || ev.type === 'paste') {
+      if (P.from) for (let r = P.from.r0; r <= P.from.r1; r++) for (let f = P.from.f0; f <= P.from.f1; f++) spec.set(r, f, null);
+      P.cells.forEach((row, i) => row.forEach((v, j) => spec.set(P.r + i, P.f + j, clone(v))));
+      ui.place = null; ui.placedAt = performance.now();
+      app.msg(P.from ? 'MOVED' : 'PASTED');
+      return true;
+    }
+    if (ev.type === 'b' || ev.type === 'selToggle') { ui.place = null; app.msg('CANCELLED'); return true; }
+    return ['edit', 'del', 'clone', 'deepClone', 'aUp'].includes(ev.type);
+  }
   if (ev.type === 'selToggle') {
-    if (ui.sel?.view === view) { ui.sel = null; app.msg('SELECTION OFF'); }
-    else { ui.sel = { view, r: cur.r, c: cur.c }; app.msg('SELECT: ARROWS, OPT COPY, EDIT+OPT CUT'); }
+    if (ui.sel?.view === spec.view) { ui.sel = null; app.msg('SELECTION OFF'); }
+    else { ui.sel = { view: spec.view, r: cur.r, f: spec.field(cur.c) }; app.msg('SELECTING: THE ARROWS GROW IT'); }
     return true;
   }
   if (ev.type === 'paste') {
-    if (pasteAt(ui, view, cur.r, cur.c, set, rows, cols)) app.msg('PASTED'); else app.msg('NOTHING TO PASTE HERE');
+    const cl = ui.clip;
+    if (!cl || cl.view !== spec.view) { app.msg('NOTHING COPIED HERE: SHIFT+OPT SELECTS'); return true; }
+    const f = fitField(spec, cl.kinds, spec.field(cur.c));
+    if (f === null) { app.msg('DOES NOT FIT IN THESE COLUMNS'); return true; }
+    ui.sel = null;
+    ui.place = { view: spec.view, cells: cl.cells, kinds: cl.kinds, r: Math.max(0, Math.min(spec.rows - cl.cells.length, cur.r)), f, from: null };
+    spec.goto(ui.place.r, spec.colOf(f));
+    app.msg('RED SHOWS WHERE IT GOES. EDIT PLACES IT');
     return true;
   }
-  if (ui.sel?.view !== view) return false;
-  const R = selRect(ui.sel, cur.r, cur.c);
-  if (ev.type === 'b') { copyRect(ui, view, R, get); ui.sel = null; app.msg(`COPIED ${R.r1 - R.r0 + 1}x${R.c1 - R.c0 + 1}`); return true; }
-  if (ev.type === 'del') { copyRect(ui, view, R, get); clearRect(R, set); ui.sel = null; app.msg('CUT'); return true; }
+  if (ui.sel?.view !== spec.view) return false;
+  const R = selRect(ui.sel, cur.r, spec.field(cur.c));
+  const size = `${R.r1 - R.r0 + 1}x${R.f1 - R.f0 + 1}`;
+  if (ev.type === 'b') { ui.clip = { view: spec.view, cells: cellsOf(spec, R), kinds: kindsOf(spec, R) }; ui.sel = null; app.msg(`COPIED ${size}. SHIFT+EDIT PASTES`); return true; }
+  if (ev.type === 'del') {
+    ui.clip = { view: spec.view, cells: cellsOf(spec, R), kinds: kindsOf(spec, R) };
+    for (let r = R.r0; r <= R.r1; r++) for (let f = R.f0; f <= R.f1; f++) spec.set(r, f, null);
+    ui.sel = null; app.msg(`CUT ${size}. SHIFT+EDIT PASTES`); return true;
+  }
+  if (ev.type === 'opt') {
+    // OPT+arrow: the block lifts and waits in red, one step on; EDIT puts it there
+    ui.sel = null;
+    ui.place = { view: spec.view, cells: cellsOf(spec, R), kinds: kindsOf(spec, R), r: R.r0, f: R.f0, from: R };
+    shiftPlace(spec, ui.place, ev.dir);
+    app.msg('MOVE: ARROWS, EDIT PLACES, OPT CANCELS');
+    return true;
+  }
   if (ev.type === 'clone' || ev.type === 'deepClone') { ui.sel = null; return false; }
-  return false;
+  // while selecting, EDIT and EDIT+arrows change nothing (EDIT is half of EDIT+OPT)
+  return ['a', 'aDouble', 'edit'].includes(ev.type);
 }

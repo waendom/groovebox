@@ -22,6 +22,7 @@
   --dim: #687259;
   --acc: #4A3A0F;
   --alert: #6E1E12;
+  --sel: #2B6A24;
   --ghost: rgba(25, 35, 15, .07);
   --ink-shadow: drop-shadow(1px 1px 0 rgba(0, 0, 0, .16));
   --txt-shadow: 1px 1px 0 rgba(0, 0, 0, .14);
@@ -38,6 +39,7 @@
   --dim: #1F5B51;
   --acc: #FFB547;
   --alert: #FF5C4A;
+  --sel: #7CFF6B;
   --ghost: rgba(94, 239, 208, .05);
   --ink-shadow: drop-shadow(0 0 3px color-mix(in srgb, var(--fg) 55%, transparent));
   --txt-shadow: 0 0 6px color-mix(in srgb, currentColor 50%, transparent);
@@ -53,6 +55,7 @@
   --dim: #64400F;
   --acc: #FF7B2E;
   --alert: #FF4A2C;
+  --sel: #9BE36A;
   --ghost: rgba(255, 178, 56, .05);
   --ink-shadow: drop-shadow(0 0 3px color-mix(in srgb, var(--fg) 60%, transparent));
   --txt-shadow: 0 0 7px color-mix(in srgb, currentColor 55%, transparent);

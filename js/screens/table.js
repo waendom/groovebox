@@ -9,7 +9,7 @@ import { rightPanel, info, hints, title } from '../ui/panel.js';
 import { hex, clamp } from '../state/notes.js';
 import { COMMANDS, COMMAND_ORDER, PHRASE_ONLY, signed } from '../sequencer/commands.js';
 import { emptyTableRow } from '../state/migrate.js';
-import { STEP, wrap, MOVE, selectionInput, selRect, inRect } from './common.js';
+import { STEP, wrap, MOVE, gridEdit, markOf, selLines, pasteHint, withPlacing } from './common.js';
 import { cycleInst } from './instrument.js';
 import { openCommands } from './tracker.js';
 
@@ -31,10 +31,14 @@ const ROW_TOP = 3;
 const ticLabel = (tic) => (tic === 0 ? 'ONE ROW PER NOTE' : tic === 1 ? '1 TICK PER ROW' : `${tic} TICKS PER ROW`);
 const sg = (n) => { const v = signed(n); return v > 0 ? `+${v}` : `${v}`; };
 
-function cellOf(r, col) {
-  const d = COLS[col];
-  return d.k ? r[d.k] : r.fx[d.f];
-}
+// the table as a grid for selecting, copying, pasting and moving (common.js gridEdit): N, V, three commands
+const TB_KIND = ['n', 'v', 'fx', 'fx', 'fx'];
+const tableSpec = (app, inst) => ({
+  view: 'table', rows: 16, fields: 5, field: (c) => (c < 2 ? c : 2 + ((c - 2) >> 1)), colOf: (f) => (f < 2 ? f : 2 + (f - 2) * 2), kind: (f) => TB_KIND[f],
+  get: (r, f) => { const row = tableOf(inst)?.rows[r] ?? emptyTableRow(); return f < 2 ? row[TB_KIND[f]] : row.fx[f - 2]; },
+  set: (r, f, v) => { const row = tableOf(inst, true).rows[r]; if (f === 0) row.n = v ?? 0; else if (f === 1) row.v = v; else row.fx[f - 2] = v; },
+  cur: () => ({ r: app.ui.table.row, c: app.ui.table.col }), goto: (r, c) => { app.ui.table.row = r; app.ui.table.col = c; },
+});
 
 /** The row the table of this instrument plays now (on the current track first), or -1. */
 function playingRow(app, instId) {
@@ -49,12 +53,19 @@ export const table = {
   help: {
     about: 'THE TABLE OF THE INSTRUMENT: TRANSPOSE, VOLUME AND 3 COMMANDS PER ROW, RUN AT TABLE TIC.',
     keys: [['A', 'INSERT LAST VALUE'], ['A+←→ ON N', 'TRANSPOSE ±1, A+↑↓ ±12'], ['A+↑↓ ON A COMMAND', 'COMMANDS LIST'], ['A+B', 'DELETE'],
-      ['B+←→', 'PREV/NEXT INSTRUMENT'], ['TABLE TIC', 'ON THE INST TOP ROW'], ['PLAY', 'LOOP THE PHRASE']],
+      ['B+←→', 'PREV/NEXT INSTRUMENT'], ['TABLE TIC', 'ON THE INST TOP ROW'], ['PLAY', 'LOOP THE PHRASE'],
+      ['SHIFT+B', 'SELECT (GREEN), B COPY'], ['B+ARROWS', 'MOVE THE SELECTION'], ['SHIFT+A', 'PASTE: RED, A PLACES IT']],
   },
   render(app) {
-    const { project: p, ui } = app;
-    const inst = p.instruments[ui.instId];
-    const c = ui.table ??= { row: 0, col: 0 };
+    const inst = app.project.instruments[app.ui.instId];
+    app.ui.table ??= { row: 0, col: 0 };
+    if (!inst) return table.draw(app, null, null);
+    const spec = tableSpec(app, inst);
+    return withPlacing(app, spec, () => table.draw(app, inst, spec));
+  },
+  draw(app, inst, spec) {
+    const { ui } = app;
+    const c = ui.table;
     c.row = clamp(c.row, 0, 15); c.col = clamp(c.col, 0, COLS.length - 1);
     const g = new Grid();
     title(g, 'TABLE', `${hex(ui.instId)} ${inst?.name ?? 'EMPTY'}`);
@@ -70,7 +81,7 @@ export const table = {
     g.put(0, 1, 'TIC', 'd').put(4, 1, hex(tic), 'h').put(7, 1, ticLabel(tic), 'd');
     g.put(3, 2, 'N', 'd').put(6, 2, 'V', 'd').put(9, 2, 'FX1', 'd').put(15, 2, 'FX2', 'd').put(21, 2, 'FX3', 'd');
     const play = playingRow(app, ui.instId);
-    const R = ui.sel?.view === 'table' ? selRect(ui.sel, c.row, c.col) : null;
+    const mark = markOf(app, spec), lines = selLines(app, spec);
     for (let k = 0; k < 16; k++) {
       const y = ROW_TOP + k;
       const r = tb?.rows[k] ?? emptyTableRow();
@@ -84,27 +95,28 @@ export const table = {
           text = d.part === 'c' ? (fx ? fx.c : '---') : (fx ? hex(fx.a) : '--');
           cls = fx ? (PHRASE_ONLY.has(fx.c) ? 'd' : 'a') : 'd';
         }
-        if (inRect(R, k, col) || (c.row === k && c.col === col)) cls = 'i';
+        cls = mark(k, col) || (c.row === k && c.col === col ? 'i' : cls);
         g.put(d.x, y, text, cls);
       });
       g.zone(0, y, 27, 1, `Row ${k}`, `data-tblrow="${k}"`);
     }
     rightPanel(g, app, 'table');
-    if (R) { info(g, app, [[`${R.r1 - R.r0 + 1} ROWS x ${R.c1 - R.c0 + 1} COLUMNS SELECTED`, 'h']]); hints(g, [['B', 'COPY'], ['A+B', 'CUT'], ['SHIFT+B', 'CANCEL']]); return g; }
+    if (lines) { info(g, app, lines.info); hints(g, lines.hints); return g; }
+    const hint = (pairs) => hints(g, pasteHint(app, 'table', pairs));
     const r = tb?.rows[c.row] ?? emptyTableRow();
     const d = COLS[c.col];
     if (d.k === 'n') {
       const kit = inst.type === 'kit';
       info(g, app, r.n ? [[kit ? 'HITS OF THIS ROW ' : 'TRANSPOSE ', 'd'], [`${sg(r.n)} SEMITONES`, 'h'], [kit ? ' (RET)' : ' IN THIS ROW', 'd']] : [[kit ? 'HITS IN THIS ROW AT THEIR PITCH' : 'NO TRANSPOSE IN THIS ROW', 'd']]);
-      hints(g, [['A+←→', '±1'], ['A+↑↓', '±12'], ['A+B', '00']]);
+      hint([['A+←→', '±1'], ['A+↑↓', '±12'], ['A+B', '00']]);
     } else if (d.k === 'v') {
       info(g, app, r.v === null ? [['VOLUME: AS THE NOTE', 'd']] : [['VOLUME ', 'd'], [`${hex(r.v)} = ${Math.round((Math.min(r.v, 0x7f) / 127) * 100)}% OF THE ${inst.type === 'kit' ? 'KIT' : 'NOTE'}`, 'h']]);
-      hints(g, [['A', 'INSERT'], ['A+←→', '±1'], ['A+B', 'DEL']]);
+      hint([['A', 'INSERT'], ['A+←→', '±1'], ['A+B', 'DEL']]);
     } else {
       const fx = r.fx[d.f];
       if (fx && PHRASE_ONLY.has(fx.c)) info(g, app, [[fx.c + hex(fx.a), 'd'], [' ACTS ONLY IN PHRASES', 'd']]);
       else info(g, app, fx ? [[fx.c + hex(fx.a), 'a'], [` ${COMMANDS[fx.c]?.help(fx.a) ?? 'UNKNOWN COMMAND'}`, '']] : [['EMPTY. EDIT INSERTS ', 'd'], [ui.last.fx.c + hex(ui.last.fx.a), 'h']]);
-      hints(g, d.part === 'c' ? [['A', 'INSERT'], ['A+↑↓', 'LIST'], ['A+←→', 'NEXT']] : [['A+←→', '±1'], ['A+↑↓', '±10'], ['A+B', 'DEL']]);
+      hint(d.part === 'c' ? [['A', 'INSERT'], ['A+↑↓', 'LIST'], ['A+←→', 'NEXT']] : [['A+←→', '±1'], ['A+↑↓', '±10'], ['A+B', 'DEL']]);
     }
     return g;
   },
@@ -112,13 +124,12 @@ export const table = {
     const { project: p, ui } = app;
     const inst = p.instruments[ui.instId];
     const c = ui.table ??= { row: 0, col: 0 };
+    // selecting, pasting and moving first: there OPT+arrows move the block
+    if (inst && gridEdit(app, ev, tableSpec(app, inst))) return true;
     if (ev.type === 'opt' && (ev.dir === 'left' || ev.dir === 'right')) { cycleInst(app, ev.dir === 'left' ? -1 : 1); return true; }
     if (!inst) return ev.type === 'move' || ev.type === 'edit' || ev.type === 'a';
     const d = COLS[c.col];
     const rows = () => tableOf(inst, true).rows;
-    const get = (r, col) => cellOf(tableOf(inst)?.rows[r] ?? emptyTableRow(), col);
-    const set = (r, col, v) => { const x = COLS[col]; const row = rows()[r]; if (x.k === 'n') row.n = v ?? 0; else if (x.k) row[x.k] = v; else row.fx[x.f] = v; };
-    if (selectionInput(app, ev, 'table', { r: c.row, c: c.col }, get, set, 16, COLS.length)) return true;
     switch (ev.type) {
       case 'tapRow': c.row = clamp(ev.row, 0, 15); return true;
       case 'move': {

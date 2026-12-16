@@ -437,13 +437,20 @@ def app_checks(browser, base):
       const next = async () => { await typed(); for (let k = 0; k < 50 && btn().classList.contains('is-waiting'); k++) await wait(200); tap(btn()); await wait(350); };
       const tones = []; const start0 = OscillatorNode.prototype.start;
       OscillatorNode.prototype.start = function (...x) { if (this.type === 'square' && this.frequency.value > 1000) tones.push(Math.round(this.frequency.value)); return start0.apply(this, x); };
+      const { tourTrack } = await import('./js/ui/tour.js');
+      const R = (el) => { const r = el.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)]; };
+      const bub = () => R(document.querySelector('.tour-bubble')).join();
+      const unionOf = (els) => [...els].map(R).reduce((u, r) => [Math.min(u[0], r[0]), Math.min(u[1], r[1]), Math.max(u[2], r[2]), Math.max(u[3], r[3])]);
+      const meet = (x, y) => x[0] < y[2] && y[0] < x[2] && x[1] < y[3] && y[1] < x[3];
+      // on a demo song (as from PROJECT: the fixture comes back afterwards)
       a.engine.unlock(); a.player.stop(); a.go('song'); a.ui.song.row = 0; a.dirty(); await wait(300);
-      a.startTour(); await wait(300);
+      a.startTour(true); await wait(300);
       const notes = [], off = [], words = [], pages = [];
       const look = () => { pages.push(a.ui.screen); for (const el of document.querySelectorAll('.tour-bubble, .tour-hand')) { const r = el.getBoundingClientRect();
         if (r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight) off.push(count()); } words.push(document.querySelector('.tour-text .tour-sr').textContent.split(' ').length); };
       // 1 intro: all dark, the text types; a tap shows it all and stays here
       look(); notes.push(document.querySelector('.tour-dim path').getAttribute('d').split('M').length - 1 === 1 ? 'all dark' : 'holes');
+      const demoName = a.project.name, demoSong = JSON.stringify(a.project.song);
       notes.push(typing() && !document.querySelector('.tour-sr').textContent.includes('APART') ? 'types' : 'no typing');
       tap(btn()); await wait(150); notes.push(!typing() && count() === '1/12' && document.querySelectorAll('.tour-ch:not(.on)').length === 0 ? 'tap shows all' : 'tap lost'); await next();
       // 2 song: PLAY does nothing while the text types; then a hand at PLAY, no bar; it taps itself after 3 s, a second PLAY does not stop it
@@ -456,24 +463,35 @@ def app_checks(browser, base):
       // ↓ (touch) moves once with GOOD! and the jingle, a second ↓ does nothing; then SHIFT + → by touch, two hands
       look(); { const row = a.ui.song.row; press('ArrowDown'); await wait(100); notes.push(a.ui.song.row === row ? 'task waits for the text' : 'task too early'); }
       await typed(); notes.push(cap().startsWith('YOUR TURN') && document.querySelector('.tour-cap .tour-key svg') && hands() === 1 ? 'your turn, key, hand' : `turn ${cap()} ${hands()}`);
+      const tt = tourTrack(a.project); notes.push(tt >= 0 && a.ui.song.col === tt ? 'tour track' : `col ${a.ui.song.col} / ${tt}`);
+      notes.push(document.querySelectorAll('.tour-m-holes rect[rx="12"]').length ? 'soft round lights' : 'sharp lights');
+      const places = [bub()];
       { const row = a.ui.song.row; press('ArrowUp'); press('ArrowLeft'); key('ShiftLeft', 'keydown'); press('ArrowRight'); key('ShiftLeft', 'keyup');
         notes.push(a.ui.song.row === row && a.ui.screen === 'song' ? 'others blocked' : 'others leak');
         const down = at('.dpad [data-key="down"]').closest('[data-key]'); tap(down); tap(down); await wait(400);
         notes.push(a.ui.song.row === row + 1 ? 'one row down' : `row ${a.ui.song.row - row}`);
         notes.push(cap().startsWith('GOOD!') && tones.join(' ') === '1047 1319 1568 2093' && hands() === 0 ? 'GOOD! with jingle' : `${cap()} ${tones.join(' ')}`); }
-      await wait(2000); notes.push(hands() === 2 ? 'two hands' : `${hands()} hands`);
+      places.push(bub());
+      await wait(2000); notes.push(hands() === 2 ? 'two hands' : `${hands()} hands`); places.push(bub());
+      { const map = unionOf(document.querySelectorAll('#screen .s-m')), b = document.querySelector('.tour-bubble').getBoundingClientRect();
+        notes.push(!meet(map, [b.left, b.top, b.right, b.bottom]) ? 'map free' : 'map covered'); }
       { const shift = at('[data-key="select"]').closest('[data-key]'), right = at('.dpad [data-key="right"]').closest('[data-key]');
         ptr(shift, 'pointerdown', 11); tap(right, 12); tap(right, 13); ptr(shift, 'pointerup', 11); window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 11 })); await wait(600); }
-      notes.push(a.ui.screen === 'chain' ? 'into chain once' : `at ${a.ui.screen}`); await next();
+      notes.push(a.ui.screen === 'chain' ? 'into chain once' : `at ${a.ui.screen}`); places.push(bub());
+      notes.push(new Set(places).size === 1 ? 'bubble stays' : `bubble moves ${places.join(' / ')}`); await next();
       // 5 chain: SHIFT + ← does nothing, SHIFT + → twice on the keyboard opens the phrase once
-      look(); await typed(); key('ShiftLeft', 'keydown'); press('ArrowLeft'); press('ArrowRight'); press('ArrowRight'); key('ShiftLeft', 'keyup'); await wait(600);
+      look(); await typed(); notes.push(document.querySelector('#screen').innerText.split('\\n').slice(3, 19).some((l) => l.includes('▶')) ? 'playhead in chain' : 'no playhead');
+      key('ShiftLeft', 'keydown'); press('ArrowLeft'); press('ArrowRight'); press('ArrowRight'); key('ShiftLeft', 'keyup'); await wait(600);
       notes.push(a.ui.screen === 'phrase' ? 'into phrase once' : `at ${a.ui.screen}`); await next();
       // 6 phrase
-      look(); const before = JSON.stringify(a.project.phrases[a.ui.phraseId]); await next();
+      look(); const before = JSON.stringify(a.project.phrases[a.ui.phraseId]);
+      notes.push(a.ui.play?.phrases?.[a.ui.track] === a.ui.phraseId ? 'phrase plays' : 'phrase silent'); await next();
       // 7 EDIT writes (a double tap too), ↑ alone and OPTION do nothing, EDIT + ↑ an octave, the link deletes
       look(); await typed(); press('ArrowDown'); press('KeyZ'); notes.push(a.ui.screen === 'phrase' && JSON.stringify(a.project.phrases[a.ui.phraseId]) === before ? 'edit blocked' : 'edit leak');
       press('KeyX'); press('KeyX'); await wait(2300);
       press('KeyX'); key('KeyX', 'keydown'); press('ArrowUp'); press('ArrowUp'); key('KeyX', 'keyup'); await wait(2300);
+      { const gap = R(document.querySelector('[data-chord] .k-hit')), rings = [...document.querySelectorAll('.tour-ring')].map(R);
+        notes.push(cap().includes('GAP') && rings.some((r) => r[0] <= gap[0] && r[1] <= gap[1] && r[2] >= gap[2] && r[3] >= gap[3]) ? 'gap lit' : `gap ${gap} ${rings.join(' ')}`); }
       key('KeyZ', 'keydown'); key('KeyX', 'keydown'); key('KeyX', 'keyup'); key('KeyZ', 'keyup'); await wait(600);
       notes.push(cap() === 'GOOD! THE NOTE IS DELETED' ? 'write, raise, delete' : cap());
       await next(); notes.push(JSON.stringify(a.project.phrases[a.ui.phraseId]) === before ? 'phrase back' : 'phrase changed');
@@ -484,7 +502,7 @@ def app_checks(browser, base):
       look(); await typed(); notes.push(at('[data-note]').closest('.tour') || hands() !== 2 ? 'piano covered' : 'piano live'); await next();
       look(); await typed(); notes.push(at('[data-rec]').closest('.tour') ? 'REC covered' : 'REC open'); await next();
       look(); await next();
-      const closed = !document.querySelector('.tour') && a.ui.screen === 'song';
+      const closed = !document.querySelector('.tour') && a.ui.screen === 'song' && JSON.stringify(a.project.song) !== demoSong;
       a.player.stop(); OscillatorNode.prototype.start = start0;
       // from PROJECT: a demo for the tour, then the song, the page and the undo come back
       a.project.name = 'MY SONG'; a.snapshot(); const undo = a.undoCount();
@@ -493,13 +511,13 @@ def app_checks(browser, base):
       document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await wait(200);
       const back = { name: a.project.name, screen: a.ui.screen, undo: a.undoCount() === undo, tour: !!document.querySelector('.tour') };
       a.player.stop();
-      return { pages: pages.join(' '), notes: notes.join(', '), off, words: words.reduce((x, y) => x + y, 0), closed, demo, back }; }""")
+      return { pages: pages.join(' '), notes: notes.join(', '), off, words: words.reduce((x, y) => x + y, 0), closed, demo, back, demoName }; }""")
     want_pages = 'song song song song chain phrase phrase phrase inst inst inst inst'
     want_notes = ('all dark, types, tap shows all, locked while typing, PLAY live, hand, no bar, plays by itself, keys stay, task waits for the text, '
-                  'your turn, key, hand, others blocked, one row down, GOOD! with jingle, two hands, into chain once, into phrase once, '
-                  'edit blocked, write, raise, delete, phrase back, piano live, REC covered')
+                  'your turn, key, hand, tour track, soft round lights, others blocked, one row down, GOOD! with jingle, two hands, map free, into chain once, bubble stays, '
+                  'playhead in chain, into phrase once, phrase plays, edit blocked, gap lit, write, raise, delete, phrase back, piano live, REC covered')
     demo_names = ['DUSTY CRATES', 'VELVET HOUR', 'ROLLING SOUL', 'NIGHT BUS']
-    add(res, 'App', 'Tour wie ein Konsolen-Tutorial: Text tippt sich, Tastenbilder, Hand an der Taste, GOOD! mit Jingle, nur die Eingabe der Aufgabe, PLAY nach 3 s, Demo von PROJECT aus',
+    add(res, 'App', 'Tour wie ein Konsolen-Tutorial auf einer Demo-Spur: Blase fest, Karte frei, Playhead sichtbar, weiche Lichter, Lücke der Bridge hell, Tastenbilder, Hand, GOOD! mit Jingle, nur die Eingabe der Aufgabe',
         tour['pages'] == want_pages and tour['notes'] == want_notes and not tour['off'] and tour['closed']
         and tour['demo'] in demo_names and tour['back'] == {'name': 'MY SONG', 'screen': 'project', 'undo': True, 'tour': False} and tour['words'] <= 260, str(tour))
     # skip back: one recording slot, S blinks under I until visited, trim/save/delete on its page
@@ -561,15 +579,78 @@ def app_checks(browser, base):
           and nm['typed'] == 'QW' and kb_name == 'QWX1' and nm2['closed'] and nm2['name'] == 'QWX1' and nm['txt'])
     add(res, 'App', 'PROJECT: Namensfenster mit RANDOM und Tastatur (Touch, Pfeile, PC-Tastatur)', ok, f"{nm} PC: {kb_name} {nm2}")
 
-    # SONG: down stops at the first empty row under a track's chains (arrows, jumps and taps)
+    # SONG: the cursor reaches every cell, empty ones too (arrows, jumps); SHIFT+→ on an empty cell opens nothing
     sl = page.evaluate("""() => { const a = groovebox, p = a.project; a.go('song'); a.ui.perf = false;
       const col = 1; let last = -1; for (let r = 0; r < 64; r++) if (p.song[r][col] !== null) last = r;
       a.ui.song.col = col; a.ui.song.row = Math.max(0, last); const I = (ev) => a.screenInput(ev);
-      I({ type: 'move', dir: 'down' }); const one = a.ui.song.row; I({ type: 'move', dir: 'down' }); I({ type: 'move', dir: 'down' }); const stay = a.ui.song.row;
-      I({ type: 'opt', dir: 'down' }); const jump = a.ui.song.row; I({ type: 'move', dir: 'up' }); const up = a.ui.song.row;
-      return { last, one, stay, jump, up }; }""")
-    ok = sl['last'] >= 0 and sl['one'] == sl['last'] + 1 and sl['stay'] == sl['last'] + 1 and sl['jump'] == sl['last'] + 1 and sl['up'] == sl['last']
-    add(res, 'App', 'SONG: Cursor bleibt in der ersten leeren Zeile unter den Chains', ok, str(sl))
+      I({ type: 'move', dir: 'down' }); I({ type: 'move', dir: 'down' }); I({ type: 'move', dir: 'down' }); const three = a.ui.song.row;
+      I({ type: 'opt', dir: 'down' }); I({ type: 'opt', dir: 'down' }); I({ type: 'opt', dir: 'down' }); I({ type: 'opt', dir: 'down' }); const bottom = a.ui.song.row;
+      I({ type: 'move', dir: 'right' }); const right = a.ui.song.col; const empty = p.song[bottom][right] === null;
+      a.goView('chain'); const stays = a.ui.screen;
+      I({ type: 'opt', dir: 'up' }); I({ type: 'opt', dir: 'up' }); I({ type: 'opt', dir: 'up' }); I({ type: 'opt', dir: 'up' }); const top = a.ui.song.row;
+      a.ui.song.row = 0; a.ui.song.col = 0;
+      return { last, three, bottom, right, empty, stays, top }; }""")
+    ok = sl['last'] >= 0 and sl['three'] == sl['last'] + 3 and sl['bottom'] == 63 and sl['right'] == 2 and sl['empty'] and sl['stays'] == 'song' and sl['top'] == 0
+    add(res, 'App', 'SONG: Cursor erreicht jedes Feld, auch leere; SHIFT+→ auf leerem Feld öffnet nichts', ok, str(sl))
+
+    # SELECT, COPY, PASTE, MOVE (SONG, CHAIN, PHRASE, TABLE): green selection, SHIFT+EDIT shows the copy in red
+    # (with its values) before anything changes, arrows move it, EDIT places it (one undo), OPT cancels; OPT+arrows
+    # moves a selection the same way; a note goes only into a note column; a quick second EDIT adds nothing
+    cp = page.evaluate("""async () => { const a = groovebox, p = a.project, I = (ev) => a.input(ev), wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const cls = (k) => document.querySelectorAll('#screen .s-i.s-' + k).length;
+      const out = {};
+      // PHRASE: a test phrase
+      a.player.stop(); a.ensurePhrase(0xE0); let ph = p.phrases[0xE0];
+      ph.forEach((st) => { st.n = null; st.v = null; st.i = null; st.fx = [null, null, null]; });
+      ph[0].n = 60; ph[0].v = 0x40; ph[0].i = 1; ph[1].n = 62; ph[1].fx[0] = { c: 'VOL', a: 0x20 };
+      a.ui.phraseId = 0xE0; a.go('phrase'); a.ui.phrase.row = 0; a.ui.phrase.col = 0;
+      I({ type: 'selToggle' }); I({ type: 'move', dir: 'down' }); I({ type: 'move', dir: 'right' }); a.dirty(); await wait(80);
+      out.green = cls('g'); I({ type: 'b' });
+      out.clip = a.ui.clip && `${a.ui.clip.cells.length}x${a.ui.clip.kinds.join(',')}`;
+      const before = JSON.stringify(ph), undo0 = a.undoCount();
+      a.ui.phrase.row = 8; a.ui.phrase.col = 4; // a command column: the notes go back to the note column
+      I({ type: 'paste' }); a.dirty(); await wait(80);
+      out.preview = { red: cls('r'), at: a.ui.place && [a.ui.place.r, a.ui.place.f], same: JSON.stringify(ph) === before, shows: document.querySelector('#screen').innerText.includes('EDIT PLACE') };
+      I({ type: 'move', dir: 'down' }); I({ type: 'move', dir: 'right' }); I({ type: 'a' }); I({ type: 'aDouble' });
+      out.placed = [ph[9].n, ph[9].v, ph[10].n, ph[10].v, ph[9].i];
+      a.undo(); ph = p.phrases[0xE0]; out.undone = JSON.stringify(ph) === before;
+      // move: the FX column of row 1 to FX3 of row 5 with OPT+arrows, cancel once, then place
+      a.ui.phrase.row = 1; a.ui.phrase.col = 3; I({ type: 'selToggle' }); I({ type: 'opt', dir: 'down' }); I({ type: 'b' });
+      out.cancel = !a.ui.place && JSON.stringify(ph) === before;
+      a.ui.phrase.row = 1; a.ui.phrase.col = 3; I({ type: 'selToggle' });
+      for (const d of ['down', 'down', 'down', 'down', 'right', 'right']) I({ type: 'opt', dir: d });
+      out.moveAt = a.ui.place && [a.ui.place.r, a.ui.place.f]; I({ type: 'a' });
+      out.moved = [ph[1].fx[0], ph[5].fx[2]?.c + ph[5].fx[2]?.a];
+      a.undo(); ph = p.phrases[0xE0]; out.moveUndone = JSON.stringify(ph) === before;
+      // SONG: two cells copied and pasted three rows down
+      a.go('song'); const keep = JSON.stringify(p.song); p.song[40][0] = 0x10; p.song[40][1] = 0x11;
+      a.ui.song.row = 40; a.ui.song.col = 0; I({ type: 'selToggle' }); I({ type: 'move', dir: 'right' }); I({ type: 'b' });
+      a.ui.song.row = 43; a.ui.song.col = 5; I({ type: 'paste' }); a.dirty(); await wait(80);
+      out.songHint = document.querySelector('#screen').innerText.includes('EDIT PLACE');
+      I({ type: 'move', dir: 'right' }); I({ type: 'move', dir: 'right' }); I({ type: 'a' });
+      out.song = [p.song[43][6], p.song[43][7], p.song[43][5]];
+      p.song.splice(0, 64, ...JSON.parse(keep));
+      // CHAIN and TABLE: copy one row, paste one row down
+      const cid = p.song[0].find((v) => v !== null); a.ui.chainId = cid; a.go('chain'); const ch = p.chains[cid], chKeep = JSON.stringify(ch);
+      a.ui.chain.row = 0; a.ui.chain.col = 0; I({ type: 'selToggle' }); I({ type: 'move', dir: 'right' }); I({ type: 'b' });
+      a.ui.chain.row = 15; I({ type: 'paste' }); out.chainAt = a.ui.place?.r; I({ type: 'a' });
+      out.chain = ch[15].p === ch[0].p && ch[15].t === ch[0].t; Object.assign(ch, JSON.parse(chKeep));
+      a.go('phrase'); a.ui.phrase.row = 0; a.ui.phrase.col = 0; I({ type: 'paste' }); out.otherView = a.ui.msg?.text; I({ type: 'b' });
+      // TABLE: N and V of row 0 to row 5, the commands stay
+      const iid = Number(Object.keys(p.instruments)[0]); a.ui.instId = iid; a.go('table'); a.ui.table = { row: 0, col: 0 };
+      const tKeep = JSON.stringify(p.instruments[iid]); a.screenInput({ type: 'move', dir: 'down' }); a.ui.table.row = 0;
+      const { tableOf } = await import('./js/screens/table.js'); const tb = tableOf(p.instruments[iid], true);
+      tb.rows[0].n = 3; tb.rows[0].v = 0x30; tb.rows[5].fx[0] = { c: 'VOL', a: 1 };
+      I({ type: 'selToggle' }); I({ type: 'move', dir: 'right' }); I({ type: 'b' }); a.ui.table.row = 5; I({ type: 'paste' }); I({ type: 'a' });
+      out.table = [tb.rows[5].n, tb.rows[5].v, tb.rows[5].fx[0]?.c];
+      { const k = JSON.parse(tKeep), inst0 = p.instruments[iid]; if (!('table' in k)) delete inst0.table; Object.assign(inst0, k); }
+      a.go('song'); a.ui.song.row = 0; a.ui.song.col = 0; a.ui.clip = null;
+      return out; }""")
+    ok = (cp['green'] >= 4 and cp['clip'] == '2xn,v' and cp['preview'] == {'red': 4, 'at': [8, 0], 'same': True, 'shows': True}
+          and cp['placed'] == [60, 64, 62, None, None] and cp['undone'] and cp['cancel'] and cp['moveAt'] == [5, 5]
+          and cp['moved'] == [None, 'VOL32'] and cp['moveUndone'] and cp['songHint'] and cp['song'] == [16, 17, None] and cp['chainAt'] == 15 and cp['chain']
+          and cp['otherView'] == 'NOTHING COPIED HERE: SHIFT+OPT SELECTS' and cp['table'] == [3, 48, 'VOL'])
+    add(res, 'App', 'Markieren grün, Einfügen mit roter Vorschau (Pfeile, EDIT setzt, OPT bricht ab), Verschieben mit OPT+Pfeilen, ein Undo', ok, str(cp))
 
     # TURING: PLAYS picks a receiver among the instruments of its phrase; one that left the phrase mutes it
     tr = page.evaluate("""() => { const a = groovebox, p = a.project; a.player.stop(); a.ui.track = 2; a.ui.phraseId = 0x50; a.ensurePhrase(0x50);

@@ -23,7 +23,7 @@ import { MASTER_CH, INPUT_CH } from './state/fxdefs.js';
 import { startRoll, stopRoll, padKitId } from './screens/drums.js';
 import { toggleFxSlot, openFxList, pickFx, bottomAction } from './screens/fx.js';
 import { useSample, currentInst, clearTypeCache } from './screens/instrument.js';
-import { instAt, songLimit } from './screens/tracker.js';
+import { instAt } from './screens/tracker.js';
 import { toggleLock } from './screens/turing.js';
 import { startTour, tourSeen, TOUR_KEY } from './ui/tour.js';
 
@@ -151,7 +151,7 @@ function restoreProject(json) {
 const app = {
   project, ui, engine, player,
   dirty() { needsDraw = true; },
-  go(id) { ui.screen = id; ui.sel = null; needsDraw = true; },
+  go(id) { ui.screen = id; ui.sel = null; ui.place = null; needsDraw = true; },
   msg(text) { ui.msg = { text, until: performance.now() + 1900 }; needsDraw = true; },
   ensureChain(id) { if (!project.chains[id]) project.chains[id] = emptyChain(); },
   ensurePhrase(id) { if (!project.phrases[id]) project.phrases[id] = emptyPhrase(); },
@@ -700,7 +700,7 @@ function useProject(fresh) {
 }
 /** The cursors of a project just opened: top of the song, its first chain, phrase and instrument. */
 function freshView() {
-  Object.assign(ui, { mon: Array(8).fill(null), sel: null, play: null });
+  Object.assign(ui, { mon: Array(8).fill(null), sel: null, place: null, play: null });
   ui.song.row = 0; ui.song.top = 0;
   ui.chainId = project.song[0].find((c) => c !== null) ?? null;
   ui.phraseId = Number(Object.keys(project.phrases)[0] ?? 0);
@@ -925,6 +925,9 @@ function onInput(ev) {
     }
     ev = { ...ev, type: 'edit' };
   }
+  // a quick second EDIT right after placing a pasted or moved block (common.js gridEdit) is not a new
+  // chain or phrase on top of it, and no extra undo step either
+  if (ev.type === 'aDouble' && performance.now() - (ui.placedAt ?? 0) < 500) { needsDraw = true; return; }
   if (EDIT_EVENTS.includes(ev.type) || (ui.sel && ev.type === 'b')) app.snapshot(ev);
   // a second quick A where a view has no double-tap meaning is just another A
   if (screen.input?.(app, ev) || (ev.type === 'aDouble' && screen.input?.(app, { ...ev, type: 'a' }))) { needsDraw = true; scheduleAutosave(); return; }
@@ -1280,8 +1283,7 @@ screenEl.addEventListener('pointerdown', (e) => {
     // song view: one zone over the cells; the tap puts the cursor there
     const r = z.getBoundingClientRect();
     ui.song.col = clamp(Math.floor(((e.clientX - r.left) / r.width) * 8), 0, 7);
-    // not below the first empty row under the track's chains (like the arrows)
-    ui.song.row = clamp(+d.songgrid + Math.floor(((e.clientY - r.top) / r.height) * 16), 0, songLimit(project, ui.song.col));
+    ui.song.row = clamp(+d.songgrid + Math.floor(((e.clientY - r.top) / r.height) * 16), 0, 63);
     ui.track = ui.song.col;
   } else if (d.go === 'perform') { ui.menu.open = false; app.goView('song'); if (!ui.perf) app.togglePerf(); }
   else if (d.go === 'song' && ui.perf && home(ui.screen) === 'song' && !ui.menu.open) app.togglePerf();

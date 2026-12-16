@@ -112,10 +112,14 @@
    press (.tour-hand). Calm: fades of a third of a second, slow breathing frames, no blinking. */
 .tour { position: fixed; inset: 0; z-index: 1000; pointer-events: none; -webkit-user-select: none; user-select: none; }
 .tour-dim { position: fixed; left: 0; top: 0; }
-.tour-dim path { fill: rgba(0, 0, 0, .7); pointer-events: auto; touch-action: none; }
-.tour-ring { position: fixed; box-sizing: border-box; border: 3px solid var(--bg); box-shadow: 0 0 0 2px var(--fg), 0 0 14px 2px var(--bg); pointer-events: none;
+/* the shade has soft, rounded holes (tour-mask); the invisible .tour-hit path takes the taps outside them */
+.tour-dim .tour-shade { fill: rgba(0, 0, 0, .7); pointer-events: none; }
+.tour-dim .tour-hit { fill: transparent; pointer-events: fill; touch-action: none; }
+/* a light's frame: rounded like its hole, a soft glow that breathes slowly */
+.tour-ring { position: fixed; box-sizing: border-box; border-radius: 12px; border: 2px solid color-mix(in srgb, var(--bg) 75%, transparent);
+  box-shadow: 0 0 16px 3px color-mix(in srgb, var(--bg) 50%, transparent), inset 0 0 10px color-mix(in srgb, var(--bg) 25%, transparent); pointer-events: none;
   animation: tour-breathe 2.4s ease-in-out infinite; }
-@keyframes tour-breathe { 50% { box-shadow: 0 0 0 2px var(--fg), 0 0 4px 0 var(--bg); } }
+@keyframes tour-breathe { 50% { box-shadow: 0 0 6px 1px color-mix(in srgb, var(--bg) 35%, transparent), inset 0 0 4px color-mix(in srgb, var(--bg) 15%, transparent); } }
 .tour-block { position: fixed; pointer-events: auto; touch-action: none; }
 .tour-bubble { position: fixed; box-sizing: border-box; width: min(360px, calc(100vw - 16px)); padding: 10px 12px 8px; background: var(--bg); color: var(--fg);
   font: 16px/18px var(--font-pixel); border: 3px solid var(--fg); box-shadow: 0 0 0 2px var(--bg), 6px 7px 0 2px rgba(0, 0, 0, .5); pointer-events: auto; touch-action: none; }
