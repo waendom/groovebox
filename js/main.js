@@ -104,6 +104,7 @@ let needsDraw = true;
 let lastDraw = 0;
 let saveTimer = null;
 let tourHold = false; // while the tour is open: no autosave
+let inputGate = null; // while the tour is open: which key inputs may reach the app
 const undoStack = [];
 // redo: each entry is the state an undo left (base) and the state it took back (redo); it stays
 // valid only while the project still equals base, so any new edit ends the redo chain by itself
@@ -308,6 +309,7 @@ const app = {
     return startTour(app, {
       end: () => {
         tourHold = false;
+        inputGate = null;
         undoStack.length = 0; undoStack.push(...keep.undo);
         redoStack.length = 0; redoStack.push(...keep.redo);
         if (keep.project) {
@@ -323,6 +325,8 @@ const app = {
   },
   /** One input event as if it came from the keys (the tour's animations). */
   input(ev) { onInput(ev); needsDraw = true; },
+  /** The tour: a test for every key input (null: all go through). */
+  setInputGate(fn) { inputGate = fn; },
   /** The piano keys (deck, computer keyboard, tests). */
   pianoDown(n) { pianoDown(n); }, pianoUp(n) { pianoUp(n); },
   /** One input event straight to the current view (tests, keyboard). */
@@ -897,6 +901,8 @@ function playKey(type) {
 /* ---------- buttons ---------- */
 const PLAY_KEYS = ['play', 'playSong', 'cue', 'solo', 'mute', 'clearMS', 'preview'];
 function onInput(ev) {
+  // the tour lets only the inputs of its current task through (and none between tasks)
+  if (inputGate && !inputGate(ev)) { needsDraw = true; return; }
   if (ui.menu.open) { menuInput(app, ev); needsDraw = true; return; }
   if (ev.type === 'nav') {
     // performance mode is the F left of SONG: SELECT+LEFT on SONG goes there, SELECT+RIGHT back

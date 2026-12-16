@@ -1,55 +1,59 @@
-// TOUR: twelve speech bubbles over the app, about a minute and a half. Opens by itself on the first
-// visit (no autosave yet) and from PROJECT > TOUR. Its thread: one demo song, from the whole song down
-// to a single sound. You start the song, learn the map and the cursor, then go one level deeper at a
-// time yourself (SHIFT + → into the chain, the phrase, the instrument), write and delete a note, play
-// the piano, and end with recording and where to find help.
-// Everything but what a bubble talks about is darkened. Bubbles with tasks wait for the keys they light
-// (only those keys work); NEXT skips a task. Before and while each bubble the tour checks that the app
-// shows the page the bubble is about. SKIP ends it at any time; no other tap or key reaches the app.
+// TOUR: twelve speech bubbles over the app. Opens by itself on the first visit (no autosave yet) and
+// from PROJECT > TOUR. Its thread: one demo song, from the whole song down to a single sound. You start
+// the song, learn the map and the cursor, then go one level deeper at a time yourself (SHIFT + → into
+// the chain, the phrase, the instrument), write and delete a note, play the piano, and end with
+// recording and where to find help.
+// Calm on purpose: NEXT opens only after a reading time, a task done shows what happened and waits for
+// NEXT, bubbles and lights fade in. Everything but what a bubble talks about is darkened.
+// Strict on purpose: a task lights and frees only the keys it needs, and the app takes only the one
+// input the task asks for (app.setInputGate); between tasks it takes none. Every such input is tested
+// in tests/run.py. Before and while each bubble the tour checks the page. SKIP ends it at any time.
 import { setKeyDown } from './deck.js';
 
 export const TOUR_KEY = 'groovebox.tour';
 
-const NAV = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft']; // keyboard: arrows and SHIFT
-const LIVE_NAV = [{ sel: '.dpad', live: true }, { sel: '[data-key="select"]', live: true }];
+const key = (k) => ({ sel: `[data-key="${k}"]`, live: true });
+const arrow = (d) => ({ sel: `.dpad [data-key="${d}"]`, live: true });
+const DEEPER = (say, result, page, spots, setup) => ({
+  say, result, page, spots: [...spots, key('select'), arrow('right')], codes: ['ShiftLeft', 'ArrowRight'], setup,
+  allow: (ev) => ev.type === 'nav' && ev.dir === 'right', done: (app) => app.ui.screen === page,
+});
 
 /*
  * page: the page the bubble starts on. text: what it says. spots: what stays bright, each one of
  *   'selector' (all it finds, framed as one) | { sel, live } (live: taps go through to the app) |
  *   { area } (a part of the screen: song, chain, phrase, inst; navrows / editrows: the title and the
  *   rows around the cursor) | { map: true } (the mini-map) | { mapLetter } (one letter of it).
- * tasks: done one after the other, each with its own say (the line under the text), spots, keyboard
- *   codes that work, setup and done(app, state); page: where the task takes you. auto: after the last
- *   task the next bubble comes by itself. play: PLAY works, and taps itself after 3 seconds.
+ * tasks: one after the other. say: what to do; result: what happened; spots and codes (computer keys);
+ *   allow(ev): the one key input the app may take; setup; done(app, state); page: where it takes you.
+ * play: PLAY may start the song, and taps itself after 3 seconds.
  */
 export const TOUR = [
   { page: 'song', text: 'HI, THIS IS GROOVEBOX: A POCKET STUDIO TO TURN YOUR PHONE INTO A TRACKER WITH A SYNTH ENGINE, EFFECTS, FREQUENCY MODULATION AND MUCH MORE. LET US TAKE A DEMO SONG APART, FROM THE WHOLE SONG DOWN TO ONE SOUND.' },
-  { page: 'song', text: 'SONG IS THE ARRANGEMENT: 8 TRACKS SIDE BY SIDE, EACH ROW ONE PART. EVERY NUMBER IS A CHAIN. PRESS PLAY TO START THE SONG.', spots: [{ area: 'song' }, { sel: '[data-key="start"]', live: true }], codes: ['Space'], play: true },
+  { page: 'song', text: 'SONG IS THE ARRANGEMENT: 8 TRACKS SIDE BY SIDE, EACH ROW ONE PART. EVERY NUMBER IS A CHAIN. PRESS PLAY TO START THE SONG.', spots: [{ area: 'song' }, key('start')], codes: ['Space'], play: true },
   { page: 'song', text: 'THIS IS YOUR MAP, IT HIGHLIGHTS YOUR CURRENT PAGE. USE SHIFT + ARROWS TO MOVE ON THE MAP.', spots: [{ map: true }] },
-  { page: 'song', text: 'ARROWS MOVE THE CURSOR. HOLD SHIFT AND PRESS AN ARROW TO CHANGE PAGE.', auto: true, tasks: [
-    { say: 'PRESS ↓ OR ↑: THE CURSOR MOVES', spots: [{ sel: '.dpad', live: true }, { area: 'navrows' }], codes: NAV.slice(0, 4),
-      setup: (app, s) => { const c = songCell(app.project); Object.assign(app.ui.song, { row: c.row, col: c.col }); s.row = c.row; }, done: (app, s) => app.ui.song.row !== s.row },
-    { say: 'NOW HOLD SHIFT AND PRESS →: THE CHAIN UNDER THE CURSOR OPENS', spots: [...LIVE_NAV, { area: 'navrows' }, { map: true }], codes: NAV, page: 'chain',
-      setup: (app) => { const c = songCell(app.project); Object.assign(app.ui.song, { row: c.row, col: c.col }); }, done: (app) => app.ui.screen === 'chain' },
+  { page: 'song', text: 'ARROWS MOVE THE CURSOR. HOLD SHIFT AND PRESS AN ARROW TO CHANGE PAGE.', tasks: [
+    { say: 'PRESS ↓ ONCE', result: 'THE CURSOR MOVED ONE ROW DOWN', spots: [arrow('down'), { area: 'navrows' }], codes: ['ArrowDown'],
+      setup: (app, s) => { const c = navCell(app.project); Object.assign(app.ui.song, { row: c.row, col: c.col }); s.row = c.row; },
+      allow: (ev) => ev.type === 'move' && ev.dir === 'down', done: (app, s) => app.ui.song.row === s.row + 1 },
+    DEEPER('NOW HOLD SHIFT AND PRESS →', 'THE CHAIN UNDER THE CURSOR IS OPEN', 'chain', [{ area: 'navrows' }, { map: true }]),
   ] },
-  { page: 'chain', text: 'A CHAIN LINES UP PHRASES AND CAN TRANSPOSE EACH ONE.', auto: true, tasks: [
-    { say: 'HOLD SHIFT AND PRESS → TO OPEN THE PHRASE', spots: [{ area: 'chain' }, ...LIVE_NAV], codes: NAV, page: 'phrase',
-      setup: (app) => { const rows = app.project.chains[app.ui.chainId] ?? []; app.ui.chain.row = Math.max(0, rows.findIndex((r) => r.p !== null)); },
-      done: (app) => app.ui.screen === 'phrase' },
+  { page: 'chain', text: 'A CHAIN LINES UP PHRASES AND CAN TRANSPOSE EACH ONE. GO ONE LEVEL DEEPER:', tasks: [
+    DEEPER('HOLD SHIFT AND PRESS →', 'THE PHRASE IS OPEN', 'phrase', [{ area: 'chain' }],
+      (app) => { const rows = app.project.chains[app.ui.chainId] ?? []; app.ui.chain.row = Math.max(0, rows.findIndex((r) => r.p !== null)); }),
   ] },
   { page: 'phrase', text: 'A PHRASE HOLDS 16 STEPS: NOTE, VOLUME, INSTRUMENT AND 3 COMMANDS, SUCH AS CHORD, RETRIG OR SLIDE.', spots: [{ area: 'phrase' }] },
-  { page: 'phrase', text: 'NOW YOU: WRITE A NOTE, CHANGE IT AND DELETE IT AGAIN. THE SONG STAYS AS IT WAS.', auto: true, edit: true, tasks: [
-    { say: 'TAP EDIT: IT WRITES A NOTE', spots: [{ sel: '[data-key="a"]', live: true }, { area: 'editrows' }], codes: ['KeyX'],
-      done: (app, s) => s.ph[s.row].n !== null },
-    { say: 'HOLD EDIT AND PRESS ↑: ONE OCTAVE UP', spots: [{ sel: '[data-key="a"]', live: true }, { sel: '.dpad', live: true }, { area: 'editrows' }], codes: ['KeyX', ...NAV.slice(0, 4)],
-      setup: (app, s) => { s.n = s.ph[s.row].n; }, done: (app, s) => s.ph[s.row].n !== null && s.ph[s.row].n !== s.n },
-    { say: 'TAP THE LINK BETWEEN OPTION AND EDIT: IT DELETES', spots: [{ sel: '[data-chord]', live: true }, { area: 'editrows' }], codes: ['KeyX', 'KeyZ'],
-      done: (app, s) => s.ph[s.row].n === null },
+  { page: 'phrase', text: 'NOW YOU: WRITE A NOTE INTO AN EMPTY STEP, CHANGE IT AND DELETE IT AGAIN. THE SONG STAYS AS IT WAS.', edit: true, tasks: [
+    { say: 'TAP EDIT', result: 'A NOTE IS WRITTEN', spots: [key('a'), { area: 'editrows' }], codes: ['KeyX'],
+      allow: (ev) => ev.type === 'a', done: (app, s) => s.ph[s.row].n !== null },
+    { say: 'HOLD EDIT, THEN PRESS ↑', result: 'THE NOTE IS AN OCTAVE HIGHER', spots: [key('a'), arrow('up'), { area: 'editrows' }], codes: ['KeyX', 'ArrowUp'],
+      setup: (app, s) => { s.n = s.ph[s.row].n; }, allow: (ev) => ev.type === 'edit' && ev.dir === 'up', done: (app, s) => s.ph[s.row].n !== null && s.ph[s.row].n !== s.n },
+    { say: 'TAP THE LINK BETWEEN OPTION AND EDIT', result: 'THE NOTE IS DELETED', spots: [{ sel: '[data-chord]', live: true }, { area: 'editrows' }], codes: ['KeyZ', 'KeyX'],
+      allow: (ev) => ev.type === 'del', done: (app, s) => s.ph[s.row].n === null },
   ] },
-  { page: 'phrase', text: 'EVERY NOTE PLAYS AN INSTRUMENT.', auto: true, tasks: [
-    { say: 'HOLD SHIFT AND PRESS → TO OPEN IT', spots: [{ area: 'editrows' }, ...LIVE_NAV], codes: NAV, page: 'inst',
-      setup: (app) => { const ph = app.project.phrases[app.ui.phraseId] ?? []; app.ui.phrase.row = Math.max(0, ph.findIndex((st) => st.i !== null && st.i !== undefined)); app.ui.phrase.col = 0; },
-      done: (app) => app.ui.screen === 'inst' },
+  { page: 'phrase', text: 'EVERY NOTE PLAYS AN INSTRUMENT. OPEN THE ONE OF THE FIRST NOTE:', tasks: [
+    DEEPER('HOLD SHIFT AND PRESS →', 'THIS IS ITS INSTRUMENT', 'inst', [{ area: 'editrows' }],
+      (app) => { const ph = app.project.phrases[app.ui.phraseId] ?? []; app.ui.phrase.row = Math.max(0, ph.findIndex((st) => st.i !== null && st.i !== undefined)); app.ui.phrase.col = 0; }),
   ] },
   { page: 'inst', text: 'FIVE INSTRUMENT TYPES: MODULAR SYNTH, SAMPLER, DRUM KIT, MACRYSYN AND FM SYNTH, EACH WITH MODS AND A TABLE.', spots: [{ area: 'inst' }] },
   { page: 'inst', text: 'THE PIANO PLAYS THIS INSTRUMENT, + AND - SHIFT IT BY HALF AN OCTAVE. TRY IT.', spots: [{ sel: '[data-note]', live: true }, { sel: '[data-oct]', live: true }] },
@@ -69,6 +73,13 @@ export function songCell(p) {
   const row = (rows.find(([, n]) => n >= 4) ?? rows[0] ?? [0])[0];
   const col = [5, 4, 3, 6, 7, 0, 1, 2].find((c) => p.song[row]?.[c] !== null && p.song[row]?.[c] !== undefined) ?? 0;
   return { row, col };
+}
+
+/** A song cell with a chain and another chain right below it (for ↓, then SHIFT + → into that chain). */
+export function navCell(p) {
+  const has = (r, c) => p.song[r]?.[c] !== null && p.song[r]?.[c] !== undefined;
+  for (let r = 0; r < p.song.length - 1; r++) for (const c of [5, 4, 3, 6, 7, 0, 1, 2]) if (has(r, c) && has(r + 1, c)) return { row: r, col: c };
+  return { ...songCell(p), row: Math.max(0, songCell(p).row - 1) };
 }
 
 /** Show a page the way the keys get there (each page from the one before it, with its cursor context). */
@@ -171,6 +182,9 @@ const overlap = (a, b) => Math.max(0, Math.min(a.right, b.right) - Math.max(a.le
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 /* ---------- the overlay ---------- */
+/** Reading time before NEXT opens: about a quarter second a word, 1.5 to 5 seconds. */
+const readTime = (text) => Math.max(1500, Math.min(5000, text.split(' ').length * 230));
+
 /** Start the tour. hooks.end(skipped): called once it closes (the app puts back what the tour changed). */
 export function startTour(app, hooks = {}) {
   document.querySelector('.tour')?.remove();
@@ -182,23 +196,40 @@ export function startTour(app, hooks = {}) {
     <div class="tour-bubble" aria-live="polite">
       <div class="tour-text"></div>
       <div class="tour-cap" hidden></div>
-      <div class="tour-row"><span class="tour-count"></span><button type="button" class="tour-btn" data-tour="skip">SKIP</button><button type="button" class="tour-btn tour-btn--next" data-tour="next"></button></div>
+      <div class="tour-row"><span class="tour-count"></span><button type="button" class="tour-btn" data-tour="skip">SKIP</button><button type="button" class="tour-btn tour-btn--next" data-tour="next"><span class="tour-fill"></span><span class="tour-label"></span></button></div>
       <div class="tour-tail"></div>
     </div>`;
   document.body.appendChild(el);
   const svg = el.querySelector('.tour-dim'), path = svg.querySelector('path'), lights = el.querySelector('.tour-lights');
   const bubble = el.querySelector('.tour-bubble'), tail = el.querySelector('.tour-tail'), cap = el.querySelector('.tour-cap');
+  const nextBtn = el.querySelector('[data-tour="next"]'), fill = el.querySelector('.tour-fill'), label = el.querySelector('.tour-label');
   const deck = document.getElementById('deck');
-  let i = 0, alive = true, raf = 0, watch = 0, timer = 0;
-  let task = -1, state = {}, editCopy = null; // the task of this bubble, its state, the phrase the edit tasks change
+  let i = 0, alive = true, raf = 0, watch = 0, timer = 0, ready = 0;
+  let task = -1, taskDone = false, state = {}, editCopy = null; // the task of this bubble, its state, the phrase the edit tasks change
 
-  const caption = (t) => { if (cap.textContent === (t ? `▸ ${t}` : '')) return; cap.hidden = !t; cap.textContent = t ? `▸ ${t}` : ''; place(); };
-  const nextBtn = () => el.querySelector('[data-tour="next"]');
+  /** The line under the text: a task (YOUR TURN), what it did (DONE) or a state; it fades in when it changes. */
+  const caption = (t, kind = '') => {
+    const text = t ? `${kind === 'turn' ? 'YOUR TURN: ' : kind === 'done' ? 'DONE: ' : ''}${t}` : '';
+    if (cap.textContent === text) return;
+    cap.hidden = !t; cap.textContent = text; cap.dataset.kind = kind;
+    cap.classList.remove('tour-fade'); void cap.offsetWidth; cap.classList.add('tour-fade');
+    place();
+  };
   const current = () => { const step = TOUR[i]; return step.tasks?.[task] ?? step; };
   /** The pages this bubble may show now: where it started and where its tasks so far lead. */
   const pagesNow = () => { const step = TOUR[i]; return [step.page, ...(step.tasks ?? []).slice(0, task + 1).map((t) => t.page).filter(Boolean)]; };
   /** Where the bubble belongs now: the page of the last task already done, else where it started. */
-  const pageNow = () => { const step = TOUR[i]; return [step.page, ...(step.tasks ?? []).slice(0, task).map((t) => t.page).filter(Boolean)].pop(); };
+  const pageNow = () => { const step = TOUR[i]; return [step.page, ...(step.tasks ?? []).slice(0, task + (taskDone ? 1 : 0)).map((t) => t.page).filter(Boolean)].pop(); };
+  /** NEXT opens after the reading time (its bar fills meanwhile); during a task it waits for the task. */
+  const openNext = (ms, text) => {
+    ready = performance.now() + ms;
+    label.textContent = text;
+    nextBtn.classList.add('is-waiting');
+    fill.style.transition = 'none'; fill.style.width = '0%'; void fill.offsetWidth;
+    fill.style.transition = `width ${ms}ms linear`; fill.style.width = '100%';
+    clearTimeout(nextBtn.t); nextBtn.t = setTimeout(() => nextBtn.classList.remove('is-waiting'), ms);
+  };
+  const lockNext = (text) => { ready = Infinity; label.textContent = text; nextBtn.classList.add('is-waiting'); fill.style.transition = 'none'; fill.style.width = '0%'; };
 
   function place() {
     if (!alive) return;
@@ -209,8 +240,9 @@ export function startTour(app, hooks = {}) {
     svg.setAttribute('width', vw); svg.setAttribute('height', vh); svg.setAttribute('viewBox', `0 0 ${vw} ${vh}`);
     path.setAttribute('d', `M0 0H${vw}V${vh}H0Z` + holes.map((r) => `M${r.left} ${r.top}V${r.bottom}H${r.right}V${r.top}Z`).join(''));
     // a frame on every light; lights that are not live keep their taps from the app
-    lights.innerHTML = holes.map((r) => `<div class="tour-ring" style="left:${r.left}px;top:${r.top}px;width:${r.right - r.left}px;height:${r.bottom - r.top}px"></div>`).join('')
+    const html = holes.map((r) => `<div class="tour-ring" style="left:${r.left}px;top:${r.top}px;width:${r.right - r.left}px;height:${r.bottom - r.top}px"></div>`).join('')
       + raw.filter((r) => !r.live).map((r) => `<div class="tour-block" style="left:${r.left}px;top:${r.top}px;width:${r.right - r.left}px;height:${r.bottom - r.top}px"></div>`).join('');
+    if (lights.innerHTML !== html) lights.innerHTML = html;
     const w = bubble.offsetWidth, h = bubble.offsetHeight;
     if (!holes.length) {
       bubble.style.left = `${Math.round((vw - w) / 2)}px`;
@@ -224,7 +256,7 @@ export function startTour(app, hooks = {}) {
     const anchor = holes.find((r) => meets(r, grow(raw[0]))) ?? holes[0];
     const cx = (anchor.left + anchor.right) / 2;
     const left = clamp(Math.round(cx - w / 2), 8, Math.max(8, vw - w - 8));
-    const tops = [anchor.bottom + 14, anchor.top - h - 14, ...holes.flatMap((r) => [r.bottom + 14, r.top - h - 14]), vh - h - 8, 8]
+    const tops = [anchor.bottom + 16, anchor.top - h - 16, ...holes.flatMap((r) => [r.bottom + 16, r.top - h - 16]), vh - h - 8, 8]
       .map((t) => clamp(t, 8, Math.max(8, vh - h - 8)));
     let best = null;
     for (const top of tops) {
@@ -236,7 +268,7 @@ export function startTour(app, hooks = {}) {
     bubble.style.left = `${left}px`;
     bubble.style.top = `${Math.round(best.top)}px`;
     // the tail when the bubble sits right above or below its light
-    const side = Math.abs(best.top - (anchor.bottom + 14)) < 1 ? 'top' : Math.abs(best.top + h - (anchor.top - 14)) < 1 ? 'bottom' : null;
+    const side = Math.abs(best.top - (anchor.bottom + 16)) < 1 ? 'top' : Math.abs(best.top + h - (anchor.top - 16)) < 1 ? 'bottom' : null;
     tail.hidden = !side;
     if (side) {
       tail.dataset.side = side;
@@ -256,12 +288,29 @@ export function startTour(app, hooks = {}) {
     editCopy = null;
   }
 
+  // the app takes only the input the task asks for, once (a second press in a hurry does nothing); if
+  // that one input did not do the task, the task takes it again a moment later
+  let used = false;
+  app.setInputGate?.((ev) => {
+    const step = TOUR[i];
+    if (step.play) return ev.type === 'play' && !app.player.playing;
+    const t = step.tasks?.[task];
+    if (!t || taskDone || used || !t.allow(ev, app, state)) return false;
+    used = true;
+    setTimeout(() => { if (alive && TOUR[i].tasks?.[task] === t && !t.done(app, state)) used = false; }, 400);
+    return true;
+  });
+
   function startTask(k) {
-    task = k;
+    task = k; taskDone = false; used = false;
     const t = TOUR[i].tasks[k];
     t.setup?.(app, state);
     app.dirty?.();
-    caption(t.say);
+    caption(t.say, 'turn');
+    lockNext('NEXT →');
+    // a way on if a task cannot be done (it should not happen): after 20 seconds NEXT skips it
+    clearTimeout(nextBtn.s);
+    nextBtn.s = setTimeout(() => { if (alive && TOUR[i].tasks?.[task] === t && !taskDone) openNext(0, 'SKIP STEP'); }, 20000);
     replace();
   }
 
@@ -269,7 +318,7 @@ export function startTour(app, hooks = {}) {
     const step = TOUR[i];
     clearInterval(watch); clearTimeout(timer);
     restoreEdit();
-    task = -1; state = {};
+    task = -1; taskDone = false; state = {};
     cap.hidden = true; cap.textContent = '';
     // the page this bubble is about, before anything is measured
     goTo(app, step.page);
@@ -285,44 +334,41 @@ export function startTour(app, hooks = {}) {
     app.dirty?.();
     el.querySelector('.tour-text').textContent = step.text;
     el.querySelector('.tour-count').textContent = `${i + 1}/${TOUR.length}`;
-    nextBtn().textContent = i === TOUR.length - 1 ? 'DONE' : step.tasks ? 'SKIP STEP' : 'NEXT →';
+    // a calm entrance: the bubble and the lights fade in
+    bubble.classList.remove('tour-enter'); lights.classList.remove('tour-enter'); void bubble.offsetWidth;
+    bubble.classList.add('tour-enter'); lights.classList.add('tour-enter');
     if (step.tasks) startTask(0);
+    else openNext(readTime(step.text), i === TOUR.length - 1 ? 'DONE' : 'NEXT →');
     // PLAY: tap it, or it taps itself after 3 seconds
     let left = 3;
-    const playLine = () => caption(app.player.playing ? 'THE SONG PLAYS. PLAY AGAIN STOPS IT' : `TAP PLAY, OR IT STARTS BY ITSELF IN ${left}`);
+    const playLine = () => caption(app.player.playing ? 'THE SONG PLAYS' : `TAP PLAY, OR IT STARTS BY ITSELF IN ${left}`, app.player.playing ? '' : 'turn');
     if (step.play) playLine();
-    let ticks = 0, doneAt = 0, seen = '', hintUntil = 0;
+    let ticks = 0, seen = '';
     watch = setInterval(() => {
       if (!alive) return;
       const ui = app.ui;
       // the right page: the one the bubble (or its task) is about
       if (!pagesNow().includes(ui.screen)) { goTo(app, pageNow()); app.dirty?.(); replace(); }
-      // the edit tasks work on one step: a cursor moved off it comes back (EDIT was not held)
-      if (step.edit && editCopy && (ui.phrase.row !== state.row || ui.phrase.col !== 0)) {
-        ui.phrase.row = state.row; ui.phrase.col = 0; app.dirty?.();
-        hintUntil = performance.now() + 1600; caption('KEEP EDIT HELD WHILE YOU PRESS THE ARROW');
-      }
-      if (hintUntil && performance.now() > hintUntil && !doneAt) { hintUntil = 0; caption(step.tasks?.[task]?.say ?? null); }
-      // the lights follow the page and the cursor
-      const now = [ui.screen, ui.song.row, ui.song.top, ui.chain.row, ui.phrase.row].join();
-      if (now !== seen) { seen = now; replace(); }
+      // the edit tasks work on one step: the cursor stays on it
+      if (step.edit && editCopy && (ui.phrase.row !== state.row || ui.phrase.col !== 0)) { ui.phrase.row = state.row; ui.phrase.col = 0; app.dirty?.(); }
       if (step.play) {
         if (!app.player.playing && left > 0 && ++ticks % 4 === 0) {
           left--;
-          if (!left) { setKeyDown(deck, 'start', true); app.input({ type: 'play' }); setTimeout(() => setKeyDown(deck, 'start', false), 250); }
+          if (!left) { setKeyDown(deck, 'start', true); app.input({ type: 'play' }); setTimeout(() => setKeyDown(deck, 'start', false), 300); }
         }
         playLine();
       }
+      // the lights follow the page and the cursor
+      const now = [ui.screen, ui.song.row, ui.song.top, ui.chain.row, ui.phrase.row].join();
+      if (now !== seen) { seen = now; replace(); }
+      // a task done: say what happened, pause, then the next task, or NEXT after the last one
       const t = step.tasks?.[task];
-      if (t && !doneAt && t.done(app, state)) {
-        doneAt = performance.now();
-        caption('DONE');
-        timer = setTimeout(() => {
-          doneAt = 0;
-          if (task < step.tasks.length - 1) startTask(task + 1);
-          else if (step.auto) next();
-          else { caption(null); nextBtn().textContent = 'NEXT →'; }
-        }, 700);
+      if (t && !taskDone && t.done(app, state)) {
+        taskDone = true;
+        caption(t.result, 'done');
+        const last = task === step.tasks.length - 1;
+        if (last) openNext(1400, 'NEXT →');
+        else timer = setTimeout(() => startTask(task + 1), 1800);
       }
     }, 250);
     replace();
@@ -331,8 +377,9 @@ export function startTour(app, hooks = {}) {
   function close(skipped) {
     if (!alive) return;
     alive = false;
-    clearInterval(watch); clearTimeout(timer);
+    clearInterval(watch); clearTimeout(timer); clearTimeout(nextBtn.t); clearTimeout(nextBtn.s);
     cancelAnimationFrame(raf);
+    app.setInputGate?.(null);
     restoreEdit();
     el.remove();
     window.removeEventListener('resize', place);
@@ -343,31 +390,30 @@ export function startTour(app, hooks = {}) {
   }
 
   function next() {
-    // a task left undone: where it would have led, the next bubble starts anyway (its own page)
+    if (performance.now() < ready) return; // still reading, or the task is not done yet
     if (i >= TOUR.length - 1) { close(false); return; }
     i++;
     show();
   }
 
   function onKey(e) {
-    // the keys of this bubble or task (on the keyboard: arrows, left Shift, X = EDIT, Y/Z = OPTION, Space = PLAY)
-    // go to the app; every other key stays here
+    // the keys of this bubble or task go to the app (arrows, left Shift, X = EDIT, Z = OPTION, Space = PLAY);
+    // every other key stays here
     if ((current().codes ?? TOUR[i].codes ?? []).includes(e.code)) return;
     e.stopPropagation();
     if (e.key === 'Escape') { e.preventDefault(); close(true); }
-    else if (e.key === 'Enter' || (e.key === 'ArrowRight' && !TOUR[i].tasks)) { e.preventDefault(); if (!e.repeat) next(); }
+    else if (e.key === 'Enter') { e.preventDefault(); if (!e.repeat) next(); }
     else e.preventDefault();
   }
 
   // on release of the tap, like the menu: a quick second tap has no click on phones (no double-tap zoom)
   let downOn = null;
-  el.addEventListener('pointerdown', (e) => { e.stopPropagation(); downOn = e.target.closest('[data-tour], .tour-text'); });
+  el.addEventListener('pointerdown', (e) => { e.stopPropagation(); downOn = e.target.closest('[data-tour]'); });
   el.addEventListener('pointerup', (e) => {
-    const t = e.target.closest('[data-tour], .tour-text');
+    const t = e.target.closest('[data-tour]');
     if (!t || t !== downOn) return;
     downOn = null;
-    if (t.dataset.tour === 'skip') close(true);
-    else if (t.dataset.tour === 'next' || !TOUR[i].tasks) next();
+    if (t.dataset.tour === 'skip') close(true); else next();
   });
   el.addEventListener('click', (e) => e.preventDefault());
   window.addEventListener('resize', place);

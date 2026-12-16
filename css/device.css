@@ -107,23 +107,38 @@
 
 /* ---------- TOUR: speech bubbles over the app (js/ui/tour.js) ---------- */
 /* everything is darkened except the lights (holes in .tour-dim); taps outside the bubble and the live
-   lights stay with the tour (.tour-dim and .tour-block take them) */
+   lights stay with the tour (.tour-dim and .tour-block take them). Calm: fades of a quarter second,
+   a slow breathing frame on the lights, no blinking. */
 .tour { position: fixed; inset: 0; z-index: 1000; pointer-events: none; -webkit-user-select: none; user-select: none; }
 .tour-dim { position: fixed; left: 0; top: 0; }
-.tour-dim path { fill: rgba(0, 0, 0, .62); pointer-events: auto; touch-action: none; }
-.tour-ring { position: fixed; box-sizing: border-box; border: 2px solid var(--bg); box-shadow: 0 0 0 2px var(--fg); pointer-events: none; }
+.tour-dim path { fill: rgba(0, 0, 0, .7); pointer-events: auto; touch-action: none; }
+.tour-ring { position: fixed; box-sizing: border-box; border: 3px solid var(--bg); box-shadow: 0 0 0 2px var(--fg), 0 0 14px 2px var(--bg); pointer-events: none;
+  animation: tour-breathe 2.4s ease-in-out infinite; }
+@keyframes tour-breathe { 50% { box-shadow: 0 0 0 2px var(--fg), 0 0 4px 0 var(--bg); } }
 .tour-block { position: fixed; pointer-events: auto; touch-action: none; }
-.tour-bubble { position: fixed; box-sizing: border-box; width: min(360px, calc(100vw - 16px)); padding: 8px 10px 6px; background: var(--bg); color: var(--fg);
-  font: 16px/17px var(--font-pixel); border: 2px solid var(--fg); box-shadow: 0 0 0 2px var(--bg); pointer-events: auto; touch-action: none; }
-.tour-text { min-height: 34px; cursor: pointer; }
-.tour-cap { margin-top: 6px; padding: 2px 4px; background: var(--fg); color: var(--bg); }
+.tour-bubble { position: fixed; box-sizing: border-box; width: min(360px, calc(100vw - 16px)); padding: 10px 12px 8px; background: var(--bg); color: var(--fg);
+  font: 16px/18px var(--font-pixel); border: 3px solid var(--fg); box-shadow: 0 0 0 2px var(--bg), 6px 7px 0 2px rgba(0, 0, 0, .5); pointer-events: auto; touch-action: none; }
+.tour-enter { animation: tour-in .32s ease-out both; }
+.tour-lights.tour-enter { animation: tour-lights .45s ease-out both; }
+@keyframes tour-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes tour-lights { from { opacity: 0; } to { opacity: 1; } }
+.tour-text { min-height: 36px; }
+.tour-cap { margin-top: 8px; padding: 4px 6px; background: var(--fg); color: var(--bg); }
+.tour-cap[data-kind="done"] { background: transparent; color: var(--fg); box-shadow: inset 0 0 0 2px var(--fg); }
 .tour-cap[hidden] { display: none; }
-.tour-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.tour-fade { animation: tour-in .3s ease-out both; }
+.tour-row { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
 .tour-count { flex: 1; color: var(--dim); }
-.tour-btn { font: 16px/17px var(--font-pixel); color: var(--bg); background: var(--fg); border: 0; padding: 6px 10px; min-height: 34px; cursor: pointer;
+.tour-btn { position: relative; overflow: hidden; font: 16px/17px var(--font-pixel); color: var(--bg); background: var(--fg); border: 0; padding: 6px 10px; min-height: 36px; cursor: pointer;
   clip-path: polygon(3px 0, calc(100% - 3px) 0, 100% 3px, 100% calc(100% - 3px), calc(100% - 3px) 100%, 3px 100%, 0 calc(100% - 3px), 0 3px); }
 .tour-btn[data-tour="skip"] { background: transparent; color: var(--fg); box-shadow: inset 0 0 0 2px var(--fg); }
+/* NEXT while you read (or do the task): faint, its bar fills up to the moment it opens */
+.tour-btn--next.is-waiting { background: var(--dim); cursor: default; }
+.tour-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--fg); }
+.tour-btn--next:not(.is-waiting) .tour-fill { width: 100% !important; }
+.tour-label { position: relative; }
 .tour-tail { position: absolute; width: 12px; height: 12px; margin-left: -6px; background: var(--bg); transform: rotate(45deg); }
-.tour-tail[data-side="top"] { top: -8px; border-left: 2px solid var(--fg); border-top: 2px solid var(--fg); }
-.tour-tail[data-side="bottom"] { bottom: -8px; border-right: 2px solid var(--fg); border-bottom: 2px solid var(--fg); }
+.tour-tail[data-side="top"] { top: -9px; border-left: 3px solid var(--fg); border-top: 3px solid var(--fg); }
+.tour-tail[data-side="bottom"] { bottom: -9px; border-right: 3px solid var(--fg); border-bottom: 3px solid var(--fg); }
 .tour-tail[hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) { .tour-ring, .tour-enter, .tour-fade, .tour-lights.tour-enter { animation: none; } }
