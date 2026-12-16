@@ -633,6 +633,27 @@ function turingTest() {
 }
 
 /* ---------- factory songs: they play, every track sounds, the mix stays clean ---------- */
+/** SAMPLE EDIT: the part from START to END, reversed, faded and normalized, as a new copy. */
+async function sampleEditTest() {
+  const G = 'Sampler';
+  const { processSample, NORM_PEAK } = await import('../js/screens/smpedit.js');
+  const sr = 1000, n = 1000;
+  const ramp = new Float32Array(n); for (let i = 0; i < n; i++) ramp[i] = 0.5 * (i / n); // rises from 0 to 0.5
+  const src = [ramp, ramp.slice()];
+  const before = ramp.slice();
+  const cut = processSample(src, sr, { from: 0.2, to: 0.6 });
+  const rev = processSample(src, sr, { from: 0.2, to: 0.6, rev: true });
+  const fad = processSample(src, sr, { from: 0, to: 1, fin: 0.1, fout: 0.2 });
+  const nor = processSample(src, sr, { from: 0.2, to: 0.6, norm: true });
+  let pk = 0; for (const x of nor[0]) pk = Math.max(pk, Math.abs(x));
+  const okCut = cut[0].length === 400 && Math.abs(cut[0][0] - 0.1) < 1e-6 && Math.abs(cut[0][399] - 0.5 * 599 / 1000) < 1e-6;
+  const okRev = Math.abs(rev[0][0] - cut[0][399]) < 1e-9 && Math.abs(rev[0][399] - cut[0][0]) < 1e-9;
+  const okFade = fad[0][0] === 0 && Math.abs(fad[0][50] - ramp[50] * 0.5) < 1e-6 && Math.abs(fad[0][500] - ramp[500]) < 1e-9 && Math.abs(fad[0][999]) < 1e-9 && Math.abs(fad[0][899] - ramp[899] * (100 / 200)) < 1e-6;
+  const okNorm = Math.abs(pk - NORM_PEAK) < 1e-6 && ramp.every((x, i) => x === before[i]);
+  add(G, 'SAMPLE EDIT: Kürzen, Umdrehen, Blenden, Normalisieren, Original bleibt', okCut && okRev && okFade && okNorm ? 'ok' : 'fail',
+    `gekürzt ${cut[0].length} von ${n} Samples (${okCut}), umgedreht ${okRev}, Blenden ${okFade}, Spitze nach NORMALIZE ${pk.toFixed(3)} (Ziel ${NORM_PEAK}), Original unverändert ${okNorm}`);
+}
+
 /** Instrument tables: every note starts the table; a row every TABLE TIC ticks; N transposes, V scales,
  *  HOP jumps, RET retriggers; TIC 00 goes one row on per note. */
 function tableTest() {
@@ -1209,7 +1230,7 @@ export async function runOffline() {
     if (res.ok) baseline = await res.json();
   } catch { /* no baseline */ }
   const instruments = () => instrumentRender(baseline); // named, so ?only=instruments finds it
-  const steps = [clickTests, instruments, songTest, migrationTests, hintTests, clipperTest, mapTest, perfTest, toolsTest, turingTest, tableTest, demosTest, newInstTest, kitFilterTest, drumEnvTest, fmFeedbackTest, freeSlicesTest, samplePadTest, modsTest, fxClockTest, exportTest, fxStopTest, previewAfterStopTest, trackSwingTest, newCommandsTest, instCommandsTest, transferTest, loadTest];
+  const steps = [clickTests, instruments, songTest, migrationTests, hintTests, clipperTest, mapTest, perfTest, toolsTest, turingTest, tableTest, demosTest, newInstTest, kitFilterTest, drumEnvTest, fmFeedbackTest, freeSlicesTest, sampleEditTest, samplePadTest, modsTest, fxClockTest, exportTest, fxStopTest, previewAfterStopTest, trackSwingTest, newCommandsTest, instCommandsTest, transferTest, loadTest];
   // ?only=name1,name2 runs just those steps (by function name), e.g. tests/index.html?auto&only=loadTest
   const only = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('only')?.split(',') : null;
   for (const step of steps) {

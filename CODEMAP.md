@@ -46,7 +46,7 @@ line numbers: they drift. Keep this file up to date when a file, view or concept
 | Undo/redo: stacks `undoStack`, `redoStack` (entry `{ redo, base }`, valid while project == base); `restoreProject` keeps unchanged instruments' objects → `engine.restored(changed)` (no reload, no gap) | `function restoreProject`, `undo({ quiet })`, `redo()`, `redoCount()` |
 | Undo/redo gestures: two (undo) / three (redo) fingers, double tap on the screen (touch only, not on pads); Ctrl+Z, Ctrl+Y, Ctrl+Shift+Z | `undo and redo gestures:` → `GESTURE`, `gestureUp` ; keys: `Ctrl+Z undo` |
 | SONG→CHAIN and CHAIN→PHRASE only from filled cells | `goView(` (`EMPTY CELL`, `EMPTY ROW`) |
-| WAV export (PROJECT > EXPORT, EDIT+←→ picks FILE / WAV SONG / LOOP / STEMS) | `exportWav(` → `js/audio/render.js` (`renderAudio`, `renderPlan`, `tracksInPlan`), `js/state/wav.js` (`encodeWav` 24 bit / 32 bit float, `decodeWav`), downloads `function saveBlob` |
+| WAV export (PROJECT > EXPORT, EDIT+←→ picks FILE / WAV SONG / LOOP / STEMS) | `exportWav(` → `js/audio/render.js` (`renderAudio` (result `rendered` = seconds computed; a LOOP renders 2 passes, `piece` = planning interval, `pl.lookahead`), `renderPlan`, `tracksInPlan`), `js/state/wav.js` (`encodeWav` 24 bit / 32 bit float, `decodeWav`), downloads `function saveBlob` |
 | Sampler ●REC (microphone into a new sample) | `toggleMicRec(` → `engine.startRecording(` |
 | Touch on the screen: zones (`data-*`), encoders, drags | `touch on the screen:` → `screenEl.addEventListener('pointerdown'`, `function turn` |
 | Screen off / background → stop, engine.sleep() (phones and tablets only; a computer plays on: `handheld`) | `function goToSleep`, `const handheld` |
@@ -73,6 +73,7 @@ Map (letters, positions, SHIFT+arrow neighbours, hidden views): `js/screens/map.
 | P | `phrase`, `fxhelp` | `tracker.js` | columns `const COLS` (3-letter commands, step = one hex digit, playhead/motion by its colour), step clear on `del`; COMMANDS list `fxhelp` (groups as accordion, scrolls; `openCommands(app, src, step, f, code)` for phrase or table, `listItems`, `targetFx`) |
 | (OPT tap in phrase) | `phtools` | `tools.js` | euclid, rotate, reverse, humanize, fit to key |
 | T (below P) | `turing` | `turing.js` | knob zone `g.enc(2, 2, 9, 5`, receiver `trackInst`/`nextReceiver`, mute `tmMuted` |
+| (EDIT+→ on a sample in SAMPLES) | `smpedit` | `smpedit.js` | sample editor: `openSampleEdit(app, id)`, `processSample(ch, sr, { from, to, fin, fout, norm, rev })` (always saved as a new sample via `samples.add`), listening via `engine.auditionChannels(ch, sr, note, root)` |
 | (A on SLICES FREE in the sampler) | `cuts` | `cuts.js` | slice editor; hit detection `js/audio/onsets.js` (`detectHits`, `evenCuts`, `cutsOf(inst, lib)` → `inst.cuts`, `inst.cutsFor`) |
 | (OPT tap or ENV zone on INST) | `env` | `envelope.js` | `envelopesOf(app, obj)`: every envelope (amp, ENV modules, FM mod env, MacrySyn decay, drum pad AMP/FILTER/PITCH, MODS envelopes) with shape, defs, values |
 | I | `inst`, `presets`, `samples`, `cables`, `module` | `instrument.js` | types `TYPES`, param-list types `PARAM_TYPES` (`renderParamInst`), sampler `renderSampler`, presets `openPresets`/`FACTORY`; `c.row` is clamped to `rowCount(obj)` in render and input (the row stays when the instrument changes) |

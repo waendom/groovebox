@@ -70,7 +70,7 @@ export function renderPlan(project, kind, cursorRow = 0) {
  *   sampleRate, onProgress(0..1), raw (tests: also the whole render and where the cut lies)
  * Returns { channels: [left, right], sampleRate } or { error }.
  */
-export async function renderAudio(project, { kind = 'song', cursorRow = 0, stem = null, samples = null, sampleRate = 48000, onProgress = () => {}, raw = false } = {}) {
+export async function renderAudio(project, { kind = 'song', cursorRow = 0, stem = null, samples = null, sampleRate = 48000, onProgress = () => {}, raw = false, piece = PIECE } = {}) {
   const p = JSON.parse(JSON.stringify(project)); // commands change effect settings while they play
   p.rec = { ...p.rec, click: 0 };
   const plan = renderPlan(p, kind, cursorRow);
@@ -107,6 +107,7 @@ export async function renderAudio(project, { kind = 'song', cursorRow = 0, stem 
   Object.defineProperty(e, 'now', { get: () => now, configurable: true });
   const pl = new Player(p, e);
   pl.worker?.terminate(); pl.worker = null;
+  pl.lookahead = piece + 0.07; // the next piece is planned before the render reaches it
   const playStep = pl.playStep.bind(pl);
   let endAt = null, passAt = null;
   pl.playStep = (t, stepDur, odd) => {
@@ -126,7 +127,7 @@ export async function renderAudio(project, { kind = 'song', cursorRow = 0, stem 
   pl.schedule();
 
   const total = off.length / sampleRate;
-  for (let t = PIECE; t < total - 0.01; t += PIECE) {
+  for (let t = piece; t < total - 0.01; t += piece) {
     off.suspend(t).then(() => {
       now = off.currentTime;
       pl.schedule();
@@ -168,7 +169,7 @@ export async function renderAudio(project, { kind = 'song', cursorRow = 0, stem 
     const fade = Math.min(Math.round(0.05 * sampleRate), out[0].length - Math.round(playTime * sampleRate));
     for (const d of out) for (let i = 0; i < fade; i++) d[d.length - 1 - i] *= i / fade;
   }
-  const result = { channels: out, sampleRate };
+  const result = { channels: out, sampleRate, rendered: off.length / sampleRate }; // rendered: seconds computed (a loop is played twice)
   if (raw) Object.assign(result, { raw: ch, from, to });
   return result;
 }

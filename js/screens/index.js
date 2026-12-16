@@ -11,4 +11,5 @@ import { skip } from './skipback.js';
 import { table } from './table.js';
 import { env } from './envelope.js';
 import { cuts } from './cuts.js';
-export const SCREENS = { cuts, env, pads, song, chain, phrase, fxhelp, inst, cables, module, voice, presets, samples, mods, fx, fxlist, mixer, project, projects, phtools, turing, skip, table };
+import { smpedit } from './smpedit.js';
+export const SCREENS = { cuts, smpedit, env, pads, song, chain, phrase, fxhelp, inst, cables, module, voice, presets, samples, mods, fx, fxlist, mixer, project, projects, phtools, turing, skip, table };

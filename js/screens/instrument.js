@@ -11,6 +11,7 @@ import { rightPanel, info, hints, title } from '../ui/panel.js';
 import { paramRows, editParam, PARAM_HINTS } from '../ui/params.js';
 import { filterGraph, envGraph, waveGraph, sampleGraph } from '../ui/graphs.js';
 import { cutsOf } from '../audio/onsets.js';
+import { openSampleEdit } from './smpedit.js';
 import { hex, clamp } from '../state/notes.js';
 import {
   MODULES, WAVES, FILTER_MODES, ROUTES, DRUM_MODELS, DRUM_PARAMS, DRUM_LAYOUT, DRUM_ROW_NAMES, SAMPLER_PARAMS, SLICE_COUNTS, SLICE_FREE, DRUM_SAMPLE, padSemis, portType,
@@ -535,7 +536,7 @@ export const sourceLabel = (app, src) => (src === 1 ? `TRACK ${app.ui.track + 1}
 export const samples = {
   help: {
     about: 'FACTORY SAMPLES (F) AND YOURS (U). SAMPLE THE MASTER, A TRACK OR THE INPUT.',
-    keys: [['UP/DOWN', 'CHOOSE'], ['PLAY', 'LISTEN'], ['PIANO KEY', 'LISTEN AT THAT NOTE'], ['A', 'USE IN THE SAMPLER'], ['A ON IMPORT', 'LOAD AN AUDIO FILE'],
+    keys: [['UP/DOWN', 'CHOOSE'], ['PLAY', 'LISTEN'], ['PIANO KEY', 'LISTEN AT THAT NOTE'], ['A', 'USE IN THE SAMPLER'], ['A+RIGHT', 'EDIT A COPY OF IT'], ['A ON IMPORT', 'LOAD AN AUDIO FILE'],
       ['A+←→ ON FROM', 'MASTER / TRACK / INPUT'], ['A ON LENGTH', 'RECORD, IN TIME'], ['A+B', 'DELETE YOUR SAMPLE'], ['B', 'BACK']],
   },
   render(app) {
@@ -571,7 +572,7 @@ export const samples = {
     else if (s.row === 2) info(g, app, [['STARTS ON THE NEXT BAR, OR STARTS THE SONG', 'd']]);
     else { const e = list[li]; info(g, app, [[`${e.id} ${e.name}`, 'h'], [e.src === 'F' ? '  RENDERED FROM PRESETS' : '  YOURS', 'd']]); }
     hints(g, s.row === 1 ? [['A+←→', 'SOURCE'], ['B', 'BACK']] : s.row === 2 ? [['A', 'RECORD'], ['A+←→', 'BARS'], ['B', 'BACK']]
-      : [['PLAY', 'LISTEN'], ['A', s.row ? 'USE' : 'IMPORT'], ['A+B', 'DEL'], ['B', 'BACK']]);
+      : s.row ? [['A', 'USE'], ['A+→', 'EDIT'], ['A+B', 'DEL'], ['B', 'BACK']] : [['A', 'IMPORT'], ['B', 'BACK']]);
     return g;
   },
   input(app, ev) {
@@ -585,6 +586,8 @@ export const samples = {
       case 'move': if (ev.dir === 'up' || ev.dir === 'down') s.row = wrap(s.row + (ev.dir === 'up' ? -1 : 1), total); return true;
       case 'opt': if (ev.dir === 'up' || ev.dir === 'down') s.row = clamp(s.row + (ev.dir === 'up' ? -13 : 13), 0, total - 1); return true;
       case 'edit':
+        // EDIT+RIGHT on a sample: the sample editor (start, end, fades, normalize, reverse)
+        if (e && ev.dir === 'right') { engine.stopAudition(); openSampleEdit(app, e.id); return true; }
         if (s.row === 1 && (ev.dir === 'left' || ev.dir === 'right')) s.src = wrap(s.src + (ev.dir === 'left' ? -1 : 1), SOURCES.length);
         if (s.row === 2 && (ev.dir === 'left' || ev.dir === 'right')) s.bars = clamp(s.bars + (ev.dir === 'left' ? -1 : 1), 0, RESAMPLE_BARS.length - 1);
         return true;

@@ -13,7 +13,7 @@ import { SampleLibrary } from '../js/audio/samples.js';
 
 const G = 'Gerät';
 /** Shown in the results, so a pasted list says which test ran (browsers may keep old files for a while). */
-export const TEST_VERSION = '16.12.2026 c';
+export const TEST_VERSION = '16.12.2026 d';
 const auto = typeof navigator !== 'undefined' && navigator.webdriver;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const db = (x) => 20 * Math.log10(Math.max(x, 1e-9));
@@ -321,8 +321,8 @@ export async function stressTest({ ctx }, add) {
     const rp = stressProject(ref.tracks, ref.voices);
     const t0 = performance.now();
     const r = await renderAudio(rp, { kind: 'loop', samples: lib, sampleRate: ctx.sampleRate });
-    const secs = r.channels?.[0]?.length / r.sampleRate;
-    speed = secs / ((performance.now() - t0) / 1000);
+    // the seconds the render really computed: a loop is played twice (the first pass gives the tails)
+    speed = r.rendered / ((performance.now() - t0) / 1000);
   } catch { speed = null; }
   const desc = (r) => `${r.n} Stimme${r.n > 1 ? 'n' : ''} (${r.tracks} Spur${r.tracks > 1 ? 'en' : ''} × ${r.voices})`;
   const why = (r) => [r.lost > 0 ? `${r.lost} Aussetzer` : '', r.minLead <= 0 ? 'Taktgeber zu spät' : '', r.skipped ? `${r.skipped} Steps übersprungen` : ''].filter(Boolean).join(', ');
@@ -337,9 +337,9 @@ export async function stressTest({ ctx }, add) {
     add(SG, 'Neue Stimmen während der Wiedergabe', builds.build ? 'warn' : 'ok', `8 Stimmen auf einmal aufgebaut: ${builds.build} Aussetzer in 0,8 s (ohne Aufbau im gleichen Zeitraum: ${builds.base})`);
     add(SG, 'Ruhende Stimmen wachen während der Wiedergabe auf', builds.wake ? 'warn' : 'ok', builds.slept ? `${builds.slept} Stimmen eingeschlafen, beim Aufwachen ${builds.wake} Aussetzer in 0,8 s` : 'die Stimmen sind nicht eingeschlafen');
   }
-  // the export renders in 50 ms pieces (the sequencer plans between them), so it is slower than playing
+  // a SONG export renders the song once (plus its tail), a LOOP twice (the first pass gives the tails)
   add(SG, 'Tempo des WAV-Exports', speed ? 'ok' : 'warn',
-    speed ? `${desc(ref)}: ${speed.toFixed(1)}× Echtzeit, eine Minute Song braucht etwa ${Math.round(60 / speed)} s` : 'nicht gemessen');
+    speed ? `${desc(ref)}: ${speed.toFixed(1)}× Echtzeit; eine Minute braucht als SONG etwa ${Math.round(60 / speed)} s, als LOOP etwa ${Math.round(120 / speed)} s` : 'nicht gemessen');
 }
 
 /**

@@ -687,6 +687,20 @@ export class Engine {
     };
     if (this.samples.ready(id)) go(); else this.samples.ensure(id).then(go);
   }
+  /** Listen to sound that is not in the library yet (the result of SAMPLE EDIT), at most 8 s. */
+  auditionChannels(ch, sr, note = null, root = 60) {
+    this.unlock();
+    if (!this.ctx || !ch?.[0]?.length) return;
+    const buf = this.ctx.createBuffer(ch.length, ch[0].length, sr);
+    ch.forEach((d, i) => buf.copyToChannel(d, i));
+    this.sampleSrc?.stop();
+    const s = this.ctx.createBufferSource();
+    s.buffer = buf;
+    if (note !== null) s.playbackRate.value = 2 ** ((note - root) / 12);
+    s.connect(this.pv[1]);
+    s.start(this.ctx.currentTime + 0.01, 0, Math.min(buf.duration, 8));
+    this.sampleSrc = s;
+  }
   stopAudition() { try { this.sampleSrc?.stop(); } catch { /* ok */ } this.sampleSrc = null; }
 
   /** Short audition from the UI (inserting notes, tapping pads, editing a voice). */

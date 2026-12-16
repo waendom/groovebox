@@ -691,6 +691,27 @@ def app_checks(browser, base):
       return { awake, slept, srcAsleep, after, woke }; }""")
     add(res, 'App', 'Leerlauf: Synth-Stimme schläft nach dem Ausklingen, nächster Ton weckt sie', zz['awake'] and zz['slept'] and zz['srcAsleep'] == 0 and zz['woke'], str(zz))
 
+    # SAMPLE EDIT: EDIT+RIGHT on a sample in the list opens it; START, END, fades, NORMALIZE, REVERSE;
+    # SAVE makes a new sample, the original stays
+    se = page.evaluate("""async () => { const a = groovebox, I = (ev) => a.screenInput(ev);
+      a.go('samples'); a.ui.samples.row = 3; I({ type: 'edit', dir: 'right' });
+      const opened = a.ui.screen, id = a.ui.smpedit.id; await a.engine.samples.ensure(id);
+      const e = a.engine.samples.info(id), n0 = e.ch[0].length, first0 = e.ch[0][1000];
+      I({ type: 'edit', dir: 'up' }); I({ type: 'move', dir: 'down' }); I({ type: 'edit', dir: 'down' });
+      I({ type: 'move', dir: 'down' }); I({ type: 'edit', dir: 'up' }); I({ type: 'move', dir: 'down' }); I({ type: 'edit', dir: 'up' });
+      I({ type: 'move', dir: 'down' }); I({ type: 'a' }); I({ type: 'move', dir: 'down' }); I({ type: 'a' });
+      I({ type: 'move', dir: 'down' }); I({ type: 'a' });
+      for (let k = 0; k < 60 && !a.ui.smpedit.saved; k++) await new Promise((r) => setTimeout(r, 50));
+      const nid = a.ui.smpedit.saved, ne = nid && a.engine.samples.info(nid);
+      let peak = 0; if (ne) for (const x of ne.ch[0]) peak = Math.max(peak, Math.abs(x));
+      const res = { opened, id, nid, ratio: ne ? +(ne.ch[0].length / n0).toFixed(3) : 0, peak: +peak.toFixed(3), ends: ne ? [ne.ch[0][0], ne.ch[0][ne.ch[0].length - 1]] : null,
+        orig: e.ch[0].length === n0 && e.ch[0][1000] === first0 };
+      if (nid) await a.engine.samples.remove(nid);
+      I({ type: 'b' }); res.back = a.ui.screen; a.go('song');
+      return res; }""")
+    add(res, 'App', 'SAMPLE EDIT: EDIT+→ in der Liste, bearbeiten, SAVE legt eine Kopie an, Original bleibt',
+        se['opened'] == 'smpedit' and bool(se['nid']) and se['ratio'] == 0.9 and abs(se['peak'] - 0.95) < 0.002 and se['ends'] == [0, 0] and se['orig'] and se['back'] == 'samples', str(se))
+
     # redraws replace only the rows that changed: while a phrase plays, a few rows per redraw, and the text stays whole
     rd = page.evaluate("""async () => { const a = groovebox; a.go('phrase'); a.dirty();
       await new Promise((r) => setTimeout(r, 300));

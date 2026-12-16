@@ -156,7 +156,7 @@ export class Player {
     const now = this.e.now;
     if (this.next < now - MAX_LATE) this.skipTo(now);
     const hidden = typeof document !== 'undefined' && document.hidden;
-    const horizon = now + (hidden ? LOOKAHEAD_HIDDEN : LOOKAHEAD);
+    const horizon = now + (this.lookahead ?? (hidden ? LOOKAHEAD_HIDDEN : LOOKAHEAD));
     let guard = 0;
     while (this.next < horizon && guard++ < 512) {
       const sd = this.e.stepDur();

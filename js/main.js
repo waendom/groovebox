@@ -1218,6 +1218,7 @@ screenEl.addEventListener('pointerdown', (e) => {
   // COMMANDS list: a tap opens a group or chooses a command, a second tap on a command uses it
   else if (d.cmd !== undefined) { if (!d.cmd.startsWith('g:') && ui.fxhelp.cur === d.cmd) app.snapshot(); SCREENS.fxhelp.input(app, { type: 'tapCmd', key: d.cmd }); }
   else if (d.tblrow !== undefined) { SCREENS.table.input(app, { type: 'tapRow', row: +d.tblrow }); }
+  else if (d.smprow !== undefined) { app.snapshot(); SCREENS.smpedit.input(app, { type: 'tapRow', row: +d.smprow }); }
   else if (d.micrec !== undefined) { ui.inst.row = 3; ui.inst.col = 1; app.toggleMicRec(); }
   else if (d.item) { menuTap(app, d.item); needsDraw = true; }
   else if (d.close) app.closeMenu();
