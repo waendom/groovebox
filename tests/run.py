@@ -416,37 +416,52 @@ def app_checks(browser, base):
       return { codes: [...new Set(codes)], single: codes.filter((c) => c.length !== 3) }; }""")
     add(res, 'App', 'Live-Aufnahme schreibt DEL/KIL (keine alten Ein-Buchstaben-Befehle)', not lr['single'] and ('DEL' in lr['codes'] or 'KIL' in lr['codes']), str(lr))
 
-    # TOUR: 12 bubbles; NEXT on the first starts the song; it walks SONG, CHAIN, PHRASE, INST, PROJECT; every
-    # bubble stays on screen; keys do not reach the app while it is open; SKIP and PROJECT > TOUR
+    # TOUR: 12 bubbles on their pages; only the lights are bright and only live lights (PLAY, piano) take taps;
+    # PLAY starts the song; the animations put back what they changed; a wrong page is corrected; keys stay
+    # with the tour; from PROJECT it runs on a demo and gives the song, the page and the undo back
     tour = page.evaluate("""async () => { const a = groovebox, wait = (ms) => new Promise((r) => setTimeout(r, ms));
-      a.player.stop(); a.go('song'); a.ui.song.row = 5; a.dirty(); await wait(100);
-      const tap = (sel) => { const b = document.querySelector(sel); const o = { bubbles: true, pointerId: 77, pointerType: 'touch' };
-        b.dispatchEvent(new PointerEvent('pointerdown', o)); b.dispatchEvent(new PointerEvent('pointerup', o)); };
-      a.startTour(); await wait(120);
-      const screens = [], off = [], words = [];
+      const tap = (el) => { const o = { bubbles: true, pointerId: 77, pointerType: 'touch' }; el.dispatchEvent(new PointerEvent('pointerdown', o)); el.dispatchEvent(new PointerEvent('pointerup', o)); window.dispatchEvent(new PointerEvent('pointerup', o)); };
+      const at = (sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); };
+      a.player.stop(); a.go('song'); a.dirty(); await wait(100);
+      a.startTour(); await wait(150);
+      const pages = [], off = [], words = [], notes = [];
+      let phraseBefore = null;
       for (let k = 0; k < 12; k++) {
-        await wait(80);
-        screens.push(a.ui.screen);
+        await wait(k === 2 || k === 6 ? 2600 : 120);
+        pages.push(a.ui.screen);
         const r = document.querySelector('.tour-bubble').getBoundingClientRect();
         if (r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight) off.push(k + 1);
-        words.push(document.querySelector('.tour-text').textContent.split(/\s+/).length);
-        if (k === 1) { const row = a.ui.song.row; document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', code: 'ArrowDown', bubbles: true })); screens.push(a.ui.song.row === row ? 'keys-held' : 'keys-leaked'); }
-        if (k === 0) { tap('[data-tour="next"]'); await wait(150); screens.push(a.player.playing ? 'playing' : 'silent'); continue; }
-        tap('[data-tour="next"]');
+        words.push(document.querySelector('.tour-text').textContent.split(' ').length);
+        if (k === 1) { const row = a.ui.song.row; document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', code: 'ArrowDown', bubbles: true })); notes.push(a.ui.song.row === row ? 'keys stay' : 'keys leak'); }
+        if (k === 3) {
+          const live = at('[data-key="start"]'); notes.push(live.closest('.tour') ? 'PLAY covered' : 'PLAY live');
+          tap(live.closest('[data-key]') ?? live); await wait(200); notes.push(a.player.playing ? 'plays' : 'silent');
+        }
+        if (k === 4) { a.go('mixer'); a.dirty(); await wait(400); notes.push(a.ui.screen === 'chain' ? 'page back' : 'page wrong ' + a.ui.screen); }
+        if (k === 5) phraseBefore = JSON.stringify(a.project.phrases[a.ui.phraseId]);
+        if (k === 7) notes.push(JSON.stringify(a.project.phrases[a.ui.phraseId]) === phraseBefore ? 'phrase restored' : 'phrase changed');
+        if (k === 9) notes.push(at('[data-rec]').closest('.tour') ? 'REC covered' : 'REC open');
+        if (k === 0) notes.push(document.querySelector('.tour-dim path').getAttribute('d').split('M').length - 1 === 1 ? 'all dark' : 'holes');
+        tap(document.querySelector('[data-tour="next"]'));
       }
-      await wait(100);
+      await wait(150);
       const closed = !document.querySelector('.tour') && a.ui.screen === 'song';
-      a.startTour(); await wait(80); tap('[data-tour="skip"]'); await wait(50);
-      const skipped = !document.querySelector('.tour');
-      a.go('project'); a.ui.project.row = 16; a.dirty(); a.screenInput({ type: 'a' }); await wait(80);
-      const fromProject = !!document.querySelector('.tour');
-      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await wait(50);
-      const esc = !document.querySelector('.tour');
       a.player.stop();
-      return { screens: screens.join(' '), off, words: words.reduce((x, y) => x + y, 0), closed, skipped, fromProject, esc }; }""")
-    want = 'song playing song keys-held song chain phrase phrase inst inst inst inst project song'
-    add(res, 'App', 'Tour: 12 Sprechblasen, startet den Song, führt durch die Seiten, SKIP, PROJECT > TOUR',
-        tour['screens'] == want and not tour['off'] and tour['closed'] and tour['skipped'] and tour['fromProject'] and tour['esc'] and tour['words'] <= 230, str(tour))
+      // from PROJECT: a demo for the tour, then the song, the page and the undo come back
+      a.project.name = 'MY SONG'; a.snapshot(); const undo = a.undoCount?.() ?? null;
+      a.go('project'); a.ui.project.row = 16; a.dirty(); a.screenInput({ type: 'a' }); await wait(150);
+      const demo = a.project.name;
+      tap(document.querySelector('[data-tour="next"]')); await wait(100);
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await wait(150);
+      const back = { name: a.project.name, screen: a.ui.screen, undo: (a.undoCount?.() ?? null) === undo, tour: !!document.querySelector('.tour') };
+      a.player.stop();
+      return { pages: pages.join(' '), notes: notes.join(', '), off, words: words.reduce((x, y) => x + y, 0), closed, demo, back }; }""")
+    want_pages = 'song song song song chain phrase phrase inst inst inst project song'
+    want_notes = 'all dark, keys stay, PLAY live, plays, page back, phrase restored, REC covered'
+    demo_names = ['DUSTY CRATES', 'VELVET HOUR', 'ROLLING SOUL', 'NIGHT BUS']
+    add(res, 'App', 'Tour: 12 Sprechblasen auf ihren Seiten, Rest abgedunkelt, PLAY und Klavier frei, Animationen räumen auf, Demo von PROJECT aus',
+        tour['pages'].split(' ')[0:2] + tour['pages'].split(' ')[3:] == want_pages.split(' ')[0:2] + want_pages.split(' ')[3:] and tour['notes'] == want_notes and not tour['off'] and tour['closed']
+        and tour['demo'] in demo_names and tour['back'] == {'name': 'MY SONG', 'screen': 'project', 'undo': True, 'tour': False} and tour['words'] <= 230, str(tour))
     # skip back: one recording slot, S blinks under I until visited, trim/save/delete on its page
     sk = page.evaluate("""async () => { const a = groovebox, S = a.engine.samples; a.engine.unlock(); a.go('song'); a.ui.song.row = 0; a.ui.perf = false;
       const users0 = S.user().length;

@@ -103,6 +103,7 @@ const scopeLabel = document.getElementById('scopeLabel');
 let needsDraw = true;
 let lastDraw = 0;
 let saveTimer = null;
+let tourHold = false; // while the tour is open: no autosave
 const undoStack = [];
 // redo: each entry is the state an undo left (base) and the state it took back (redo); it stays
 // valid only while the project still equals base, so any new edit ends the redo chain by itself
@@ -110,6 +111,8 @@ const redoStack = [];
 let lastSnap = 0;
 let lastSnapType = null;
 const EDIT_EVENTS = ['a', 'aDouble', 'edit', 'del', 'paste', 'clone', 'deepClone'];
+// what the tour puts back after it ran on a demo (from PROJECT): pages and cursors
+const TOUR_UI = ['screen', 'song', 'chain', 'phrase', 'chainId', 'phraseId', 'track', 'instId', 'inst', 'project', 'projects', 'mods', 'pads', 'voice', 'fx', 'fxCh', 'mixer', 'env', 'cuts', 'table', 'groove', 'last', 'kbdBase', 'samples', 'presets'];
 const ERASE_VIEWS = ['song', 'chain', 'phrase'];
 
 /** A file to the downloads (project file, WAV). */
@@ -165,19 +168,9 @@ const app = {
     player.stop();
     const fresh = typeof which === 'object' ? which : which === 'demo' ? (params.has('test') ? createDemo() : randomDemo()) : which === 'new' ? emptyProject() : await storage.loadProject(which);
     if (!fresh) { app.msg('PROJECT NOT FOUND'); return false; }
-    migrateProject(fresh);
-    clearTypeCache();
     fresh.skin = project.skin;
-    for (const k of Object.keys(project)) delete project[k];
-    Object.assign(project, fresh);
-    engine.reload();
-    Object.assign(ui, { mon: Array(8).fill(null), sel: null, play: null });
-    ui.song.row = 0; ui.song.top = 0;
-    ui.chainId = project.song[0].find((c) => c !== null) ?? null;
-    ui.phraseId = Number(Object.keys(project.phrases)[0] ?? 0);
-    ui.instId = Number(Object.keys(project.instruments)[0] ?? 1);
-    preloadSamples();
-    app.applySkin();
+    useProject(fresh);
+    freshView();
     scheduleAutosave();
     needsDraw = true;
     return true;
@@ -290,14 +283,46 @@ const app = {
     SCREENS[id].enter?.(app, from);
   },
   closeMenu() { ui.menu.open = false; needsDraw = true; },
-  /** The tour (speech bubbles); its first NEXT starts the song from the top. Seen once = not again by itself. */
-  startTour() {
-    if (ui.rec) ui.rec = false;
+  /**
+   * The tour (speech bubbles). It always runs on a demo song: the first visit has one already and
+   * keeps it afterwards; started from PROJECT it opens a demo and puts your song, your pages and your
+   * undo back when it ends. Nothing is autosaved while it runs. Seen once = not again by itself.
+   */
+  startTour(fromProject = false) {
+    if (document.querySelector('.tour')) return null;
+    if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; storage.autosave(project); } // your last change first
+    tourHold = true;
+    ui.rec = false; ui.menu.open = false; ui.nameKb = null;
+    const keep = { undo: [...undoStack], redo: [...redoStack], project: null, ui: null };
+    if (fromProject) {
+      keep.project = JSON.stringify(project);
+      keep.ui = Object.fromEntries(TOUR_UI.filter((k) => ui[k] !== undefined).map((k) => [k, JSON.parse(JSON.stringify(ui[k]))]));
+      player.stop();
+      if (ui.perf) app.togglePerf();
+      const demo = randomDemo();
+      demo.skin = project.skin;
+      useProject(demo);
+      freshView();
+    }
+    needsDraw = true;
     return startTour(app, {
-      play: () => { engine.unlock(); if (!player.playing) { ui.song.row = 0; ui.song.top = 0; startPlayback({ mode: 'song', row: 0 }, 'PLAYING THE DEMO'); } },
-      end: () => { if (!params.has('test')) { try { localStorage.setItem(TOUR_KEY, 'done'); } catch { /* private mode */ } } needsDraw = true; },
+      end: () => {
+        tourHold = false;
+        undoStack.length = 0; undoStack.push(...keep.undo);
+        redoStack.length = 0; redoStack.push(...keep.redo);
+        if (keep.project) {
+          player.stop();
+          useProject(JSON.parse(keep.project));
+          Object.assign(ui, keep.ui, { mon: Array(8).fill(null), sel: null, play: null });
+          app.msg('TOUR DONE, YOUR SONG IS BACK');
+        } else scheduleAutosave(); // the first visit keeps the demo as its song
+        if (!params.has('test')) { try { localStorage.setItem(TOUR_KEY, 'done'); } catch { /* private mode */ } }
+        needsDraw = true;
+      },
     });
   },
+  /** One input event as if it came from the keys (the tour's animations). */
+  input(ev) { onInput(ev); needsDraw = true; },
   /** The piano keys (deck, computer keyboard, tests). */
   pianoDown(n) { pianoDown(n); }, pianoUp(n) { pianoUp(n); },
   /** One input event straight to the current view (tests, keyboard). */
@@ -644,6 +669,8 @@ function scheduleAutosave() {
   engine.refreshCmdUse(); // a new MA, CUT or RES command may need nodes the voices do not have yet
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
+    saveTimer = null;
+    if (tourHold) return; // the tour runs on a demo and moves things for show: nothing of it is saved
     const ok = storage.autosave(project);
     if (ok) {
       ui.savedAt = Date.now();
@@ -655,6 +682,25 @@ function scheduleAutosave() {
       needsDraw = true;
     }
   }, 1500);
+}
+
+/** Put another project in place of the current one (the object stays the same, the engine rebuilds). */
+function useProject(fresh) {
+  migrateProject(fresh);
+  clearTypeCache();
+  for (const k of Object.keys(project)) delete project[k];
+  Object.assign(project, fresh);
+  engine.reload();
+  preloadSamples();
+  app.applySkin();
+}
+/** The cursors of a project just opened: top of the song, its first chain, phrase and instrument. */
+function freshView() {
+  Object.assign(ui, { mon: Array(8).fill(null), sel: null, play: null });
+  ui.song.row = 0; ui.song.top = 0;
+  ui.chainId = project.song[0].find((c) => c !== null) ?? null;
+  ui.phraseId = Number(Object.keys(project.phrases)[0] ?? 0);
+  ui.instId = Number(Object.keys(project.instruments)[0] ?? 1);
 }
 
 /* ---------- drawing ---------- */
@@ -1360,4 +1406,5 @@ storage.init().catch(() => null).then(() => { needsDraw = true; root.dataset.sto
 document.fonts.ready.then(() => { needsDraw = true; root.dataset.ready = 'true'; });
 requestAnimationFrame(frame);
 // the first visit (no autosave yet, not a test page) opens the tour; ?tour opens it always
-if (params.has('tour') || (!restored && !params.has('test') && !params.has('demo') && !tourSeen())) document.fonts.ready.then(() => app.startTour());
+// (with a session of your own, ?tour runs on a demo and gives your song back afterwards)
+if (params.has('tour') || (!restored && !params.has('test') && !params.has('demo') && !tourSeen())) document.fonts.ready.then(() => app.startTour(restored));

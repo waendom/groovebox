@@ -247,7 +247,7 @@ export const project = {
       if (c.row === R.LOAD) { ui.projects = { row: 0 }; app.go('projects'); return true; }
       if (c.row === R.NEW && confirm(app, R.NEW)) { app.loadProject('new'); app.msg('NEW EMPTY PROJECT'); }
       if (c.row === R.DEMO && confirm(app, R.DEMO)) { app.loadProject('demo'); app.msg('DEMO LOADED'); }
-      if (c.row === R.TOUR) app.startTour();
+      if (c.row === R.TOUR) app.startTour(true);
       if (c.row === R.AUDIO) app.audioReset();
       // a fresh address each time: GitHub Pages lets browsers keep files 10 minutes, the test page must be the current one
       if (c.row === R['SELF TEST']) { app.player.stop(); location.href = new URL(`tests/index.html?v=${Date.now()}`, location.href).href; }

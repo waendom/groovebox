@@ -106,16 +106,24 @@
 .wide .statusbar { display: none; }
 
 /* ---------- TOUR: speech bubbles over the app (js/ui/tour.js) ---------- */
-.tour { position: fixed; inset: 0; z-index: 1000; background: rgba(0, 0, 0, .14); touch-action: none; -webkit-user-select: none; user-select: none; }
-.tour-frame { position: fixed; box-sizing: border-box; border: 3px solid var(--fg); box-shadow: 0 0 0 2px var(--bg), inset 0 0 0 2px var(--bg); pointer-events: none; }
-.tour-bubble { position: fixed; box-sizing: border-box; width: min(360px, calc(100vw - 16px)); padding: 8px 10px 6px; background: var(--fg); color: var(--bg);
-  font: 16px/17px var(--font-pixel); filter: var(--ink-shadow); }
+/* everything is darkened except the lights (holes in .tour-dim); taps outside the bubble and the live
+   lights stay with the tour (.tour-dim and .tour-block take them) */
+.tour { position: fixed; inset: 0; z-index: 1000; pointer-events: none; -webkit-user-select: none; user-select: none; }
+.tour-dim { position: fixed; left: 0; top: 0; }
+.tour-dim path { fill: rgba(0, 0, 0, .62); pointer-events: auto; touch-action: none; }
+.tour-ring { position: fixed; box-sizing: border-box; border: 2px solid var(--bg); box-shadow: 0 0 0 2px var(--fg); pointer-events: none; }
+.tour-block { position: fixed; pointer-events: auto; touch-action: none; }
+.tour-bubble { position: fixed; box-sizing: border-box; width: min(360px, calc(100vw - 16px)); padding: 8px 10px 6px; background: var(--bg); color: var(--fg);
+  font: 16px/17px var(--font-pixel); border: 2px solid var(--fg); box-shadow: 0 0 0 2px var(--bg); pointer-events: auto; touch-action: none; }
 .tour-text { min-height: 34px; cursor: pointer; }
+.tour-cap { margin-top: 6px; padding: 2px 4px; background: var(--fg); color: var(--bg); }
+.tour-cap[hidden] { display: none; }
 .tour-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
-.tour-count { flex: 1; opacity: .7; }
-.tour-btn { font: 16px/17px var(--font-pixel); color: var(--fg); background: var(--bg); border: 0; padding: 6px 10px; min-height: 34px; cursor: pointer;
+.tour-count { flex: 1; color: var(--dim); }
+.tour-btn { font: 16px/17px var(--font-pixel); color: var(--bg); background: var(--fg); border: 0; padding: 6px 10px; min-height: 34px; cursor: pointer;
   clip-path: polygon(3px 0, calc(100% - 3px) 0, 100% 3px, 100% calc(100% - 3px), calc(100% - 3px) 100%, 3px 100%, 0 calc(100% - 3px), 0 3px); }
-.tour-btn[data-tour="skip"] { background: transparent; color: var(--bg); box-shadow: inset 0 0 0 2px var(--bg); }
-.tour-tail { position: absolute; width: 12px; height: 12px; margin-left: -6px; background: var(--fg); }
-.tour-tail[data-side="top"] { top: -6px; transform: rotate(45deg); }
-.tour-tail[data-side="bottom"] { bottom: -6px; transform: rotate(45deg); }
+.tour-btn[data-tour="skip"] { background: transparent; color: var(--fg); box-shadow: inset 0 0 0 2px var(--fg); }
+.tour-tail { position: absolute; width: 12px; height: 12px; margin-left: -6px; background: var(--bg); transform: rotate(45deg); }
+.tour-tail[data-side="top"] { top: -8px; border-left: 2px solid var(--fg); border-top: 2px solid var(--fg); }
+.tour-tail[data-side="bottom"] { bottom: -8px; border-right: 2px solid var(--fg); border-bottom: 2px solid var(--fg); }
+.tour-tail[hidden] { display: none; }
