@@ -23,12 +23,15 @@
 <body>
 <h1>Groovebox Selbsttest</h1>
 <p>Nur Gerät prüft dieses Gerät (etwa 15 Sekunden, kurz hörbar): Audio, Bildschirm an, Vibration, Speicher, Downloads, ruhende Stimmen, der Takt unter Last mit Tabellen und Akkorden, die App auf diesem Display. Alles testen prüft dazu die Klang-Engine: Knackser beim Neuanschlag, Offline-Renders aller Instrumente, Befehle, Tabellen, Export, Migration alter Stände und der Scheduler mit echter Audio-Uhr (zusammen einige Minuten, zum Schluss etwa 6 Sekunden Demo-Song hörbar). Der Stresstest (etwa 25 Sekunden, laut) spielt immer mehr Stimmen, bis der Ton aussetzt, und nennt die Zahl, die dieses Gerät sauber schafft. Das Mikrofon prüft nur sein eigener Knopf.</p>
-<button id="go" type="button">Alles testen</button> <button id="dev" type="button">Nur Gerät</button> <button id="stress" type="button">Stresstest</button> <button id="mic" type="button">Mikrofon prüfen</button> <a href="../index.html" style="color:var(--fg);margin-left:12px">Zurück zur App</a>
+<button id="go" type="button" disabled>Alles testen</button> <button id="dev" type="button" disabled>Nur Gerät</button> <button id="stress" type="button" disabled>Stresstest</button> <button id="mic" type="button" disabled>Mikrofon prüfen</button> <a href="../index.html" style="color:var(--fg);margin-left:12px">Zurück zur App</a>
 <div id="summary" role="status" aria-live="polite"></div>
 <table><tbody id="out"></tbody></table>
 <script type="module">
-import { runOffline, prepareScheduler, schedulerTest, results, fingerprints, add } from './suite.js';
-import { deviceTests, micTest, stressTest } from './device.js';
+// the test files load with this page's version (?v=, set by SELF TEST in the app): the browser may keep
+// files for 10 minutes (GitHub Pages), and a test from before a release would test the wrong thing
+const v = new URLSearchParams(location.search).get('v') ?? String(Date.now());
+const { runOffline, prepareScheduler, schedulerTest, results, fingerprints, add } = await import(`./suite.js?v=${v}`);
+const { deviceTests, micTest, stressTest } = await import(`./device.js?v=${v}`);
 
 const out = document.getElementById('out');
 const summary = document.getElementById('summary');
@@ -111,6 +114,7 @@ async function runMic() {
 }
 
 btn.addEventListener('click', run);
+buttons.forEach((b) => { b.disabled = false; }); // ready once the test files are loaded
 devBtn.addEventListener('click', runDevice);
 stressBtn.addEventListener('click', runStress);
 micBtn.addEventListener('click', runMic);

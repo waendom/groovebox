@@ -12,6 +12,8 @@ import { renderAudio } from '../js/audio/render.js';
 import { SampleLibrary } from '../js/audio/samples.js';
 
 const G = 'Gerät';
+/** Shown in the results, so a pasted list says which test ran (browsers may keep old files for a while). */
+export const TEST_VERSION = '16.12.2026 b';
 const auto = typeof navigator !== 'undefined' && navigator.webdriver;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const db = (x) => 20 * Math.log10(Math.max(x, 1e-9));
@@ -41,7 +43,7 @@ export async function deviceTests({ ctx }, add) {
   // the browser and the display
   const touch = navigator.maxTouchPoints ?? 0;
   add(G, 'Browser und Bildschirm', touch > 0 && touch < 3 ? missing() : 'ok',
-    `${browserName()}; ${innerWidth}×${innerHeight} CSS-px, Pixeldichte ${Math.round(devicePixelRatio * 100) / 100}; ${touch} Berührungspunkte${touch > 0 && touch < 3 ? ' (REDO mit drei Fingern geht hier nicht)' : ''}`);
+    `Teststand ${TEST_VERSION}; ${browserName()}; ${innerWidth}×${innerHeight} CSS-px, Pixeldichte ${Math.round(devicePixelRatio * 100) / 100}; ${touch} Berührungspunkte${touch > 0 && touch < 3 ? ' (REDO mit drei Fingern geht hier nicht)' : ''}`);
 
   // audio output
   for (let i = 0; i < 10 && ctx.state !== 'running'; i++) await sleep(100);
@@ -285,7 +287,8 @@ export async function stressTest({ ctx }, add) {
   const orig = pl.schedule.bind(pl);
   pl.schedule = () => { orig(); if (pl.playing) head.push(pl.next - e.now); };
   const measure = async (ms) => { const u = under(); head.length = 0; await sleep(ms); return { lost: under() - u, minLead: head.length ? Math.min(...head) : 0 }; };
-  await sleep(300);
+  // a new engine sets up its effects and the limiter for a moment: that counts as start, not as load
+  startup += (await measure(1000)).lost;
   for (const [tracks, voices] of LEVELS) {
     for (let t = 0; t < 8; t++) {
       p.song[0][t] = t < tracks ? 0xa0 + t : null;
@@ -324,7 +327,7 @@ export async function stressTest({ ctx }, add) {
   const measured = stats ? '' : ' (Aussetzer misst dieser Browser nicht, nur der Taktgeber zählt)';
   const status = !lastGood ? 'fail' : lastGood.n < 8 ? 'warn' : 'ok';
   add(SG, 'Gleichzeitige Stimmen ohne Aussetzer', status,
-    `${lastGood ? `sauber bis ${desc(lastGood)}` : 'schon eine Stimme setzt aus'}${broke ? `; bei ${desc(broke)}: ${why(broke)}${broke.retried ? ' (auch im zweiten Versuch)' : ''}` : ', das ist das Höchste, was die App spielt (8 Spuren mit Akkorden aus 4 Stimmen)'}${measured}. Mit Tabellen (TIC 01) auf jedem Instrument.${startup ? ` Beim Einschalten der Stufen (neue Stimmen): ${startup} Aussetzer.` : ''}`);
+    `${lastGood ? `sauber bis ${desc(lastGood)}` : 'schon eine Stimme setzt aus'}${broke ? `; bei ${desc(broke)}: ${why(broke)}${broke.retried ? ' (auch im zweiten Versuch)' : ''}` : ', das ist das Höchste, was die App spielt (8 Spuren mit Akkorden aus 4 Stimmen)'}${measured}. Mit Tabellen (TIC 01) auf jedem Instrument. Teststand ${TEST_VERSION}.${startup ? ` Beim Einschalten der Stufen (neue Stimmen): ${startup} Aussetzer.` : ''}`);
   // the export renders in 50 ms pieces (the sequencer plans between them), so it is slower than playing
   add(SG, 'Tempo des WAV-Exports', speed ? 'ok' : 'warn',
     speed ? `${desc(ref)}: ${speed.toFixed(1)}× Echtzeit, eine Minute Song braucht etwa ${Math.round(60 / speed)} s` : 'nicht gemessen');
