@@ -309,6 +309,7 @@ const app = {
     }
     needsDraw = true;
     return startTour(app, {
+      fromProject,
       end: () => {
         tourHold = false;
         inputGate = null;

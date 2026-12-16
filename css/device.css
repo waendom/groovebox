@@ -125,7 +125,7 @@
   font: 16px/18px var(--font-pixel); border: 3px solid var(--fg); box-shadow: 0 0 0 2px var(--bg), 6px 7px 0 2px rgba(0, 0, 0, .5); pointer-events: auto; touch-action: none; }
 .tour-enter { animation: tour-in .32s ease-out both; }
 /* once in place, the bubble glides to a new place (and size) instead of jumping */
-.tour-bubble.is-placed { transition: left .5s ease-in-out, top .5s ease-in-out, width .5s ease-in-out, min-height .3s ease-in-out; }
+.tour-bubble.is-placed { transition: left .5s ease-in-out, top .5s ease-in-out, width .5s ease-in-out, min-height .5s ease-in-out; }
 .tour-lights.tour-enter { animation: tour-lights .45s ease-out both; }
 @keyframes tour-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @keyframes tour-lights { from { opacity: 0; } to { opacity: 1; } }
@@ -141,6 +141,23 @@
 .tour-hands { position: fixed; inset: 0; pointer-events: none; }
 .tour-hand { position: fixed; pointer-events: none; filter: drop-shadow(0 0 5px var(--bg)); animation: tour-hand-in .3s ease-out both, tour-bob 1.1s ease-in-out .3s infinite alternate; }
 .tour-hand svg { display: block; }
+/* measures how wide a line of a bubble's text is (the bubble is never narrower) */
+.tour-probe { position: fixed; left: -9999px; top: 0; visibility: hidden; white-space: nowrap; font: 16px/18px var(--font-pixel); }
+/* undo and redo: two or three fingertips tap twice on the screen, then rest; on a dark pill so the
+   letters under them do not get in the way */
+.tour-taps { position: fixed; display: flex; align-items: flex-end; gap: 10px; padding: 14px 18px 10px; border-radius: 34px; pointer-events: none;
+  background: color-mix(in srgb, var(--fg) 70%, transparent); box-shadow: 0 0 18px color-mix(in srgb, var(--bg) 35%, transparent); }
+.tour-taps[hidden] { display: none; }
+.tour-tap { display: block; width: 34px; height: 44px; border-radius: 50% / 45%; box-sizing: border-box; border: 4px solid var(--bg);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--bg) 60%, transparent); animation: tour-tap 2.4s ease-in-out infinite; }
+.tour-tap:nth-child(2) { margin-bottom: 8px; }
+@keyframes tour-tap {
+  0%, 100% { transform: translateY(-10px); background: transparent; opacity: .6; }
+  12% { transform: translateY(0); background: var(--bg); opacity: 1; }
+  20% { transform: translateY(-10px); background: transparent; opacity: .75; }
+  30% { transform: translateY(0); background: var(--bg); opacity: 1; }
+  40% { transform: translateY(-10px); background: transparent; opacity: .6; }
+}
 .tour-hand .h-w { fill: var(--bg); }
 .tour-hand .h-o { fill: var(--fg); }
 @keyframes tour-hand-in { from { opacity: 0; } }
@@ -163,4 +180,4 @@
 .tour-tail[data-side="top"] { top: -9px; border-left: 3px solid var(--fg); border-top: 3px solid var(--fg); }
 .tour-tail[data-side="bottom"] { bottom: -9px; border-right: 3px solid var(--fg); border-bottom: 3px solid var(--fg); }
 .tour-tail[hidden] { display: none; }
-@media (prefers-reduced-motion: reduce) { .tour-ring, .tour-enter, .tour-fade, .tour-hand, .tour-btn--next .tour-arrow { animation: none; } .tour-bubble.is-placed { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .tour-ring, .tour-enter, .tour-fade, .tour-hand, .tour-tap, .tour-btn--next .tour-arrow { animation: none; } .tour-bubble.is-placed { transition: none; } }
