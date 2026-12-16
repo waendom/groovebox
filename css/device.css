@@ -107,8 +107,9 @@
 
 /* ---------- TOUR: speech bubbles over the app (js/ui/tour.js) ---------- */
 /* everything is darkened except the lights (holes in .tour-dim); taps outside the bubble and the live
-   lights stay with the tour (.tour-dim and .tour-block take them). Calm: fades of a quarter second,
-   a slow breathing frame on the lights, no blinking. */
+   lights stay with the tour (.tour-dim and .tour-block take them). Like old console tutorials: the text
+   types itself (.tour-ch), keys show as small key pictures (.tour-key), a pixel hand nods at the key to
+   press (.tour-hand). Calm: fades of a third of a second, slow breathing frames, no blinking. */
 .tour { position: fixed; inset: 0; z-index: 1000; pointer-events: none; -webkit-user-select: none; user-select: none; }
 .tour-dim { position: fixed; left: 0; top: 0; }
 .tour-dim path { fill: rgba(0, 0, 0, .7); pointer-events: auto; touch-action: none; }
@@ -123,6 +124,21 @@
 @keyframes tour-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @keyframes tour-lights { from { opacity: 0; } to { opacity: 1; } }
 .tour-text { min-height: 36px; }
+.tour-ch { visibility: hidden; }
+.tour-ch.on { visibility: visible; }
+.tour-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* a key as a small picture of the key, in the text and in the YOUR TURN line */
+.tour-key { display: inline-block; box-sizing: border-box; min-width: 18px; padding: 0 3px; margin: 0 1px; line-height: 14px; text-align: center; vertical-align: 0;
+  border: 2px solid currentColor; clip-path: polygon(2px 0, calc(100% - 2px) 0, 100% 2px, 100% calc(100% - 2px), calc(100% - 2px) 100%, 2px 100%, 0 calc(100% - 2px), 0 2px); }
+.tour-key svg { display: inline-block; vertical-align: -1px; fill: currentColor; }
+/* the hand that points at the key to press: fades in, then nods towards it */
+.tour-hands { position: fixed; inset: 0; pointer-events: none; }
+.tour-hand { position: fixed; pointer-events: none; filter: drop-shadow(0 0 5px var(--bg)); animation: tour-hand-in .3s ease-out both, tour-bob 1.1s ease-in-out .3s infinite alternate; }
+.tour-hand svg { display: block; }
+.tour-hand .h-w { fill: var(--bg); }
+.tour-hand .h-o { fill: var(--fg); }
+@keyframes tour-hand-in { from { opacity: 0; } }
+@keyframes tour-bob { to { transform: translate(var(--bx), var(--by)); } }
 .tour-cap { margin-top: 8px; padding: 4px 6px; background: var(--fg); color: var(--bg); }
 .tour-cap[data-kind="done"] { background: transparent; color: var(--fg); box-shadow: inset 0 0 0 2px var(--fg); }
 .tour-cap[hidden] { display: none; }
@@ -132,13 +148,13 @@
 .tour-btn { position: relative; overflow: hidden; font: 16px/17px var(--font-pixel); color: var(--bg); background: var(--fg); border: 0; padding: 6px 10px; min-height: 36px; cursor: pointer;
   clip-path: polygon(3px 0, calc(100% - 3px) 0, 100% 3px, 100% calc(100% - 3px), calc(100% - 3px) 100%, 3px 100%, 0 calc(100% - 3px), 0 3px); }
 .tour-btn[data-tour="skip"] { background: transparent; color: var(--fg); box-shadow: inset 0 0 0 2px var(--fg); }
-/* NEXT while you read (or do the task): faint, its bar fills up to the moment it opens */
+/* NEXT while the text types (or the task waits): faint; open, a ▼ nods in it */
 .tour-btn--next.is-waiting { background: var(--dim); cursor: default; }
-.tour-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--fg); }
-.tour-btn--next:not(.is-waiting) .tour-fill { width: 100% !important; }
-.tour-label { position: relative; }
+.tour-arrow { display: none; margin-left: 6px; vertical-align: 1px; fill: currentColor; }
+.tour-btn--next:not(.is-waiting) .tour-arrow { display: inline-block; animation: tour-nudge .9s ease-in-out infinite alternate; }
+@keyframes tour-nudge { to { transform: translateY(2px); } }
 .tour-tail { position: absolute; width: 12px; height: 12px; margin-left: -6px; background: var(--bg); transform: rotate(45deg); }
 .tour-tail[data-side="top"] { top: -9px; border-left: 3px solid var(--fg); border-top: 3px solid var(--fg); }
 .tour-tail[data-side="bottom"] { bottom: -9px; border-right: 3px solid var(--fg); border-bottom: 3px solid var(--fg); }
 .tour-tail[hidden] { display: none; }
-@media (prefers-reduced-motion: reduce) { .tour-ring, .tour-enter, .tour-fade, .tour-lights.tour-enter { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .tour-ring, .tour-enter, .tour-fade, .tour-lights.tour-enter, .tour-hand, .tour-btn--next .tour-arrow { animation: none; } }
