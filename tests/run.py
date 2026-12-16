@@ -416,93 +416,111 @@ def app_checks(browser, base):
       return { codes: [...new Set(codes)], single: codes.filter((c) => c.length !== 3) }; }""")
     add(res, 'App', 'Live-Aufnahme schreibt DEL/KIL (keine alten Ein-Buchstaben-Befehle)', not lr['single'] and ('DEL' in lr['codes'] or 'KIL' in lr['codes']), str(lr))
 
-    # TOUR: 12 bubbles along one song, told like an old console tutorial and strict. The text types itself
-    # (a tap shows it all) and nothing reaches the app meanwhile; keys show as key pictures; when it is your
-    # turn a hand points at each key to press; a task done says GOOD! with a jingle and waits for NEXT.
-    # PLAY taps itself 3 s after the text, without a countdown bar, and a second PLAY does not stop it; each
-    # task takes only its one input, once; touch and keyboard both work; the edit tasks put the phrase back;
-    # from PROJECT it runs on a demo and gives the song, the page and the undo back
+    # TOUR: 15 bubbles along one through-running track of a demo song. Each: read first (only what it talks about
+    # is lit, the text types itself, nothing reaches the app), then act (only the keys are lit, a hand, YOUR TURN):
+    # the one input it asks for, once, starts the next bubble after GOOD! and a jingle; explaining bubbles wait for
+    # NEXT. PLAY taps itself after 3 s. Undo with two fingers, redo with three (the wrong gesture or key does
+    # nothing). The edit bubbles stay in one place and put the phrase back; from PROJECT the song comes back
     tour = page.evaluate("""async () => { const a = groovebox, wait = (ms) => new Promise((r) => setTimeout(r, ms));
       const at = (sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); };
       const ptr = (el, type, id) => el.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: id, pointerType: 'touch' }));
       const tap = (el, id = 77) => { ptr(el, 'pointerdown', id); ptr(el, 'pointerup', id); window.dispatchEvent(new PointerEvent('pointerup', { pointerId: id })); };
-      const key = (code, type) => document.body.dispatchEvent(new KeyboardEvent(type, { code, key: code, bubbles: true }));
-      const press = (code) => { key(code, 'keydown'); key(code, 'keyup'); };
+      const key = (code, type, more = {}) => document.body.dispatchEvent(new KeyboardEvent(type, { code, key: code, bubbles: true, ...more }));
+      const press = (code, more) => { key(code, 'keydown', more); key(code, 'keyup', more); };
+      // two or three fingers tapped twice on the tour (pointerdown on it, release on the window)
+      let fid = 500;
+      const fingers = (n) => { const hit = document.querySelector('.tour-hit'); for (let t = 0; t < 2; t++) { const ids = Array.from({ length: n }, () => fid++);
+        ids.forEach((id) => ptr(hit, 'pointerdown', id)); ids.forEach((id) => window.dispatchEvent(new PointerEvent('pointerup', { pointerId: id, pointerType: 'touch' }))); } };
       const btn = () => document.querySelector('[data-tour="next"]');
       const count = () => document.querySelector('.tour-count')?.textContent;
       const typing = () => document.querySelector('.tour-bubble').classList.contains('is-typing');
       const hands = () => document.querySelectorAll('.tour-hand').length;
       const cap = () => document.querySelector('.tour-cap').hidden ? '' : document.querySelector('.tour-cap').textContent;
-      const typed = async () => { for (let k = 0; k < 120 && typing(); k++) await wait(100); await wait(150); };
-      const next = async () => { await typed(); for (let k = 0; k < 50 && btn().classList.contains('is-waiting'); k++) await wait(200); tap(btn()); await wait(350); };
+      const typed = async () => { for (let k = 0; k < 120 && typing(); k++) await wait(100); await wait(200); };
+      const next = async () => { await typed(); for (let k = 0; k < 50 && btn().classList.contains('is-waiting'); k++) await wait(200); tap(btn()); await wait(400); };
+      const reach = async (n) => { for (let k = 0; k < 40 && count() !== `${n}/15`; k++) await wait(100); await wait(150); return count() === `${n}/15`; };
       const tones = []; const start0 = OscillatorNode.prototype.start;
       OscillatorNode.prototype.start = function (...x) { if (this.type === 'square' && this.frequency.value > 1000) tones.push(Math.round(this.frequency.value)); return start0.apply(this, x); };
       const { tourTrack } = await import('./js/ui/tour.js');
       const R = (el) => { const r = el.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)]; };
-      const bub = () => R(document.querySelector('.tour-bubble')).join();
+      const bub = () => R(document.querySelector('.tour-bubble')).slice(0, 2).join(); // where it stands (its height follows the text)
       const unionOf = (els) => [...els].map(R).reduce((u, r) => [Math.min(u[0], r[0]), Math.min(u[1], r[1]), Math.max(u[2], r[2]), Math.max(u[3], r[3])]);
       const meet = (x, y) => x[0] < y[2] && y[0] < x[2] && x[1] < y[3] && y[1] < x[3];
+      const lit = (sel) => { const t = R(document.querySelector(sel)); return [...document.querySelectorAll('.tour-ring')].map(R).some((r) => meet(r, t)); };
       // on a demo song (as from PROJECT: the fixture comes back afterwards)
       a.engine.unlock(); a.player.stop(); a.go('song'); a.ui.song.row = 0; a.dirty(); await wait(300);
-      a.startTour(true); await wait(300);
+      const fixture = JSON.stringify(a.project.song);
+      a.startTour(true); await wait(400);
       const notes = [], off = [], words = [], pages = [];
       const look = () => { pages.push(a.ui.screen); for (const el of document.querySelectorAll('.tour-bubble, .tour-hand')) { const r = el.getBoundingClientRect();
         if (r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight) off.push(count()); } words.push(document.querySelector('.tour-text .tour-sr').textContent.split(' ').length); };
       // 1 intro: all dark, the text types; a tap shows it all and stays here
       look(); notes.push(document.querySelector('.tour-dim path').getAttribute('d').split('M').length - 1 === 1 ? 'all dark' : 'holes');
-      const demoName = a.project.name, demoSong = JSON.stringify(a.project.song);
-      notes.push(typing() && !document.querySelector('.tour-sr').textContent.includes('APART') ? 'types' : 'no typing');
-      tap(btn()); await wait(150); notes.push(!typing() && count() === '1/12' && document.querySelectorAll('.tour-ch:not(.on)').length === 0 ? 'tap shows all' : 'tap lost'); await next();
-      // 2 song: PLAY does nothing while the text types; then a hand at PLAY, no bar; it taps itself after 3 s, a second PLAY does not stop it
-      look(); press('Space'); await wait(100); notes.push(!a.player.playing ? 'locked while typing' : 'plays too early'); await typed();
-      notes.push(!at('[data-key="start"]').closest('.tour') && hands() === 1 && !cap() && document.querySelector('.tour-text .tour-key')?.textContent === 'PLAY' ? 'PLAY live, hand, no bar' : `PLAY ${hands()} ${cap()}`);
-      await wait(3600); press('Space'); await wait(150); notes.push(a.player.playing && hands() === 0 ? 'plays by itself' : 'silent'); await next();
-      // 3 map: no key reaches the app
-      look(); await typed(); { const row = a.ui.song.row; press('KeyX'); press('ArrowDown'); notes.push(a.ui.song.row === row ? 'keys stay' : 'keys leak'); } await next();
-      // 4 arrows: ↓ does nothing while the text types; then YOUR TURN with a key picture and a hand; other arrows do nothing,
-      // ↓ (touch) moves once with GOOD! and the jingle, a second ↓ does nothing; then SHIFT + → by touch, two hands
-      look(); { const row = a.ui.song.row; press('ArrowDown'); await wait(100); notes.push(a.ui.song.row === row ? 'task waits for the text' : 'task too early'); }
-      await typed(); notes.push(cap().startsWith('YOUR TURN') && document.querySelector('.tour-cap .tour-key svg') && hands() === 1 ? 'your turn, key, hand' : `turn ${cap()} ${hands()}`);
+      notes.push(typing() && count() === '1/15' ? 'types' : 'no typing');
+      tap(btn()); await wait(150); notes.push(!typing() && count() === '1/15' && document.querySelectorAll('.tour-ch:not(.on)').length === 0 ? 'tap shows all' : 'tap lost'); await next();
+      // 2 song: while you read the song is lit and PLAY does nothing; then only PLAY, a hand; it taps itself, a second PLAY does not stop it; on by itself
+      look(); press('Space'); await wait(100); notes.push(!a.player.playing && !lit('[data-key="start"]') ? 'read first' : 'plays too early');
+      await typed(); await wait(600);
+      notes.push(lit('[data-key="start"]') && !at('[data-key="start"]').closest('.tour') && hands() === 1 && cap() === 'YOUR TURN: PRESS PLAY' ? 'then PLAY' : `PLAY ${hands()} ${cap()}`);
+      await wait(3600); press('Space'); await wait(150); notes.push(a.player.playing ? 'plays by itself' : 'silent');
+      notes.push(await reach(3) ? 'goes on by itself' : `still ${count()}`);
+      // 3 cursor: ↓ waits for the text; then YOUR TURN with a key picture and a hand; other arrows do nothing; ↓ (touch) once, GOOD! with the jingle, on by itself
+      look(); { const row = a.ui.song.row; press('ArrowDown'); await wait(100); notes.push(a.ui.song.row === row ? 'waits for the text' : 'too early'); }
+      await typed(); await wait(300);
+      notes.push(cap().startsWith('YOUR TURN') && document.querySelector('.tour-cap .tour-key svg') && hands() === 1 ? 'your turn, key, hand' : `turn ${cap()} ${hands()}`);
       const tt = tourTrack(a.project); notes.push(tt >= 0 && a.ui.song.col === tt ? 'tour track' : `col ${a.ui.song.col} / ${tt}`);
       notes.push(document.querySelectorAll('.tour-m-holes rect[rx="12"]').length ? 'soft round lights' : 'sharp lights');
-      const places = [bub()];
+      { const map = unionOf(document.querySelectorAll('#screen .s-m')), b = document.querySelector('.tour-bubble').getBoundingClientRect();
+        notes.push(!meet(map, [b.left, b.top, b.right, b.bottom]) ? 'map free' : 'map covered'); }
       { const row = a.ui.song.row; press('ArrowUp'); press('ArrowLeft'); key('ShiftLeft', 'keydown'); press('ArrowRight'); key('ShiftLeft', 'keyup');
-        notes.push(a.ui.song.row === row && a.ui.screen === 'song' ? 'others blocked' : 'others leak');
+        notes.push(a.ui.song.row === row && a.ui.screen === 'song' ? 'others blocked' : 'others leak'); tones.length = 0;
         const down = at('.dpad [data-key="down"]').closest('[data-key]'); tap(down); tap(down); await wait(400);
         notes.push(a.ui.song.row === row + 1 ? 'one row down' : `row ${a.ui.song.row - row}`);
         notes.push(cap().startsWith('GOOD!') && tones.join(' ') === '1047 1319 1568 2093' && hands() === 0 ? 'GOOD! with jingle' : `${cap()} ${tones.join(' ')}`); }
-      places.push(bub());
-      await wait(2000); notes.push(hands() === 2 ? 'two hands' : `${hands()} hands`); places.push(bub());
-      { const map = unionOf(document.querySelectorAll('#screen .s-m')), b = document.querySelector('.tour-bubble').getBoundingClientRect();
-        notes.push(!meet(map, [b.left, b.top, b.right, b.bottom]) ? 'map free' : 'map covered'); }
+      await reach(4);
+      // 4 SHIFT + → by touch, twice in a hurry: the chain opens once
+      look(); await typed(); await wait(300); notes.push(hands() === 2 ? 'two hands' : `${hands()} hands`);
       { const shift = at('[data-key="select"]').closest('[data-key]'), right = at('.dpad [data-key="right"]').closest('[data-key]');
         ptr(shift, 'pointerdown', 11); tap(right, 12); tap(right, 13); ptr(shift, 'pointerup', 11); window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 11 })); await wait(600); }
-      notes.push(a.ui.screen === 'chain' ? 'into chain once' : `at ${a.ui.screen}`); places.push(bub());
-      notes.push(new Set(places).size === 1 ? 'bubble stays' : `bubble moves ${places.join(' / ')}`); await next();
-      // 5 chain: SHIFT + ← does nothing, SHIFT + → twice on the keyboard opens the phrase once
+      notes.push(a.ui.screen === 'chain' ? 'into chain once' : `at ${a.ui.screen}`); await reach(5);
+      // 5 the map, now that you moved on it
+      look(); await typed(); notes.push(a.ui.screen === 'chain' && document.querySelectorAll('.tour-ring').length === 1 ? 'map lit' : 'map dark'); await next();
+      // 6 chain: the playhead in view; SHIFT + ← does nothing, SHIFT + → twice opens the phrase once
       look(); await typed(); notes.push(document.querySelector('#screen').innerText.split('\\n').slice(3, 19).some((l) => l.includes('▶')) ? 'playhead in chain' : 'no playhead');
-      key('ShiftLeft', 'keydown'); press('ArrowLeft'); press('ArrowRight'); press('ArrowRight'); key('ShiftLeft', 'keyup'); await wait(600);
-      notes.push(a.ui.screen === 'phrase' ? 'into phrase once' : `at ${a.ui.screen}`); await next();
-      // 6 phrase
-      look(); const before = JSON.stringify(a.project.phrases[a.ui.phraseId]);
-      notes.push(a.ui.play?.phrases?.[a.ui.track] === a.ui.phraseId ? 'phrase plays' : 'phrase silent'); await next();
-      // 7 EDIT writes (a double tap too), ↑ alone and OPTION do nothing, EDIT + ↑ an octave, the link deletes
-      look(); await typed(); press('ArrowDown'); press('KeyZ'); notes.push(a.ui.screen === 'phrase' && JSON.stringify(a.project.phrases[a.ui.phraseId]) === before ? 'edit blocked' : 'edit leak');
-      press('KeyX'); press('KeyX'); await wait(2300);
-      press('KeyX'); key('KeyX', 'keydown'); press('ArrowUp'); press('ArrowUp'); key('KeyX', 'keyup'); await wait(2300);
+      await wait(300); key('ShiftLeft', 'keydown'); press('ArrowLeft'); press('ArrowRight'); press('ArrowRight'); key('ShiftLeft', 'keyup'); await wait(600);
+      notes.push(a.ui.screen === 'phrase' ? 'into phrase once' : `at ${a.ui.screen}`); await reach(7);
+      // 7 phrase: it plays; ↓ and OPTION do nothing, EDIT (a double tap too) writes one note
+      look(); const pid = a.ui.phraseId, before = JSON.stringify(a.project.phrases[pid]);
+      notes.push(a.ui.play?.phrases?.[a.ui.track] === pid ? 'phrase plays' : 'phrase silent');
+      await typed(); await wait(300); press('ArrowDown'); press('KeyZ');
+      notes.push(a.ui.screen === 'phrase' && JSON.stringify(a.project.phrases[pid]) === before ? 'edit blocked' : 'edit leak');
+      const places = []; places.push(bub());
+      press('KeyX'); press('KeyX'); await reach(8); places.push(bub());
+      const row = a.ui.phrase.row, n0 = a.project.phrases[pid][row].n;
+      // 8 EDIT alone does nothing, EDIT + ↑ twice: one octave
+      look(); await typed(); await wait(300); press('KeyX'); key('KeyX', 'keydown'); press('ArrowUp'); press('ArrowUp'); key('KeyX', 'keyup');
+      await reach(9); notes.push(n0 !== null && a.project.phrases[pid][row].n === n0 + 12 ? 'written, an octave up' : `n ${n0} ${a.project.phrases[pid][row].n}`); places.push(bub());
+      // 9 undo: Ctrl+Y and three fingers do nothing, two fingers tapped twice take the octave back
+      look(); await typed(); await wait(300); press('KeyY', { ctrlKey: true }); fingers(3); await wait(200);
+      notes.push(a.project.phrases[pid][row].n === n0 + 12 ? 'wrong gesture nothing' : 'wrong gesture acts');
+      fingers(2); await reach(10); notes.push(a.project.phrases[pid][row].n === n0 ? 'undo, two fingers' : `n ${a.project.phrases[pid][row].n}`); places.push(bub());
+      // 10 redo: two fingers do nothing, three fingers bring the octave back
+      look(); await typed(); await wait(300); fingers(2); await wait(200); fingers(3); await reach(11);
+      notes.push(a.project.phrases[pid][row].n === n0 + 12 ? 'redo, three fingers' : `n ${a.project.phrases[pid][row].n}`); places.push(bub());
+      notes.push(new Set(places).size === 1 ? 'edit bubbles stay' : `bubble moves ${places.join(' / ')}`);
+      // 11 the gap between OPTION and EDIT, all of it lit: deletes
+      look(); await typed(); await wait(600);
       { const gap = R(document.querySelector('[data-chord] .k-hit')), rings = [...document.querySelectorAll('.tour-ring')].map(R);
         notes.push(cap().includes('GAP') && rings.some((r) => r[0] <= gap[0] && r[1] <= gap[1] && r[2] >= gap[2] && r[3] >= gap[3]) ? 'gap lit' : `gap ${gap} ${rings.join(' ')}`); }
-      key('KeyZ', 'keydown'); key('KeyX', 'keydown'); key('KeyX', 'keyup'); key('KeyZ', 'keyup'); await wait(600);
-      notes.push(cap() === 'GOOD! THE NOTE IS DELETED' ? 'write, raise, delete' : cap());
-      await next(); notes.push(JSON.stringify(a.project.phrases[a.ui.phraseId]) === before ? 'phrase back' : 'phrase changed');
-      // 8 into the instrument
-      look(); await typed(); key('ShiftLeft', 'keydown'); press('ArrowRight'); key('ShiftLeft', 'keyup'); await wait(600); await next();
-      look(); await next();
-      // 10 piano live with two hands (piano, + and -), 11 REC covered
-      look(); await typed(); notes.push(at('[data-note]').closest('.tour') || hands() !== 2 ? 'piano covered' : 'piano live'); await next();
+      key('KeyZ', 'keydown'); key('KeyX', 'keydown'); key('KeyX', 'keyup'); key('KeyZ', 'keyup'); await reach(12);
+      notes.push(JSON.stringify(a.project.phrases[pid]) === before ? 'phrase back' : 'phrase changed');
+      // 12 into the instrument
+      look(); await typed(); await wait(300); key('ShiftLeft', 'keydown'); press('ArrowRight'); key('ShiftLeft', 'keyup'); await reach(13);
+      // 13 the piano with two hands, then NEXT; 14 REC dark for taps; 15 done
+      look(); await typed(); await wait(500); notes.push(!at('[data-note]').closest('.tour') && hands() === 2 ? 'piano live' : 'piano covered'); await next();
       look(); await typed(); notes.push(at('[data-rec]').closest('.tour') ? 'REC covered' : 'REC open'); await next();
       look(); await next();
-      const closed = !document.querySelector('.tour') && a.ui.screen === 'song' && JSON.stringify(a.project.song) !== demoSong;
+      const closed = !document.querySelector('.tour') && a.ui.screen === 'song' && JSON.stringify(a.project.song) === fixture;
       a.player.stop(); OscillatorNode.prototype.start = start0;
       // from PROJECT: a demo for the tour, then the song, the page and the undo come back
       a.project.name = 'MY SONG'; a.snapshot(); const undo = a.undoCount();
@@ -511,15 +529,16 @@ def app_checks(browser, base):
       document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await wait(200);
       const back = { name: a.project.name, screen: a.ui.screen, undo: a.undoCount() === undo, tour: !!document.querySelector('.tour') };
       a.player.stop();
-      return { pages: pages.join(' '), notes: notes.join(', '), off, words: words.reduce((x, y) => x + y, 0), closed, demo, back, demoName }; }""")
-    want_pages = 'song song song song chain phrase phrase phrase inst inst inst inst'
-    want_notes = ('all dark, types, tap shows all, locked while typing, PLAY live, hand, no bar, plays by itself, keys stay, task waits for the text, '
-                  'your turn, key, hand, tour track, soft round lights, others blocked, one row down, GOOD! with jingle, two hands, map free, into chain once, bubble stays, '
-                  'playhead in chain, into phrase once, phrase plays, edit blocked, gap lit, write, raise, delete, phrase back, piano live, REC covered')
+      return { pages: pages.join(' '), notes: notes.join(', '), off, words: words.reduce((x, y) => x + y, 0), closed, demo, back }; }""")
+    want_pages = 'song song song song chain chain phrase phrase phrase phrase phrase phrase inst inst inst'
+    want_notes = ('all dark, types, tap shows all, read first, then PLAY, plays by itself, goes on by itself, waits for the text, your turn, key, hand, '
+                  'tour track, soft round lights, map free, others blocked, one row down, GOOD! with jingle, two hands, into chain once, map lit, '
+                  'playhead in chain, into phrase once, phrase plays, edit blocked, written, an octave up, wrong gesture nothing, undo, two fingers, '
+                  'redo, three fingers, edit bubbles stay, gap lit, phrase back, piano live, REC covered')
     demo_names = ['DUSTY CRATES', 'VELVET HOUR', 'ROLLING SOUL', 'NIGHT BUS']
-    add(res, 'App', 'Tour wie ein Konsolen-Tutorial auf einer Demo-Spur: Blase fest, Karte frei, Playhead sichtbar, weiche Lichter, Lücke der Bridge hell, Tastenbilder, Hand, GOOD! mit Jingle, nur die Eingabe der Aufgabe',
+    add(res, 'App', 'Tour: 15 Blasen auf einer Demo-Spur, erst lesen dann drücken, Aktion führt weiter, 2/3-Finger-Doppeltipp, Blase bleibt, nur die Eingabe der Aufgabe',
         tour['pages'] == want_pages and tour['notes'] == want_notes and not tour['off'] and tour['closed']
-        and tour['demo'] in demo_names and tour['back'] == {'name': 'MY SONG', 'screen': 'project', 'undo': True, 'tour': False} and tour['words'] <= 260, str(tour))
+        and tour['demo'] in demo_names and tour['back'] == {'name': 'MY SONG', 'screen': 'project', 'undo': True, 'tour': False} and tour['words'] <= 320, str(tour))
     # skip back: one recording slot, S blinks under I until visited, trim/save/delete on its page
     sk = page.evaluate("""async () => { const a = groovebox, S = a.engine.samples; a.engine.unlock(); a.go('song'); a.ui.song.row = 0; a.ui.perf = false;
       const users0 = S.user().length;
@@ -783,14 +802,17 @@ def app_checks(browser, base):
     # redo: menu/app, three-finger double tap, keyboard; a new edit ends the redo chain
     rd = page.evaluate("""() => { const a = groovebox, p = a.project; a.go('song');
       a.snapshot(); p.bpm = 171; a.undo(); const back = p.bpm !== 171; a.redo(); const again = p.bpm === 171;
-      a.undo(); a.snapshot(); p.bpm = 150; const ended = a.redoCount() === 0; return { back, again, ended }; }""")
+      a.undo(); a.snapshot(); p.bpm = 150; const ended = a.redoCount() === 0;
+      // a value that moves by itself while the song plays (recorded motion writes effect values) is no edit: redo stays
+      a.snapshot(); p.bpm = 160; a.undo(); p.swing = (p.swing + 1) % 100; const motionKeeps = a.redoCount() === 1; a.redo(); const motionRedo = p.bpm === 160;
+      return { back, again, ended, motionKeeps, motionRedo }; }""")
     three = [mid[0], mid[1], {'x': box[0] + box[2] * 0.5, 'y': box[1] + box[3] * 0.3}]
     page.evaluate("() => { const a = groovebox; a.snapshot(); a.project.bpm = 172; a.undo(); a.ui.msg = null; }")
     gesture(three); g3 = bpm() == 172 and 'REDONE' in page.evaluate("() => groovebox.ui.msg?.text ?? ''")
     page.keyboard.press('Control+z'); kz = bpm() != 172
     page.keyboard.press('Control+y'); ky = bpm() == 172
     page.keyboard.press('Control+z'); page.keyboard.press('Control+Shift+z'); ksz = bpm() == 172
-    add(res, 'App', 'Redo: Menü, drei Finger doppelt, Strg+Z/Strg+Y/Strg+Shift+Z; neue Änderung beendet Redo', all(rd.values()) and g3 and kz and ky and ksz,
+    add(res, 'App', 'Redo: Menü, drei Finger doppelt, Strg+Z/Strg+Y/Strg+Shift+Z; neue Änderung beendet Redo, Bewegung beim Abspielen nicht', all(rd.values()) and g3 and kz and ky and ksz,
         f'{rd}, drei Finger {g3}, Strg+Z {kz}, Strg+Y {ky}, Strg+Shift+Z {ksz}')
     # undo while playing: voices and effects of unchanged instruments keep running
     sm = page.evaluate("""async () => { const a = groovebox, p = a.project, e = a.engine; a.go('song'); a.player.start({ mode: 'song', row: 0 });

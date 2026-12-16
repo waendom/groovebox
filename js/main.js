@@ -111,6 +111,8 @@ const undoStack = [];
 const redoStack = [];
 let lastSnap = 0;
 let lastSnapType = null;
+// an edit since the last undo or redo (a snapshot was taken): only then can the redo chain end
+let editedSinceUndo = false;
 const EDIT_EVENTS = ['a', 'aDouble', 'edit', 'del', 'paste', 'clone', 'deepClone'];
 // what the tour puts back after it ran on a demo (from PROJECT): pages and cursors
 const TOUR_UI = ['screen', 'song', 'chain', 'phrase', 'chainId', 'phraseId', 'track', 'instId', 'inst', 'project', 'projects', 'mods', 'pads', 'voice', 'fx', 'fxCh', 'mixer', 'env', 'cuts', 'table', 'groove', 'last', 'kbdBase', 'samples', 'presets'];
@@ -513,11 +515,14 @@ const app = {
     if (snap && snap !== undoStack[undoStack.length - 1]) { undoStack.push(snap); if (undoStack.length > 40) undoStack.shift(); }
     lastSnap = now;
     lastSnapType = ev?.type ?? null;
+    editedSinceUndo = true;
   },
   undoCount() { return undoStack.length; },
   redoCount() {
     const top = redoStack[redoStack.length - 1];
-    if (top && top.base !== JSON.stringify(project)) redoStack.length = 0; // edited since the undo
+    // edited since the undo: a snapshot was taken and the song differs. Values that recorded motion
+    // moves while the song plays change the song too, but they are no edit and keep the redo chain
+    if (top && editedSinceUndo && top.base !== JSON.stringify(project)) redoStack.length = 0;
     return redoStack.length;
   },
   /** quiet: take back without a message and without a redo entry (the undo gesture's own first tap). */
@@ -530,6 +535,7 @@ const app = {
     if (quiet) return;
     redoStack.push({ redo: before, base: JSON.stringify(project) });
     if (redoStack.length > 40) redoStack.shift();
+    editedSinceUndo = false;
     app.msg(`UNDONE (${undoStack.length} LEFT)`);
   },
   redo() {
@@ -537,6 +543,7 @@ const app = {
     const { redo, base } = redoStack.pop();
     if (undoStack[undoStack.length - 1] !== base) { undoStack.push(base); if (undoStack.length > 40) undoStack.shift(); }
     restoreProject(redo);
+    editedSinceUndo = false;
     app.msg(`REDONE (${redoStack.length} LEFT)`);
   },
 };
