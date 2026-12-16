@@ -326,11 +326,12 @@ def app_checks(browser, base):
         if L['sh'] > h + 1 or L['deckBottom'] > h + 1: cut.append(f'Seite {L["sh"]} px hoch')
         opt = page.evaluate("() => { const r = document.querySelector('[data-key=b] .k-hit').getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; }")
         if w >= 360 and min(opt) < 64: cut.append(f'OPTION nur {opt[0]}×{opt[1]} px')
-        # the D-pad's left side halfway between REC/REH and the left edge, EDIT/PLAY's right side halfway
-        # between the octave keys and the right edge (visible outlines)
+        # the D-pad's left side halfway between REC/REH and the display's left edge, EDIT/PLAY's right side
+        # halfway between the octave keys and the display's right edge (visible outlines)
         E = page.evaluate("""() => { const ext = (sel) => { let l = 1e9, r = -1e9; for (const e of document.querySelectorAll(sel)) { const b = e.getBoundingClientRect(); if (!b.width) continue; l = Math.min(l, b.left); r = Math.max(r, b.right); } return [l, r]; };
-          return { vw: innerWidth, oct: ext('[data-oct] .k-line'), rec: ext('[data-rec] .k-line'), edit: ext('[data-key="a"] .k-line'), play: ext('[data-key="start"] .k-line'), dpad: ext('.dpad .k-line') }; }""")
-        mid_r, mid_l = (E['oct'][1] + E['vw']) / 2, E['rec'][0] / 2
+          const f = document.querySelector('.window').getBoundingClientRect();
+          return { fl: f.left, fr: f.right, oct: ext('[data-oct] .k-line'), rec: ext('[data-rec] .k-line'), edit: ext('[data-key="a"] .k-line'), play: ext('[data-key="start"] .k-line'), dpad: ext('.dpad .k-line') }; }""")
+        mid_r, mid_l = (E['oct'][1] + E['fr']) / 2, (E['rec'][0] + E['fl']) / 2
         off = max(abs(E['edit'][1] - mid_r), abs(E['play'][1] - mid_r), abs(E['dpad'][0] - mid_l))
         if off > 2: cut.append(f"Tasten nicht mittig: rechts {E['edit'][1]:.1f}/{E['play'][1]:.1f} statt {mid_r:.1f}, Kreuz {E['dpad'][0]:.1f} statt {mid_l:.1f} px")
         detail = (', '.join(cut) + '; ' if cut else '') + f"Bedienfeld {L['deckH']:.0f} px hoch, OPTION {opt[0]}×{opt[1]} px"

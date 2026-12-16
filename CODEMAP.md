@@ -88,7 +88,7 @@ Map (letters, positions, SHIFT+arrow neighbours, hidden views): `js/screens/map.
 Shared helpers: `common.js` (wrap, STEP, new/clone ids, selection/clipboard), `js/ui/panel.js` (`title`, `rightPanel`
 mini map: letters at `mx(c)` with class `m` = half a cell left, centred under HELP, MENU; `.s-m` in screen.css), `info` line 19, `hints` line 20), `js/ui/params.js` (`paramRows`, `editParam`), `js/ui/grid.js` (42×21 cells:
 `put`, `zone`, `enc`, `gfx`), `js/ui/knob.js`, `js/ui/graphs.js`, `js/ui/deck.js` (controls, piano, wide layout,
-`PIANO_CODES`; portrait: D-pad left side and EDIT/PLAY right side halfway between the piano row (`PIANO_X0`) and the screen edge, `sideMargin`), `js/ui/scope.js`.
+`PIANO_CODES`; portrait: D-pad left side and EDIT/PLAY right side halfway between the piano row (`PIANO_X0`) and the emulated display's edges, `frameEdges`), `js/ui/scope.js`.
 
 ## Sequencer: `js/sequencer/player.js` (`class Player`)
 

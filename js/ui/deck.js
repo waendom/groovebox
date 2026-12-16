@@ -35,14 +35,16 @@ function deckHeight(el) {
 }
 
 /**
- * Drawing units between the drawing's side and the screen edge: 0 unless a very low deck box (on the
- * compact height) is wider than the drawing, which is then centred with room on both sides.
+ * Left and right edge of the emulated display (the frame around the screen) in drawing units: the
+ * D-pad and the key block line up with it. Without the display: the edges of the deck box.
  */
-function sideMargin(el, H) {
-  const w = el.clientWidth, h = el.clientHeight;
-  if (!w || !h) return 0;
-  const scale = Math.min(w / W, h / H);
-  return Math.max(0, Math.round(w / scale - W) / 2);
+function frameEdges(el, H) {
+  const d = el.getBoundingClientRect();
+  if (!d.width || !d.height) return [0, W];
+  const scale = Math.min(d.width / W, d.height / H);
+  const x0 = d.left + (d.width - W * scale) / 2;
+  const f = (document.querySelector('.window') ?? el).getBoundingClientRect();
+  return [Math.round((f.left - x0) / scale), Math.round((f.right - x0) / scale)];
 }
 
 function rect(x, y, w, h, cls) {
@@ -214,13 +216,13 @@ export function renderDeck(el, base = HOME, rec = false, reh = false) {
   el.dataset.mode = 'tall';
   const L = layout(deckHeight(el));
   const { row1: r1, row2: r2 } = L;
-  const m = sideMargin(el, L.H);
+  const [fL, fR] = frameEdges(el, L.H);
   el.dataset.h = L.H;
-  el.dataset.m = m;
-  // the D-pad's left side sits halfway between REC/REH and the screen edge; the right side of EDIT and
-  // PLAY halfway between the octave keys and the other edge (the five keys keep their spacing)
-  const cx = Math.round((PIANO_X0 - m) / 2) + L.dpad.r;
-  const R = W + Math.round((m - PIANO_X0) / 2);
+  el.dataset.f = `${fL},${fR}`;
+  // the D-pad's left side sits halfway between REC/REH and the display's left edge; the right side of
+  // EDIT and PLAY halfway between the octave keys and the display's right edge (the five keys keep their spacing)
+  const cx = Math.round((PIANO_X0 + fL) / 2) + L.dpad.r;
+  const R = Math.round((W - PIANO_X0 + fR) / 2);
   el.innerHTML = `<svg viewBox="0 0 ${W} ${L.H}" width="${W}" height="${L.H}" preserveAspectRatio="xMidYMid meet" style="max-width:100%;max-height:100%;margin:auto">
     ${dpad(cx, L.dpad.cy, 26, L.dpad.r)}
     ${blockKey('b', R - 162, r1.y, 76, r1.h, 'OPTION')}
@@ -238,7 +240,7 @@ export function deckNeedsLayout(el) {
   if ((wide ? 'wide' : 'tall') !== el.dataset.mode) return true;
   if (wide) return false;
   const H = deckHeight(el);
-  return String(H) !== el.dataset.h || String(sideMargin(el, H)) !== el.dataset.m;
+  return String(H) !== el.dataset.h || frameEdges(el, H).join(',') !== el.dataset.f;
 }
 
 export function setKeyDown(el, key, down) {
