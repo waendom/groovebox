@@ -379,7 +379,7 @@ const app = {
         const st = project.phrases[x.pos.pid]?.[x.pos.step];
         if (!st) continue;
         st.n = x.n; st.i = x.inst; st.v = x.vol;
-        if (project.rec.quant) setCmd(st, 'D', x.pos.delay || null);
+        if (project.rec.quant) setCmd(st, 'DEL', x.pos.delay || null);
         n++;
       }
     } else {
@@ -563,8 +563,8 @@ function recordNote(instId, n, vol, kind) {
   if (!recTake) { app.snapshot(); recTake = true; }
   const st = project.phrases[pos.pid][pos.step];
   st.n = n; st.i = instId; st.v = vol;
-  setCmd(st, 'K', null);
-  if (project.rec.quant) setCmd(st, 'D', pos.delay || null);
+  setCmd(st, 'KIL', null);
+  if (project.rec.quant) setCmd(st, 'DEL', pos.delay || null);
   const rec = { ...pos, kind, n };
   lastRec = rec;
   app.msg(`REC ${noteName(n)} → PHRASE ${hex(pos.pid)} STEP ${hex(pos.step)}`);
@@ -590,7 +590,7 @@ function recordRelease(rec) {
   if (pos.pid === rec.pid && pos.step === rec.step) {
     // let go inside the same step: a K command cuts the note after x/16 of the step
     const st = project.phrases[rec.pid][rec.step];
-    setCmd(st, 'K', clamp(Math.round(((pos.time - rec.stepTime) / engine.stepDur()) * 16), 1, 15));
+    setCmd(st, 'KIL', clamp(Math.round(((pos.time - rec.stepTime) / engine.stepDur()) * 16), 1, 15));
   } else {
     const st = project.phrases[pos.pid][pos.step];
     if (st.n === null) st.n = NOTE_OFF;
@@ -1040,20 +1040,28 @@ function pianoDown(n) {
   const id = pianoInstrument();
   const inst = project.instruments[id];
   const live = ui.rec && player.playing && !rehearse;
-  if (!live && !rehearse && (ui.screen === 'phrase' || ui.screen === 'table')) { app.snapshot(); if (SCREENS[ui.screen].pianoNote(app, n)) scheduleAutosave(); }
+  const enter = !live && !rehearse && (ui.screen === 'phrase' || ui.screen === 'table');
+  // the note sounds first; step entry, its undo copy and the autosave come after it
+  let held = null;
+  if (inst?.type === 'kit') {
+    const i = n - 60;
+    if (i >= 0 && i < 16) app.hitPad(id, i, null, false, true);
+  } else if (inst) {
+    const v = engine.voice(PREVIEW_TRACK, id);
+    const vel = ui.last.vol / 0x7f;
+    v.noteOn(n, vel, engine.now + 0.005, { glide: pianoHeld.length ? null : 0 });
+    player.liveNote(id, n, vel, engine.now + 0.005, v); // the instrument's table runs with live notes too
+    engine.hit(PREVIEW_TRACK, engine.now, vel);
+    held = { n, v, rec: null };
+    pianoHeld.push(held);
+  }
+  if (enter) { app.snapshot(); if (SCREENS[ui.screen].pianoNote(app, n)) scheduleAutosave(); }
   if (!inst) return;
   if (inst.type === 'kit') {
-    const i = n - 60;
-    if (i >= 0 && i < 16) { app.hitPad(id, i, null, false, true); if (live) recordNote(id, n, ui.last.vol, 'kit'); else logNote(id, n, ui.last.vol); }
+    if (n - 60 >= 0 && n - 60 < 16) { if (live) recordNote(id, n, ui.last.vol, 'kit'); else logNote(id, n, ui.last.vol); }
     return;
   }
-  const v = engine.voice(PREVIEW_TRACK, id);
-  const vel = ui.last.vol / 0x7f;
-  v.noteOn(n, vel, engine.now + 0.005, { glide: pianoHeld.length ? null : 0 });
-  player.liveNote(id, n, vel, engine.now + 0.005, v); // the instrument's table runs with live notes too
-  engine.hit(PREVIEW_TRACK, engine.now, vel);
-  const rec = live ? recordNote(id, n, ui.last.vol, inst.type) : (logNote(id, n, ui.last.vol), null);
-  pianoHeld.push({ n, v, rec });
+  if (live) held.rec = recordNote(id, n, ui.last.vol, inst.type); else logNote(id, n, ui.last.vol);
   needsDraw = true;
 }
 function pianoUp(n) {

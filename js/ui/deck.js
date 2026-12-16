@@ -9,6 +9,7 @@ const P = 2;           // pixel size of the control graphics
 const WIDTH = 390;     // drawing width of the whole deck
 const W = WIDTH;
 const H_FULL = 330, H_MIN = 240; // drawing height: full on tall screens, compact on short ones
+const PIANO_X0 = 6;    // margin left of REC/REH and right of the octave keys
 
 /**
  * Vertical layout for a drawing height H. On short screens (375x667) the deck box is wide and
@@ -31,6 +32,17 @@ function deckHeight(el) {
   const w = el.clientWidth, h = el.clientHeight;
   if (!w || !h) return H_FULL;
   return Math.max(H_MIN, Math.min(H_FULL, Math.round((W * h) / w)));
+}
+
+/**
+ * Drawing units between the drawing's side and the screen edge: 0 unless a very low deck box (on the
+ * compact height) is wider than the drawing, which is then centred with room on both sides.
+ */
+function sideMargin(el, H) {
+  const w = el.clientWidth, h = el.clientHeight;
+  if (!w || !h) return 0;
+  const scale = Math.min(w / W, h / H);
+  return Math.max(0, Math.round(w / scale - W) / 2);
 }
 
 function rect(x, y, w, h, cls) {
@@ -137,7 +149,7 @@ export const keyboardC = (base) => Math.floor(base / 12) * 12;
 
 function piano(y0, base, rec, W = WIDTH, letters = false, reh = false) {
   const KH = 76, BH = 46, BW = 22;
-  const x0 = 6, recW = 40, gap = 6, octW = 34;
+  const x0 = PIANO_X0, recW = 40, gap = 6, octW = 34;
   const keysX = x0 + recW + gap;
   const octX = W - x0 - octW;
   const KW = octX - gap - keysX;
@@ -202,14 +214,20 @@ export function renderDeck(el, base = HOME, rec = false, reh = false) {
   el.dataset.mode = 'tall';
   const L = layout(deckHeight(el));
   const { row1: r1, row2: r2 } = L;
+  const m = sideMargin(el, L.H);
   el.dataset.h = L.H;
+  el.dataset.m = m;
+  // the D-pad's left side sits halfway between REC/REH and the screen edge; the right side of EDIT and
+  // PLAY halfway between the octave keys and the other edge (the five keys keep their spacing)
+  const cx = Math.round((PIANO_X0 - m) / 2) + L.dpad.r;
+  const R = W + Math.round((m - PIANO_X0) / 2);
   el.innerHTML = `<svg viewBox="0 0 ${W} ${L.H}" width="${W}" height="${L.H}" preserveAspectRatio="xMidYMid meet" style="max-width:100%;max-height:100%;margin:auto">
-    ${dpad(80, L.dpad.cy, 26, L.dpad.r)}
-    ${blockKey('b', 222, r1.y, 76, r1.h, 'OPTION')}
-    ${blockKey('a', 306, r1.y, 78, r1.h, 'EDIT')}
-    ${chordBridge(294, r1.y + Math.round((r1.h - 34) / 2), 16, 34)}
-    ${blockKey('select', 190, r2.y, 90, r2.h, 'SHIFT')}
-    ${blockKey('start', 288, r2.y, 96, r2.h, 'PLAY')}
+    ${dpad(cx, L.dpad.cy, 26, L.dpad.r)}
+    ${blockKey('b', R - 162, r1.y, 76, r1.h, 'OPTION')}
+    ${blockKey('a', R - 78, r1.y, 78, r1.h, 'EDIT')}
+    ${chordBridge(R - 90, r1.y + Math.round((r1.h - 34) / 2), 16, 34)}
+    ${blockKey('select', R - 194, r2.y, 90, r2.h, 'SHIFT')}
+    ${blockKey('start', R - 96, r2.y, 96, r2.h, 'PLAY')}
     ${piano(L.pianoY, base, rec, WIDTH, false, reh)}
   </svg>`;
 }
@@ -218,7 +236,9 @@ export function renderDeck(el, base = HOME, rec = false, reh = false) {
 export function deckNeedsLayout(el) {
   const wide = isWide();
   if ((wide ? 'wide' : 'tall') !== el.dataset.mode) return true;
-  return !wide && String(deckHeight(el)) !== el.dataset.h;
+  if (wide) return false;
+  const H = deckHeight(el);
+  return String(H) !== el.dataset.h || String(sideMargin(el, H)) !== el.dataset.m;
 }
 
 export function setKeyDown(el, key, down) {

@@ -1,4 +1,4 @@
-// GROOVE (map: G below CHAIN): the grooves of the song, as on the M8, and which track plays which.
+// GROOVE (map: G above CHAIN, shown only while on CHAIN): the grooves of the song, as on the M8, and which track plays which.
 // A groove says how many ticks each step lasts (6 = straight); it repeats over the 16 steps and is
 // stretched so that the bar keeps its length, so all tracks stay together. Groove 00 is straight and
 // cannot be changed: tracks on it swing with SWING (PROJECT) and SW (MIXER). Rows:

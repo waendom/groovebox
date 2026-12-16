@@ -3,7 +3,7 @@
 // clock under load, sleeping voices on the real audio clock, the app's layout on this display and,
 // only after a tap, the microphone. A missing capability is a warning (in the automated test browser
 // it is marked "known", since that browser is not the phone).
-import { Engine } from '../js/audio/engine.js';
+import { Engine, PREVIEW_TRACK as PREVIEW } from '../js/audio/engine.js';
 import { Player } from '../js/sequencer/player.js';
 import { createDemo, emptyChain, emptyPhrase } from '../js/state/demo.js';
 import { migrateProject } from '../js/state/migrate.js';
@@ -13,7 +13,7 @@ import { SampleLibrary } from '../js/audio/samples.js';
 
 const G = 'Gerät';
 /** Shown in the results, so a pasted list says which test ran (browsers may keep old files for a while). */
-export const TEST_VERSION = '16.12.2026 d';
+export const TEST_VERSION = '16.12.2026 e';
 const auto = typeof navigator !== 'undefined' && navigator.webdriver;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const db = (x) => 20 * Math.log10(Math.max(x, 1e-9));
@@ -130,6 +130,44 @@ export async function deviceTests({ ctx }, add) {
     try { e.outGate.disconnect(tap); } catch { /* gone */ }
     const ok = slept !== null && woke && level > 0.005;
     add(G, 'Ruhende Stimmen wachen auf', ok ? 'ok' : 'fail', slept === null ? 'die Stimme ist nach 4 s nicht eingeschlafen' : `eingeschlafen nach ${slept.toFixed(1)} s, beim nächsten Ton wach, Pegel ${db(level).toFixed(0)} dBFS`);
+  }
+
+  // a key's note: what the app does before the sound (undo copy of the song, voice) and how long until
+  // the signal leaves the mix, awake and after the voice fell asleep; the output latency comes on top
+  {
+    const tap = ctx.createAnalyser();
+    tap.fftSize = 256;
+    e.outGate.connect(tap);
+    const buf = new Float32Array(tap.fftSize);
+    const quiet = async () => { for (let i = 0; i < 40; i++) { tap.getFloatTimeDomainData(buf); if (buf.every((x) => Math.abs(x) < 0.001)) return; await sleep(50); } };
+    const onset = async (fire) => {
+      await quiet();
+      const t0 = performance.now();
+      fire();
+      while (performance.now() - t0 < 1000) {
+        tap.getFloatTimeDomainData(buf);
+        if (buf.some((x) => Math.abs(x) > 0.003)) return performance.now() - t0;
+        await new Promise((r) => { const ch = new MessageChannel(); ch.port1.onmessage = r; ch.port2.postMessage(0); });
+      }
+      return null;
+    };
+    const s0 = performance.now();
+    const snap = JSON.stringify(p).length;
+    const snapMs = performance.now() - s0;
+    const play = () => { const v = e.voice(PREVIEW, 3); v.noteOn(48, 0.7, ctx.currentTime + 0.005, { glide: 0 }); v.noteOff(ctx.currentTime + 0.12); };
+    const awake = await onset(play);
+    const v = e.voice(PREVIEW, 3);
+    const until = performance.now() + 4000;
+    while (performance.now() < until && !v.asleep) await sleep(100);
+    const asleep = v.asleep;
+    const woke = await onset(play);
+    try { e.outGate.disconnect(tap); } catch { /* gone */ }
+    const out = typeof ctx.outputLatency === 'number' ? ctx.outputLatency * 1000 : null;
+    const worst = Math.max(awake ?? 1e9, woke ?? 1e9);
+    const status = awake === null || woke === null ? 'fail' : worst > 60 || (out ?? 0) > 80 ? 'warn' : 'ok';
+    const ms = (x) => (x === null ? 'kein Ton' : `${Math.round(x)} ms`);
+    add(G, 'Ton nach Tastendruck', status,
+      `bis der Ton den Mix verlässt: wach ${ms(awake)}, nach dem Einschlafen ${asleep ? ms(woke) : `${ms(woke)} (nicht eingeschlafen)`}; Undo-Kopie des Songs ${snapMs.toFixed(1)} ms (${Math.round(snap / 1024)} KB); dazu kommt der Ausgang ${out === null ? 'nicht gemeldet' : `${Math.round(out)} ms`}${(out ?? 0) > 80 ? ' (viel: Bluetooth-Kopfhörer?)' : ''}`);
   }
 
   // tables and chords under load: the clock stays ahead of the audio, no step is skipped

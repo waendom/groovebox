@@ -20,6 +20,8 @@
 .s-i.s-a { background: var(--acc); }
 .s-i.s-r { background: var(--alert); }
 .s-i.s-a, .s-i.s-h, .s-i.s-d, .s-i.s-r { color: var(--bg); }
+/* the mini-map's letters stand half a cell left of their cells (centred under HELP, MENU) */
+.s-m { position: relative; left: calc(var(--cw) / -2); }
 
 /* pixel graphics placed on cell coordinates */
 .gfx { position: absolute; overflow: visible; shape-rendering: crispEdges; pointer-events: none; }

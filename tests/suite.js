@@ -6,7 +6,7 @@
 import { Engine, softClip, LIMIT_CEILING, LIMIT_LOOKAHEAD } from '../js/audio/engine.js';
 import { renderAudio, blockSteps, tracksInPlan } from '../js/audio/render.js';
 import { encodeWav, decodeWav } from '../js/state/wav.js';
-import { neighbour } from '../js/screens/map.js';
+import { neighbour, VIEWS } from '../js/screens/map.js';
 import { GLOBAL } from '../js/screens/menu.js';
 import { makeProjectFile, readProjectFile, remapSamples, usedUserSamples, freeName } from '../js/state/transfer.js';
 import { noiseBuffer } from '../js/audio/drums.js';
@@ -400,16 +400,20 @@ async function loadTest() {
 
 function mapTest() {
   const G = 'Navigation';
+  // away from CHAIN the map has no G; on CHAIN (and on GROOVE) G stands above C
+  const noG = Object.fromEntries(Object.entries(VIEWS).filter(([k]) => k !== 'groove'));
   const paths = [['song', 'left', null], ['song', 'up', 'project'], ['song', 'down', 'mixer'], ['mixer', 'down', 'fx'],
     ['song', 'right', 'chain'], ['phrase', 'right', 'inst'], ['inst', 'up', 'mods'], ['inst', 'down', 'pads'], ['pads', 'down', 'voice'],
-    ['voice', 'up', 'pads'], ['pads', 'up', 'inst'], ['chain', 'up', null], ['module', 'down', 'pads'],
+    ['voice', 'up', 'pads'], ['pads', 'up', 'inst'], ['module', 'down', 'pads'],
     // left and right always go on to the nearest view that way
-    ['mixer', 'right', 'groove'], ['fx', 'right', 'groove'], ['project', 'right', 'chain'], ['pads', 'left', 'turing'],
+    ['mixer', 'right', 'chain'], ['fx', 'right', 'chain'], ['project', 'right', 'chain'], ['pads', 'left', 'turing'],
     ['voice', 'left', 'turing'], ['mods', 'left', 'phrase'], ['inst', 'right', 'table'], ['table', 'left', 'inst'], ['mods', 'right', 'table'], ['table', 'right', null], ['mixer', 'left', null],
-    ['phrase', 'down', 'turing'], ['turing', 'up', 'phrase'], ['turing', 'left', 'groove'], ['turing', 'right', 'pads'],
-    ['chain', 'down', 'groove'], ['groove', 'up', 'chain'], ['groove', 'left', 'mixer'], ['groove', 'right', 'turing']];
-  const bad = paths.filter(([a, d, b]) => neighbour(a, d) !== b).map(([a, d, b]) => `${a}+${d} → ${neighbour(a, d)} statt ${b}`);
-  add(G, `SELECT-Wege (${paths.length})`, bad.length ? 'fail' : 'ok', bad.length ? bad.join('; ') : 'alle Wege wie im Plan');
+    ['phrase', 'down', 'turing'], ['turing', 'up', 'phrase'], ['turing', 'left', 'chain'], ['turing', 'right', 'pads']].map((x) => [...x, noG]);
+  const onChain = [['chain', 'up', 'groove'], ['chain', 'down', null], ['groove', 'down', 'chain'], ['groove', 'left', 'project'],
+    ['groove', 'right', 'phrase'], ['groove', 'up', null]].map((x) => [...x, VIEWS]);
+  const all = [...paths, ...onChain];
+  const bad = all.filter(([a, d, b, v]) => neighbour(a, d, v) !== b).map(([a, d, b, v]) => `${a}+${d} → ${neighbour(a, d, v)} statt ${b}`);
+  add(G, `SELECT-Wege (${all.length})`, bad.length ? 'fail' : 'ok', bad.length ? bad.join('; ') : 'alle Wege wie im Plan');
 }
 
 /* ---------- performance: tracks leave the song lockstep at bar lines ---------- */

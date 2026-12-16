@@ -1,7 +1,7 @@
 // View map, laid out like the M8: the main row is SONG - CHAIN - PHRASE - INSTRUMENT.
 // PROJECT sits above SONG, MIXER and the track FX below it. The instrument has a column of its
 // own: MODS above it, the LIVE PADS below it (they play the instrument you just saw) and the
-// DRUM SYNTH below the pads. The performance mode is not a view of its own: SELECT+LEFT on SONG
+// DRUM SYNTH below the pads. GROOVE sits above CHAIN and is on the map only while you are on CHAIN. The performance mode is not a view of its own: SELECT+LEFT on SONG
 // switches the song view into it, and only then the maps show a blinking F in column 0.
 export const VIEWS = {
   song: { r: 0, c: 1, code: 'S', name: 'SONG' },
@@ -15,7 +15,7 @@ export const VIEWS = {
   pads: { r: 1, c: 4, code: 'L', name: 'LIVE PADS' },
   voice: { r: 2, c: 4, code: 'D', name: 'DRUM SYNTH' },
   turing: { r: 1, c: 3, code: 'T', name: 'TURING' },
-  groove: { r: 1, c: 2, code: 'G', name: 'GROOVE' },
+  groove: { r: -1, c: 2, code: 'G', name: 'GROOVE' },
   table: { r: 0, c: 5, code: 'B', name: 'TABLE' },
 };
 
@@ -25,15 +25,18 @@ export const PARENT = { smpedit: 'samples', cuts: 'inst', env: 'inst', module: '
 export const home = (id) => { let v = id; for (let k = 0; k < 3 && PARENT[v]; k++) v = PARENT[v]; return v; };
 /** LIVE PADS and DRUM SYNTH belong to a drum kit: without one on INST they leave the map. */
 export const KIT_VIEWS = ['pads', 'voice'];
-export const hiddenViews = (app) => [
+/** GROOVE (G above CHAIN) shows only on CHAIN, on GROOVE itself, or with the menu's cursor on one of them. */
+export const CHAIN_VIEWS = ['chain', 'groove'];
+export const hiddenViews = (app, at = null) => [
   ...(app.project.instruments[app.ui.instId]?.type === 'kit' ? [] : KIT_VIEWS),
   ...(app.engine?.samples?.hasSkip?.() ? [] : ['skip']),
+  ...(CHAIN_VIEWS.includes(home(app.ui.screen)) || CHAIN_VIEWS.includes(at) ? [] : ['groove']),
 ];
 /** SKIP BACK (S): under INST while a skip back recording exists; the kit views move one row down. */
 export const SKIP_VIEW = { r: 1, c: 4, code: 'S', name: 'SKIP BACK' };
-/** The map as it stands: views that are there now, at their places. */
-export function mapViews(app) {
-  const hidden = hiddenViews(app);
+/** The map as it stands: views that are there now, at their places (at: the menu's cursor). */
+export function mapViews(app, at = null) {
+  const hidden = hiddenViews(app, at);
   const skip = !hidden.includes('skip');
   const out = {};
   for (const [id, v] of Object.entries(VIEWS)) {

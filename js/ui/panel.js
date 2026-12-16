@@ -52,7 +52,10 @@ export function rightPanel(g, app, screenId) {
   else if (ui.saveError) g.put(X, 12, 'NOT SAVED!', 'i r');
   else g.put(X, 12, 'HELP, MENU ↗', 'd');
 
-  // mini-map: single letters like the M8 (rows -1..2, columns 0..4); the view you are in is inverse
+  // mini-map: single letters like the M8 (rows -1..2, columns 0..5); the view you are in is inverse.
+  // Columns 1..5 sit centred under HELP, MENU (12 cells): two cells apart, moved half a cell left
+  // (class m), so the letters stand at X+1.5, X+3.5 .. X+9.5 and their touch zones with them.
+  const mx = (c) => X + c * 2;
   const here = home(screenId);
   const perfHere = ui.perf && here === 'song';
   const views = mapViews(app);
@@ -60,15 +63,15 @@ export function rightPanel(g, app, screenId) {
   for (const [id, v] of Object.entries(views)) {
     const cls = id === here && !perfHere ? 'i' : v.soon ? 'd' : v.r === views[here]?.r ? '' : 'd';
     // a new skip back recording: its S blinks until you go there
-    if (id === 'skip' && ui.skipNew && id !== here) { if (ui.blink) g.put(X + 1 + v.c * 2, 15 + v.r, 'S', 'a'); }
-    else g.put(X + 1 + v.c * 2, 15 + v.r, v.code, cls);
+    if (id === 'skip' && ui.skipNew && id !== here) { if (ui.blink) g.put(mx(v.c), 15 + v.r, 'S', 'a m'); }
+    else g.put(mx(v.c), 15 + v.r, v.code, cls ? `${cls} m` : 'm');
     // the map can be tapped to go there, like the menu's list of views (S also ends PERFORM)
-    if (id !== here || perfHere) g.zone(X + 1 + v.c * 2, 15 + v.r, 2, 1, `Go to ${v.name}`, `data-go="${id}"`);
+    if (id !== here || perfHere) g.zone(mx(v.c) - 1, 15 + v.r, 2, 1, `Go to ${v.name}`, `data-go="${id}"`);
   }
   // performance mode: a blinking F left of S, only while it is on
   if (ui.perf) {
-    if (ui.blink) g.put(X + 1, 15, 'F', perfHere ? 'i' : 'a');
-    if (!perfHere) g.zone(X + 1, 15, 2, 1, 'Go to PERFORM', 'data-go="perform"');
+    if (ui.blink) g.put(mx(0), 15, 'F', perfHere ? 'i m' : 'a m');
+    if (!perfHere) g.zone(mx(0) - 1, 15, 2, 1, 'Go to PERFORM', 'data-go="perform"');
   }
 }
 

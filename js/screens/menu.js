@@ -88,7 +88,7 @@ export function renderMenu(app, screen, screenId) {
   if (m.level === 'map') {
     // one line per SELECT+arrow step
     g.put(10, yOf(0), '─').put(18, yOf(0), '─').put(27, yOf(0), '─').put(34, yOf(0), '─');
-    const views = mapViews(app);
+    const views = mapViews(app, m.cur);
     // a vertical line between two views that sit on top of each other
     const at = new Set(Object.values(views).map((v) => `${v.c}:${v.r}`));
     for (const v of Object.values(views)) if (at.has(`${v.c}:${v.r + 1}`)) g.put(COLX[v.c] + 1, yOf(v.r) + 1, '│', 'd');
@@ -207,7 +207,7 @@ export function menuInput(app, ev) {
     const i = LIST.indexOf(m.cur);
     if (i < 0) {
       // on the map: the arrows walk it like SELECT+arrow; below the map the list starts
-      const n = neighbour(m.cur, ev.dir, mapViews(app));
+      const n = neighbour(m.cur, ev.dir, mapViews(app, m.cur));
       if (n) { m.cur = n; m.mapCur = n; } else if (ev.dir === 'down') m.cur = LIST[0];
     } else if (ev.dir === 'up') m.cur = i > 0 ? LIST[i - 1] : m.mapCur;
     else if (ev.dir === 'down') m.cur = LIST[Math.min(LIST.length - 1, i + 1)];
