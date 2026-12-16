@@ -1,34 +1,60 @@
-// TOUR: twelve speech bubbles over the app, about a minute. Opens by itself on the first visit (no
-// autosave yet) and from PROJECT > TOUR. The app introduces itself, then the map and how to move on
-// it, the song, chain and phrase, the keys, the instruments, the piano, recording and PROJECT.
-// Everything but what a bubble talks about is darkened; two bubbles play a short animation of the
-// keys on the real app (the cursor and the pages move); PLAY (bubble 4) and the piano (bubble 9) can
-// be tried out. Before each bubble the tour checks that the app shows the page the bubble is about.
-// SKIP ends it at any time; while it is open, no other tap or key reaches the app.
+// TOUR: twelve speech bubbles over the app, about a minute and a half. Opens by itself on the first
+// visit (no autosave yet) and from PROJECT > TOUR. Its thread: one demo song, from the whole song down
+// to a single sound. You start the song, learn the map and the cursor, then go one level deeper at a
+// time yourself (SHIFT + → into the chain, the phrase, the instrument), write and delete a note, play
+// the piano, and end with recording and where to find help.
+// Everything but what a bubble talks about is darkened. Bubbles with tasks wait for the keys they light
+// (only those keys work); NEXT skips a task. Before and while each bubble the tour checks that the app
+// shows the page the bubble is about. SKIP ends it at any time; no other tap or key reaches the app.
 import { setKeyDown } from './deck.js';
 
 export const TOUR_KEY = 'groovebox.tour';
 
+const NAV = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft']; // keyboard: arrows and SHIFT
+const LIVE_NAV = [{ sel: '.dpad', live: true }, { sel: '[data-key="select"]', live: true }];
+
 /*
- * page: the page the bubble belongs to. spots: what stays bright, each one of
+ * page: the page the bubble starts on. text: what it says. spots: what stays bright, each one of
  *   'selector' (all it finds, framed as one) | { sel, live } (live: taps go through to the app) |
- *   { area } (a part of the screen: screen, song, chain, phrase, inst, export; navrows / editrows: the title
- *   and the rows around the cursor the animations move) | { map: true } (mini-map).
- * anim: a short loop of key presses on the real app. keys: computer keys that go through to the app.
+ *   { area } (a part of the screen: song, chain, phrase, inst; navrows / editrows: the title and the
+ *   rows around the cursor) | { map: true } (the mini-map) | { mapLetter } (one letter of it).
+ * tasks: done one after the other, each with its own say (the line under the text), spots, keyboard
+ *   codes that work, setup and done(app, state); page: where the task takes you. auto: after the last
+ *   task the next bubble comes by itself. play: PLAY works, and taps itself after 3 seconds.
  */
 export const TOUR = [
-  { page: 'song', text: 'HI, THIS IS GROOVEBOX: A POCKET STUDIO TO TURN YOUR PHONE INTO A TRACKER WITH A SYNTH ENGINE, EFFECTS, FREQUENCY MODULATION AND MUCH MORE.' },
+  { page: 'song', text: 'HI, THIS IS GROOVEBOX: A POCKET STUDIO TO TURN YOUR PHONE INTO A TRACKER WITH A SYNTH ENGINE, EFFECTS, FREQUENCY MODULATION AND MUCH MORE. LET US TAKE A DEMO SONG APART, FROM THE WHOLE SONG DOWN TO ONE SOUND.' },
+  { page: 'song', text: 'SONG IS THE ARRANGEMENT: 8 TRACKS SIDE BY SIDE, EACH ROW ONE PART. EVERY NUMBER IS A CHAIN. PRESS PLAY TO START THE SONG.', spots: [{ area: 'song' }, { sel: '[data-key="start"]', live: true }], codes: ['Space'], play: true },
   { page: 'song', text: 'THIS IS YOUR MAP, IT HIGHLIGHTS YOUR CURRENT PAGE. USE SHIFT + ARROWS TO MOVE ON THE MAP.', spots: [{ map: true }] },
-  { page: 'song', text: 'ARROWS MOVE THE CURSOR. HOLD SHIFT AND PRESS AN ARROW TO CHANGE PAGE.', spots: ['.dpad', '[data-key="select"]', { area: 'navrows' }, { map: true }], anim: 'nav' },
-  { page: 'song', text: 'SONG IS THE ARRANGEMENT: 8 TRACKS SIDE BY SIDE, EACH ROW ONE PART. EVERY NUMBER IS A CHAIN. PRESS PLAY TO START THE SONG.', spots: [{ area: 'song' }, { sel: '[data-key="start"]', live: true }], keys: [' '], watch: 'play' },
-  { page: 'chain', text: 'A CHAIN LINES UP PHRASES AND CAN TRANSPOSE EACH ONE.', spots: [{ area: 'chain' }] },
+  { page: 'song', text: 'ARROWS MOVE THE CURSOR. HOLD SHIFT AND PRESS AN ARROW TO CHANGE PAGE.', auto: true, tasks: [
+    { say: 'PRESS ↓ OR ↑: THE CURSOR MOVES', spots: [{ sel: '.dpad', live: true }, { area: 'navrows' }], codes: NAV.slice(0, 4),
+      setup: (app, s) => { const c = songCell(app.project); Object.assign(app.ui.song, { row: c.row, col: c.col }); s.row = c.row; }, done: (app, s) => app.ui.song.row !== s.row },
+    { say: 'NOW HOLD SHIFT AND PRESS →: THE CHAIN UNDER THE CURSOR OPENS', spots: [...LIVE_NAV, { area: 'navrows' }, { map: true }], codes: NAV, page: 'chain',
+      setup: (app) => { const c = songCell(app.project); Object.assign(app.ui.song, { row: c.row, col: c.col }); }, done: (app) => app.ui.screen === 'chain' },
+  ] },
+  { page: 'chain', text: 'A CHAIN LINES UP PHRASES AND CAN TRANSPOSE EACH ONE.', auto: true, tasks: [
+    { say: 'HOLD SHIFT AND PRESS → TO OPEN THE PHRASE', spots: [{ area: 'chain' }, ...LIVE_NAV], codes: NAV, page: 'phrase',
+      setup: (app) => { const rows = app.project.chains[app.ui.chainId] ?? []; app.ui.chain.row = Math.max(0, rows.findIndex((r) => r.p !== null)); },
+      done: (app) => app.ui.screen === 'phrase' },
+  ] },
   { page: 'phrase', text: 'A PHRASE HOLDS 16 STEPS: NOTE, VOLUME, INSTRUMENT AND 3 COMMANDS, SUCH AS CHORD, RETRIG OR SLIDE.', spots: [{ area: 'phrase' }] },
-  { page: 'phrase', text: 'EDIT WRITES, EDIT + ARROWS CHANGES VALUES. OPTION OPENS LISTS AND TOOLS. THE BRIDGE BETWEEN THEM DELETES.', spots: ['[data-key="b"]', '[data-chord]', '[data-key="a"]', '.dpad', { area: 'editrows' }], anim: 'edit' },
+  { page: 'phrase', text: 'NOW YOU: WRITE A NOTE, CHANGE IT AND DELETE IT AGAIN. THE SONG STAYS AS IT WAS.', auto: true, edit: true, tasks: [
+    { say: 'TAP EDIT: IT WRITES A NOTE', spots: [{ sel: '[data-key="a"]', live: true }, { area: 'editrows' }], codes: ['KeyX'],
+      done: (app, s) => s.ph[s.row].n !== null },
+    { say: 'HOLD EDIT AND PRESS ↑: ONE OCTAVE UP', spots: [{ sel: '[data-key="a"]', live: true }, { sel: '.dpad', live: true }, { area: 'editrows' }], codes: ['KeyX', ...NAV.slice(0, 4)],
+      setup: (app, s) => { s.n = s.ph[s.row].n; }, done: (app, s) => s.ph[s.row].n !== null && s.ph[s.row].n !== s.n },
+    { say: 'TAP THE LINK BETWEEN OPTION AND EDIT: IT DELETES', spots: [{ sel: '[data-chord]', live: true }, { area: 'editrows' }], codes: ['KeyX', 'KeyZ'],
+      done: (app, s) => s.ph[s.row].n === null },
+  ] },
+  { page: 'phrase', text: 'EVERY NOTE PLAYS AN INSTRUMENT.', auto: true, tasks: [
+    { say: 'HOLD SHIFT AND PRESS → TO OPEN IT', spots: [{ area: 'editrows' }, ...LIVE_NAV], codes: NAV, page: 'inst',
+      setup: (app) => { const ph = app.project.phrases[app.ui.phraseId] ?? []; app.ui.phrase.row = Math.max(0, ph.findIndex((st) => st.i !== null && st.i !== undefined)); app.ui.phrase.col = 0; },
+      done: (app) => app.ui.screen === 'inst' },
+  ] },
   { page: 'inst', text: 'FIVE INSTRUMENT TYPES: MODULAR SYNTH, SAMPLER, DRUM KIT, MACRYSYN AND FM SYNTH, EACH WITH MODS AND A TABLE.', spots: [{ area: 'inst' }] },
-  { page: 'inst', text: 'THE PIANO PLAYS THE CURRENT INSTRUMENT, + AND - SHIFT IT BY HALF AN OCTAVE.', spots: [{ sel: '[data-note]', live: true }, { sel: '[data-oct]', live: true }] },
+  { page: 'inst', text: 'THE PIANO PLAYS THIS INSTRUMENT, + AND - SHIFT IT BY HALF AN OCTAVE. TRY IT.', spots: [{ sel: '[data-note]', live: true }, { sel: '[data-oct]', live: true }] },
   { page: 'inst', text: 'USE REC TO LIVE RECORD YOUR KEYS, AS WELL AS FILTER CHANGES. WITH REH YOU CAN REHEARSE ANYTIME. SHIFT + REC TO ACCESS THE 20-SECOND AUDIO SKIP BACK.', spots: ['[data-rec]', '[data-reh]', '[data-key="select"]'] },
-  { page: 'project', text: 'RECORD WITH THE MIC, CHOP SAMPLES, LAUNCH CHAINS LIVE IN PERFORM MODE AND EXPORT WAV OR STEMS HERE.', spots: [{ area: 'export' }] },
-  { page: 'song', text: '? EXPLAINS EVERY PAGE AND HOLDS THE MANUAL, THE MENU SHOWS ALL PAGES. THIS TOUR RESTARTS IN PROJECT.', spots: ['[data-help]', '[data-menu]'] },
+  { page: 'inst', text: '? EXPLAINS EVERY PAGE AND HOLDS THE MANUAL, THE MENU SHOWS ALL PAGES. P ON THE MAP IS PROJECT: SAVE, EXPORT AS WAV, START THIS TOUR AGAIN.', spots: ['[data-help]', '[data-menu]', { mapLetter: 'P' }] },
 ];
 
 /** Whether the tour was finished or skipped in this browser. */
@@ -44,18 +70,13 @@ export function songCell(p) {
   const col = [5, 4, 3, 6, 7, 0, 1, 2].find((c) => p.song[row]?.[c] !== null && p.song[row]?.[c] !== undefined) ?? 0;
   return { row, col };
 }
-const EXPORT_ROW = 12; // PROJECT's list: EXPORT
 
 /** Show a page the way the keys get there (each page from the one before it, with its cursor context). */
 function goTo(app, id) {
   const { ui, project: p } = app;
   ui.menu.open = false;
+  if (ui.screen === id) return; // already there (perhaps by your own keys): keep what you opened
   if (id === 'song') { if (ui.screen !== 'song') app.goView('song'); return; }
-  if (id === 'project') {
-    if (ui.screen !== 'project') app.goView('project');
-    ui.project.row = EXPORT_ROW; ui.project.top = 0; ui.project.exp = 1;
-    return;
-  }
   if (id === 'chain') {
     if (ui.screen !== 'song') app.go('song');
     const { row, col } = songCell(p);
@@ -92,10 +113,9 @@ function cellRect([x, y, w, h]) {
 function areaCells(app, area) {
   if (area === 'chain') return [[0, 0, 11, 19]];
   if (area === 'song' || area === 'phrase' || area === 'inst') return [[0, 0, 29, 19]];
-  // where the animations change the screen: the page's title and the rows around the cursor
+  // where the tasks change the screen: the page's title and the rows around the cursor
   if (area === 'navrows') { const y = 3 + app.ui.song.row - (app.ui.song.top ?? 0); return [[0, 0, COLS, 1], [0, Math.max(1, y - 1), 30, 4]]; }
   if (area === 'editrows') { const y = 3 + app.ui.phrase.row; return [[0, 0, COLS, 1], [0, Math.max(1, y - 1), 30, 4]]; }
-  if (area === 'export') { const y = 1 + EXPORT_ROW - (app.ui.project.top ?? 0); return [[0, y, 30, 1], [0, 19, COLS, 1]]; }
   return [];
 }
 /** The drawn part of elements: keys of the deck without their larger, invisible touch areas (.k-hit). */
@@ -118,6 +138,11 @@ function spotRects(app, spots) {
     const s = typeof s0 === 'string' ? { sel: s0 } : s0;
     if (s.sel) { const r = rectOfEls(document.querySelectorAll(s.sel)); if (r) out.push({ ...r, live: !!s.live }); }
     else if (s.map) { const r = rectOfEls(document.querySelectorAll('#screen .s-m')); if (r) out.push({ ...r, live: false }); }
+    else if (s.mapLetter) {
+      // the letter on the map (P: the topmost one, PROJECT above SONG)
+      const el = [...document.querySelectorAll('#screen .s-m')].filter((x) => x.textContent === s.mapLetter).sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)[0];
+      const r = el && rectOfEls([el]); if (r) out.push({ ...r, live: false });
+    }
     else if (s.area === 'screen') { const r = rectOfEls([document.querySelector('.window')].filter(Boolean)); if (r) out.push({ ...r, live: false }); }
     else if (s.area) for (const c of areaCells(app, s.area)) { const r = cellRect(c); if (r) out.push({ ...r, live: false }); }
   }
@@ -145,89 +170,6 @@ function merge(rs) {
 const overlap = (a, b) => Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
-/* ---------- the animations: real key presses on the real app ---------- */
-/**
- * nav: an arrow alone moves the cursor, SHIFT + arrow changes the page (SONG to CHAIN and back).
- * edit: on an empty step of the phrase EDIT writes a note, EDIT + arrows change it, OPTION opens the
- * tools and closes them, the bridge deletes the note. Both put everything back when they stop.
- */
-function makeAnim(app, kind, caption) {
-  const deck = document.getElementById('deck');
-  const { ui, project: p } = app;
-  const held = new Set();
-  const press = (k) => { held.add(k); setKeyDown(deck, k, true); };
-  const release = (k) => { held.delete(k); setKeyDown(deck, k, false); };
-  let frames = [], restore = () => {};
-  if (kind === 'nav') {
-    const cell = songCell(p);
-    if (ui.screen !== 'song') goTo(app, 'song');
-    ui.song.row = cell.row; ui.song.col = cell.col;
-    restore = () => { if (ui.screen !== 'song') app.goView('song'); ui.song.row = cell.row; ui.song.col = cell.col; };
-    frames = [
-      [0, () => { caption('↓ ALONE: THE CURSOR MOVES DOWN'); press('down'); app.input({ type: 'move', dir: 'down' }); }],
-      [350, () => release('down')],
-      [900, () => { caption('↑ ALONE: AND BACK UP'); press('up'); app.input({ type: 'move', dir: 'up' }); }],
-      [1250, () => release('up')],
-      [2000, () => { caption('SHIFT + →: THE NEXT PAGE, CHAIN'); press('select'); }],
-      [2400, () => { press('right'); app.input({ type: 'nav', dir: 'right' }); }],
-      [2750, () => release('right')],
-      [3000, () => release('select')],
-      [3900, () => { caption('SHIFT + ←: BACK TO SONG'); press('select'); }],
-      [4300, () => { press('left'); app.input({ type: 'nav', dir: 'left' }); }],
-      [4650, () => release('left')],
-      [4900, () => release('select')],
-      [5900, () => restore()],
-    ];
-  } else if (kind === 'edit') {
-    if (ui.screen !== 'phrase') goTo(app, 'phrase');
-    const pid = ui.phraseId, ph = p.phrases[pid];
-    const copy = JSON.stringify(ph), cur = { ...ui.phrase }, last = JSON.stringify(ui.last);
-    let row = ph.findIndex((st) => st.n === null && st.i === null && st.v === null && !st.fx.some(Boolean));
-    if (row < 0) row = 15;
-    const reset = () => {
-      JSON.parse(copy).forEach((st, k) => { ph[k] = st; });
-      Object.assign(ui.last, JSON.parse(last));
-      if (ui.screen !== 'phrase') app.goView('phrase');
-      ui.phraseId = pid; ui.phrase.row = row; ui.phrase.col = 0;
-    };
-    reset();
-    restore = () => { reset(); Object.assign(ui.phrase, cur); };
-    frames = [
-      [0, () => { caption('EDIT: WRITES A NOTE'); press('a'); app.input({ type: 'a' }); }],
-      [350, () => release('a')],
-      [1100, () => { caption('EDIT + ↑ / →: CHANGES IT'); press('a'); }],
-      [1400, () => { press('up'); app.input({ type: 'edit', dir: 'up' }); }],
-      [1650, () => release('up')],
-      [1900, () => { press('right'); app.input({ type: 'edit', dir: 'right' }); }],
-      [2150, () => release('right')],
-      [2400, () => release('a')],
-      [3200, () => { caption('OPTION: OPENS THE TOOLS'); press('b'); }],
-      [3500, () => { release('b'); app.input({ type: 'b' }); }],
-      [4600, () => { caption('OPTION: AND CLOSES THEM'); press('b'); }],
-      [4900, () => { release('b'); app.input({ type: 'b' }); }],
-      [5600, () => { caption('OPTION + EDIT (THE BRIDGE): DELETES'); press('b'); press('a'); app.input({ type: 'del' }); }],
-      [6000, () => { release('a'); release('b'); }],
-      [7000, () => reset()],
-    ];
-  }
-  let timers = [], alive = true;
-  const run = () => {
-    if (!alive) return;
-    timers = frames.map(([at, fn]) => setTimeout(() => { if (!alive) return; fn(); app.dirty?.(); }, at));
-    timers.push(setTimeout(run, frames[frames.length - 1][0] + 300));
-  };
-  run();
-  return {
-    stop() {
-      alive = false;
-      timers.forEach(clearTimeout);
-      for (const k of [...held]) release(k);
-      restore();
-      app.dirty?.();
-    },
-  };
-}
-
 /* ---------- the overlay ---------- */
 /** Start the tour. hooks.end(skipped): called once it closes (the app puts back what the tour changed). */
 export function startTour(app, hooks = {}) {
@@ -246,15 +188,22 @@ export function startTour(app, hooks = {}) {
   document.body.appendChild(el);
   const svg = el.querySelector('.tour-dim'), path = svg.querySelector('path'), lights = el.querySelector('.tour-lights');
   const bubble = el.querySelector('.tour-bubble'), tail = el.querySelector('.tour-tail'), cap = el.querySelector('.tour-cap');
-  let i = 0, alive = true, raf = 0, anim = null, watch = 0;
+  const deck = document.getElementById('deck');
+  let i = 0, alive = true, raf = 0, watch = 0, timer = 0;
+  let task = -1, state = {}, editCopy = null; // the task of this bubble, its state, the phrase the edit tasks change
 
-  const caption = (t) => { cap.hidden = !t; cap.textContent = t ? `▸ ${t}` : ''; place(); };
+  const caption = (t) => { if (cap.textContent === (t ? `▸ ${t}` : '')) return; cap.hidden = !t; cap.textContent = t ? `▸ ${t}` : ''; place(); };
+  const nextBtn = () => el.querySelector('[data-tour="next"]');
+  const current = () => { const step = TOUR[i]; return step.tasks?.[task] ?? step; };
+  /** The pages this bubble may show now: where it started and where its tasks so far lead. */
+  const pagesNow = () => { const step = TOUR[i]; return [step.page, ...(step.tasks ?? []).slice(0, task + 1).map((t) => t.page).filter(Boolean)]; };
+  /** Where the bubble belongs now: the page of the last task already done, else where it started. */
+  const pageNow = () => { const step = TOUR[i]; return [step.page, ...(step.tasks ?? []).slice(0, task).map((t) => t.page).filter(Boolean)].pop(); };
 
   function place() {
     if (!alive) return;
-    const step = TOUR[i];
     const vw = window.innerWidth, vh = window.innerHeight;
-    const raw = spotRects(app, step.spots).map((r) => ({ ...grow(r), live: r.live }));
+    const raw = spotRects(app, current().spots ?? TOUR[i].spots).map((r) => ({ ...grow(r), live: r.live }));
     const holes = merge(raw);
     // the darkening: the whole page with a hole for every light; it also takes the taps outside them
     svg.setAttribute('width', vw); svg.setAttribute('height', vh); svg.setAttribute('viewBox', `0 0 ${vw} ${vh}`);
@@ -280,7 +229,7 @@ export function startTour(app, hooks = {}) {
     let best = null;
     for (const top of tops) {
       const box = { left, top, right: left + w, bottom: top + h };
-      const cost = holes.reduce((s, r) => s + overlap(box, r) / area(r), 0) + raw.filter((r) => r.live).reduce((s, r) => s + 10 * overlap(box, r) / area(r), 0);
+      const cost = holes.reduce((sum, r) => sum + overlap(box, r) / area(r), 0) + raw.filter((r) => r.live).reduce((sum, r) => sum + 10 * overlap(box, r) / area(r), 0);
       const dist = Math.min(Math.abs(top - anchor.bottom), Math.abs(top + h - anchor.top));
       if (!best || cost < best.cost - 0.01 || (Math.abs(cost - best.cost) <= 0.01 && dist < best.dist)) best = { top, cost, dist };
     }
@@ -294,37 +243,97 @@ export function startTour(app, hooks = {}) {
       tail.style.left = `${Math.round(clamp(cx - left, 16, w - 16))}px`;
     }
   }
+  const replace = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { raf = requestAnimationFrame(place); }); };
+
+  /** The phrase the edit tasks write into, as it was: put back when the bubble ends. */
+  function restoreEdit() {
+    if (!editCopy) return;
+    const { pid, copy, last, cur } = editCopy;
+    const ph = app.project.phrases[pid];
+    if (ph) JSON.parse(copy).forEach((st, k) => { ph[k] = st; });
+    Object.assign(app.ui.last, JSON.parse(last));
+    Object.assign(app.ui.phrase, cur);
+    editCopy = null;
+  }
+
+  function startTask(k) {
+    task = k;
+    const t = TOUR[i].tasks[k];
+    t.setup?.(app, state);
+    app.dirty?.();
+    caption(t.say);
+    replace();
+  }
 
   function show() {
     const step = TOUR[i];
-    anim?.stop(); anim = null;
-    clearInterval(watch);
+    clearInterval(watch); clearTimeout(timer);
+    restoreEdit();
+    task = -1; state = {};
     cap.hidden = true; cap.textContent = '';
     // the page this bubble is about, before anything is measured
     goTo(app, step.page);
+    if (step.edit) {
+      // an empty step of this phrase for the edit tasks; the phrase comes back as it was
+      const pid = app.ui.phraseId, ph = app.project.phrases[pid];
+      let row = ph.findIndex((st) => st.n === null && st.i === null && st.v === null && !st.fx.some(Boolean));
+      if (row < 0) row = 15;
+      editCopy = { pid, copy: JSON.stringify(ph), last: JSON.stringify(app.ui.last), cur: { ...app.ui.phrase } };
+      app.ui.phrase.row = row; app.ui.phrase.col = 0;
+      Object.assign(state, { ph, row });
+    }
     app.dirty?.();
     el.querySelector('.tour-text').textContent = step.text;
     el.querySelector('.tour-count').textContent = `${i + 1}/${TOUR.length}`;
-    el.querySelector('[data-tour="next"]').textContent = i === TOUR.length - 1 ? 'DONE' : 'NEXT →';
-    if (step.anim) anim = makeAnim(app, step.anim, caption);
-    // keep checking: the right page (unless an animation moves it), and what PLAY did
+    nextBtn().textContent = i === TOUR.length - 1 ? 'DONE' : step.tasks ? 'SKIP STEP' : 'NEXT →';
+    if (step.tasks) startTask(0);
+    // PLAY: tap it, or it taps itself after 3 seconds
+    let left = 3;
+    const playLine = () => caption(app.player.playing ? 'THE SONG PLAYS. PLAY AGAIN STOPS IT' : `TAP PLAY, OR IT STARTS BY ITSELF IN ${left}`);
+    if (step.play) playLine();
+    let ticks = 0, doneAt = 0, seen = '', hintUntil = 0;
     watch = setInterval(() => {
       if (!alive) return;
-      if (!step.anim && app.ui.screen !== step.page) { goTo(app, step.page); app.dirty?.(); requestAnimationFrame(place); }
-      if (step.watch === 'play') { const t = app.player.playing ? 'THE SONG PLAYS. PLAY AGAIN STOPS IT' : 'TAP PLAY'; if (cap.textContent !== `▸ ${t}`) caption(t); }
+      const ui = app.ui;
+      // the right page: the one the bubble (or its task) is about
+      if (!pagesNow().includes(ui.screen)) { goTo(app, pageNow()); app.dirty?.(); replace(); }
+      // the edit tasks work on one step: a cursor moved off it comes back (EDIT was not held)
+      if (step.edit && editCopy && (ui.phrase.row !== state.row || ui.phrase.col !== 0)) {
+        ui.phrase.row = state.row; ui.phrase.col = 0; app.dirty?.();
+        hintUntil = performance.now() + 1600; caption('KEEP EDIT HELD WHILE YOU PRESS THE ARROW');
+      }
+      if (hintUntil && performance.now() > hintUntil && !doneAt) { hintUntil = 0; caption(step.tasks?.[task]?.say ?? null); }
+      // the lights follow the page and the cursor
+      const now = [ui.screen, ui.song.row, ui.song.top, ui.chain.row, ui.phrase.row].join();
+      if (now !== seen) { seen = now; replace(); }
+      if (step.play) {
+        if (!app.player.playing && left > 0 && ++ticks % 4 === 0) {
+          left--;
+          if (!left) { setKeyDown(deck, 'start', true); app.input({ type: 'play' }); setTimeout(() => setKeyDown(deck, 'start', false), 250); }
+        }
+        playLine();
+      }
+      const t = step.tasks?.[task];
+      if (t && !doneAt && t.done(app, state)) {
+        doneAt = performance.now();
+        caption('DONE');
+        timer = setTimeout(() => {
+          doneAt = 0;
+          if (task < step.tasks.length - 1) startTask(task + 1);
+          else if (step.auto) next();
+          else { caption(null); nextBtn().textContent = 'NEXT →'; }
+        }, 700);
+      }
     }, 250);
-    if (step.watch === 'play') caption(app.player.playing ? 'THE SONG PLAYS. PLAY AGAIN STOPS IT' : 'TAP PLAY');
-    // measure after the page has drawn: two frames
-    cancelAnimationFrame(raf);
-    raf = requestAnimationFrame(() => { raf = requestAnimationFrame(place); });
+    replace();
   }
 
   function close(skipped) {
     if (!alive) return;
     alive = false;
-    anim?.stop(); anim = null;
-    clearInterval(watch);
+    clearInterval(watch); clearTimeout(timer);
     cancelAnimationFrame(raf);
+    restoreEdit();
     el.remove();
     window.removeEventListener('resize', place);
     window.removeEventListener('keydown', onKey, true);
@@ -334,17 +343,19 @@ export function startTour(app, hooks = {}) {
   }
 
   function next() {
+    // a task left undone: where it would have led, the next bubble starts anyway (its own page)
     if (i >= TOUR.length - 1) { close(false); return; }
     i++;
     show();
   }
 
   function onKey(e) {
-    // keys of this bubble (Space = PLAY on bubble 4) go to the app, every other key stays here
-    if (TOUR[i].keys?.includes(e.key)) return;
+    // the keys of this bubble or task (on the keyboard: arrows, left Shift, X = EDIT, Y/Z = OPTION, Space = PLAY)
+    // go to the app; every other key stays here
+    if ((current().codes ?? TOUR[i].codes ?? []).includes(e.code)) return;
     e.stopPropagation();
     if (e.key === 'Escape') { e.preventDefault(); close(true); }
-    else if (e.key === 'Enter' || e.key === 'ArrowRight') { e.preventDefault(); if (!e.repeat) next(); }
+    else if (e.key === 'Enter' || (e.key === 'ArrowRight' && !TOUR[i].tasks)) { e.preventDefault(); if (!e.repeat) next(); }
     else e.preventDefault();
   }
 
@@ -355,11 +366,12 @@ export function startTour(app, hooks = {}) {
     const t = e.target.closest('[data-tour], .tour-text');
     if (!t || t !== downOn) return;
     downOn = null;
-    if (t.dataset.tour === 'skip') close(true); else next();
+    if (t.dataset.tour === 'skip') close(true);
+    else if (t.dataset.tour === 'next' || !TOUR[i].tasks) next();
   });
   el.addEventListener('click', (e) => e.preventDefault());
   window.addEventListener('resize', place);
   window.addEventListener('keydown', onKey, true);
   show();
-  return { close: () => close(true), next, step: () => i };
+  return { close: () => close(true), next, step: () => i, task: () => task };
 }

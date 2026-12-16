@@ -32,7 +32,7 @@ line numbers: they drift. Keep this file up to date when a file, view or concept
 | Topic | Search string |
 |---|---|
 | Start project (autosave, else random demo) | `project: last session` |
-| First-visit tour (12 speech bubbles, PROJECT > TOUR, `?tour`) | `js/ui/tour.js`: `TOUR` (page, text, spots, anim per bubble), `goTo` (page check), `spotRects` / `areaCells` (what stays bright), `makeAnim` (key animations nav / edit on the real app, restored after), `place` (darkening with holes, bubble where it covers the least); styles `.tour` in `css/device.css`. `app.startTour(fromProject)` in main.js: runs on a demo (`useProject`), holds the autosave (`tourHold`), gives song, pages and undo back; seen flag `groovebox.tour` in localStorage |
+| First-visit tour (12 speech bubbles, PROJECT > TOUR, `?tour`) | `js/ui/tour.js`: `TOUR` (page, text, spots, tasks per bubble; thread: one demo song from SONG down to the instrument), `goTo` (page check), `spotRects` / `areaCells` (what stays bright), tasks with `setup` / `done` (real keys through live lights, `codes` for the keyboard), `place` (darkening with holes, bubble where it covers the least); styles `.tour` in `css/device.css`. `app.startTour(fromProject)` in main.js: runs on a demo (`useProject`), holds the autosave (`tourHold`), gives song, pages and undo back; seen flag `groovebox.tour` in localStorage |
 | Window fit, landscape zoom | `function fitWindow` |
 | `app` object (goView, togglePerf, toggleRec, skipBack, captureNotes, snapshot/undo …) | `const app = {` / method name |
 | Live recording of notes / motion | `live recording (piano and pads)`, `function motionWrite` |
