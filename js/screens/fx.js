@@ -305,8 +305,9 @@ export const mixer = {
       const cur = row === i;
       g.put(0, y, String(i + 1), 'd').put(2, y, t.name.slice(0, 6).padEnd(6), cur && col === 0 ? 'i' : 'h');
       g.put(9, y, hex(t.vol), cur ? 'h' : '');
-      // SW: the track's own swing; dim = it follows the project's SWING
-      g.put(28, y, String(t.swing ?? p.swing).padStart(2), cur && col === 1 ? 'i' : t.swing === null || t.swing === undefined ? 'd' : 'h');
+      // SW: the track's own swing; dim = it follows the project's SWING; G = a groove plays instead (GROOVE page)
+      if (t.groove) g.put(28, y, 'G' + (t.groove ?? 0).toString(16).toUpperCase(), cur && col === 1 ? 'i' : 'a');
+      else g.put(28, y, String(t.swing ?? p.swing).padStart(2), cur && col === 1 ? 'i' : t.swing === null || t.swing === undefined ? 'd' : 'h');
       const [on, off] = bar(t.vol / 255, 8);
       g.put(12, y, on, cur ? 'h' : '').put(12 + on.length, y, off, 'd');
       p.fx[i].slots.forEach((s, k) => g.put(21 + k, y, s.on ? '●' : '○', s.on ? 'h' : 'd'));
@@ -317,7 +318,8 @@ export const mixer = {
     paramRows(g, 12, MASTER_PARAMS, p.master, row - 8);
     rightPanel(g, app, 'mixer');
     const tsw = row < 8 ? p.tracks[row].swing ?? null : null;
-    if (row < 8 && col === 1) info(g, app, tsw === null ? [[`T${row + 1} SWING ${p.swing}%: `, 'h'], ['FOLLOWS PROJECT SWING', 'd']] : [[`T${row + 1} SWING ${tsw}%: `, 'h'], ['OWN, A+B = PROJECT', 'd']]);
+    if (row < 8 && col === 1 && p.tracks[row].groove) info(g, app, [[`T${row + 1} PLAYS GROOVE ${p.tracks[row].groove.toString(16).toUpperCase().padStart(2, '0')}: `, 'h'], ['SWING OFF (PAGE G)', 'd']]);
+    else if (row < 8 && col === 1) info(g, app, tsw === null ? [[`T${row + 1} SWING ${p.swing}%: `, 'h'], ['FOLLOWS PROJECT SWING', 'd']] : [[`T${row + 1} SWING ${tsw}%: `, 'h'], ['OWN, A+B = PROJECT', 'd']]);
     else if (row < 8) { const t = p.tracks[row]; info(g, app, [[`TRACK ${row + 1} ${t.name}`, 'h'], [`  ${conv.db(t.vol)}`, '']]); }
     else { const d = MASTER_PARAMS[row - 8]; info(g, app, [[d.label, 'd'], [` ${d.fmt(p.master[d.k])}`, 'h']]); }
     hints(g, row < 8 && col === 1 ? [['A+←→', '±1'], ['A+↑↓', '±5'], ['A+B', 'PROJECT']] : row < 8 ? [['A+←→', 'VOLUME'], ['A', 'MUTE'], ['→', 'SWING']] : [...PARAM_HINTS, ['SHIFT+↓', 'FX']]);

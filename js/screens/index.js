@@ -12,4 +12,5 @@ import { table } from './table.js';
 import { env } from './envelope.js';
 import { cuts } from './cuts.js';
 import { smpedit } from './smpedit.js';
-export const SCREENS = { cuts, smpedit, env, pads, song, chain, phrase, fxhelp, inst, cables, module, voice, presets, samples, mods, fx, fxlist, mixer, project, projects, phtools, turing, skip, table };
+import { groove } from './groove.js';
+export const SCREENS = { cuts, smpedit, groove, env, pads, song, chain, phrase, fxhelp, inst, cables, module, voice, presets, samples, mods, fx, fxlist, mixer, project, projects, phtools, turing, skip, table };

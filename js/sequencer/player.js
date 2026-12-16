@@ -10,6 +10,7 @@ import { NOTE_OFF } from '../state/notes.js';
 import { shiftDegrees, rng } from '../state/scale.js';
 import { clockTuring, turingNote, turingGate, turingVel, phraseInst, phraseInsts } from '../state/turing.js';
 import { SMOOTH } from '../audio/smooth.js';
+import { trackGroove, groovePos } from '../state/groove.js';
 
 /** Signed byte, two's complement: 00 = 0, 0C = +12, F4 = -12 (PIT, FIN, table transpose). */
 const sbyte = (a) => (a > 127 ? a - 256 : a);
@@ -160,7 +161,8 @@ export class Player {
     const now = this.e.now;
     if (this.next < now - MAX_LATE) this.skipTo(now);
     const hidden = typeof document !== 'undefined' && document.hidden;
-    const horizon = now + (this.lookahead ?? (hidden ? LOOKAHEAD_HIDDEN : LOOKAHEAD));
+    // a groove can put a step of a track before the straight grid: plan that much earlier
+    const horizon = now + (this.lookahead ?? (hidden ? LOOKAHEAD_HIDDEN : LOOKAHEAD)) + this.grooveLead();
     let guard = 0;
     while (this.next < horizon && guard++ < 512) {
       const sd = this.e.stepDur();
@@ -267,6 +269,18 @@ export class Player {
     return { now: !L ? 'song' : L.stop ? 'stop' : 'chain', live: L, cue: this.liveCue[tr] };
   }
 
+  /** How far before the straight grid any track's groove puts a step (seconds, 0 without grooves). */
+  grooveLead() {
+    let lead = 0;
+    for (let tr = 0; tr < 8; tr++) {
+      const g = trackGroove(this.p, tr);
+      if (!g) continue;
+      const gp = groovePos(this.p.grooves[g].t);
+      for (let k = 0; k < 16; k++) lead = Math.max(lead, k - gp[k]);
+    }
+    return lead * this.e.stepDur();
+  }
+
   /** Which phrase does track tr play at the current position? */
   phraseAt(tr) {
     const m = this.mode;
@@ -305,7 +319,12 @@ export class Player {
     const ev = { time: t0 + (odd ? sd * (2 * this.p.swing / 100 - 1) : 0), dur: sd, mode: this.mode.mode, row, crow, step, steps: [], notes: [], phrases: [], chains: [], crows: [] };
     if (step % 4 === 0 && this.clickOn?.()) this.e.click(t0, step === 0);
     for (let tr = 0; tr < 8; tr++) {
-      const t = t0 + swingAt(tr);
+      // a track with a groove: its step starts where the groove puts it and lasts as long as the
+      // groove says (no swing); otherwise the straight grid with its swing
+      const g = trackGroove(this.p, tr);
+      const gp = g ? groovePos(this.p.grooves[g].t) : null;
+      const t = gp ? t0 + (gp[step] - step) * sd : t0 + swingAt(tr);
+      const sdT = gp ? (gp[step + 1] - gp[step]) * sd : sd;
       const at = this.phraseAt(tr);
       if (!at) { this.arp[tr] = null; this.tbl[tr] = null; continue; }
       if (step === 0) { this.passes[tr].set(at.p, (this.passes[tr].get(at.p) ?? 0) + 1); this.hopOff[tr] = 0; this.hopDone[tr] = 0; }
@@ -321,13 +340,13 @@ export class Player {
       if (tm?.mode) ({ st, transpose } = this.turingStep(tr, tm, st, ps, at, t));
       this.tblFrom = null;
       this.stepT = t;
-      if (st) ev.notes[tr] = this.trigger(tr, st, transpose, t, sd, at.p);
+      if (st) ev.notes[tr] = this.trigger(tr, st, transpose, t, sdT, at.p);
       // HOP: the next step of this track is another step of the phrase; high digit = how often
       const hop = ph?.[ps]?.fx.find((f) => f?.c === 'HOP');
       if (hop && (!(hop.a >> 4) || this.hopDone[tr] < hop.a >> 4)) { this.hopDone[tr]++; this.hopOff[tr] = ((hop.a & 15) - ((step + 1) % 16) + 32) % 16; }
       // the instrument's table runs on, at its TABLE TIC (from the tick after a note that started it)
-      if (this.tbl[tr]) this.runTable(tr, t, sd, this.tblFrom ?? 0);
-      if (this.arp[tr]) this.runArp(tr, t, sd);
+      if (this.tbl[tr]) this.runTable(tr, t, sdT, this.tblFrom ?? 0);
+      if (this.arp[tr]) this.runArp(tr, t, sdT);
       // recorded knob movements (motion lanes) of this phrase, applied to this track's effects
       const mo = this.p.motion?.[at.p];
       if (mo) for (const k in mo) { const v = mo[k]?.[ps]; if (v !== null && v !== undefined) this.e.motionValue(tr, k, v, t); }

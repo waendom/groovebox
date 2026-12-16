@@ -404,9 +404,10 @@ function mapTest() {
     ['song', 'right', 'chain'], ['phrase', 'right', 'inst'], ['inst', 'up', 'mods'], ['inst', 'down', 'pads'], ['pads', 'down', 'voice'],
     ['voice', 'up', 'pads'], ['pads', 'up', 'inst'], ['chain', 'up', null], ['module', 'down', 'pads'],
     // left and right always go on to the nearest view that way
-    ['mixer', 'right', 'chain'], ['fx', 'right', 'chain'], ['project', 'right', 'chain'], ['pads', 'left', 'turing'],
+    ['mixer', 'right', 'groove'], ['fx', 'right', 'groove'], ['project', 'right', 'chain'], ['pads', 'left', 'turing'],
     ['voice', 'left', 'turing'], ['mods', 'left', 'phrase'], ['inst', 'right', 'table'], ['table', 'left', 'inst'], ['mods', 'right', 'table'], ['table', 'right', null], ['mixer', 'left', null],
-    ['phrase', 'down', 'turing'], ['turing', 'up', 'phrase'], ['turing', 'left', 'chain'], ['turing', 'right', 'pads']];
+    ['phrase', 'down', 'turing'], ['turing', 'up', 'phrase'], ['turing', 'left', 'groove'], ['turing', 'right', 'pads'],
+    ['chain', 'down', 'groove'], ['groove', 'up', 'chain'], ['groove', 'left', 'mixer'], ['groove', 'right', 'turing']];
   const bad = paths.filter(([a, d, b]) => neighbour(a, d) !== b).map(([a, d, b]) => `${a}+${d} → ${neighbour(a, d)} statt ${b}`);
   add(G, `SELECT-Wege (${paths.length})`, bad.length ? 'fail' : 'ok', bad.length ? bad.join('; ') : 'alle Wege wie im Plan');
 }
@@ -417,7 +418,7 @@ function mapTest() {
 function stubEngine(p, log) {
   let now = 0;
   const voices = new Map();
-  const voice = (tr, k = 0, instId = null) => ({ instId, noteOn: (n, v, t, o) => log.push({ on: tr, n, v, t, o, k }), noteOff: (t) => log.push({ off: tr, t, k }), setCutoff() {}, pan() {}, vibrato() {},
+  const voice = (tr, k = 0, instId = null) => ({ instId, noteOn: (n, v, t, o) => log.push({ on: tr, n, v, t, o, k, now }), noteOff: (t) => log.push({ off: tr, t, k }), setCutoff() {}, pan() {}, vibrato() {},
     slide: (semis, t) => log.push({ slide: tr, semis, t }), setBend: (c, t) => log.push({ bend: tr, c, t, k }), velP: { rampTo: (v, t) => log.push({ vol: tr, v, t, k }) } });
   return {
     get now() { return now; }, set now(v) { now = v; },
@@ -633,6 +634,26 @@ function turingTest() {
 }
 
 /* ---------- factory songs: they play, every track sounds, the mix stays clean ---------- */
+/** Grooves: ticks per step, stretched to the bar; a track with a groove does not swing; steps that a
+ *  groove moves before the straight grid are still planned ahead of the audio clock. */
+async function grooveTest() {
+  const G = 'Sequencer';
+  const { groovePos } = await import('../js/state/groove.js');
+  const every = Array.from({ length: 16 }, (_, i) => [i, { n: 60 }]);
+  const run = (ticks, swing = 50) => runPhrase(every, 2, undefined, 1, (p) => { p.swing = swing; p.tracks[0].groove = 1; p.grooves[1].t = ticks; });
+  const gaps = (r) => r.ons.slice(0, 5).map((o, i, a) => (i ? ((o.t - a[i - 1].t) / r.sd).toFixed(3) : null)).filter(Boolean).join(' ');
+  const a = run([7, 5], 75);
+  const bar = (a.ons[16]?.t ?? 0) - a.ons[0].t;
+  const okA = gaps(a) === '1.167 0.833 1.167 0.833' && Math.abs(bar - 16 * a.sd) < 1e-9;
+  const b = run([4, 8, 6]);
+  const pos = groovePos([4, 8, 6]);
+  const okB = Math.abs(pos[16] - 16) < 1e-12 && Math.abs(groovePos([7, 7])[3] - 3) < 1e-12;
+  const c = run([1, 11]);
+  const lead = Math.min(...c.ons.map((o) => o.t - o.now));
+  add(G, 'Groove: Ticks pro Step, auf den Takt gestreckt, ohne Swing, rechtzeitig geplant', okA && okB && lead > 0 ? 'ok' : 'fail',
+    `7 5 bei Swing 75 %: Abstände ${gaps(a)} Steps, Takt ${(bar / a.sd).toFixed(3)} Steps; 4 8 6: ${gaps(b)}; 7 7 gerade: ${okB}; 1 11: kleinster Vorlauf ${(lead * 1000).toFixed(0)} ms`);
+}
+
 /** SAMPLE EDIT: the part from START to END, reversed, faded and normalized, as a new copy. */
 async function sampleEditTest() {
   const G = 'Sampler';
@@ -1247,7 +1268,7 @@ export async function runOffline() {
     if (res.ok) baseline = await res.json();
   } catch { /* no baseline */ }
   const instruments = () => instrumentRender(baseline); // named, so ?only=instruments finds it
-  const steps = [clickTests, instruments, songTest, migrationTests, hintTests, clipperTest, mapTest, perfTest, toolsTest, turingTest, tableTest, demosTest, newInstTest, kitFilterTest, drumEnvTest, fmFeedbackTest, freeSlicesTest, sampleEditTest, samplePadTest, modsTest, fxClockTest, exportTest, fxStopTest, previewAfterStopTest, trackSwingTest, newCommandsTest, instCommandsTest, transferTest, loadTest];
+  const steps = [clickTests, instruments, songTest, migrationTests, hintTests, clipperTest, mapTest, perfTest, toolsTest, turingTest, tableTest, demosTest, newInstTest, kitFilterTest, drumEnvTest, fmFeedbackTest, freeSlicesTest, sampleEditTest, samplePadTest, modsTest, fxClockTest, exportTest, fxStopTest, previewAfterStopTest, trackSwingTest, grooveTest, newCommandsTest, instCommandsTest, transferTest, loadTest];
   // ?only=name1,name2 runs just those steps (by function name), e.g. tests/index.html?auto&only=loadTest
   const only = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('only')?.split(',') : null;
   for (const step of steps) {

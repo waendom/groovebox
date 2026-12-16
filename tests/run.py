@@ -139,7 +139,7 @@ def app_checks(browser, base):
     chord('[data-key=select]', '[data-key=down]'); nsteps.append(('PADS + SEL+↓ → DRUM SYNTH', st()['screen'] == 'voice'))
     chord('[data-key=select]', '[data-key=up]'); nsteps.append(('DRUM SYNTH + SEL+↑ → PADS', st()['screen'] == 'pads'))
     # left and right always go on, to the nearest view that way
-    for frm, key, to in [('mixer', 'right', 'chain'), ('fx', 'right', 'chain'), ('pads', 'left', 'turing'), ('mods', 'left', 'phrase'), ('project', 'right', 'chain')]:
+    for frm, key, to in [('mixer', 'right', 'groove'), ('fx', 'right', 'groove'), ('pads', 'left', 'turing'), ('mods', 'left', 'phrase'), ('project', 'right', 'chain')]:
         page.evaluate(f"() => {{ groovebox.go('{frm}'); groovebox.dirty(); }}")
         chord('[data-key=select]', f'[data-key={key}]'); nsteps.append((f'{frm.upper()} + SEL+{"→" if key == "right" else "←"} → {to.upper()}', st()['screen'] == to))
     # PERFORM: SEL+← on SONG turns it on (badge, blinking F on the mini-map), SEL+→ turns it off
@@ -691,6 +691,21 @@ def app_checks(browser, base):
       return { awake, slept, srcAsleep, after, woke }; }""")
     add(res, 'App', 'Leerlauf: Synth-Stimme schläft nach dem Ausklingen, nächster Ton weckt sie', zz['awake'] and zz['slept'] and zz['srcAsleep'] == 0 and zz['woke'], str(zz))
 
+    # GROOVE (G below CHAIN): edit a groove, give it to a track; the mixer shows G instead of the swing
+    gv = page.evaluate("""async () => { const a = groovebox, p = a.project, I = (ev) => a.screenInput(ev), frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const keep = JSON.stringify({ g: p.grooves ?? null, t: p.tracks.map((t) => t.groove ?? 0) });
+      a.go('chain'); a.goView('groove'); const here = a.ui.screen;
+      a.ui.groove = { row: 0, g: 1, col: 0 }; I({ type: 'edit', dir: 'right' }); const g = a.ui.groove.g;
+      I({ type: 'move', dir: 'down' }); I({ type: 'edit', dir: 'right' }); const len = p.grooves[2].t.length;
+      I({ type: 'move', dir: 'down' }); I({ type: 'edit', dir: 'right' }); const t0 = p.grooves[2].t[0];
+      I({ type: 'move', dir: 'down' }); I({ type: 'move', dir: 'right' }); I({ type: 'edit', dir: 'right' }); I({ type: 'edit', dir: 'right' }); const tg = p.tracks[1].groove;
+      a.dirty(); await frame(); const txt = document.querySelector('#screen').innerText;
+      a.go('mixer'); a.ui.mixer.row = 1; a.dirty(); await frame(); const mix = document.querySelector('#screen').innerText;
+      const r = JSON.parse(keep); if (r.g) p.grooves = r.g; p.tracks.forEach((t, i) => { t.groove = r.t[i]; }); a.go('song');
+      return { here, g, len, t0, tg, shown: txt.includes('GROOVE') && txt.includes('TRACKS'), mixG: mix.includes('G2') }; }""")
+    add(res, 'App', 'GROOVE: Seite unter CHAIN, Groove bearbeiten, Spur zuweisen, MIXER zeigt G statt Swing',
+        gv['here'] == 'groove' and gv['g'] == 2 and gv['len'] == 3 and gv['t0'] == 9 and gv['tg'] == 2 and gv['shown'] and gv['mixG'], str(gv))
+
     # live tables: a key of the mini piano runs the instrument's table (stopped: own clock; playing: the
     # song's grid); after the key is up the table stops; a live pad starts a kit's table
     lt = page.evaluate("""async () => { const a = groovebox, p = a.project, pl = a.player, wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -894,7 +909,21 @@ def roundtrip(browser, base):
         time.sleep(2)  # autosave runs 1.5 s after a change
         boot(f'{base}/index.html')
         again = page.evaluate(FP)
-        steps.append(('Nach Neuladen noch da (Autosave, Sample aus IndexedDB)', again['json'] == before['json'] and again['hash'] == before['hash'], again['name']))
+        A, B = json.loads(before['json']), json.loads(again['json'])
+        def order_path(x, y, path=''):
+            # the first object whose keys come in another order
+            if isinstance(x, dict) and isinstance(y, dict):
+                if list(x) != list(y) and set(x) == set(y): return f"{path or '/'}: {list(x)} / {list(y)}"
+                for k in x:
+                    r = order_path(x[k], y.get(k), f'{path}/{k}')
+                    if r: return r
+            if isinstance(x, list) and isinstance(y, list):
+                for i, (u, w) in enumerate(zip(x, y)):
+                    r = order_path(u, w, f'{path}/{i}')
+                    if r: return r
+            return None
+        diff = [k for k in sorted(set(A) | set(B)) if json.dumps(A.get(k), sort_keys=True) != json.dumps(B.get(k), sort_keys=True)]
+        steps.append(('Nach Neuladen noch da (Autosave, Sample aus IndexedDB)', again['json'] == before['json'] and again['hash'] == before['hash'], again['name'] + (f"; anders: {', '.join(diff)}" if diff else '') + ('' if again['hash'] == before['hash'] else '; Sample anders') + ('' if diff or again['json'] == before['json'] else f"; nur die Reihenfolge der Felder: {order_path(A, B)}")))
     except Exception as e:
         steps.append(('Ablauf', False, f'{type(e).__name__}: {str(e)[:160]}'))
     for name, ok, detail in steps:

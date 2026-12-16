@@ -5,6 +5,7 @@ import { defaultFx, defaultSlots, FX_DEFS, fxSlot, CHANNELS } from './fxdefs.js'
 import { DRUM_PARAMS, DRUM_MODELS, MACRY_PARAMS, FM_PARAMS, defaults } from './schema.js';
 import { defaultMods, modSlot } from './mods.js';
 import { LEGACY } from '../sequencer/commands.js';
+import { defaultGrooves, GROOVES, TICK_MAX } from './groove.js';
 
 // v6: three-letter commands (F becomes CUT ...), instrument tables (TABLE TIC), no more step ticks
 export const VERSION = 6;
@@ -70,6 +71,7 @@ export function migrateProject(p) {
   for (const ch of p.fx) for (const s of ch.slots) if (!s.params) Object.assign(s, fxSlot(s.type, s.on));
   delete p.bus;
   for (const t of p.tracks ?? []) if (t.swing === undefined) t.swing = null; // own swing (MIXER SW), null = project SWING
+  for (const t of p.tracks ?? []) if (!Number.isInteger(t.groove)) t.groove = 0; // GROOVE page: 0 = straight
   for (const inst of Object.values(p.instruments ?? {})) migrateInst(inst);
   p.rec = { click: 1, countIn: 1, quant: 0, motion: 1, launch: 0, ...(p.rec ?? {}) };
   p.key = { root: 0, scale: 0, ...(p.key ?? {}) };
@@ -87,6 +89,9 @@ export function migrateProject(p) {
     if (Array.isArray(st.fx)) st.fx = [0, 1, 2].map((k) => migrateFx(st.fx[k]));
     delete st.tk;
   }
+  // grooves (GROOVE page) last: a project gets its fields in the same order however often it is migrated
+  if (!Array.isArray(p.grooves) || p.grooves.length !== GROOVES) p.grooves = defaultGrooves();
+  p.grooves = p.grooves.map((x, i) => (i === 0 || !Array.isArray(x?.t) || !x.t.length ? { t: i === 0 ? [6, 6] : [6, 6] } : { t: x.t.slice(0, 16).map((v) => Math.max(1, Math.min(TICK_MAX, v | 0))) }));
   p.v = VERSION;
   return p;
 }
