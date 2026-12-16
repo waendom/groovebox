@@ -109,7 +109,8 @@
 /* everything is darkened except the lights (holes in .tour-dim); taps outside the bubble and the live
    lights stay with the tour (.tour-dim and .tour-block take them). Like old console tutorials: the text
    types itself (.tour-ch), keys show as small key pictures (.tour-key), a pixel hand nods at the key to
-   press (.tour-hand). Calm: fades of a third of a second, slow breathing frames, no blinking. */
+   press (.tour-hand), in a demonstration a hand presses the keys itself (.tour-ghost). Calm: fades of a
+   third of a second, slow breathing frames, no blinking. */
 .tour { position: fixed; inset: 0; z-index: 1000; pointer-events: none; -webkit-user-select: none; user-select: none; }
 .tour-dim { position: fixed; left: 0; top: 0; }
 /* the shade has soft, rounded holes (tour-mask); the invisible .tour-hit path takes the taps outside them */
@@ -140,7 +141,12 @@
 /* the hand that points at the key to press: fades in, then nods towards it */
 .tour-hands { position: fixed; inset: 0; pointer-events: none; }
 .tour-hand { position: fixed; pointer-events: none; filter: drop-shadow(0 0 5px var(--bg)); animation: tour-hand-in .3s ease-out both, tour-bob 1.1s ease-in-out .3s infinite alternate; }
-.tour-hand svg { display: block; }
+.tour-hand svg, .tour-ghost svg { display: block; }
+/* a demonstration: the hand comes, presses the key (moves onto it), lets go and fades */
+.tour-ghosts { position: fixed; inset: 0; pointer-events: none; }
+.tour-ghost { position: fixed; pointer-events: none; filter: drop-shadow(0 0 5px var(--bg)); animation: tour-hand-in .25s ease-out both; transition: transform .12s ease-out, opacity .2s ease-in; }
+.tour-ghost.is-down { transform: translate(var(--bx), var(--by)); }
+.tour-ghost.is-gone { opacity: 0; }
 /* measures how wide a line of a bubble's text is (the bubble is never narrower) */
 .tour-probe { position: fixed; left: -9999px; top: 0; visibility: hidden; white-space: nowrap; font: 16px/18px var(--font-pixel); }
 /* undo and redo: two or three fingertips tap twice on the screen, then rest; on a dark pill so the
@@ -151,6 +157,8 @@
 .tour-tap { display: block; width: 34px; height: 44px; border-radius: 50% / 45%; box-sizing: border-box; border: 4px solid var(--bg);
   box-shadow: 0 0 12px color-mix(in srgb, var(--bg) 60%, transparent); animation: tour-tap 2.4s ease-in-out infinite; }
 .tour-tap:nth-child(2) { margin-bottom: 8px; }
+/* in a demonstration the fingertips tap twice, once */
+.tour-taps.is-once .tour-tap { animation-iteration-count: 1; }
 @keyframes tour-tap {
   0%, 100% { transform: translateY(-10px); background: transparent; opacity: .6; }
   12% { transform: translateY(0); background: var(--bg); opacity: 1; }
@@ -158,19 +166,27 @@
   30% { transform: translateY(0); background: var(--bg); opacity: 1; }
   40% { transform: translateY(-10px); background: transparent; opacity: .6; }
 }
-.tour-hand .h-w { fill: var(--bg); }
-.tour-hand .h-o { fill: var(--fg); }
+.tour-hand .h-w, .tour-ghost .h-w { fill: var(--bg); }
+.tour-hand .h-o, .tour-ghost .h-o { fill: var(--fg); }
 @keyframes tour-hand-in { from { opacity: 0; } }
 @keyframes tour-bob { to { transform: translate(var(--bx), var(--by)); } }
 .tour-cap { margin-top: 8px; padding: 4px 6px; background: var(--fg); color: var(--bg); }
-.tour-cap[data-kind="done"] { background: transparent; color: var(--fg); box-shadow: inset 0 0 0 2px var(--fg); }
+/* WATCH (the demonstration): a thin frame; the check after your turn: quiet, no frame */
+.tour-cap[data-kind="watch"] { background: transparent; color: var(--fg); box-shadow: inset 0 0 0 2px var(--dim); }
+.tour-cap[data-kind="done"] { background: transparent; color: var(--fg); padding-left: 0; }
+.tour-check { display: inline-block; margin-right: 6px; vertical-align: 1px; }
+.tour-check svg { display: block; fill: currentColor; }
 .tour-cap[hidden] { display: none; }
 .tour-fade { animation: tour-in .3s ease-out both; }
 .tour-row { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
 .tour-count { flex: 1; color: var(--dim); }
 .tour-btn { position: relative; overflow: hidden; font: 16px/17px var(--font-pixel); color: var(--bg); background: var(--fg); border: 0; padding: 6px 10px; min-height: 36px; cursor: pointer;
   clip-path: polygon(3px 0, calc(100% - 3px) 0, 100% 3px, 100% calc(100% - 3px), calc(100% - 3px) 100%, 3px 100%, 0 calc(100% - 3px), 0 3px); }
-.tour-btn[data-tour="skip"] { background: transparent; color: var(--fg); box-shadow: inset 0 0 0 2px var(--fg); }
+/* SKIP: quiet, always there; ↺ shows the demonstration again */
+.tour-btn[data-tour="skip"] { background: transparent; color: var(--dim); padding: 6px 4px; }
+.tour-btn--icon { background: transparent; color: var(--fg); box-shadow: inset 0 0 0 2px var(--fg); padding: 6px 9px; }
+.tour-btn--icon svg { display: block; fill: currentColor; }
+.tour-btn[hidden] { display: none; }
 /* NEXT while the text types (or the task waits): faint; open, a ▼ nods in it */
 .tour-btn--next.is-waiting { background: var(--dim); cursor: default; }
 .tour-arrow { display: none; margin-left: 6px; vertical-align: 1px; fill: currentColor; }
@@ -180,4 +196,4 @@
 .tour-tail[data-side="top"] { top: -9px; border-left: 3px solid var(--fg); border-top: 3px solid var(--fg); }
 .tour-tail[data-side="bottom"] { bottom: -9px; border-right: 3px solid var(--fg); border-bottom: 3px solid var(--fg); }
 .tour-tail[hidden] { display: none; }
-@media (prefers-reduced-motion: reduce) { .tour-ring, .tour-enter, .tour-fade, .tour-hand, .tour-tap, .tour-btn--next .tour-arrow { animation: none; } .tour-bubble.is-placed { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .tour-ring, .tour-enter, .tour-fade, .tour-hand, .tour-ghost, .tour-tap, .tour-btn--next .tour-arrow { animation: none; } .tour-bubble.is-placed { transition: none; } }

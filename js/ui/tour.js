@@ -1,88 +1,170 @@
-// TOUR: fifteen speech bubbles over the app. Opens by itself on the first visit (no autosave yet) and
-// from PROJECT > TOUR. One thread from start to end, along one track of a demo song that runs through the
-// whole song (tourTrack): start the song, move the cursor, open its chain (the map shows where you are),
-// open the phrase, write a note, raise it, undo and redo it with two and three fingers, delete it, open
-// its instrument, play the piano, then recording and where to find help.
-// Every bubble: first read (only the part of the screen it talks about is lit, the text types itself),
-// then, if it asks for something, act (only the keys to press are lit, a pixel hand points at them,
-// YOUR TURN). The action itself starts the next bubble after a short GOOD! (and a jingle); bubbles that
-// only explain wait for NEXT. The bubble stays where it is as long as it covers nothing it needs and
-// glides when it has to move; the light glides from one place to the next, so the eye can follow.
-// Strict on purpose: while the text types nothing reaches the app; then only the one input the bubble
-// asks for (app.setInputGate), once. Every such input is tested in tests/run.py. SKIP ends it.
+// TOUR: fourteen speech bubbles over the app, about two minutes. Opens by itself on the first visit (no
+// autosave yet) and from PROJECT > TOUR. One thread along one track of a demo song that runs through the
+// whole song (tourTrack): play the song, move the cursor, open its chain and its phrase, write a note and
+// raise it, undo, open its instrument and change its sound, recording, the project's tempo, help.
+// Every bubble goes the same way: introduce (the text types itself, only what it talks about is lit),
+// demonstrate (the app does it by itself: a hand presses the keys, the cursor moves, the page changes; the
+// result holds, then it goes back), explain (one sentence why, in place of the first text), your turn
+// (only the keys to press are live, a hand points at them), confirm (a quiet check). NEXT opens only after all of it; ↺ shows the
+// demonstration again. SKIP ends it at any time.
+// Strict on purpose: nothing reaches the app but the demonstration's own inputs and, on your turn, the one
+// input the bubble asks for, once (app.setInputGate). Every such input is tested in tests/run.py.
+
+import { setKeyDown, setNoteDown, PIANO_CODES } from './deck.js';
+import { SAMPLER_PARAMS, FM_PARAMS } from '../state/schema.js';
 
 export const TOUR_KEY = 'groovebox.tour';
 
 const key = (k) => ({ sel: `[data-key="${k}"]`, live: true });
 const arrow = (d) => ({ sel: `.dpad [data-key="${d}"]`, live: true });
-/** One page deeper: SHIFT + →. */
-// one page deeper: SHIFT + →; the map shows the step while you do it
-const SHIFT_RIGHT = (result, page, watch) => ({
-  say: '[SHIFT] + [→]', result, page, watch: [...watch, { map: true }], spots: [key('select'), arrow('right')], codes: ['ShiftLeft', 'ArrowRight'],
-  allow: (ev) => ev.type === 'nav' && ev.dir === 'right', done: (app) => app.ui.screen === page,
-});
+const NOTES = { sel: '[data-note]', live: true };
 /** A phone or tablet (fingers on glass): the undo and redo gestures; else Ctrl+Z and Ctrl+Y. */
 const touchy = () => (navigator.maxTouchPoints ?? 0) > 0 && !!window.matchMedia?.('(pointer: coarse)').matches;
 /** The step the edit bubbles work on (read fresh: an undo puts a new copy of the song in place). */
 const stepOf = (app, s) => app.project.phrases[s.ed.pid]?.[s.ed.row] ?? {};
+/** The instrument of the tour's track (the one the instrument page shows) and its CUTOFF row there. */
+const instOf = (app) => app.project.instruments[app.ui.instId];
+function cutoffRow(inst) {
+  if (inst?.type === 'sampler') return 4 + SAMPLER_PARAMS.findIndex((d) => d.k === 'cutoff');
+  if (inst?.type === 'fm') return 3 + FM_PARAMS.findIndex((d) => d.k === 'cutoff');
+  return -1;
+}
+const edit = (dir) => ({ type: 'edit', dir });
+const upDown = (ev) => ev.type === 'edit' && (ev.dir === 'up' || ev.dir === 'down');
+/** Your EDIT + ↑ / ↓ on a value that the song may move by itself too (a TPO command, recorded motion): done when your press changed it. */
+const yourEdit = (get) => ({
+  allow: (ev, app, s) => upDown(ev) && ((s.before = get(app)), true),
+  done: (app, s) => s.before !== undefined && get(app) !== s.before,
+});
+
+/** One level deeper, shown: SHIFT + → opens the page, the map moves with it; SHIFT + ← goes back. */
+const DEEPER = {
+  say: '[SHIFT] + [→]', more: ['[SHIFT] + [←]'], keys: [key('select'), arrow('right'), arrow('left')], watch: [{ area: 'page' }, { map: true }],
+  run: async (g) => {
+    await g.press(['select', 'right'], { type: 'nav', dir: 'right' });
+    await g.wait(2000);
+    g.say('[SHIFT] + [←]');
+    await g.press(['select', 'left'], { type: 'nav', dir: 'left' });
+    await g.wait(400);
+  },
+};
+/** Your turn for one level deeper: SHIFT + →; the map shows the step while you do it. */
+const SHIFT_RIGHT = (result, page, watch) => ({
+  say: '[SHIFT] + [→]', result, page, watch: [...watch, { map: true }], spots: [key('select'), arrow('right')], codes: ['ShiftLeft', 'ArrowRight'],
+  allow: (ev) => ev.type === 'nav' && ev.dir === 'right', done: (app) => app.ui.screen === page,
+});
 
 /*
- * page: the page the bubble is on. text: what it says, one thought per line (\n), [KEY]: a picture of
- *   that key; a function of { fromProject } for the last one.
- * look: what is lit while you read, each one of 'selector' | { sel, live } | { area } (song, chain, phrase,
- *   inst, screen, songcell: the cell under the cursor, steprow: the step under the cursor) | { map: true } |
- *   { mapLetter }. setup(app, s): cursors before the text.
- * act: what you do then: say (YOUR TURN), result (GOOD!), spots (the keys: live, taps go through, a hand
- *   points at them), watch (where the action shows on the screen: stays lit while you do it), codes
- *   (computer keys), allow(ev) (the one key input the app may take), done(app, s), page (where it takes
- *   you); play: PLAY; gesture: 2 = undo, 3 = redo (two or three fingers tapped twice, shown by fingertips
- *   on the screen, or Ctrl+Z / Ctrl+Y); free: play around, NEXT goes on.
+ * page: the page the bubble starts on. text: what it says first, one thought per line (\n), [KEY]: a
+ *   picture of that key; a function of { fromProject } for the last one. look: what is lit while you read,
+ *   each one of 'selector' | { sel, live } | { area } (song, chain, phrase, inst, page: the page shown now,
+ *   screen, songcell: the cell under the cursor, steprow: the step under the cursor, instrow: the
+ *   instrument row under the cursor, tempo) | { map: true }. setup(app, s): cursors before the text (again
+ *   before a replay).
+ * demo: what the app shows by itself: say (WATCH line), more (later WATCH lines, for the bubble's size),
+ *   keys (lit while it runs), watch (where it shows: lit), run(g, app, s) (g.press(keys, event),
+ *   g.note(), g.tap(selector, fn), g.fingers(2 | 3), g.wait(ms), g.say(text), g.revert(): the song back
+ *   as before the demonstration).
+ * why: the one sentence after it (in place of text). whyLook: what is lit while it types (else what your turn lights).
+ * act: your turn: say (YOUR TURN), result (the check), spots (the keys: live, a hand points at them),
+ *   watch (where it shows: stays lit), codes (computer keys), allow(ev) (the one key input the app may
+ *   take), done(app, s), page (where it takes you), on (the page it happens on, if the demonstration
+ *   ended elsewhere); play: PLAY; gesture: 2 = undo (two fingers tapped twice, or Ctrl+Z).
  * edit: 'start' takes an empty step for the edit bubbles, 'keep' stays on it; the phrase comes back after.
  * group: a chapter; its bubbles share one place (the bubble does not move inside it).
  * last: the closing page, one button that ends the tour.
  */
 export const TOUR = [
-  { page: 'song', text: 'HI, THIS IS GROOVEBOX:\nA POCKET STUDIO TO TURN\nYOUR PHONE INTO A TRACKER\nWITH A SYNTH ENGINE, EFFECTS,\nFREQUENCY MODULATION\nAND MUCH MORE.' },
-  { page: 'song', group: 'song', text: 'THIS IS THE SONG.\n8 TRACKS SIDE BY SIDE.\nEVERY NUMBER IS A CHAIN,\nONE PART OF ITS TRACK.', look: [{ area: 'song' }],
-    act: { say: 'PRESS [PLAY]', result: 'IT PLAYS FROM THE TOP', watch: [{ area: 'song' }], spots: [key('start')], codes: ['Space'], play: true, done: (app) => app.player.playing } },
-  { page: 'song', group: 'song', text: 'THE BRIGHT CELL\nIS YOUR CURSOR.\nTHE ARROWS MOVE IT.', look: [{ area: 'songcell' }],
+  { page: 'song', text: 'HI! THIS IS GROOVEBOX,\nA POCKET MUSIC STUDIO.\nIN 2 MINUTES YOU PLAY\nAND CHANGE A SONG.\nSKIP ANYTIME:\n[?] HELPS ON ANY PAGE.' },
+  { page: 'song', group: 'song', text: 'THIS IS A SONG:\n8 TRACKS PLAYING\nSIDE BY SIDE.', look: [{ area: 'song' }],
+    act: { say: 'PRESS [PLAY]', result: 'IT PLAYS', watch: [{ area: 'song' }], spots: [key('start')], codes: ['Space'], play: true, done: (app) => app.player.playing } },
+  { page: 'song', group: 'song', text: 'THE BRIGHT CELL\nIS YOUR CURSOR.', look: [{ area: 'songcell' }],
     setup: (app, s) => { const c = navCell(app.project); Object.assign(app.ui.song, { row: c.row, col: c.col }); app.ui.track = c.col; s.row = c.row; },
+    demo: { say: '[↓] AND [↑]', keys: [arrow('down'), arrow('up')], watch: [{ area: 'songcell' }],
+      run: async (g) => {
+        await g.press(['down'], { type: 'move', dir: 'down' }); await g.wait(300);
+        await g.press(['down'], { type: 'move', dir: 'down' }); await g.wait(1400);
+        await g.press(['up'], { type: 'move', dir: 'up' }); await g.wait(200);
+        await g.press(['up'], { type: 'move', dir: 'up' }); await g.wait(300);
+      } },
+    why: 'THE ARROWS MOVE IT.\nWHAT YOU DO HAPPENS\nWHERE IT STANDS.',
     act: { say: 'PRESS [↓]', result: 'ONE ROW DOWN', watch: [{ area: 'songcell' }], spots: [arrow('down')], codes: ['ArrowDown'],
       allow: (ev) => ev.type === 'move' && ev.dir === 'down', done: (app, s) => app.ui.song.row === s.row + 1 } },
-  { page: 'song', group: 'song', text: 'UNDER THE CURSOR\nIS A CHAIN.\n[SHIFT] + [→] OPENS IT:\nONE LEVEL DEEPER.', look: [{ area: 'songcell' }],
+  { page: 'song', group: 'song', text: 'THE CURSOR STANDS ON\nA CHAIN: ONE PART\nOF THIS TRACK.', look: [{ area: 'songcell' }],
+    demo: DEEPER, why: '[SHIFT] + ARROWS\nMOVE BETWEEN LEVELS.\nTHE MAP SHOWS WHERE.',
     act: SHIFT_RIGHT('THE CHAIN IS OPEN', 'chain', [{ area: 'songcell' }]) },
-  { page: 'chain', group: 'chain', text: 'THIS IS THE MAP.\nIT SHOWS WHERE YOU ARE:\nFROM S, THE SONG,\nYOU WENT TO C, THE CHAIN.\n[SHIFT] + ARROWS\nWALK THE MAP.', look: [{ map: true }] },
-  { page: 'chain', group: 'chain', text: 'A CHAIN LINES UP PHRASES.\nEACH CAN BE TRANSPOSED.\n▶ SHOWS WHAT PLAYS NOW.', look: [{ area: 'chain' }],
+  { page: 'chain', text: 'A CHAIN PLAYS\nPHRASES IN A ROW.\nTSP TRANSPOSES THEM:\nHIGHER OR LOWER.', look: [{ area: 'chain' }],
     setup: (app) => { app.ui.chain.row = chainRow(app); app.ui.chain.col = 0; },
+    demo: DEEPER, why: 'A PHRASE HOLDS\nTHE NOTES.',
     act: SHIFT_RIGHT('THE PHRASE IS OPEN', 'phrase', [{ area: 'chain' }]) },
-  { page: 'phrase', group: 'edit', text: 'A PHRASE IS 16 STEPS:\nNOTE, VOLUME, INSTRUMENT\nAND 3 COMMANDS.\nTHE CURSOR STANDS\nON AN EMPTY STEP.', look: [{ area: 'phrase' }], edit: 'start',
-    act: { say: 'TAP [EDIT]', result: 'A NOTE IS WRITTEN', watch: [{ area: 'steprow' }], spots: [key('a')], codes: ['KeyX'],
+  { page: 'phrase', group: 'edit', edit: 'start', text: 'A PHRASE: 16 STEPS,\nTOP TO BOTTOM.\nTHE CURSOR IS ON\nAN EMPTY STEP.', look: [{ area: 'phrase' }],
+    demo: { say: '[EDIT]', keys: [key('a')], watch: [{ area: 'steprow' }],
+      run: async (g) => { await g.press(['a'], { type: 'a' }); await g.wait(2000); await g.revert(); await g.wait(300); } },
+    why: '[EDIT] WRITES A NOTE.\nIT PLAYS ALONG.',
+    act: { say: 'TAP [EDIT]', result: 'A NOTE', watch: [{ area: 'steprow' }], spots: [key('a')], codes: ['KeyX'],
       allow: (ev) => ev.type === 'a', done: (app, s) => stepOf(app, s).n !== null && stepOf(app, s).n !== undefined } },
-  { page: 'phrase', group: 'edit', text: 'LISTEN:\nYOUR NOTE PLAYS ALONG.\n[EDIT] + ARROWS\nCHANGE IT.', look: [{ area: 'steprow' }], edit: 'keep',
+  { page: 'phrase', group: 'edit', edit: 'keep', text: 'LISTEN TO YOUR NOTE.\nNOW MAKE IT HIGHER.', look: [{ area: 'steprow' }],
     setup: (app, s) => { s.ed.n0 = stepOf(app, s).n; },
+    demo: { say: '[EDIT] + [↑]', keys: [key('a'), arrow('up')], watch: [{ area: 'steprow' }],
+      run: async (g) => { await g.press(['a', 'up'], edit('up')); await g.wait(2000); await g.revert(); await g.wait(300); } },
+    why: 'WITH [EDIT] HELD,\n[↑] [↓]: OCTAVES,\n[←] [→]: HALF STEPS.',
     act: { say: '[EDIT] + [↑]', result: 'ONE OCTAVE UP', watch: [{ area: 'steprow' }], spots: [key('a'), arrow('up')], codes: ['KeyX', 'ArrowUp'],
       allow: (ev) => ev.type === 'edit' && ev.dir === 'up', done: (app, s) => stepOf(app, s).n === s.ed.n0 + 12 } },
   // the fingers go anywhere on the screen; fingertips show how, the step stays lit: there the note changes
-  { page: 'phrase', group: 'edit', text: 'CHANGED YOUR MIND?\nUNDO IS ALWAYS THERE.', look: [{ area: 'steprow' }], edit: 'keep',
+  { page: 'phrase', group: 'edit', edit: 'keep', text: 'CHANGED YOUR MIND?\nUNDO IS ALWAYS THERE.', look: [{ area: 'steprow' }],
+    demo: { say: () => (touchy() ? '2 FINGERS' : '[CTRL] + [Z]'), more: () => [touchy() ? '3 FINGERS' : '[CTRL] + [Y]'], keys: [], watch: [{ area: 'steprow' }],
+      run: async (g) => { await g.fingers(2); await g.wait(1500); g.say(touchy() ? '3 FINGERS' : '[CTRL] + [Y]'); await g.fingers(3); await g.wait(900); } },
+    why: () => (touchy() ? '2 FINGERS UNDO,\n3 FINGERS REDO,\nON EVERY PAGE.' : '[CTRL] + [Z] UNDOES,\n[CTRL] + [Y] REDOES,\nON EVERY PAGE.'),
     act: { say: () => (touchy() ? '2 FINGERS,\nTAP THE SCREEN TWICE' : '[CTRL] + [Z]'), result: 'UNDONE', watch: [{ area: 'steprow' }], spots: [], gesture: 2,
       done: (app, s) => stepOf(app, s).n === s.ed.n0 } },
-  { page: 'phrase', group: 'edit', text: 'WANT IT BACK?\nREDO BRINGS IT BACK.', look: [{ area: 'steprow' }], edit: 'keep',
-    act: { say: () => (touchy() ? '3 FINGERS,\nTAP THE SCREEN TWICE' : '[CTRL] + [Y]'), result: 'REDONE', watch: [{ area: 'steprow' }], spots: [], gesture: 3,
-      done: (app, s) => stepOf(app, s).n === s.ed.n0 + 12 } },
-  { page: 'phrase', group: 'edit', text: 'TO DELETE, PRESS\n[OPTION] + [EDIT].\nTHE GAP BETWEEN THEM\nPRESSES BOTH AT ONCE.', look: [{ area: 'steprow' }], edit: 'keep',
-    // the lit part is the whole touch area of the link: the gap between the two keys, not just its small +
-    act: { say: 'TAP THE GAP', result: 'DELETED', watch: [{ area: 'steprow' }], spots: [{ sel: '[data-chord] .k-hit', live: true }], codes: ['KeyZ', 'KeyX'],
-      allow: (ev) => ev.type === 'del', done: (app, s) => stepOf(app, s).n === null } },
-  { page: 'phrase', text: 'EVERY NOTE PLAYS\nAN INSTRUMENT.\nTHE CURSOR IS ON\nTHE FIRST NOTE.', look: [{ area: 'steprow' }],
+  { page: 'phrase', text: 'EVERY NOTE PLAYS\nAN INSTRUMENT.', look: [{ area: 'steprow' }],
     setup: (app) => { const ph = app.project.phrases[app.ui.phraseId] ?? []; app.ui.phrase.row = Math.max(0, ph.findIndex((st) => st.i !== null && st.i !== undefined)); app.ui.phrase.col = 0; },
+    demo: DEEPER, why: 'ITS PAGE SHAPES\nHOW IT SOUNDS.',
     act: SHIFT_RIGHT('ITS INSTRUMENT', 'inst', [{ area: 'steprow' }]) },
-  { page: 'inst', text: 'FIVE INSTRUMENT TYPES:\nMODULAR SYNTH, SAMPLER,\nDRUM KIT, MACRYSYN\nAND FM SYNTH,\nEACH WITH MODS\nAND A TABLE.', look: [{ area: 'inst' }],
-    act: { say: 'PLAY THE PIANO.\n[+] AND [-]: HALF AN OCTAVE', watch: [{ area: 'inst' }], spots: [{ sel: '[data-note]', live: true }, { sel: '[data-oct]', live: true }], free: true } },
-  { page: 'inst', text: 'USE [REC] TO LIVE RECORD\nYOUR KEYS, AS WELL AS\nFILTER CHANGES.\nWITH [REH] YOU CAN\nREHEARSE ANYTIME.\n[SHIFT] + [REC] TO ACCESS\nTHE 20-SECOND AUDIO SKIP BACK.', look: ['[data-rec]', '[data-reh]', '[data-key="select"]'] },
-  { page: 'inst', text: '[?] EXPLAINS EVERY PAGE\nAND HOLDS THE MANUAL.\n[MENU] SHOWS ALL PAGES.\nP ON THE MAP IS PROJECT:\nSAVE, EXPORT AS WAV,\nSTART THIS TOUR AGAIN.', look: ['[data-help]', '[data-menu]', { mapLetter: 'P' }] },
+  { page: 'inst', text: 'THE PIANO PLAYS IT.\nCUTOFF MAKES IT\nDARKER OR BRIGHTER.', look: [{ area: 'instrow' }, '[data-note]'],
+    // the cursor on CUTOFF; the sound comes back when the tour ends
+    setup: (app, s) => {
+      const id = app.ui.instId, inst = instOf(app), row = cutoffRow(inst);
+      if (row >= 0) app.ui.inst.row = row;
+      s.cut0 = inst?.p?.cutoff;
+      s.remember('cutoff', () => { const x = app.project.instruments[id]; if (x?.p && s.cut0 !== undefined) { x.p.cutoff = s.cut0; app.engine.paramChanged?.(id); } });
+    },
+    demo: { say: '[EDIT] + [↓]', keys: ['[data-note]', key('a'), arrow('down')], watch: [{ area: 'instrow' }],
+      run: async (g) => {
+        await g.note(); await g.wait(250);
+        await g.press(['a', 'down'], edit('down')); await g.press(['a', 'down'], edit('down')); await g.wait(150);
+        await g.note(); await g.wait(1300); await g.revert(); await g.wait(300);
+      } },
+    why: 'CHANGE IT WHILE THE\nSONG PLAYS: YOU HEAR\nTHE SONG CHANGE TOO.',
+    act: { say: 'PLAY, THEN\n[EDIT] + [↓] OR [↑]', result: 'A NEW SOUND', watch: [{ area: 'instrow' }], spots: [NOTES, key('a'), arrow('down'), arrow('up')],
+      codes: [...PIANO_CODES, 'KeyX', 'ArrowDown', 'ArrowUp'], ...yourEdit((app) => instOf(app)?.p?.cutoff) } },
+  { page: 'inst', text: '[REC] RECORDS WHAT\nYOU PLAY INTO THE\nSONG AS IT PLAYS.', look: ['[data-rec]'],
+    setup: (app, s) => { s.remember('rec', () => { if (app.ui.rec) app.toggleRec(); }); },
+    demo: { say: '[REC]', keys: ['[data-rec]'], watch: [],
+      run: async (g, app) => { await g.tap('[data-rec]', () => app.toggleRec()); await g.wait(1800); await g.tap('[data-rec]', () => app.toggleRec()); await g.wait(300); } },
+    why: '[REH] IS REHEARSAL:\nYOU PLAY, NOTHING\nIS RECORDED.', whyLook: ['[data-rec]', '[data-reh]'] },
+  { page: 'song', text: 'ABOVE THE SONG\nIS THE PROJECT.', look: [{ map: true }],
+    // the tempo comes back when the tour ends
+    setup: (app, s) => { app.ui.project.row = 1; s.bpm0 ??= app.project.bpm; s.remember('bpm', () => { app.project.bpm = s.bpm0; app.engine.retime?.(); }); },
+    demo: { say: '[SHIFT] + [↑]', more: ['[EDIT] + [↑]', '[EDIT] + [↓]'], keys: [key('select'), arrow('up'), key('a'), arrow('down')], watch: [{ area: 'page' }, { map: true }],
+      run: async (g) => {
+        await g.press(['select', 'up'], { type: 'nav', dir: 'up' }); await g.wait(800);
+        g.say('[EDIT] + [↑]'); await g.press(['a', 'up'], edit('up')); await g.wait(1800);
+        g.say('[EDIT] + [↓]'); await g.press(['a', 'down'], edit('down')); await g.wait(400);
+      } },
+    why: 'SWING ADDS A SHUFFLE,\nQUANTIZE TIDIES WHAT\nYOU RECORD. NEW, LOAD\nAND EXPORT ARE BELOW.\nYOUR SONG AUTOSAVES.', whyLook: [{ area: 'page' }],
+    act: { on: 'project', say: '[EDIT] + [↑]', result: 'A NEW TEMPO', watch: [{ area: 'tempo' }], spots: [key('a'), arrow('up'), arrow('down')], codes: ['KeyX', 'ArrowUp', 'ArrowDown'],
+      ...yourEdit((app) => app.project.bpm) } },
+  { page: 'project', text: 'STUCK? [?] EXPLAINS\nTHE PAGE YOU ARE ON.', look: ['[data-help]'],
+    setup: (app, s) => { s.remember('help', () => { app.ui.menu.open = false; }); },
+    demo: { say: '[?]', keys: ['[data-help]'], watch: [{ area: 'screen' }],
+      run: async (g) => { await g.tap('[data-help]', helpTap); await g.wait(2600); await g.tap('[data-help]', helpTap); await g.wait(300); } },
+    why: '[MENU] SHOWS ALL PAGES.', whyLook: ['[data-help]', '[data-menu]'] },
   { page: 'song', last: true, look: [{ area: 'song' }],
-    text: (c) => (c.fromProject ? "NOW IT'S YOUR TURN.\nYOUR OWN SONG COMES BACK.\nHAVE FUN!" : "NOW IT'S YOUR TURN.\nTHE DEMO SONG STAYS:\nPLAY WITH IT\nAND MAKE IT YOUR OWN.") },
+    text: (c) => `A SONG PLAYS CHAINS,\nA CHAIN PLAYS PHRASES,\nA PHRASE PLAYS NOTES\nON INSTRUMENTS.\n${c.fromProject ? "NOW IT'S YOUR TURN.\nYOUR SONG COMES BACK." : "NOW IT'S YOUR TURN:\nMAKE THIS SONG YOURS."}` },
 ];
+/** The ? button as a tap (it opens the page's help, and closes it again). */
+function helpTap() { document.querySelector('[data-help]')?.dispatchEvent(new PointerEvent('pointerup', { button: 0, pointerType: 'mouse' })); }
 
 /** Whether the tour was finished or skipped in this browser. */
 export function tourSeen() {
@@ -106,6 +188,16 @@ export function tourTrack(p) {
   }
   return -1;
 }
+/** The instrument the tour changes: the one on the tour's track (null: none). */
+export function tourInstrument(p) {
+  const t = tourTrack(p);
+  if (t < 0) return null;
+  const ph = (p.chains[p.song[0][t]] ?? []).find((r) => r.p !== null)?.p;
+  const st = p.phrases[ph]?.find((x) => x.i !== null);
+  return st ? p.instruments[st.i] ?? null : null;
+}
+/** Whether the tour can change that instrument's sound (it has a CUTOFF row). */
+export const tourCanShape = (inst) => cutoffRow(inst) >= 0;
 /** The chain row to stand on: the one playing now on this track, else the first with a phrase. */
 function chainRow(app) {
   const rows = app.project.chains[app.ui.chainId] ?? [];
@@ -137,6 +229,7 @@ function goTo(app, id) {
   ui.menu.open = false;
   if (ui.screen === id) return; // already there (perhaps by your own keys): keep what you opened
   if (id === 'song') { if (ui.screen !== 'song') app.goView('song'); return; }
+  if (id === 'project') { app.goView('project'); return; }
   if (id === 'chain') {
     if (ui.screen !== 'song') app.go('song');
     const { row, col } = songCell(p);
@@ -175,10 +268,18 @@ function areaCells(app, area, plan = false) {
   // where the tasks change the screen: the page's title and the rows around the cursor
   if (area === 'navrows') { const y = 3 + app.ui.song.row - (app.ui.song.top ?? 0); return [[0, 0, COLS, 1], [0, Math.max(1, y - 1), 30, 4]]; }
   if (area === 'editrows') { const y = 3 + app.ui.phrase.row; return [[0, 0, COLS, 1], [0, Math.max(1, y - 1), 30, 4]]; }
+  // the page shown now (a demonstration changes it)
+  if (area === 'page') return app.ui.screen === 'chain' ? [[0, 0, 11, 19]] : [[0, 0, 29, 19]];
   // the song cell under the cursor; the phrase step under the cursor
-  // (when the bubble's place is worked out, the cell below too: the cursor goes there)
-  if (area === 'songcell') { const y = 3 + app.ui.song.row - (app.ui.song.top ?? 0); return [[3 + app.ui.song.col * 3, y, 4, plan ? 2 : 1]]; }
+  // (when the bubble's place is worked out, the cells below too: the cursor goes there)
+  if (area === 'songcell') { const y = 3 + app.ui.song.row - (app.ui.song.top ?? 0); return [[3 + app.ui.song.col * 3, y, 4, plan ? 3 : 1]]; }
   if (area === 'steprow') return [[0, 3 + app.ui.phrase.row, 29, 1]];
+  // the instrument row under the cursor (sound settings start lower on a sampler); TEMPO on PROJECT
+  if (area === 'instrow') {
+    const c = app.ui.inst, smp = app.project.instruments[app.ui.instId]?.type === 'sampler';
+    return [[0, (smp ? 8 + c.row - 4 : 5 + c.row - 3) - (c.top ?? 0), 29, 1]];
+  }
+  if (area === 'tempo') return [[0, 2 - (app.ui.project.top ?? 0), 29, 1]];
   return [];
 }
 /** The drawn part of elements: keys of the deck without their larger, invisible touch areas (.k-hit). */
@@ -313,23 +414,34 @@ function handFor(r, others, vw, vh) {
   return best;
 }
 
-/** A short rising jingle when a task is done (square waves, straight to the output like the metronome). */
-function jingle(app) {
+/** A quiet two-note chime when a task is done (soft sines, straight to the output like the metronome). */
+function chime(app) {
   const e = app.engine, ctx = e?.ctx;
   if (!ctx || ctx.state !== 'running') return;
   const t0 = ctx.currentTime + 0.02;
-  [[1047, 0, 0.07], [1319, 0.08, 0.07], [1568, 0.16, 0.07], [2093, 0.24, 0.2]].forEach(([f, dt, len]) => {
+  [[1319, 0, 0.14], [1760, 0.1, 0.26]].forEach(([f, dt, len]) => {
     const o = ctx.createOscillator(), g = ctx.createGain(), t = t0 + dt;
-    o.type = 'square';
+    o.type = 'sine';
     o.frequency.value = f;
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(0.09, t + 0.004);
-    g.gain.setValueAtTime(0.09, t + len * 0.6);
+    g.gain.exponentialRampToValueAtTime(0.05, t + 0.01);
     g.gain.exponentialRampToValueAtTime(0.0001, t + len);
     o.connect(g).connect(e.clickOut ?? ctx.destination);
     o.start(t); o.stop(t + len + 0.02);
   });
 }
+/** Pixel pictures from rows of text (x: a pixel). */
+const pix = (rows) => {
+  const w = rows[0].length, h = rows.length;
+  const r = rows.flatMap((row, y) => [...row].map((c, x) => (c === 'x' ? `<rect x="${x}" y="${y}" width="1" height="1"/>` : ''))).join('');
+  return `<svg viewBox="0 0 ${w} ${h}" width="${w * 2}" height="${h * 2}" shape-rendering="crispEdges" aria-hidden="true">${r}</svg>`;
+};
+const CHECK = pix(['.......x', '......xx', 'x....xx.', 'xx..xx..', '.xxxx...', '..xx....']);
+const REPLAY = pix(['..xxxx.x', '.x....xx', 'x....xxx', 'x.......', 'x......x', '.x....x.', '..xxxx..']);
+
+const DIRS = ['up', 'down', 'left', 'right'];
+const keySel = (k) => (DIRS.includes(k) ? `.dpad [data-key="${k}"]` : `[data-key="${k}"]`);
+const ABORT = Symbol('tour demo stopped');
 
 /** Start the tour. hooks.end(skipped): called once it closes (the app puts back what the tour changed). */
 export function startTour(app, hooks = {}) {
@@ -342,52 +454,70 @@ export function startTour(app, hooks = {}) {
   // from it, an invisible path with sharp holes that takes the taps outside the lights
   el.innerHTML = `<svg class="tour-dim" aria-hidden="true"><defs><filter id="tour-soft" filterUnits="userSpaceOnUse"><feGaussianBlur stdDeviation="6"/></filter>
       <mask id="tour-mask" maskUnits="userSpaceOnUse"><rect class="tour-m-all" fill="white"/><g class="tour-m-holes" fill="black" filter="url(#tour-soft)"></g></mask></defs>
-      <rect class="tour-shade" mask="url(#tour-mask)"/><path class="tour-hit" fill-rule="evenodd"/></svg><div class="tour-rings"></div><div class="tour-lights"></div><div class="tour-hands"></div><div class="tour-taps" hidden></div>
+      <rect class="tour-shade" mask="url(#tour-mask)"/><path class="tour-hit" fill-rule="evenodd"/></svg><div class="tour-rings"></div><div class="tour-lights"></div><div class="tour-hands"></div><div class="tour-ghosts"></div><div class="tour-taps" hidden></div>
     <div class="tour-bubble" aria-live="polite">
       <div class="tour-text"></div>
       <div class="tour-cap" hidden></div>
-      <div class="tour-row"><span class="tour-count"></span><button type="button" class="tour-btn" data-tour="skip">SKIP</button><button type="button" class="tour-btn tour-btn--next" data-tour="next"><span class="tour-label"></span><svg class="tour-arrow" viewBox="0 0 10 6" width="10" height="6" aria-hidden="true"><path d="M0 0h10v2H8v2H6v2H4V4H2V2H0z"/></svg></button></div>
+      <div class="tour-row"><span class="tour-count"></span><button type="button" class="tour-btn tour-btn--icon" data-tour="replay" aria-label="Show it again" hidden>${REPLAY}</button><button type="button" class="tour-btn" data-tour="skip">SKIP</button><button type="button" class="tour-btn tour-btn--next" data-tour="next"><span class="tour-label"></span><svg class="tour-arrow" viewBox="0 0 10 6" width="10" height="6" aria-hidden="true"><path d="M0 0h10v2H8v2H6v2H4V4H2V2H0z"/></svg></button></div>
       <div class="tour-tail"></div>
     </div>`;
   document.body.appendChild(el);
   const NS = 'http://www.w3.org/2000/svg';
   const svg = el.querySelector('.tour-dim'), path = svg.querySelector('.tour-hit'), lights = el.querySelector('.tour-lights'), handsEl = el.querySelector('.tour-hands');
-  const ringsEl = el.querySelector('.tour-rings'), tapsEl = el.querySelector('.tour-taps');
+  const ringsEl = el.querySelector('.tour-rings'), tapsEl = el.querySelector('.tour-taps'), ghostsEl = el.querySelector('.tour-ghosts');
   const ctx = { fromProject: !!hooks.fromProject };
-  const textOf = (st) => (typeof st.text === 'function' ? st.text(ctx) : st.text);
+  const val = (x) => (typeof x === 'function' ? x(ctx) : x);
+  const textOf = (st) => val(st.text) ?? '';
+  const whyOf = (st) => val(st.why) ?? '';
+  const sayOf = (x) => val(x?.say) ?? '';
   const shade = svg.querySelector('.tour-shade'), maskAll = svg.querySelector('.tour-m-all'), maskHoles = svg.querySelector('.tour-m-holes'), soft = svg.querySelector('#tour-soft');
-  const bubble = el.querySelector('.tour-bubble'), tail = el.querySelector('.tour-tail'), cap = el.querySelector('.tour-cap'), textEl = el.querySelector('.tour-text');
-  const nextBtn = el.querySelector('[data-tour="next"]'), label = el.querySelector('.tour-label');
-  let i = 0, alive = true, raf = 0, watch = 0, timer = 0, typeT = 0, ready = 0;
-  let phase = 'look'; // look: you read; act: your turn; done: GOOD!, the next bubble comes by itself
-  let state = {}, editCopy = null; // what this bubble keeps (the edit bubbles share one), the phrase they change
-  let typing = false, typed = false, finishTyping = () => {};
+  const bubble = el.querySelector('.tour-bubble'), tail = el.querySelector('.tour-tail'), cap = el.querySelector('.tour-cap');
+  const textEl = el.querySelector('.tour-text');
+  const nextBtn = el.querySelector('[data-tour="next"]'), label = el.querySelector('.tour-label'), replayBtn = el.querySelector('[data-tour="replay"]');
+  let i = 0, alive = true, raf = 0, watch = 0, typeT = 0, ready = 0;
+  // look: you read; demo: the app shows it; why: the sentence after it; act: your turn; done: the check;
+  // read: nothing to do, NEXT is open
+  let phase = 'look', whyDone = false;
+  let editCopy = null; // the phrase the edit bubbles change
+  const restores = new Map(); // what the tour changed in the song, put back when it ends
+  const newState = (ed) => ({ remember: (k, fn) => { if (!restores.has(k)) restores.set(k, fn); }, ...(ed ? { ed } : {}) });
+  let state = newState();
+  let typing = false, finishTyping = () => {};
   let layout = null, prevLayout = null; // where the bubble sits (the last one: it stays there if it can)
   const act = () => TOUR[i].act;
-  const sayOf = (a) => (typeof a.say === 'function' ? a.say() : a.say);
 
-  /** The line under the text: your turn (YOUR TURN), what it did (GOOD!); it fades in when it changes. */
+  /** The line under the text: WATCH (the demonstration), YOUR TURN, the quiet check; it fades in when it changes. */
   const caption = (t, kind = '') => {
-    const text = t ? `${kind === 'turn' ? 'YOUR TURN: ' : kind === 'done' ? 'GOOD! ' : ''}${t}` : '';
-    if (cap.dataset.t === text) return;
-    cap.dataset.t = text;
-    cap.hidden = !t; cap.innerHTML = keyHtml(text); cap.dataset.kind = kind;
+    const text = t ? `${kind === 'turn' ? 'YOUR TURN: ' : kind === 'watch' ? 'WATCH: ' : ''}${t}` : '';
+    const sig = `${kind}|${text}`;
+    if (cap.dataset.t === sig) return;
+    cap.dataset.t = sig;
+    cap.hidden = !t; cap.innerHTML = (kind === 'done' && t ? `<span class="tour-check">${CHECK}</span>` : '') + keyHtml(text); cap.dataset.kind = kind;
     cap.classList.remove('tour-fade'); void cap.offsetWidth; cap.classList.add('tour-fade');
     place();
   };
-  /** What is lit: while you read, what the bubble talks about; from your turn on, what you press and where it shows. */
-  const spotsNow = () => ((phase === 'look' || !act() ? TOUR[i].look : [...(act().watch ?? []), ...act().spots]) ?? []);
-  /** The pages the bubble may show: its own and, from your turn on, where its action leads. */
-  const pagesOk = () => [TOUR[i].page, ...(phase !== 'look' && act()?.page ? [act().page] : [])];
-  const pageNow = () => (phase === 'done' && act()?.page) || TOUR[i].page;
-  /** NEXT: faint while the text types or the action waits; open (with its nodding ▼) after ms. */
+  /** What your turn lights: where the action shows and the keys to press (without a task: what it talks about). */
+  const turnLights = () => (act() ? [...(act().watch ?? []), ...act().spots] : TOUR[i].look ?? []);
+  /** What is lit now: while you read, what the bubble talks about; while the app shows it, its keys and where it shows. */
+  const spotsNow = () => {
+    const st = TOUR[i];
+    if (phase === 'look') return st.look ?? [];
+    if (phase === 'demo') return [...(st.demo.keys ?? []), ...(st.demo.watch ?? [])];
+    if (phase === 'why' || phase === 'read') return st.whyLook ?? turnLights();
+    return turnLights();
+  };
+  /** The pages the bubble may show: its own while you read; then where your turn is and where it leads. */
+  const turnPage = () => act()?.on ?? TOUR[i].page;
+  const pagesOk = () => (phase === 'look' ? [TOUR[i].page] : [turnPage(), ...(act()?.page ? [act().page] : [])]);
+  const pageNow = () => (phase === 'look' ? TOUR[i].page : phase === 'done' && act()?.page ? act().page : turnPage());
+  /** NEXT: faint until the bubble is through (text, demonstration, your turn); open, with its nodding ▼, after ms. */
   const openNext = (ms, text) => {
     ready = performance.now() + ms;
     if (text) label.textContent = text;
     nextBtn.classList.add('is-waiting');
     clearTimeout(nextBtn.t); nextBtn.t = setTimeout(() => nextBtn.classList.remove('is-waiting'), ms);
   };
-  const waitNext = (text) => { ready = Infinity; label.textContent = text; nextBtn.classList.add('is-waiting'); clearTimeout(nextBtn.t); };
+  const waitNext = (text) => { ready = Infinity; if (text) label.textContent = text; nextBtn.classList.add('is-waiting'); clearTimeout(nextBtn.t); };
   /** A hand points at the keys to press while it is your turn (PLAY: until the song plays). */
   const pointing = () => phase === 'act' && (!act().play || !app.player.playing);
 
@@ -411,42 +541,59 @@ export function startTour(app, hooks = {}) {
     while (a1 < TOUR.length - 1 && TOUR[a1 + 1].group === g) a1++;
     return Array.from({ length: a1 - a0 + 1 }, (_, j) => a0 + j);
   };
+  /** The texts of a bubble, each with the lines that can stand under it: WATCH with the first text, YOUR TURN and the check with the sentence after it. */
+  const pagesOf = (st) => {
+    const watch = st.demo ? [sayOf(st.demo), ...(val(st.demo.more) ?? [])].map((t) => `WATCH: ${t}`) : [];
+    const turn = st.act ? [`YOUR TURN: ${sayOf(st.act)}`, st.act.result ? `✓ ${st.act.result}` : ''].filter(Boolean) : [];
+    return whyOf(st) ? [[textOf(st), watch], [whyOf(st), turn]] : [[textOf(st), [...watch, ...turn]]];
+  };
 
   /**
-   * One place for a chapter of bubbles (or one bubble): over what they light while you read, where their
-   * actions show and the keys you press, it covers the smallest share of them (small lights weigh more),
-   * never a key, a hand or the map if it can help it; where the last bubble stood if that is nearly as good,
-   * else it glides; narrower if that helps, never so narrow that a line breaks; as tall as its longest text.
+   * One place for a chapter of bubbles (or one bubble): over what they light (while you read, while the
+   * app shows it, on your turn), it covers the smallest share of them (small lights weigh more), never a
+   * key, a hand or the map if it can help it; where the last bubble stood if that is nearly as good, else
+   * it glides; narrower if that helps, never so narrow that a line breaks; as tall as its longest text.
    */
   function layoutNow(vw, vh, members) {
     const sets = members.map((k) => {
-      const st = TOUR[k], a = st.act;
+      const st = TOUR[k], a = st.act, d = st.demo;
       const actR = a ? lightsOf(a.spots) : [];
-      return { st, a, lookR: lightsOf(st.look ?? [], true), watchR: a ? lightsOf(a.watch ?? [], true) : [], actR, hands: handsOf(actR, merge(actR), vw, vh).map((x) => x.box) };
+      return { st, lookR: lightsOf(st.look ?? [], true), watchR: a ? lightsOf(a.watch ?? [], true) : [], actR,
+        demoK: d ? lightsOf(d.keys ?? []).map((r) => ({ ...r, keep: true })) : [], demoW: d ? lightsOf(d.watch ?? [], true) : [],
+        whyR: st.whyLook ? lightsOf(st.whyLook, true) : [], hands: handsOf(actR, merge(actR), vw, vh).map((x) => x.box) };
     });
-    const all = sets.flatMap((x) => [...x.lookR, ...x.watchR, ...x.actR]);
-    // the narrowest bubble that keeps every line of its texts (and YOUR TURN lines) whole
+    // (the same light in several phases counts once; a key to keep stays one to keep)
+    const byRect = new Map();
+    for (const r of sets.flatMap((x) => [...x.lookR, ...x.watchR, ...x.actR, ...x.demoK, ...x.demoW, ...x.whyR])) {
+      const k = [r.left, r.top, r.right, r.bottom].map(Math.round).join();
+      const was = byRect.get(k);
+      byRect.set(k, was ? { ...was, live: was.live || r.live, keep: was.keep || r.keep } : r);
+    }
+    const all = [...byRect.values()];
+    // the narrowest bubble that keeps every line of its texts (and the lines under them) whole
     const probe = document.createElement('div');
     probe.className = 'tour-probe';
     el.appendChild(probe);
     const lineW = (t) => { probe.innerHTML = keyHtml(t); return probe.offsetWidth; };
-    const minW = Math.max(0, ...sets.flatMap(({ st, a }) => [...textOf(st).split('\n'), ...(a ? sayOf(a).split('\n').map((l, k) => (k ? l : `YOUR TURN: ${l}`)) : [])]).map(lineW)) + 32;
+    const lines = sets.flatMap(({ st }) => pagesOf(st).flatMap(([t, caps]) => [...t.split('\n'), ...caps.flatMap((c) => c.split('\n'))]));
+    const minW = Math.max(0, ...lines.map(lineW)) + 32;
     probe.remove();
     // measured on a hidden copy of the bubble, so the bubble itself (and its typing text) stays as it is
     const ghost = bubble.cloneNode(true);
     ghost.classList.remove('is-placed', 'tour-enter');
     Object.assign(ghost.style, { visibility: 'hidden', left: '-9999px', top: '0px', minHeight: '', transition: 'none' });
     ghost.removeAttribute('aria-live');
+    ghost.querySelector('[data-tour="replay"]').hidden = false;
     el.appendChild(ghost);
     const gText = ghost.querySelector('.tour-text'), gCap = ghost.querySelector('.tour-cap');
     const setWidth = (width) => { ghost.style.width = width ? `${width}px` : ''; return ghost.offsetWidth; };
-    // as tall as the tallest of them, with its longest YOUR TURN / GOOD! line
-    const measure = () => Math.max(...sets.map(({ st, a }) => {
-      gText.innerHTML = keyHtml(textOf(st));
-      const line = a ? [`YOUR TURN: ${sayOf(a)}`, a.result ? `GOOD! ${a.result}` : ''].sort((x, y) => y.length - x.length)[0] : '';
-      gCap.hidden = !line; gCap.innerHTML = keyHtml(line);
-      return ghost.offsetHeight;
-    }));
+    // as tall as the tallest of them: each of its texts with its tallest line under it
+    const measure = () => Math.max(...sets.flatMap(({ st }) => pagesOf(st).map(([t, caps]) => {
+      gText.innerHTML = keyHtml(t);
+      let h = 0;
+      for (const line of caps.length ? caps : ['']) { gCap.hidden = !line; gCap.innerHTML = keyHtml(line); h = Math.max(h, ghost.offsetHeight); }
+      return h;
+    })));
     const holes = merge(all);
     const hands = sets.flatMap((x) => x.hands);
     const keep = [...all.filter((r) => r.live || r.keep), ...hands, ...lightsOf([{ map: true }])];
@@ -533,6 +680,25 @@ export function startTour(app, hooks = {}) {
     if (tw) twRaf = requestAnimationFrame(stepLights);
   }
 
+  /** Two or three fingertips that tap twice: on your turn of undo (again and again), in its demonstration (once). */
+  let tapsOnce = 0;
+  function placeTaps(holes) {
+    const g = tapsOnce || (phase === 'act' ? act()?.gesture ?? 0 : 0);
+    tapsEl.hidden = !g || !touchy();
+    tapsEl.classList.toggle('is-once', !!tapsOnce);
+    if (tapsEl.hidden) return;
+    if (tapsEl.childElementCount !== g) tapsEl.innerHTML = Array.from({ length: g }, (_, k) => `<i class="tour-tap" style="--k:${k}"></i>`).join('');
+    const scr = document.querySelector('.window')?.getBoundingClientRect();
+    const b = bubble.getBoundingClientRect(), tw0 = tapsEl.offsetWidth || g * 44 + 36, th0 = tapsEl.offsetHeight || 76;
+    if (!scr) return;
+    const free = [[scr.top, Math.min(scr.bottom, b.top)], [Math.max(scr.top, b.bottom), scr.bottom]].filter(([t0, t1]) => t1 - t0 > th0 + 16);
+    // the middle of the largest free part of the screen, off the lit step
+    const [t0, t1] = free.sort((x, y) => (y[1] - y[0]) - (x[1] - x[0]))[0] ?? [scr.top, scr.bottom];
+    let y = (t0 + t1) / 2 - th0 / 2;
+    for (const r of holes) if (y < r.bottom + 8 && y + th0 > r.top - 8) y = r.bottom + 8 + th0 < t1 ? r.bottom + 8 : r.top - 8 - th0;
+    Object.assign(tapsEl.style, { left: `${Math.round((scr.left + scr.right) / 2 - tw0 / 2)}px`, top: `${Math.round(y)}px` });
+  }
+
   function place() {
     if (!alive) return;
     const vw = window.innerWidth, vh = window.innerHeight;
@@ -550,24 +716,6 @@ export function startTour(app, hooks = {}) {
     const hands = handsOf(raw, holes, vw, vh);
     const hhtml = pointing() ? hands.map(({ dir, box }) => `<div class="tour-hand" style="left:${Math.round(box.left)}px;top:${Math.round(box.top)}px;--bx:${HANDS[dir].bob[0]}px;--by:${HANDS[dir].bob[1]}px">${HANDS[dir].svg}</div>`).join('') : '';
     if (handsEl.innerHTML !== hhtml) handsEl.innerHTML = hhtml;
-    // two or three fingertips that tap twice on the screen, where the bubble leaves room: how undo and redo go
-    const g = phase === 'act' ? act()?.gesture : 0;
-    tapsEl.hidden = !g || !touchy();
-    if (!tapsEl.hidden) {
-      if (tapsEl.childElementCount !== g) tapsEl.innerHTML = Array.from({ length: g }, (_, k) => `<i class="tour-tap" style="--k:${k}"></i>`).join('');
-      const scr = document.querySelector('.window')?.getBoundingClientRect();
-      const b = bubble.getBoundingClientRect(), tw0 = tapsEl.offsetWidth || g * 44 + 36, th0 = tapsEl.offsetHeight || 76;
-      if (scr) {
-        const free = [[scr.top, Math.min(scr.bottom, b.top)], [Math.max(scr.top, b.bottom), scr.bottom]].filter(([t0, t1]) => t1 - t0 > th0 + 16);
-        const steps = holes.map((r) => [r.top, r.bottom]);
-        // the middle of the largest free part of the screen, off the lit step
-        const [t0, t1] = free.sort((x, y) => (y[1] - y[0]) - (x[1] - x[0]))[0] ?? [scr.top, scr.bottom];
-        let y = (t0 + t1) / 2 - th0 / 2;
-        for (const [s0, s1] of steps) if (y < s1 + 8 && y + th0 > s0 - 8) y = s1 + 8 + th0 < t1 ? s1 + 8 : s0 - 8 - th0;
-        Object.assign(tapsEl.style, { left: `${Math.round((scr.left + scr.right) / 2 - tw0 / 2)}px`, top: `${Math.round(y)}px` });
-      }
-    }
-    // the bubble: one place per bubble (again only when the window changes size)
     // the bubble: one place per chapter (again only when the window changes size); a chapter that has
     // no good place together gets one per bubble
     const members = chapter(i);
@@ -580,6 +728,7 @@ export function startTour(app, hooks = {}) {
     bubble.style.minHeight = `${layout.h}px`;
     bubble.style.left = `${layout.left}px`;
     bubble.style.top = `${Math.round(layout.top)}px`;
+    placeTaps(holes);
     // the tail when the bubble sits right above or below what is lit now
     const a0 = holes[0], w = layout.w, h = layout.h;
     const cx = a0 ? (a0.left + a0.right) / 2 : 0;
@@ -590,19 +739,19 @@ export function startTour(app, hooks = {}) {
   }
   const replace = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { raf = requestAnimationFrame(place); }); };
 
-  /** The text types itself letter by letter; a tap (or Enter) shows it all at once. Then done(tapped). */
-  function type(text, done) {
+  /** A text types itself, letter by letter; a tap (or Enter) shows it all. Then done(tapped). */
+  function type(text, target, done) {
     clearTimeout(typeT);
     const ps = pieces(text);
-    textEl.innerHTML = `<span class="tour-sr">${esc(plain(text))}</span><span aria-hidden="true">${ps.map((p) => `<span class="tour-ch">${p}</span>`).join('')}</span>`;
-    const chs = textEl.querySelectorAll('.tour-ch');
-    typing = true; typed = false;
+    target.innerHTML = `<span class="tour-sr">${esc(plain(text))}</span><span aria-hidden="true">${ps.map((p) => `<span class="tour-ch">${p}</span>`).join('')}</span>`;
+    const chs = target.querySelectorAll('.tour-ch');
+    typing = true;
     bubble.classList.add('is-typing');
     finishTyping = (tapped) => {
       if (!typing) return;
       clearTimeout(typeT);
       chs.forEach((c) => c.classList.add('on'));
-      typing = false; typed = true;
+      typing = false;
       bubble.classList.remove('is-typing');
       done(tapped);
     };
@@ -628,19 +777,21 @@ export function startTour(app, hooks = {}) {
     editCopy = null;
   }
 
-  // the app takes only the input the bubble asks for, once (a second press in a hurry does nothing); if
-  // that one input did not do it, it takes it again a moment later. While you read: nothing
-  let used = false;
+  // the app takes the demonstration's own inputs and, on your turn, only the input the bubble asks for,
+  // once (a second press in a hurry does nothing); if that one input did not do it, it takes it again a
+  // moment later. Otherwise: nothing
+  let used = false, ghostEv = false;
   const rearm = (a) => setTimeout(() => { if (alive && act() === a && phase === 'act' && !a.done?.(app, state)) used = false; }, 400);
   app.setInputGate?.((ev) => {
+    if (ghostEv) return true;
     const a = act();
     if (phase !== 'act' || !a) return false;
     if (a.play) return ev.type === 'play' && !app.player.playing;
-    if (a.free || a.gesture || !a.allow || used || !a.allow(ev, app, state)) return false;
+    if (a.gesture || !a.allow || used || !a.allow(ev, app, state)) return false;
     used = true; rearm(a);
     return true;
   });
-  /** Undo (2) or redo (3), from the fingers or Ctrl+Z / Ctrl+Y, when the bubble asks for exactly that. */
+  /** Undo (2) or redo (3), from the fingers or Ctrl+Z / Ctrl+Y, when your turn asks for exactly that. */
   function gesture(k) {
     const a = act();
     if (phase !== 'act' || a?.gesture !== k || used) return;
@@ -669,48 +820,184 @@ export function startTour(app, hooks = {}) {
     } else gx.taps = 0;
   };
 
-  /** Your turn: only the keys to press are lit, a hand points at them. */
-  function startAct() {
-    const a = act();
-    phase = 'act'; used = false;
-    caption(sayOf(a), 'turn');
+  /* ---------- the demonstration: the app does it by itself, a hand on each key it presses ---------- */
+  let demoId = 0, mark = null;
+  const ghostHands = new Set(), ghostKeys = new Set(), ghostNotes = new Set();
+  /** A hand on its way to a key: facing it, clear of the bubble and of the other hands. */
+  function ghostHand(sel) {
+    const r0 = rectOfEls(document.querySelectorAll(sel));
+    if (!r0) return null;
+    const b = bubble.getBoundingClientRect();
+    const h = handFor(grow(r0), [{ left: b.left, top: b.top, right: b.right, bottom: b.bottom }, ...[...ghostHands].map((x) => x.box)], window.innerWidth, window.innerHeight);
+    if (!h) return null;
+    const d = document.createElement('div');
+    d.className = 'tour-ghost';
+    d.style.cssText = `left:${Math.round(h.box.left)}px;top:${Math.round(h.box.top)}px;--bx:${HANDS[h.dir].bob[0]}px;--by:${HANDS[h.dir].bob[1]}px`;
+    d.innerHTML = HANDS[h.dir].svg;
+    d.box = h.box;
+    ghostsEl.appendChild(d); ghostHands.add(d);
+    return d;
+  }
+  const dropHand = (d) => { if (!d) return; ghostHands.delete(d); d.classList.add('is-gone'); setTimeout(() => d.remove(), 220); };
+  /** Everything the demonstration holds lets go (it ended, or the tour moved on in the middle of it). */
+  function releaseGhosts() {
+    for (const k of ghostKeys) setKeyDown(document, k, false);
+    for (const n of ghostNotes) { setNoteDown(document, n, false); app.pianoUp(n); }
+    ghostKeys.clear(); ghostNotes.clear();
+    for (const d of ghostHands) d.remove();
+    ghostHands.clear();
+    if (tapsOnce) { tapsOnce = 0; place(); }
+  }
+  const ghostInput = (ev) => { ghostEv = true; try { app.input(ev); } finally { ghostEv = false; } };
+  function runDemo() {
+    const d = TOUR[i].demo, id = ++demoId;
+    phase = 'demo';
+    replayBtn.hidden = true;
     clearTimeout(nextBtn.s);
-    if (a.free) openNext(700, 'NEXT');
-    else {
+    waitNext();
+    caption(sayOf(d), 'watch');
+    replace();
+    const live = () => { if (!alive || id !== demoId) throw ABORT; };
+    const wait = (ms) => new Promise((res, rej) => setTimeout(() => (alive && id === demoId ? res() : rej(ABORT)), ms));
+    const g = {
+      wait,
+      say: (t) => { live(); caption(t, 'watch'); },
+      /** Keys pressed one after the other (SHIFT first), the input when the last goes down, all let go together. */
+      press: async (keys, ev, hold = 380) => {
+        live();
+        const hs = keys.map((k) => ghostHand(keySel(k)));
+        await wait(280);
+        for (const [j, k] of keys.entries()) {
+          if (j) await wait(160);
+          setKeyDown(document, k, true); ghostKeys.add(k); hs[j]?.classList.add('is-down');
+        }
+        ghostInput(ev);
+        await wait(hold);
+        for (const [j, k] of keys.entries()) { setKeyDown(document, k, false); ghostKeys.delete(k); hs[j]?.classList.remove('is-down'); }
+        await wait(180);
+        hs.forEach(dropHand);
+      },
+      /** A C on the piano, held for half a second. */
+      note: async () => {
+        live();
+        const els = [...document.querySelectorAll('[data-note]')];
+        const k = els.find((x) => Number(x.dataset.note) % 12 === 0) ?? els[0];
+        if (!k) return;
+        const n = Number(k.dataset.note), h = ghostHand(`[data-note="${n}"]`);
+        await wait(280);
+        h?.classList.add('is-down'); setNoteDown(document, n, true); ghostNotes.add(n); app.pianoDown(n);
+        await wait(520);
+        h?.classList.remove('is-down'); setNoteDown(document, n, false); ghostNotes.delete(n); app.pianoUp(n);
+        await wait(180);
+        dropHand(h);
+      },
+      /** A tap on a button that is not a key of the deck (REC, ?). */
+      tap: async (sel, fn) => {
+        live();
+        const h = ghostHand(sel);
+        await wait(300);
+        h?.classList.add('is-down'); fn(); app.dirty?.();
+        await wait(320);
+        h?.classList.remove('is-down');
+        await wait(180);
+        dropHand(h);
+      },
+      /** Two fingers tapped twice: undo; three: redo (fingertips on the screen; on a computer the WATCH line has the keys). */
+      fingers: async (k) => {
+        live();
+        tapsOnce = touchy() ? k : 0; place();
+        await wait(740);
+        if (k === 2) app.undo(); else app.redo();
+        app.dirty?.();
+        await wait(900);
+        tapsOnce = 0; place();
+      },
+      /** The song as before the demonstration (its edits taken back, without a trace in undo). */
+      revert: async () => {
+        live();
+        app.undoBack(mark);
+        app.engine?.retime?.();
+        app.dirty?.();
+      },
+    };
+    (async () => {
+      try {
+        mark = app.undoMark();
+        await wait(450); // the lights glide there first
+        await d.run(g, app, state);
+      } catch (e) {
+        releaseGhosts();
+        if (e === ABORT) return;
+        console.error(e); // a demonstration that fails must not stop the tour
+      }
+      releaseGhosts();
+      if (alive && id === demoId) afterDemo(false);
+    })();
+  }
+
+  /** The sentence after the demonstration, in place of the first text (once), then your turn. */
+  function afterDemo(tapped) {
+    const why = whyOf(TOUR[i]);
+    if (why && !whyDone) {
+      phase = 'why';
+      caption('');
+      replace();
+      type(why, textEl, (t) => { whyDone = true; startTurn(t); });
+      return;
+    }
+    startTurn(tapped);
+  }
+  /** Your turn: only the keys to press are live, a hand points at them. Nothing to do: NEXT opens. */
+  function startTurn(tapped) {
+    const a = act(), st = TOUR[i];
+    replayBtn.hidden = !st.demo;
+    clearTimeout(nextBtn.s);
+    if (a) {
+      phase = 'act'; used = false;
+      if (a.done(app, state)) { finishAct(); return; } // the song plays already
+      caption(sayOf(a), 'turn');
       waitNext('NEXT');
       // a way on if it cannot be done (it should not happen): after 20 seconds NEXT skips it
       nextBtn.s = setTimeout(() => { if (alive && act() === a && phase === 'act') openNext(0, 'SKIP STEP'); }, 20000);
+    } else {
+      phase = 'read';
+      if (!st.demo) caption('');
+      openNext(tapped ? 500 : 250);
     }
     replace();
   }
-  /** Done: GOOD! with a jingle, then the next bubble by itself. */
+  /** Done: a quiet check and a soft chime; NEXT opens (no moving on by itself). */
   function finishAct() {
-    const a = act();
     phase = 'done';
     clearTimeout(nextBtn.s);
-    waitNext('NEXT');
-    caption(a.result, 'done');
-    jingle(app);
+    replayBtn.hidden = true;
+    caption(act().result, 'done');
+    chime(app);
+    openNext(450, 'NEXT');
     replace();
-    timer = setTimeout(() => { if (alive) advance(); }, 1100);
   }
-  /** The text is there: your turn, or NEXT. */
-  function onTyped(tapped) {
-    if (act()) startAct();
-    else openNext(tapped ? 500 : 250);
-    replace();
+  /** ↺: the demonstration again, from where it started (before your turn is done). */
+  function replay() {
+    const st = TOUR[i];
+    if (!alive || !st.demo || (phase !== 'act' && phase !== 'read')) return;
+    if (app.ui.screen !== st.page) goTo(app, st.page);
+    st.setup?.(app, state);
+    app.dirty?.();
+    runDemo();
   }
 
   function show(first = false) {
     const st = TOUR[i];
-    clearInterval(watch); clearTimeout(timer); clearTimeout(nextBtn.s);
+    clearInterval(watch); clearTimeout(nextBtn.s);
+    demoId++; releaseGhosts();
     if (!st.edit) restoreEdit();
-    if (st.edit !== 'keep') state = {};
-    phase = 'look';
+    if (st.edit !== 'keep') state = newState();
+    phase = 'look'; whyDone = false;
     // a new chapter: a new place (the last one is where it starts from); in a chapter the place stays
     if (!(TOUR[i].group && i > 0 && TOUR[i - 1].group === TOUR[i].group && layout && !layout.solo)) { prevLayout = layout; layout = null; }
     cap.hidden = true; cap.textContent = ''; cap.dataset.t = '';
     handsEl.innerHTML = '';
+    replayBtn.hidden = true;
     // the page this bubble is about, before anything is measured
     goTo(app, st.page);
     if (st.edit === 'start') {
@@ -725,7 +1012,7 @@ export function startTour(app, hooks = {}) {
     // a chapter starts: the cursors of its later bubbles first (their place is worked out for all of
     // them), then this bubble's own
     const mem = chapter(i);
-    if (mem[0] === i) for (const k of mem.slice(1).reverse()) TOUR[k].setup?.(app, { ed: state.ed && { ...state.ed } });
+    if (mem[0] === i) for (const k of mem.slice(1).reverse()) TOUR[k].setup?.(app, newState(state.ed && { ...state.ed }));
     st.setup?.(app, state);
     app.dirty?.();
     el.querySelector('.tour-count').textContent = `${i + 1}/${TOUR.length}`;
@@ -734,19 +1021,19 @@ export function startTour(app, hooks = {}) {
     waitNext(st.last ? "LET'S GO" : 'NEXT');
     // the first bubble fades in; later ones stay (or glide) and only their text changes
     if (first) { bubble.classList.add('tour-enter'); setTimeout(() => bubble.classList.add('is-placed'), 400); }
-    type(textOf(st), onTyped);
+    type(textOf(st), textEl, (tapped) => (st.demo ? runDemo() : afterDemo(tapped)));
     let seen = '';
     watch = setInterval(() => {
       if (!alive) return;
       const ui = app.ui, a = act();
       // done? (before the page check: the action may have opened the next page)
-      if (phase === 'act' && a && !a.free && a.done(app, state)) finishAct();
-      // the right page: the one the bubble (or its action) is about
-      if (!pagesOk().includes(ui.screen)) { goTo(app, pageNow()); app.dirty?.(); replace(); }
+      if (phase === 'act' && a && a.done(app, state)) finishAct();
+      // the right page: the one the bubble (or your turn) is about; a demonstration goes where it goes
+      if (phase !== 'demo' && !pagesOk().includes(ui.screen)) { goTo(app, pageNow()); app.dirty?.(); replace(); }
       // the edit bubbles work on one step: the cursor stays on it
       if (st.edit && editCopy && state.ed && (ui.phrase.row !== state.ed.row || ui.phrase.col !== 0)) { ui.phrase.row = state.ed.row; ui.phrase.col = 0; app.dirty?.(); }
-      // the lights follow the page and the cursor
-      const now = [ui.screen, ui.song.row, ui.song.top, ui.chain.row, ui.phrase.row, phase].join();
+      // the lights follow the page and the cursors
+      const now = [ui.screen, ui.song.row, ui.song.top, ui.chain.row, ui.phrase.row, ui.inst.row, ui.inst.top, ui.project.row, ui.menu.open, phase].join();
       if (now !== seen) { seen = now; replace(); }
     }, 250);
     replace();
@@ -761,15 +1048,19 @@ export function startTour(app, hooks = {}) {
   function close(skipped) {
     if (!alive) return;
     alive = false;
-    clearInterval(watch); clearTimeout(timer); clearTimeout(typeT); clearTimeout(nextBtn.t); clearTimeout(nextBtn.s);
+    demoId++;
+    clearInterval(watch); clearTimeout(typeT); clearTimeout(nextBtn.t); clearTimeout(nextBtn.s);
     cancelAnimationFrame(raf); cancelAnimationFrame(twRaf);
+    releaseGhosts();
     app.setInputGate?.(null);
     restoreEdit();
+    for (const fn of restores.values()) { try { fn(); } catch (e) { console.error(e); } }
     el.remove();
     window.removeEventListener('resize', place);
     window.removeEventListener('keydown', onKey, true);
     window.removeEventListener('pointerup', gxUp, true);
     window.removeEventListener('pointercancel', gxUp, true);
+    app.ui.menu.open = false;
     if (app.ui.screen !== 'song') goTo(app, 'song');
     app.dirty?.();
     hooks.end?.(skipped);
@@ -777,18 +1068,18 @@ export function startTour(app, hooks = {}) {
 
   function next() {
     if (typing) { finishTyping(true); return; } // the first tap shows the whole text
-    if (performance.now() < ready) return; // the action is not done yet
+    if (performance.now() < ready) return; // the bubble is not through yet
     advance();
   }
 
   function onKey(e) {
-    // undo and redo on a computer: Ctrl+Z, Ctrl+Y (or Ctrl+Shift+Z), when the bubble asks for them
+    // undo and redo on a computer: Ctrl+Z, Ctrl+Y (or Ctrl+Shift+Z), when your turn asks for them
     if (!typing && act()?.gesture && (e.ctrlKey || e.metaKey) && !e.altKey) {
       const k = e.code === 'KeyZ' ? (e.shiftKey ? 3 : 2) : e.code === 'KeyY' ? 3 : 0;
       if (k) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) gesture(k); return; }
     }
-    // the keys of the action go to the app (arrows, left Shift, X = EDIT, Z = OPTION, Space = PLAY), but
-    // only on your turn; every other key stays here
+    // the keys of your turn go to the app (arrows, left Shift, X = EDIT, Space = PLAY, the piano keys),
+    // but only then; every other key stays here
     if (phase === 'act' && !e.ctrlKey && !e.metaKey && (act()?.codes ?? []).includes(e.code)) return;
     e.stopPropagation();
     if (e.key === 'Escape') { e.preventDefault(); close(true); }
@@ -806,6 +1097,7 @@ export function startTour(app, hooks = {}) {
     const was = downOn;
     downOn = null;
     if (t && t === was && t.dataset.tour === 'skip') { close(true); return; }
+    if (t && t === was && t.dataset.tour === 'replay') { replay(); return; }
     if (typing) { finishTyping(true); return; }
     if (t && t === was) next();
   });
@@ -815,5 +1107,5 @@ export function startTour(app, hooks = {}) {
   window.addEventListener('pointerup', gxUp, true);
   window.addEventListener('pointercancel', gxUp, true);
   show(true);
-  return { close: () => close(true), next, step: () => i, phase: () => phase };
+  return { close: () => close(true), next, replay, step: () => i, phase: () => phase };
 }

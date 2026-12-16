@@ -519,6 +519,9 @@ const app = {
     editedSinceUndo = true;
   },
   undoCount() { return undoStack.length; },
+  /** For the tour's demonstrations: where undo stands, and back there (the song as it was, the undo steps since gone). */
+  undoMark() { return { n: undoStack.length, json: JSON.stringify(project) }; },
+  undoBack(m) { undoStack.length = Math.min(undoStack.length, m.n); if (JSON.stringify(project) !== m.json) restoreProject(m.json); },
   redoCount() {
     const top = redoStack[redoStack.length - 1];
     // edited since the undo: a snapshot was taken and the song differs. Values that recorded motion
