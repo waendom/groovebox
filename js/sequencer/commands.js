@@ -33,6 +33,7 @@ export const COMMANDS = {
   NTH: { g: 'seq', name: 'NTH PASS', help: (a) => (a >> 4 && a & 15 ? `PLAY ON PASS ${a & 15} OF EVERY ${a >> 4}` : 'HIGH DIGIT: EVERY N, LOW: WHICH PASS') },
   RET: { g: 'seq', name: 'RETRIG', help: (a) => `RETRIGGER ${(a & 15) || 1}X IN THIS STEP` },
   RND: { g: 'seq', name: 'RANDOM', help: (a) => `RANDOM NOTE ±${a >> 4} KEY STEPS, VEL ±${(a & 15) * 8}` },
+  TIC: { g: 'seq', name: 'TABLE TICK', help: (a) => (a === 0 ? 'TABLE: ONE ROW PER NOTE, UNTIL NEXT NOTE' : `TABLE: A ROW EVERY ${Math.min(a, 0xfe)} TICK${a > 1 ? 'S' : ''}, UNTIL NEXT NOTE`) },
   TPO: { g: 'seq', name: 'TEMPO', help: (a) => (a >= 60 && a <= 240 ? `SET TEMPO TO ${a} BPM` : 'TEMPO: 3C TO F0 (60 TO 240 BPM)') },
   // the instrument that plays on the track
   VOL: { g: 'inst', name: 'VOLUME', help: (a) => `NOTE VOLUME ${hx(Math.min(a, 0x7f))}` },

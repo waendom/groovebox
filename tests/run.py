@@ -494,7 +494,7 @@ def app_checks(browser, base):
       const { COMMAND_ORDER } = await import('./js/sequencer/commands.js'); const missing = COMMAND_ORDER.filter((c) => !seen.has(c));
       const r = JSON.parse(keep); inst.tic = r.tic; if (r.table) inst.table = r.table; else delete inst.table; a.go('song');
       return { tic, instTic: instTxt.includes('TIC 03'), here, n, list, all: COMMAND_ORDER.length, missing: missing.join(' '), open: openCount, back, cmd, row }; }""")
-    ok = tb['tic'] == 3 and tb['instTic'] and tb['here'] == 'table' and tb['n'] == 12 and tb['list'] == 'fxhelp' and tb['all'] == 33 and not tb['missing'] and tb['open'] == 'mods' and tb['back'] == 'table' and tb['cmd'] == 'MR2' and 'MR2' in tb['row']
+    ok = tb['tic'] == 3 and tb['instTic'] and tb['here'] == 'table' and tb['n'] == 12 and tb['list'] == 'fxhelp' and tb['all'] >= 34 and not tb['missing'] and tb['open'] == 'mods' and tb['back'] == 'table' and tb['cmd'] == 'MR2' and 'MR2' in tb['row']
     add(res, 'App', 'TABLE pro Instrument, TABLE TIC im INST, COMMANDS gruppiert (alle sichtbar, Akkordeon)', ok, str(tb))
 
     # screen dark: playback stops, the output goes silent at once and the audio engine is shut down;
@@ -690,6 +690,28 @@ def app_checks(browser, base):
       e.preview(syn, 48); const woke = !v.asleep && v.sources.length > 0;
       return { awake, slept, srcAsleep, after, woke }; }""")
     add(res, 'App', 'Leerlauf: Synth-Stimme schläft nach dem Ausklingen, nächster Ton weckt sie', zz['awake'] and zz['slept'] and zz['srcAsleep'] == 0 and zz['woke'], str(zz))
+
+    # live tables: a key of the mini piano runs the instrument's table (stopped: own clock; playing: the
+    # song's grid); after the key is up the table stops; a live pad starts a kit's table
+    lt = page.evaluate("""async () => { const a = groovebox, p = a.project, pl = a.player, wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      a.engine.unlock(); a.go('inst'); a.ui.instId = 2; const inst = p.instruments[2]; const keep = JSON.stringify({ tic: inst.tic, table: inst.table ?? null });
+      inst.tic = 1; inst.table = { rows: Array.from({ length: 16 }, (_, k) => ({ n: [0, 12, 7, 5][k % 4], v: null, fx: [null, null, null] })) };
+      const key = document.querySelector('[data-note="60"]'); const down = () => key.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 41 }));
+      const up = () => window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 41 }));
+      down(); await wait(250); const T1 = pl.tbl[8]; const rows1 = T1 ? T1.row : -1; const clock = !!pl.liveClock;
+      up(); await wait(2600); const stopped = pl.tbl[8] === null || pl.tbl[8].until !== null && pl.tbl[8] !== T1;
+      a.player.start({ mode: 'song', row: 0 }); await wait(300);
+      down(); await wait(250); const T2 = pl.tbl[8]; const rows2 = T2 ? T2.row : -1; up();
+      a.player.stop(); await wait(100);
+      const kit = p.instruments[1]; const keepK = JSON.stringify({ tic: kit.tic, table: kit.table ?? null });
+      kit.table = { rows: Array.from({ length: 16 }, () => ({ n: 0, v: null, fx: [null, null, null] })) };
+      a.hitPad(1, 2, null, true); const kt = pl.tbl[8]; const kitLive = !!kt && kt.kit && kt.pad === 2;
+      const r = JSON.parse(keep); inst.tic = r.tic; if (r.table) inst.table = r.table; else delete inst.table;
+      const rk = JSON.parse(keepK); kit.tic = rk.tic; if (rk.table) kit.table = rk.table; else delete kit.table;
+      pl.tbl[8] = null; a.go('song');
+      return { rows1, clock, stopped, rows2, kitLive }; }""")
+    add(res, 'App', 'Tabellen beim Live-Spiel: Klavier im Stand und beim Abspielen, Ende nach dem Loslassen, Live-Pads',
+        lt['rows1'] > 2 and lt['clock'] and lt['stopped'] and lt['rows2'] > 2 and lt['kitLive'], str(lt))
 
     # SAMPLE EDIT: EDIT+RIGHT on a sample in the list opens it; START, END, fades, NORMALIZE, REVERSE;
     # SAVE makes a new sample, the original stays

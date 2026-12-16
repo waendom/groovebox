@@ -421,7 +421,7 @@ function stubEngine(p, log) {
     slide: (semis, t) => log.push({ slide: tr, semis, t }), setBend: (c, t) => log.push({ bend: tr, c, t, k }), velP: { rampTo: (v, t) => log.push({ vol: tr, v, t, k }) } });
   return {
     get now() { return now; }, set now(v) { now = v; },
-    stepDur: () => 60 / p.bpm / 4, grid: null, unlock() {}, resyncFx() {}, click() {}, drum() {}, hit() {},
+    stepDur: () => 60 / p.bpm / 4, grid: null, unlock() {}, resyncFx() {}, click() {}, drum: (tr, id, pad, t) => log.push({ drum: tr, pad, t }), hit() {},
     voice: (tr, id, n = 0) => { const k = `${tr}:${id}:${n}`; if (!voices.has(k)) voices.set(k, voice(tr, n, id)); return voices.get(k); },
     motionValue() {}, fxCommand() {}, allNotesOff() {},
   };
@@ -678,6 +678,23 @@ function tableTest() {
   const c = run(0, { 0: R(0), 1: R(3), 2: R(5), 3: R(7, null, [{ c: 'HOP', a: 0 }]) }, [0, 4, 8, 12].map((k) => [k, { n: 60 }]), 2);
   const perNote = c.ons.map((o) => c.all.filter((x) => x.bend === 0 && Math.abs(x.t - o.t) < 1e-9).map((x) => x.c / 100).pop()).join(',');
   add(G, 'TIC 00: eine Zeile pro Note', perNote === '0,3,5,7,0,3,5,7' ? 'ok' : 'fail', `Transpose je Note: ${perNote}`);
+  // TIC in the phrase step: this note's table runs at that rate; TIC in a row: from that row on
+  const d = run(1, { 1: R(1), 2: R(2), 3: R(3), 4: R(4) }, [[4, { n: 60, fx: [{ c: 'TIC', a: 3 }, null, null] }]]);
+  const t4 = d.ons[0].t;
+  const dt = d.all.filter((x) => x.bend === 0 && x.t > t4 - 1e-9 && x.t < t4 + d.sd * 2 - 1e-9).map((x) => `${x.c / 100}@${((x.t - t4) / d.sd * 6).toFixed(0)}`).join(' ');
+  const r1 = run(1, { 1: R(1, null, [{ c: 'TIC', a: 3 }]), 2: R(2), 3: R(3) }, [[4, { n: 60 }]]);
+  const t5 = r1.ons[0].t;
+  const rt = r1.all.filter((x) => x.bend === 0 && x.t > t5 - 1e-9 && x.t < t5 + r1.sd * 2 - 1e-9).map((x) => `${x.c / 100}@${((x.t - t5) / r1.sd * 6).toFixed(0)}`).join(' ');
+  add(G, 'TIC-Befehl: in der Phrase für diese Note, in der Tabelle ab der Zeile', dt === '0@0 1@3 2@6 3@9' && rt === '0@0 1@1 2@4 3@7 0@10' ? 'ok' : 'fail', `Phrase TIC03: ${dt}; Zeile 1 TIC03: ${rt}`);
+  // a drum kit has a table too: RET in row 1 hits the pad again, twice in that row
+  const k = runPhrase([[0, { n: 62, i: 1 }]], 1, undefined, 1, (p) => {
+    p.instruments[1].tic = 3;
+    p.instruments[1].table = { rows: Array.from({ length: 16 }, (_, j) => (j === 1 ? R(0, null, [{ c: 'RET', a: 2 }]) : j === 2 ? R(0, null, [{ c: 'HOP', a: 0x12 }]) : R())) };
+  });
+  const hits = k.all.filter((x) => x.drum === 0 && x.t < k.sd * 2 - 1e-9).map((x) => `${x.pad}@${(x.t / k.sd).toFixed(2)}`);
+  const h0 = k.all.find((x) => x.drum === 0)?.t ?? 0;
+  const kh = k.all.filter((x) => x.drum === 0 && x.t < h0 + k.sd * 2 - 1e-9).map((x) => `${x.pad}@${((x.t - h0) / k.sd).toFixed(2)}`).join(' ');
+  add(G, 'Drumkit-Tabelle: RET in der Zeile schlägt das Pad erneut an', kh === '2@0.00 2@0.50 2@0.75' ? 'ok' : 'fail', `Anschläge (Step): ${kh} (${hits.length} in 2 Steps)`);
   // a note of another instrument (here none with a table) stops the table; old songs lose step ticks
   const p = createDemo(); p.phrases[0][0].fx[0] = { c: 'F', a: 0x40 }; p.phrases[0][1].tk = { spd: 4, rows: [] };
   migrateProject(p);

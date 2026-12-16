@@ -30,8 +30,10 @@ export function migrateTable(tb) {
 export function migrateInst(inst) {
   if (!inst) return inst;
   if (!Array.isArray(inst.mods) || inst.mods.length !== 4) inst.mods = defaultMods();
-  // TABLE TIC: 00 = one table row per note, 01-FE = ticks per row (6 ticks = 1 step); kits have no table
-  if (inst.type !== 'kit') { if (!Number.isInteger(inst.tic) || inst.tic < 0 || inst.tic > 254) inst.tic = 1; inst.table = migrateTable(inst.table); if (!inst.table) delete inst.table; }
+  // TABLE TIC: 00 = one table row per note, 01-FE = ticks per row (6 ticks = 1 step); every type has a table
+  if (!Number.isInteger(inst.tic) || inst.tic < 0 || inst.tic > 254) inst.tic = 1;
+  inst.table = migrateTable(inst.table);
+  if (!inst.table) delete inst.table;
   inst.mods = inst.mods.map((m) => (m && m.p ? { ...modSlot(m.type, m.dest, m.amt), ...m, p: { ...modSlot().p, ...m.p } } : modSlot()));
   if (inst.type === 'kit') { for (const pad of inst.pads ?? []) migratePad(pad); inst.p = { cutoff: 255, reso: 0, ...(inst.p ?? {}) }; }
   if (inst.type === 'macry') inst.p = { ...defaults(MACRY_PARAMS), ...(inst.p ?? {}) };

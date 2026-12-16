@@ -13,6 +13,8 @@ import { SMOOTH } from '../audio/smooth.js';
 
 /** Signed byte, two's complement: 00 = 0, 0C = +12, F4 = -12 (PIT, FIN, table transpose). */
 const sbyte = (a) => (a > 127 ? a - 256 : a);
+/** The mini piano and the live pads (the engine's preview track): their own slot for tables. */
+export const LIVE = 8;
 
 /** Ticks per step: the grid of the arpeggio (ARP) and of instrument tables (TABLE TIC). */
 export const TICKS = 6;
@@ -38,11 +40,13 @@ export class Player {
     this.playing = false;
     this.events = [];
     this.cue = null;
-    this.lastInst = Array(8).fill(null);
-    this.curVoice = Array(8).fill(null);
-    this.chordV = Array(8).fill(null); // the extra voices of a chord that sounds on each track (CHD)
-    this.tbl = Array(8).fill(null); // instrument table running on each track
-    this.bend = Array.from({ length: 8 }, () => ({ pit: 0, fin: 0, tbl: 0 })); // pitch offsets per track (PIT, FIN, table N)
+    // index 8 (LIVE) is the mini piano and the live pads: their notes run instrument tables too
+    this.lastInst = Array(9).fill(null);
+    this.curVoice = Array(9).fill(null);
+    this.chordV = Array(9).fill(null); // the extra voices of a chord that sounds on each track (CHD)
+    this.tbl = Array(9).fill(null); // instrument table running on each track
+    this.bend = Array.from({ length: 9 }, () => ({ pit: 0, fin: 0, tbl: 0 })); // pitch offsets per track (PIT, FIN, table N)
+    this.liveClock = null;
     this.arp = Array(8).fill(null); // running arpeggio per track
     this.passes = Array.from({ length: 8 }, () => new Map()); // how often each phrase started, per track (N command)
     this.hopOff = Array(8).fill(0); // H: how far the track's phrase position is ahead of the song step
@@ -328,6 +332,8 @@ export class Player {
       const mo = this.p.motion?.[at.p];
       if (mo) for (const k in mo) { const v = mo[k]?.[ps]; if (v !== null && v !== undefined) this.e.motionValue(tr, k, v, t); }
     }
+    // a table started on the mini piano or the pads runs on the song's grid while the song plays
+    if (this.tbl[LIVE]) this.runTable(LIVE, t0, sd, 0);
     this.events.push(ev);
   }
 
@@ -377,6 +383,7 @@ export class Player {
     if (st.n === null || !inst) {
       // no note: the commands act on what sounds (on a kit: its bus)
       const kit = inst?.type === 'kit' ? [this.e.voice(tr, instId)] : null;
+      this.ticCommand(tr, st.fx);
       this.voiceCommands(tr, kit ?? sounding, st.fx, time, sd, false);
       return undefined;
     }
@@ -390,9 +397,12 @@ export class Player {
       // instrument and mod commands reach the kit's bus and the tuning of this hit
       const kv = this.e.voice(tr, instId);
       Object.assign(this.bend[tr], { pit: 0, fin: 0, tbl: 0 });
-      this.tbl[tr] = null;
+      // the step's commands tune this hit; then the hit; then the kit's table starts with it: its rows
+      // retrigger (RET), shape the kit's level (V) and tune the next hits (N)
       this.voiceCommands(tr, [kv], st.fx, time, sd, true);
       for (let r = 0; r < retrig; r++) this.e.drum(tr, instId, padIdx, time + (r * sd) / retrig, vel * (r ? 0.85 : 1));
+      this.startTable(tr, inst, instId, [n], vel, [kv], time, sd, 0, padIdx);
+      this.ticCommand(tr, st.fx);
       return { n, vel };
     }
 
@@ -419,6 +429,7 @@ export class Player {
     Object.assign(this.bend[tr], { pit: 0, fin: 0, tbl: 0 });
     for (const x of all) x.vibrato(0, time);
     this.startTable(tr, inst, instId, notes, vel, all, time, sd, offset);
+    this.ticCommand(tr, st.fx);
     this.voiceCommands(tr, all, st.fx, time, sd, true);
     this.e.hit(tr, time, vel);
     // ARP: an arpeggio runs from this note on, until the next note, an OFF or ARP with speed 0
@@ -465,18 +476,29 @@ export class Player {
   }
 
   /* ---------- instrument tables ---------- */
-  /** A note of an instrument with a table: the table starts at row 0 (TIC 00: it goes one row on). */
-  startTable(tr, inst, instId, notes, vel, voices, time, sd, offset = 0) {
+  /**
+   * A note of an instrument with a table: the table starts at row 0 (TIC 00: it goes one row on).
+   * pad: on a drum kit, the pad that was hit (RET in a row hits it again).
+   */
+  startTable(tr, inst, instId, notes, vel, voices, time, sd, offset = 0, pad = null) {
     const tb = inst.table;
     const T = this.tbl[tr];
-    if (!tb || inst.type === 'kit') { this.tbl[tr] = null; return; }
+    if (!tb) { this.tbl[tr] = null; return; }
     const tic = inst.tic ?? 1;
     let row = 0;
     if (tic === 0 && T && T.instId === instId) row = this.nextRow(T, tb);
-    this.tbl[tr] = { instId, tb, tic, row, count: 0, hops: tic === 0 && T ? T.hops : {}, base: notes[0], notes, vel, offset };
+    const kit = inst.type === 'kit';
+    this.tbl[tr] = { instId, tb, tic, row, count: 0, hops: tic === 0 && T ? T.hops : {}, base: notes[0], notes, vel, offset, kit, kv: kit ? voices[0] : null, pad, after: null, until: null };
     // the next rows count from the tick after the note (a delayed note starts later in its step)
     this.tblFrom = Math.min(TICKS, Math.floor((time - (this.stepT ?? time)) / (sd / TICKS)) + 1);
     this.tableRow(tr, voices, time, tic ? (tic * sd) / TICKS : sd, true);
+  }
+
+  /** TIC in a step: the table on this track runs at that rate until the next note starts it again. */
+  ticCommand(tr, fx) {
+    const f = fx.find((x) => x?.c === 'TIC');
+    const T = this.tbl[tr];
+    if (f && T) { T.tic = Math.min(0xfe, f.a); T.count = 0; }
   }
 
   /** Which row comes after the current one: HOP in the row jumps (high digit: how often), else the next. */
@@ -491,19 +513,78 @@ export class Player {
     return (T.row + 1) % 16;
   }
 
+  /** The voices a table acts on: the track's sounding voices, or the kit's bus. */
+  tableVoices(tr) {
+    const T = this.tbl[tr];
+    return T.kit ? [T.kv] : [this.curVoice[tr], ...(this.chordV[tr] ?? [])];
+  }
+
   /** The ticks of one step: every TIC ticks the table goes one row on. from: first tick to count. */
   runTable(tr, t, sd, from) {
     const T = this.tbl[tr];
     if (!T || !T.tic) return;
-    const v = this.curVoice[tr];
-    if (!v || v.instId !== T.instId) { this.tbl[tr] = null; return; }
-    const voices = [v, ...(this.chordV[tr] ?? [])];
+    if (!T.kit) { const v = this.curVoice[tr]; if (!v || v.instId !== T.instId) { this.tbl[tr] = null; return; } }
     for (let k = from; k < TICKS; k++) {
-      if (++T.count < T.tic) continue;
-      T.count = 0;
-      T.row = this.nextRow(T, T.tb);
-      this.tableRow(tr, voices, t + (k * sd) / TICKS, (T.tic * sd) / TICKS, false);
+      const time = t + (k * sd) / TICKS;
+      if (T.after !== null && time <= T.after + 1e-6) continue; // a live table starts after its note
+      this.tableTick(tr, time, sd / TICKS);
+      if (this.tbl[tr] !== T) return;
     }
+  }
+
+  /** One tick of the table on track tr. */
+  tableTick(tr, time, tickDur) {
+    const T = this.tbl[tr];
+    if (T.until !== null && time > T.until) { this.tbl[tr] = null; return; }
+    if (!T.tic || ++T.count < T.tic) return;
+    T.count = 0;
+    T.row = this.nextRow(T, T.tb);
+    this.tableRow(tr, this.tableVoices(tr), time, T.tic * tickDur, false);
+  }
+
+  /* ---------- tables of notes played live (mini piano, live pads) ---------- */
+  /**
+   * A live note of instrument instId at time: its table starts on the LIVE slot. While the song plays it
+   * runs on the song's grid (playStep), otherwise on a clock of its own (the song's step length).
+   */
+  liveNote(instId, n, vel, time, voice, pad = null) {
+    const inst = this.p.instruments[instId];
+    if (!inst?.table) { this.tbl[LIVE] = null; return; }
+    if (inst.type !== 'kit') { this.curVoice[LIVE] = voice; this.chordV[LIVE] = null; }
+    Object.assign(this.bend[LIVE], { pit: 0, fin: 0, tbl: 0 });
+    const sd = this.e.stepDur();
+    this.stepT = time;
+    this.startTable(LIVE, inst, instId, [n], vel, [voice], time, sd, 0, pad);
+    const T = this.tbl[LIVE];
+    if (!T) return;
+    T.after = time;
+    if (inst.type !== 'kit') this.voiceCommands(LIVE, [voice], [], time, sd, true);
+    if (this.playing) {
+      // the steps already planned ahead of the song (up to `next`) get the table's ticks now
+      const first = this.next - Math.ceil((this.next - time) / sd) * sd;
+      for (let ts = first; ts < this.next - 1e-6; ts += sd) this.runTable(LIVE, ts, sd, 0);
+    } else this.startLiveClock(time);
+  }
+  /** The key is up: the live table stops after the note has died away (at most `rest` seconds). */
+  liveRelease(time, rest = 0.5) {
+    const T = this.tbl[LIVE];
+    if (T) T.until = time + Math.min(2, rest);
+  }
+  startLiveClock(time) {
+    const T = this.tbl[LIVE];
+    if (!T) return;
+    T.nextTick = time + this.e.stepDur() / TICKS;
+    if (this.liveClock) return;
+    this.liveClock = setInterval(() => {
+      const L = this.tbl[LIVE];
+      if (!L || this.playing) { clearInterval(this.liveClock); this.liveClock = null; return; }
+      const tick = this.e.stepDur() / TICKS;
+      let guard = 0;
+      while (this.tbl[LIVE] === L && L.nextTick < this.e.now + 0.12 && guard++ < 64) {
+        this.tableTick(LIVE, L.nextTick, tick);
+        L.nextTick += tick;
+      }
+    }, 25);
   }
 
   /** One table row: N transposes the note, V scales its volume, the three commands act on it. */
@@ -518,16 +599,19 @@ export class Player {
       if (f.c === 'DEL') at = time + ((f.a & 15) / 16) * dur;
       if (f.c === 'RET') retrig = Math.max(1, f.a & 15);
       if (f.c === 'TPO' && f.a >= 60 && f.a <= 240 && f.a !== this.p.bpm) { this.p.bpm = f.a; this.e.retime?.(); this.onTempo?.(); }
-      if (f.c === 'FXO' || f.c === 'FXA' || f.c === 'FXB') this.e.fxCommand(tr, f.c, f.a, at);
+      if ((f.c === 'FXO' || f.c === 'FXA' || f.c === 'FXB') && tr < LIVE) this.e.fxCommand(tr, f.c, f.a, at);
+      if (f.c === 'TIC') { T.tic = Math.min(0xfe, f.a); T.count = 0; }
     }
     // RET: the note starts again inside the row (on the first row of a note it already did once)
     if (retrig) {
       for (let k = onNote ? 1 : 0; k < retrig; k++) {
         const rt = at + (k * dur) / retrig;
-        voices.forEach((x, i) => { x.noteOff(rt - 0.004); x.noteOn(T.notes[i] ?? T.base, T.vel, rt, { glide: 0, offset: T.offset }); });
+        if (T.kit) this.e.drum(tr, T.instId, T.pad, rt, T.vel * 0.85);
+        else voices.forEach((x, i) => { x.noteOff(rt - 0.004); x.noteOn(T.notes[i] ?? T.base, T.vel, rt, { glide: 0, offset: T.offset }); });
       }
     }
-    if (r.v !== null) for (const x of voices) (x.velGainP ?? x.velP)?.rampTo(T.vel * (Math.min(r.v, 0x7f) / 0x7f), at, onNote ? SMOOTH.vel : 0.004);
+    // V: a share of the note's volume (on a kit: of the kit's level, the hits keep their own velocity)
+    if (r.v !== null) for (const x of voices) (x.velGainP ?? x.velP)?.rampTo((T.kit ? 1 : T.vel) * (Math.min(r.v, 0x7f) / 0x7f), at, onNote ? SMOOTH.vel : 0.004);
     const B = this.bend[tr];
     const n = sbyte(r.n ?? 0);
     const moved = n !== B.tbl;

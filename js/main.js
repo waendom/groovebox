@@ -257,10 +257,13 @@ const app = {
     return { name: data.name, samples: samples.length };
   },
   /** Play a pad; vel defaults to the last volume (64 = normal, above = accent). */
-  hitPad(kitId, i, vel = null, fromPads = false) {
+  hitPad(kitId, i, vel = null, fromPads = false, live = fromPads) {
     engine.unlock();
     const v = vel ?? ui.last.vol / 0x7f;
-    engine.drum(PREVIEW_TRACK, kitId, i, engine.now + 0.003, v);
+    const t = engine.now + 0.003;
+    engine.drum(PREVIEW_TRACK, kitId, i, t, v);
+    // played live (pads, mini piano): the kit's table runs with the hit
+    if (live) player.liveNote(kitId, 60 + i, v, t, engine.voice(PREVIEW_TRACK, kitId), i);
     ui.flash[i] = performance.now();
     if (fromPads) { if (ui.rehearse) logNote(kitId, 60 + i, Math.round(v * 0x7f)); else recordNote(kitId, 60 + i, Math.round(v * 0x7f), 'kit'); }
     needsDraw = true;
@@ -1041,12 +1044,13 @@ function pianoDown(n) {
   if (!inst) return;
   if (inst.type === 'kit') {
     const i = n - 60;
-    if (i >= 0 && i < 16) { app.hitPad(id, i); if (live) recordNote(id, n, ui.last.vol, 'kit'); else logNote(id, n, ui.last.vol); }
+    if (i >= 0 && i < 16) { app.hitPad(id, i, null, false, true); if (live) recordNote(id, n, ui.last.vol, 'kit'); else logNote(id, n, ui.last.vol); }
     return;
   }
   const v = engine.voice(PREVIEW_TRACK, id);
   const vel = ui.last.vol / 0x7f;
   v.noteOn(n, vel, engine.now + 0.005, { glide: pianoHeld.length ? null : 0 });
+  player.liveNote(id, n, vel, engine.now + 0.005, v); // the instrument's table runs with live notes too
   engine.hit(PREVIEW_TRACK, engine.now, vel);
   const rec = live ? recordNote(id, n, ui.last.vol, inst.type) : (logNote(id, n, ui.last.vol), null);
   pianoHeld.push({ n, v, rec });
@@ -1058,7 +1062,7 @@ function pianoUp(n) {
   const [{ v, rec }] = pianoHeld.splice(i, 1);
   const prev = pianoHeld[pianoHeld.length - 1];
   if (prev && prev.v === v) v.noteOn(prev.n, ui.last.vol / 0x7f, engine.now + 0.005);
-  else v.noteOff(engine.now + 0.005);
+  else { v.noteOff(engine.now + 0.005); if (!pianoHeld.length) player.liveRelease(engine.now + 0.005, v.releaseTime?.() ?? 0.5); }
   recordRelease(rec);
 }
 deckEl.addEventListener('pointerdown', (e) => {

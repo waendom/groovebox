@@ -2,7 +2,8 @@
 // N (transpose in semitones, signed hex: 0C = +12, F4 = -12), V (volume, multiplies the note's) and
 // three FX commands. Every note of the instrument starts the table at row 0; it goes one row on every
 // TABLE TIC ticks (INST, top row: 01 = every tick, 6 ticks = 1 step, 00 = one row per note) and loops;
-// HOP in a row jumps. Drum kits have no table.
+// HOP in a row jumps, TIC changes the rate. On a drum kit N tunes the hits of RET, V is the kit's level.
+// Notes played live (mini piano, live pads) run the table too.
 import { Grid } from '../ui/grid.js';
 import { rightPanel, info, hints, title } from '../ui/panel.js';
 import { hex, clamp } from '../state/notes.js';
@@ -14,7 +15,7 @@ import { openCommands } from './tracker.js';
 
 /** The instrument's table (made on first use when make is set). */
 export function tableOf(inst, make = false) {
-  if (!inst || inst.type === 'kit') return null;
+  if (!inst) return null;
   if (!inst.table && make) inst.table = { rows: Array.from({ length: 16 }, emptyTableRow) };
   return inst.table ?? null;
 }
@@ -57,11 +58,10 @@ export const table = {
     c.row = clamp(c.row, 0, 15); c.col = clamp(c.col, 0, COLS.length - 1);
     const g = new Grid();
     title(g, 'TABLE', `${hex(ui.instId)} ${inst?.name ?? 'EMPTY'}`);
-    if (!inst || inst.type === 'kit') {
-      g.put(0, 3, inst ? 'DRUM KITS HAVE NO TABLE.' : 'NO INSTRUMENT HERE.', 'd');
+    if (!inst) {
+      g.put(0, 3, 'NO INSTRUMENT HERE.', 'd');
       g.put(0, 4, 'B+←→ PICKS ANOTHER INSTRUMENT.', 'd');
       rightPanel(g, app, 'table');
-      info(g, app, [['TABLES: SYNTH, SAMPLER, MACRYSYN, FM', 'd']]);
       hints(g, [['B+←→', 'INST'], ['SHIFT+←', 'INST VIEW']]);
       return g;
     }
@@ -94,10 +94,11 @@ export const table = {
     const r = tb?.rows[c.row] ?? emptyTableRow();
     const d = COLS[c.col];
     if (d.k === 'n') {
-      info(g, app, r.n ? [['TRANSPOSE ', 'd'], [`${sg(r.n)} SEMITONES`, 'h'], [' IN THIS ROW', 'd']] : [['NO TRANSPOSE IN THIS ROW', 'd']]);
+      const kit = inst.type === 'kit';
+      info(g, app, r.n ? [[kit ? 'HITS OF THIS ROW ' : 'TRANSPOSE ', 'd'], [`${sg(r.n)} SEMITONES`, 'h'], [kit ? ' (RET)' : ' IN THIS ROW', 'd']] : [[kit ? 'HITS IN THIS ROW AT THEIR PITCH' : 'NO TRANSPOSE IN THIS ROW', 'd']]);
       hints(g, [['A+←→', '±1'], ['A+↑↓', '±12'], ['A+B', '00']]);
     } else if (d.k === 'v') {
-      info(g, app, r.v === null ? [['VOLUME: AS THE NOTE', 'd']] : [['VOLUME ', 'd'], [`${hex(r.v)} = ${Math.round((Math.min(r.v, 0x7f) / 127) * 100)}% OF THE NOTE`, 'h']]);
+      info(g, app, r.v === null ? [['VOLUME: AS THE NOTE', 'd']] : [['VOLUME ', 'd'], [`${hex(r.v)} = ${Math.round((Math.min(r.v, 0x7f) / 127) * 100)}% OF THE ${inst.type === 'kit' ? 'KIT' : 'NOTE'}`, 'h']]);
       hints(g, [['A', 'INSERT'], ['A+←→', '±1'], ['A+B', 'DEL']]);
     } else {
       const fx = r.fx[d.f];
@@ -112,7 +113,7 @@ export const table = {
     const inst = p.instruments[ui.instId];
     const c = ui.table ??= { row: 0, col: 0 };
     if (ev.type === 'opt' && (ev.dir === 'left' || ev.dir === 'right')) { cycleInst(app, ev.dir === 'left' ? -1 : 1); return true; }
-    if (!inst || inst.type === 'kit') return ev.type === 'move' || ev.type === 'edit' || ev.type === 'a';
+    if (!inst) return ev.type === 'move' || ev.type === 'edit' || ev.type === 'a';
     const d = COLS[c.col];
     const rows = () => tableOf(inst, true).rows;
     const get = (r, col) => cellOf(tableOf(inst)?.rows[r] ?? emptyTableRow(), col);

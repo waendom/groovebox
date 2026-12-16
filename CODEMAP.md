@@ -78,7 +78,7 @@ Map (letters, positions, SHIFT+arrow neighbours, hidden views): `js/screens/map.
 | (OPT tap or ENV zone on INST) | `env` | `envelope.js` | `envelopesOf(app, obj)`: every envelope (amp, ENV modules, FM mod env, MacrySyn decay, drum pad AMP/FILTER/PITCH, MODS envelopes) with shape, defs, values |
 | I | `inst`, `presets`, `samples`, `cables`, `module` | `instrument.js` | types `TYPES`, param-list types `PARAM_TYPES` (`renderParamInst`), sampler `renderSampler`, presets `openPresets`/`FACTORY`; `c.row` is clamped to `rowCount(obj)` in render and input (the row stays when the instrument changes) |
 | M (above I) | `mods` | `mods.js` | |
-| B (right of I) | `table` | `table.js` | the current instrument's table (`tableOf(inst, make)`: 16 rows `{ n, v, fx[3] }`, N signed hex); TABLE TIC = `inst.tic`, edited on the INST top row (`typeRow`, `c.tcol`) |
+| B (right of I) | `table` | `table.js` | the current instrument's table, drum kits included (`tableOf(inst, make)`: 16 rows `{ n, v, fx[3] }`, N signed hex); TABLE TIC = `inst.tic`, edited on the INST top row (`typeRow`, `c.tcol`) |
 | S (below I, after skip back) | `skip` | `skipback.js` | blink flag `ui.skipNew` |
 | L / D (below I, kit only) | `pads` / `voice` | `drums.js` / `instrument.js` (`export const voice`) | kit choice `padKitId` / `voiceKitId` (instId first, then `ui.voiceKit`); pad model SAMPLE: `setPadModel`, `setPadSample` (D row 1 col 2) |
 | V / E (below S) | `mixer` / `fx`, `fxlist` | `fx.js` | MIXER column SW = swing per track (`t.swing`, null follows the project; `ui.mixer.col`) |
@@ -97,7 +97,8 @@ mini map, `info` line 19, `hints` line 20), `js/ui/params.js` (`paramRows`, `edi
 | Look-ahead loop | `schedule(`, `advance(`, `advanceLive(` (perform) |
 | One step for all tracks (+ TABLE ticks, Turing, ARP; per-track swing `swingAt`) | `playStep(t0, sd, odd)` |
 | Commands of a step: 3-letter codes in 4 groups (`COMMANDS`, `GROUPS`, `COMMAND_ORDER`, old letters `LEGACY`, `VOICE_COMMANDS`, `PHRASE_ONLY` in `js/sequencer/commands.js`) | `trigger(` (sequencer, mixer) and `voiceCommands(` (VOL PIT FIN CUT RES PAN VIB PUP PDN VSL KIL, MA1-4 → `modBank.setAmount`, MR1-4 → `modBank.restart`; pitch offset per track `this.bend` → `voice.setBend(cents, t)`) ; HOP `hopOff`/`hopDone`, per-track step `ev.steps` ; CHD `chordNotes(`, extra voices `engine.voice(track, instId, k)` |
-| Instrument tables | `startTable(` (on a note; TIC 00 steps per note), `runTable(` (ticks of a step, `TICKS` = 6), `nextRow(` (HOP), `tableRow(` (N, V, CHA, DEL, RET, TPO, FX, voice commands); state `this.tbl[tr]` |
+| Instrument tables (every type; kits: RET hits the pad again, N tunes those hits, V = kit level) | `startTable(` (on a note; TIC 00 steps per note), `ticCommand(` (TIC in a step), `runTable(` (ticks of a step, `TICKS` = 6) → `tableTick(`, `nextRow(` (HOP), `tableRow(` (N, V, CHA, DEL, RET, TIC, TPO, FX, voice commands); state `this.tbl[tr]` |
+| Live tables (mini piano, live pads) | slot `LIVE` = 8 in the player's arrays; `player.liveNote(instId, n, vel, time, voice, pad)` from `pianoDown` / `app.hitPad(..., live)`, `liveRelease(` from `pianoUp`; playing: `playStep` runs `runTable(LIVE, …)`, stopped: `startLiveClock` (25 ms interval) |
 | Turing per step (receiver, mute, claim) | `turingStep(` |
 | Arpeggio | `runArp(`, `ARP_SHAPES` |
 | Clock worker | `js/sequencer/clock.js` (`startClock`) |
