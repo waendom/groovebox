@@ -13,7 +13,7 @@ import { SampleLibrary } from '../js/audio/samples.js';
 
 const G = 'Gerät';
 /** Shown in the results, so a pasted list says which test ran (browsers may keep old files for a while). */
-export const TEST_VERSION = '16.12.2026 b';
+export const TEST_VERSION = '16.12.2026 c';
 const auto = typeof navigator !== 'undefined' && navigator.webdriver;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const db = (x) => 20 * Math.log10(Math.max(x, 1e-9));
@@ -272,7 +272,7 @@ export async function stressTest({ ctx }, add) {
   const stats = ctx.playbackStats ?? ctx.playoutStats ?? null;
   const under = () => (stats ? (stats.underrunEvents ?? stats.fallbackFramesEvents ?? 0) : 0);
   const rows = [];
-  let lastGood = null, broke = null, startup = 0;
+  let lastGood = null, broke = null;
   // the sampler's sample is made once (factory samples are rendered from presets)
   const lib = new SampleLibrary();
   // one engine and one project for every level, as in the app: a level only changes which tracks
@@ -288,7 +288,7 @@ export async function stressTest({ ctx }, add) {
   pl.schedule = () => { orig(); if (pl.playing) head.push(pl.next - e.now); };
   const measure = async (ms) => { const u = under(); head.length = 0; await sleep(ms); return { lost: under() - u, minLead: head.length ? Math.min(...head) : 0 }; };
   // a new engine sets up its effects and the limiter for a moment: that counts as start, not as load
-  startup += (await measure(1000)).lost;
+  const settle = (await measure(1000)).lost;
   for (const [tracks, voices] of LEVELS) {
     for (let t = 0; t < 8; t++) {
       p.song[0][t] = t < tracks ? 0xa0 + t : null;
@@ -298,7 +298,6 @@ export async function stressTest({ ctx }, add) {
     pl.start({ mode: 'song', row: 0 });
     // the first notes build the voices: dropouts then are counted apart, the level is judged after
     const warm = await measure(700);
-    startup += warm.lost;
     let m = await measure(2500);
     // one dropout can be chance (another app, the system): such a level gets a second try
     let retried = false;
@@ -310,6 +309,9 @@ export async function stressTest({ ctx }, add) {
     if (row.lost > 0 || row.minLead <= 0 || row.skipped > 0) { broke = row; break; }
     lastGood = row;
   }
+  // where dropouts come from when something starts: voices built while the song plays (the first
+  // note of an instrument on a track, or a chord slot) and sleeping voices that wake up for a note
+  const builds = await buildChecks(e, p, pl, measure);
   pl.worker?.terminate();
   retire(e);
   // how fast this device renders the heaviest clean level (or the first one) offline
@@ -327,8 +329,52 @@ export async function stressTest({ ctx }, add) {
   const measured = stats ? '' : ' (Aussetzer misst dieser Browser nicht, nur der Taktgeber zählt)';
   const status = !lastGood ? 'fail' : lastGood.n < 8 ? 'warn' : 'ok';
   add(SG, 'Gleichzeitige Stimmen ohne Aussetzer', status,
-    `${lastGood ? `sauber bis ${desc(lastGood)}` : 'schon eine Stimme setzt aus'}${broke ? `; bei ${desc(broke)}: ${why(broke)}${broke.retried ? ' (auch im zweiten Versuch)' : ''}` : ', das ist das Höchste, was die App spielt (8 Spuren mit Akkorden aus 4 Stimmen)'}${measured}. Mit Tabellen (TIC 01) auf jedem Instrument. Teststand ${TEST_VERSION}.${startup ? ` Beim Einschalten der Stufen (neue Stimmen): ${startup} Aussetzer.` : ''}`);
+    `${lastGood ? `sauber bis ${desc(lastGood)}` : 'schon eine Stimme setzt aus'}${broke ? `; bei ${desc(broke)}: ${why(broke)}${broke.retried ? ' (auch im zweiten Versuch)' : ''}` : ', das ist das Höchste, was die App spielt (8 Spuren mit Akkorden aus 4 Stimmen)'}${measured}. Mit Tabellen (TIC 01) auf jedem Instrument. Teststand ${TEST_VERSION}.`);
+  const warms = rows.map((r) => r.warm);
+  add(SG, 'Aussetzer beim Anlaufen', settle || warms.some(Boolean) ? 'warn' : 'ok',
+    `nach dem Aufbau der Engine (Effekte, Limiter): ${settle}; in den ersten 0,7 s jeder Stufe (neue Stimmen): ${warms.map((w, i) => `${rows[i].n}→${w}`).join(', ')}`);
+  if (builds) {
+    add(SG, 'Neue Stimmen während der Wiedergabe', builds.build ? 'warn' : 'ok', `8 Stimmen auf einmal aufgebaut: ${builds.build} Aussetzer in 0,8 s (ohne Aufbau im gleichen Zeitraum: ${builds.base})`);
+    add(SG, 'Ruhende Stimmen wachen während der Wiedergabe auf', builds.wake ? 'warn' : 'ok', builds.slept ? `${builds.slept} Stimmen eingeschlafen, beim Aufwachen ${builds.wake} Aussetzer in 0,8 s` : 'die Stimmen sind nicht eingeschlafen');
+  }
   // the export renders in 50 ms pieces (the sequencer plans between them), so it is slower than playing
   add(SG, 'Tempo des WAV-Exports', speed ? 'ok' : 'warn',
     speed ? `${desc(ref)}: ${speed.toFixed(1)}× Echtzeit, eine Minute Song braucht etwa ${Math.round(60 / speed)} s` : 'nicht gemessen');
+}
+
+/**
+ * While one track plays: build 8 new voices at once (other instruments on other tracks) and play a
+ * note on each, then let them fall asleep and wake them all with the next note. Counts dropouts.
+ */
+async function buildChecks(e, p, pl, measure) {
+  try {
+    for (let t = 0; t < 8; t++) {
+      p.song[0][t] = t === 0 ? 0xa0 : null;
+      for (const st of p.phrases[0xa0 + t]) st.fx[0] = null;
+    }
+    pl.start({ mode: 'song', row: 0 });
+    await measure(800);
+    const base = (await measure(800)).lost;
+    // track t with an instrument it has not played yet: a new voice each
+    const ids = [3, 4, 5, 6, 7, 8, 2, 3];
+    const fresh = [];
+    for (let t = 1; t <= 7; t++) fresh.push(e.voice(t, ids[t]));
+    fresh.push(e.voice(1, ids[0]));
+    const t0 = e.ctx.currentTime + 0.05;
+    const note = (v, t) => { v.noteOn(55, 0.5, t, { glide: 0 }); v.noteOff(t + 0.2); };
+    const m1 = measure(800);
+    fresh.forEach((v) => note(v, t0));
+    const build = (await m1).lost;
+    // they fall asleep after their release (sampler voices do not sleep, they have no oscillators)
+    const sleepers = fresh.filter((v) => 'asleep' in v || v.build);
+    const until = performance.now() + 5000;
+    while (performance.now() < until && !sleepers.every((v) => v.asleep || !v.modVca)) await new Promise((r) => setTimeout(r, 100));
+    const slept = sleepers.filter((v) => v.asleep).length;
+    const m2 = measure(800);
+    const t1 = e.ctx.currentTime + 0.05;
+    fresh.forEach((v) => note(v, t1));
+    const wake = (await m2).lost;
+    pl.stop();
+    return { base, build, slept, wake };
+  } catch { return null; }
 }
