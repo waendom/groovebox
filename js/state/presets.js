@@ -1,6 +1,7 @@
 // Factory presets: synth patches, drum kits and single drum voices (taken from the kits).
 // Values are bytes (see schema.js); helpers convert musical units into bytes.
 import { MODULES, DRUM_PARAMS, DRUM_MODELS, SAMPLER_PARAMS, MACRY_PARAMS, FM_PARAMS, FM_ALGOS, FM_RATIOS, defaults } from './schema.js';
+import { modSlot } from './mods.js';
 
 const b8 = (x) => Math.max(0, Math.min(255, Math.round(x)));
 const lg2 = Math.log2;
@@ -456,6 +457,108 @@ export const FM_PRESETS = [
   () => fm('PLUCK', 'STACK', [1, 220, 2, 160, 3, 80, 1, 0], { mdec: 100, msus: 0, a: 0, d: 140, s: 0, r: 80 }),
   () => fm('GLASS', '1 TO 3', [1, 160, 2, 150, 3, 120, 7, 60], { mdec: 230, msus: 120, a: 150, d: 210, s: 190, r: 170 }),
 ];
+/* ---------------- CLASSIC: acoustic instruments, each on the engine that suits it ---------------- */
+// Shown in the preset browser's CLASSIC category (synth, FM SYNTH and MACRYSYN instruments); loading one
+// sets the instrument's type. group: the heading it stands under; note: the key it is heard at in the list.
+// Names fit the 8 characters of an instrument's name.
+// Approximations by synthesis (there is no physical modelling here): FM for plucked and blown sounds,
+// the modular SYNTH for the string section and the flute. The FM SYNTH modulates frequency (not phase):
+// a modulator that is itself modulated must not put a partial on 0 Hz (its ratio a whole multiple of
+// its modulator's, as 1 under 1), or that DC detunes the carrier and every partial goes off the
+// harmonic series. So: modulators of modulators at ratios 2 or 3 under 1, or algorithms whose
+// modulators are plain sines (PAIRS, 3 TO 1); the run.py test checks the partials.
+const pctAmt = (pct) => Math.max(1, Math.min(255, Math.round(128 + (pct / 100) * 127)));
+const OFF = () => modSlot('off', 'pan');
+// a vibrato that fades in: an envelope falling from 1 to SUS (MOD AMT at -100%) opens the LFO in the next
+// slot from nothing to its depth. The LFO moves the pitch in steps of 2400 / 127 = 19 cents; the
+// envelope's sustain trims that to the cents asked for. Rate 1/8: 4 Hz at 120 BPM, 5 Hz at 150.
+const VIB_STEP = 2400 / 127;
+const vibrato = (cents, delayMs) => {
+  const steps = Math.max(1, Math.ceil(cents / VIB_STEP));
+  const keep = cents / (steps * VIB_STEP);
+  return [
+    modSlot('adsr', 'modamt', 1, { a: 0, d: U.time(delayMs), s: Math.round(255 * (1 - keep)), r: U.time(100) }),
+    modSlot('lfo', 'pitch', 128 + steps, { shape: 1, trig: 1, rate: 4 }),
+  ];
+};
+// brass: the filter opens with the attack and settles (an FM SYNTH's modulator envelope can only fall)
+const blare = (pct, a, d, s) => modSlot('adsr', 'cutoff', pctAmt(pct), { a: U.time(a), d: U.time(d), s, r: U.time(150) });
+const slots = (...xs) => [...xs, OFF(), OFF(), OFF(), OFF()].slice(0, 4);
+const orch = (group, note, make, mods = null) => () => ({ ...make(), group, note, ...(mods ? { mods: mods() } : {}) });
+const B = (ms) => U.time(ms); // envelope times in ms
+
+export const CLASSIC_GROUPS = ['GUITAR', 'STRINGS', 'BASS', 'WOODWIND', 'BRASS'];
+export const CLASSIC_PRESETS = [
+  // plucked strings: a quickly decaying modulator over a long amp decay; a second pair adds the attack
+  orch('GUITAR', 55, () => fm('NYLON', 'PAIRS', [1, 215, 1, 110, 1, 120, 3, 70],
+    { mdec: 185, msus: 60, a: 0, d: 250, s: 0, r: B(100), cutoff: 196 })),
+  orch('GUITAR', 55, () => fm('ACOUSTIC', 'PAIRS', [1, 210, 1, 160, 1, 115, 5, 110],
+    { mdec: 182, msus: 55, a: 0, d: 252, s: 0, r: B(90), cutoff: 235 })),
+  orch('GUITAR', 55, () => fm('JAZZ GTR', 'STACK', [1, 220, 1, 95, 2, 45, 1, 0],
+    { mdec: 200, msus: 100, a: 0, d: 248, s: 30, r: B(110), cutoff: 172 })),
+  orch('GUITAR', 52, () => fm('MUTE GTR', 'PAIRS', [1, 220, 1, 120, 1, 80, 3, 60],
+    { mdec: 150, msus: 0, a: 0, d: 185, s: 0, r: B(60), cutoff: 168, vol: 235 })),
+
+  // bowed strings: operator 4 with feedback is a saw-like carrier, 3 > 2 > 1 adds the bow's edge
+  orch('STRINGS', 69, () => fm('VIOLIN', 'BRANCH', [1, 175, 1, 95, 3, 35, 1, 150],
+    { fb: 210, mdec: 210, msus: 200, a: B(75), d: 200, s: 230, r: B(180), cutoff: 205, reso: 20 }), () => slots(...vibrato(14, 500))),
+  orch('STRINGS', 48, () => fm('CELLO', 'BRANCH', [1, 185, 1, 105, 2, 40, 1, 140],
+    { fb: 190, mdec: 210, msus: 210, a: B(90), d: 200, s: 235, r: B(230), cutoff: 190 }), () => slots(...vibrato(12, 600))),
+  orch('STRINGS', 67, () => fm('PIZZ', 'STACK', [1, 220, 1, 110, 2, 40, 1, 0],
+    { mdec: 165, msus: 0, a: 0, d: 212, s: 0, r: B(70), cutoff: 200, vol: 225 })),
+  orch('STRINGS', 60, () => synth('ENSEMBLE', [
+    mod('note', 'note', 'NOTE IN', { mode: 1, glide: 4 }), mod('osc1', 'osc', 'OSC 1', { wave: 2, uni: 1, spread: 70 }),
+    mod('osc2', 'osc', 'OSC 2', { wave: 2, fine: 104, level: 150 }), mod('mix', 'mixer', 'MIXER'),
+    mod('filt', 'filter', 'FILTER', { mode: 1, cutoff: U.cutoff(3000), reso: 10, keytrk: 90 }), mod('amp', 'amp', 'AMP'),
+    mod('lfo1', 'lfo', 'LFO 1', { wave: 1, rate: U.rate(0.3) }), env('env1', 'ENV 1', 280, 400, 235, 550),
+    mod('chor', 'chorus', 'CHORUS', { depth: 120, mix: 120 }), OUT(0, 125),
+  ], route(['note.PITCH', 'osc1.PITCH'], ['note.PITCH', 'osc2.PITCH'], ['note.GATE', 'env1.GATE'],
+    ['osc1.OUT', 'mix.IN1'], ['osc2.OUT', 'mix.IN2'], ['mix.OUT', 'filt.IN'], ['lfo1.OUT', 'filt.CUT', 0x06],
+    ['filt.OUT', 'amp.IN'], ['env1.OUT', 'amp.CV'], ['amp.OUT', 'chor.IN'], ['chor.L', 'out.L'], ['chor.R', 'out.R']))),
+
+  // basses: a thump from the modulator, the body from a long amp decay
+  orch('BASS', 40, () => fm('UPRIGHT', 'PAIRS', [1, 230, 1, 110, 1, 70, 2, 50],
+    { mdec: 172, msus: 45, a: 0, d: 238, s: 0, r: B(90), cutoff: 160, vol: 215 })),
+  orch('BASS', 40, () => fm('FINGER', 'STACK', [1, 230, 1, 130, 2, 50, 1, 0],
+    { mdec: 185, msus: 100, a: 0, d: 244, s: 70, r: B(70), cutoff: 172 })),
+  orch('BASS', 40, () => fm('PICKED', 'Y', [1, 225, 1, 155, 3, 80, 1, 0],
+    { mdec: 170, msus: 90, a: 0, d: 240, s: 60, r: B(70), cutoff: 195 })),
+  orch('BASS', 40, () => fm('FRETLESS', 'STACK', [1, 230, 1, 105, 2, 40, 1, 0],
+    { mdec: 210, msus: 150, a: B(30), d: 244, s: 120, r: B(110), cutoff: 165, glide: 15 }), () => slots(...vibrato(10, 400))),
+
+  // woodwinds
+  orch('WOODWIND', 72, () => synth('FLUTE', [
+    mod('note', 'note', 'NOTE IN', { mode: 1, glide: 5 }), mod('osc1', 'osc', 'OSC 1', { wave: 0, level: 220 }),
+    mod('osc2', 'osc', 'OSC 2', { wave: 1, level: 90 }), mod('noise', 'noise', 'BREATH', { color: U.cutoff(5000), level: 70 }),
+    mod('mix', 'mixer', 'MIXER', { l3: 90 }),
+    mod('filt', 'filter', 'FILTER', { mode: 1, cutoff: U.cutoff(3000), reso: 0, keytrk: 128 }), mod('amp', 'amp', 'AMP'),
+    mod('lfo1', 'lfo', 'LFO 1', { wave: 0, rate: U.rate(5), depth: 200 }),
+    env('env1', 'ENV 1', 70, 300, 225, 120), env('env2', 'ENV 2', 1, 60, 0, 60), OUT(0, 145),
+  ], route(['note.PITCH', 'osc1.PITCH'], ['note.PITCH', 'osc2.PITCH'], ['note.GATE', 'env1.GATE'], ['note.GATE', 'env2.GATE'],
+    ['lfo1.OUT', 'osc1.FM', 0x02], ['lfo1.OUT', 'osc2.FM', 0x02], ['osc1.OUT', 'mix.IN1'], ['osc2.OUT', 'mix.IN2'],
+    ['noise.OUT', 'mix.IN3'], ['mix.OUT', 'filt.IN'], ['env2.OUT', 'filt.CUT', 0x18],
+    ['filt.OUT', 'amp.IN'], ['env1.OUT', 'amp.CV'], ['amp.OUT', 'out.L'], ['amp.OUT', 'out.R']))),
+  // a modulator at twice the carrier's frequency gives odd harmonics only: the clarinet's hollow tone
+  orch('WOODWIND', 62, () => fm('CLARINET', 'STACK', [1, 220, 2, 105, 3, 30, 1, 0],
+    { mdec: 190, msus: 220, a: B(40), d: 200, s: 235, r: B(100), cutoff: 190 })),
+  orch('WOODWIND', 69, () => fm('OBOE', '3 TO 1', [1, 210, 1, 110, 3, 70, 5, 45],
+    { mdec: 185, msus: 225, a: B(35), d: 200, s: 235, r: B(90), cutoff: 210, reso: 30 }), () => slots(...vibrato(12, 450))),
+  orch('WOODWIND', 60, () => fm('SAX', '3 TO 1', [1, 220, 1, 150, 3, 60, 1, 70],
+    { fb: 150, mdec: 190, msus: 210, a: B(30), d: 200, s: 230, r: B(80), cutoff: 205, reso: 40 }), () => slots(...vibrato(14, 500))),
+
+  // brass
+  orch('BRASS', 67, () => fm('TRUMPET', '3 TO 1', [1, 220, 1, 185, 2, 80, 3, 50],
+    { fb: 60, mdec: 220, msus: 220, a: B(26), d: 200, s: 230, r: B(90), cutoff: 165, reso: 15 }),
+  () => slots(blare(45, 40, 350, 120), ...vibrato(12, 600))),
+  orch('BRASS', 53, () => fm('TROMBONE', '3 TO 1', [1, 225, 1, 165, 2, 60, 3, 30],
+    { fb: 40, mdec: 220, msus: 210, a: B(40), d: 200, s: 230, r: B(110), cutoff: 150, glide: 25 }),
+  () => slots(blare(40, 60, 400, 130), ...vibrato(10, 700))),
+  orch('BRASS', 57, () => fm('FR.HORN', 'STACK', [1, 225, 1, 120, 2, 40, 1, 0],
+    { mdec: 220, msus: 200, a: B(57), d: 210, s: 235, r: B(200), cutoff: 140 }), () => slots(blare(30, 80, 400, 140))),
+  orch('BRASS', 36, () => fm('TUBA', 'STACK', [1, 230, 1, 115, 2, 30, 1, 0],
+    { mdec: 220, msus: 200, a: B(40), d: 200, s: 235, r: B(110), cutoff: 125, vol: 215 }), () => slots(blare(35, 50, 400, 140))),
+];
+
 export function macryPreset(name) { return clone(MACRY_PRESETS.map((f) => f()).find((x) => x.name === name)); }
 export function fmPreset(name) { return clone(FM_PRESETS.map((f) => f()).find((x) => x.name === name)); }
 

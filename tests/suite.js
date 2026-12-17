@@ -20,12 +20,12 @@ import { writeTuring } from '../js/screens/turing.js';
 import { euclid, applyTool } from '../js/screens/tools.js';
 import { migrateProject, VERSION } from '../js/state/migrate.js';
 import { CHANNELS, fxSlot } from '../js/state/fxdefs.js';
-import { MACRY_MODELS, FM_ALGOS, SLICE_FREE, DRUM_SAMPLE as SAMPLE_MODEL, DRUM_MODELS, PLAY_MODES, SAMPLER_FILTERS } from '../js/state/schema.js';
+import { MACRY_MODELS, FM_ALGOS, FM_WIRING, FM_RATIOS, SLICE_FREE, DRUM_SAMPLE as SAMPLE_MODEL, DRUM_MODELS, PLAY_MODES, SAMPLER_FILTERS } from '../js/state/schema.js';
 import { COMMANDS } from '../js/sequencer/commands.js';
 import { FX_DEFS } from '../js/state/fxdefs.js';
 import { MOD_TYPE_ORDER, MOD_DESTS } from '../js/state/mods.js';
 import { modSlot } from '../js/state/mods.js';
-import { FM_PRESETS, macryPreset, fmPreset, synthPreset, kitPreset } from '../js/state/presets.js';
+import { FM_PRESETS, CLASSIC_PRESETS, CLASSIC_GROUPS, macryPreset, fmPreset, synthPreset, kitPreset } from '../js/state/presets.js';
 import { feedbackShape } from '../js/audio/fmvoice.js';
 import { detectHits } from '../js/audio/onsets.js';
 import { SCREENS } from '../js/screens/index.js';
@@ -839,6 +839,39 @@ async function newInstTest() {
     fmRows.push(`${inst.name} ${(20 * Math.log10(r)).toFixed(0)}dB`);
   }
   add(G, 'FM SYNTH: INIT und 8 Presets klingen, endlich, unter 0 dBFS', fmOk ? 'ok' : 'fail', fmRows.join(', '));
+  // CLASSIC (guitars, strings, basses, woodwinds, brass): each sounds at its own note, finite, under 0 dBFS,
+  // the peaks within 6 dB of each other; names fit an instrument's 8 characters
+  const clRows = [], clPeaks = [];
+  let clOk = CLASSIC_PRESETS.length >= 18;
+  for (const mk of CLASSIC_PRESETS) {
+    const x = mk(), inst = JSON.parse(JSON.stringify(x));
+    delete inst.group; delete inst.note;
+    const d = await renderInst(inst, x.note, 1.4);
+    let peak = 0, finite = true;
+    for (const y of d) { if (!Number.isFinite(y)) finite = false; peak = Math.max(peak, Math.abs(y)); }
+    const r = rmsOf(d, 0.06, 0.4);
+    if (!finite || peak > 1 || r < 0.003 || x.name.length > 8 || !CLASSIC_GROUPS.includes(x.group)) clOk = false;
+    clPeaks.push(20 * Math.log10(peak));
+    clRows.push(`${x.name} ${(20 * Math.log10(peak)).toFixed(0)}dB`);
+  }
+  const groupsUsed = new Set(CLASSIC_PRESETS.map((f) => f().group));
+  const spread = Math.max(...clPeaks) - Math.min(...clPeaks);
+  add(G, `CLASSIC: ${CLASSIC_PRESETS.length} Presets in ${groupsUsed.size} Gruppen klingen auf ihrer Note, unter 0 dBFS, Spitzen innerhalb 6 dB`,
+    clOk && groupsUsed.size === CLASSIC_GROUPS.length && spread <= 6 ? 'ok' : 'fail', `Spanne ${spread.toFixed(1)} dB: ${clRows.join(', ')}`);
+  // The FM SYNTH modulates frequency: a modulator that is itself modulated gets a partial at 0 Hz when its ratio is a
+  // whole multiple of its modulator's, and that DC detunes the carrier (every partial off the harmonic series)
+  const dcHits = [];
+  for (const mk of CLASSIC_PRESETS) {
+    const x = mk();
+    if (x.type !== 'fm') continue;
+    const w = FM_WIRING[x.p.algo], isMod = new Set(w.mods.map(([m]) => m));
+    for (const [from, to] of w.mods) {
+      if (!isMod.has(to) || !x.p[`l${from}`]) continue;
+      const q = FM_RATIOS[x.p[`r${to}`]] / FM_RATIOS[x.p[`r${from}`]];
+      if (Math.abs(q - Math.round(q)) < 1e-6) dcHits.push(`${x.name} ${from}>${to}`);
+    }
+  }
+  add(G, 'CLASSIC FM: Teiltöne bleiben harmonisch (kein Modulator eines Modulators auf ganzzahligem Verhältnis)', dcHits.length ? 'fail' : 'ok', dcHits.join(', ') || 'alle FM-Presets');
   // the FM index holds across the keyboard: two octaves apart the spectrum keeps its shape
   const ep = fmPreset('E.PIANO');
   const lo = await renderInst(ep, 36), hi = await renderInst(fmPreset('E.PIANO'), 60);

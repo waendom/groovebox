@@ -362,6 +362,26 @@ def app_checks(browser, base):
     ok = any(c[0] == 'S' and c[2] == 64 for c in au['calls']) and (not au['hadPresets'] or any(c[0] == 'P' and c[2] == 55 for c in au['calls']))
     add(res, 'App', 'Piano hört Samples und Presets auf seiner Note vor', ok, str(au))
 
+    # presets of a synth type: a second category CLASSIC (→ or a tap on its tab); a preset there plays at its own
+    # note and loads as its own type (FM SYNTH or SYNTH), with its modulators, without the list's group and note
+    cl = page.evaluate("""async () => { const a = groovebox, e = a.engine; const { CLASSIC_PRESETS } = await import('./js/state/presets.js');
+      const names = CLASSIC_PRESETS.map((f) => f().name); const id = a.ui.instId, keep = JSON.stringify(a.project.instruments[id]);
+      const calls = [], aud = e.audition; e.audition = (o, k, n) => calls.push([k, n]);
+      a.ui.presets = { cat: 'fm', tab: 'own', row: 0, top: 0, back: 'inst' }; a.go('presets'); a.screenInput({ type: 'move', dir: 'right' }); a.dirty();
+      await new Promise((r) => requestAnimationFrame(r));
+      const txt = document.getElementById('screen').innerText, tabbed = a.ui.presets.tab === 'classic';
+      a.ui.presets.row = names.indexOf('VIOLIN'); a.screenInput({ type: 'play' }); a.screenInput({ type: 'a' });
+      const v = a.project.instruments[id], violin = { type: v.type, name: v.name, lfo: v.mods?.[1]?.type === 'lfo' && v.mods[1].dest === 'pitch', extra: 'group' in v || 'note' in v, back: a.ui.screen };
+      a.ui.presets = { cat: 'fm', tab: 'classic', row: names.indexOf('ENSEMBLE'), top: 0, back: 'inst' }; a.go('presets'); a.screenInput({ type: 'a' });
+      const ens = { type: a.project.instruments[id].type, name: a.project.instruments[id].name };
+      a.ui.presets = { cat: 'synth', tab: 'classic', row: 0, top: 0, back: 'inst' }; a.go('presets'); document.querySelector('[data-ptab="own"]').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 9 }));
+      const tapped = a.ui.presets.tab === 'own';
+      e.audition = aud; a.project.instruments[id] = JSON.parse(keep); e.instrumentReplaced(id); a.go('song'); a.dirty();
+      return { tabbed, shows: txt.includes('CLASSIC') && txt.includes('GUITAR') && txt.includes('NYLON'), calls, violin, ens, tapped }; }""")
+    ok = (cl['tabbed'] and cl['shows'] and ['fm', 69] in cl['calls'] and cl['violin'] == {'type': 'fm', 'name': 'VIOLIN', 'lfo': True, 'extra': False, 'back': 'inst'}
+          and cl['ens'] == {'type': 'synth', 'name': 'ENSEMBLE'} and cl['tapped'])
+    add(res, 'App', 'Presets: Kategorie CLASSIC (→ oder Tipp), Vorhören auf eigener Note, Laden setzt den Typ', ok, str(cl))
+
     # TURING: LOCK freezes the notes just played (the loop repeats them), again goes back
     tl = page.evaluate("""async () => { const a = groovebox; a.player.stop(); a.ui.track = 3; const tm = a.project.turing[3];
       Object.assign(tm, { mode: 1, len: 4 }); a.go('turing'); a.ui.turing = { row: 0 }; a.ui.song.row = 2; a.player.start({ mode: 'song', row: 2 });

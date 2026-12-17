@@ -99,7 +99,7 @@ Map (letters, positions, SHIFT+arrow neighbours, hidden views): `js/screens/map.
 | (EDIT+→ on a sample in SAMPLES) | `smpedit` | `smpedit.js` | sample editor: `openSampleEdit(app, id)`, `processSample(ch, sr, { from, to, fin, fout, norm, rev })` (always saved as a new sample via `samples.add`), listening via `engine.auditionChannels(ch, sr, note, root)` |
 | (A on SLICES FREE in the sampler) | `cuts` | `cuts.js` | slice editor; hit detection `js/audio/onsets.js` (`detectHits`, `evenCuts`, `cutsOf(inst, lib)` → `inst.cuts`, `inst.cutsFor`) |
 | (OPT tap or ENV zone on INST) | `env` | `envelope.js` | `envelopesOf(app, obj)`: every envelope (amp, ENV modules, FM mod env, MacrySyn decay, drum pad AMP/FILTER/PITCH, MODS envelopes) with shape, defs, values |
-| I | `inst`, `presets`, `samples`, `cables`, `module` | `instrument.js` | types `TYPES`, param-list types `PARAM_TYPES` (`renderParamInst`), sampler `renderSampler`, presets `openPresets`/`FACTORY`; `c.row` is clamped to `rowCount(obj)` in render and input (the row stays when the instrument changes) |
+| I | `inst`, `presets`, `samples`, `cables`, `module` | `instrument.js` | types `TYPES`, param-list types `PARAM_TYPES` (`renderParamInst`), sampler `renderSampler`, presets `openPresets`/`FACTORY` (synth types have a second tab CLASSIC: `CLASSIC_CATS`, `presetList(cat, 'classic')`, ←→ or `data-ptab`; a CLASSIC preset plays at its own `note` and loads as its own type); `c.row` is clamped to `rowCount(obj)` in render and input (the row stays when the instrument changes) |
 | M (above I) | `mods` | `mods.js` | |
 | B (right of I) | `table` | `table.js` | the current instrument's table, drum kits included (`tableOf(inst, make)`: 16 rows `{ n, v, fx[3] }`, N signed hex); TABLE TIC = `inst.tic`, edited on the INST top row (`typeRow`, `c.tcol`) |
 | S (below I, after skip back) | `skip` | `skipback.js` | blink flag `ui.skipNew` |
@@ -150,7 +150,7 @@ mini map: letters at `mx(c)` with class `m` = half a cell left, centred under HE
 
 Migration `migrate.js` (`VERSION` 6: `migrateFx` letters → 3-letter codes, step ticks dropped, `migrateTable`, `inst.tic`).
 
-`schema.js` (all byte parameters + `conv`), `presets.js` (synth/kit/voice/sampler/macry/fm factory presets, `kit(`, `P(`, `fm(`),
+`schema.js` (all byte parameters + `conv`), `presets.js` (synth/kit/voice/sampler/macry/fm factory presets, `kit(`, `P(`, `fm(`; `CLASSIC_PRESETS`: guitars, strings, basses, woodwinds, brass on FM SYNTH or SYNTH, `orch(group, note, …)`, `vibrato(`, `blare(`; FM ratio rule against DC in the comment there),
 `turing.js`, `scale.js` (keys, quantize, `rng`), `notes.js` (`hex`, `clamp`, `noteName`), `demos.js` (the four factory songs; together they use every feature, checked by `demoCoverageTest` in tests/suite.js; numbered by track with `byTrack` (track n: chains, phrases, instruments n0–n9, shared ones by the leftmost track; `demoNumbersTest`), each with a through-running tour track; `endBeforeSilence`: a held sound gets OFF (or KIL on a last-step note) where its track falls silent, the loop back included; `createDemo` in demo.js is the old NIGHT BUS, kept as the `?test` fixture), `motion.js`.
 
 ## Rules that bite

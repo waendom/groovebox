@@ -19,8 +19,8 @@ import {
 } from '../state/schema.js';
 import { encoder } from '../ui/knob.js';
 import {
-  SYNTH_PRESETS, KIT_PRESETS, VOICE_PRESETS, SAMPLER_PRESETS, MACRY_PRESETS, FM_PRESETS, clone, synthPreset, kitPreset, samplerPreset,
-  macryPreset, fmPreset,
+  SYNTH_PRESETS, KIT_PRESETS, VOICE_PRESETS, SAMPLER_PRESETS, MACRY_PRESETS, FM_PRESETS, CLASSIC_PRESETS, clone, synthPreset, kitPreset,
+  samplerPreset, macryPreset, fmPreset,
 } from '../state/presets.js';
 import { migrateInst, migratePad } from '../state/migrate.js';
 import { storage } from '../state/storage.js';
@@ -132,7 +132,14 @@ function presetRow(g, y, active, col, label = 'PRESET', cables = false) {
 
 /* ---------- preset browser ---------- */
 const FACTORY = { synth: SYNTH_PRESETS, kit: KIT_PRESETS, voice: VOICE_PRESETS, sampler: SAMPLER_PRESETS, macry: MACRY_PRESETS, fm: FM_PRESETS };
-function presetList(cat) {
+// the CLASSIC category (guitars, strings, basses, winds, brass; presets.js CLASSIC_PRESETS) is a second tab in
+// the preset list of every synth type: its presets are FM SYNTH or SYNTH patches, and loading one sets the type
+const CLASSIC_CATS = new Set(['synth', 'fm', 'macry']);
+const classicTab = (s) => CLASSIC_CATS.has(s.cat) && s.tab === 'classic';
+function presetList(cat, tab = null) {
+  if (tab === 'classic') {
+    return CLASSIC_PRESETS.map((f) => { const x = f(); return { src: 'F', name: x.name, kind: x.type, note: x.note, group: x.group, make: () => clone(x) }; });
+  }
   return [
     ...FACTORY[cat].map((f) => { const x = f(); return { src: 'F', name: x.label ?? x.name, make: () => clone(x) }; }),
     ...storage.presets(cat).map((x) => ({ src: 'U', name: x.name, make: () => (cat === 'voice' ? migrateVoice(clone(x.data)) : migrateInst(clone(x.data))) })),
@@ -140,7 +147,7 @@ function presetList(cat) {
 }
 function migrateVoice(v) { return migratePad(v); }
 function openPresets(app, cat) {
-  app.ui.presets = { cat, row: 0, top: 0, back: app.ui.screen };
+  app.ui.presets = { cat, tab: 'own', row: 0, top: 0, back: app.ui.screen };
   app.go('presets');
 }
 function savePreset(app, cat, obj) {
@@ -917,38 +924,61 @@ export const voice = {
 /* ================= PRESETS (sub-view) ================= */
 export const presets = {
   help: {
-    about: 'FACTORY PRESETS (F) AND YOUR OWN (U). USER PRESETS ARE KEPT IN THIS BROWSER.',
-    keys: [['UP/DOWN', 'CHOOSE'], ['PLAY', 'LISTEN'], ['PIANO KEY', 'LISTEN AT THAT NOTE'], ['A', 'LOAD INTO INSTRUMENT'], ['A+B', 'DELETE USER PRESET'], ['B', 'BACK']],
+    about: 'FACTORY PRESETS (F) AND YOURS (U), KEPT IN THIS BROWSER. SYNTH TYPES ALSO HAVE CLASSIC: GUITARS, STRINGS, BASSES, WINDS.',
+    keys: [['UP/DOWN', 'CHOOSE'], ['LEFT/RIGHT', 'THIS TYPE OR CLASSIC'], ['PLAY', 'LISTEN'], ['PIANO KEY', 'LISTEN AT THAT NOTE'], ['A', 'LOAD INTO INSTRUMENT'], ['A+B', 'DELETE USER PRESET'], ['B', 'BACK']],
   },
   render(app) {
     const s = app.ui.presets;
-    const list = presetList(s.cat);
+    const tabs = CLASSIC_CATS.has(s.cat), classic = classicTab(s);
+    const list = presetList(s.cat, classic ? 'classic' : null);
     s.row = clamp(s.row, 0, list.length - 1);
     if (s.row < s.top) s.top = s.row;
     if (s.row > s.top + 15) s.top = s.row - 15;
     const g = new Grid();
     title(g, `${s.back === 'voice' ? 'DRUM SYNTH' : 'INST'}/PRESETS`, { synth: 'SYNTH', kit: 'DRUM KIT', voice: 'DRUM VOICE', sampler: 'SAMPLER', macry: 'MACRYSYN', fm: 'FM SYNTH' }[s.cat]);
     g.put(0, 1, s.cat === 'voice' ? `INTO PAD ${app.ui.pad + 1} OF KIT ${hex(voiceKitId(app))}` : `INTO INST ${hex(app.ui.instId)}`, 'd');
+    if (tabs) {
+      // two categories: this type's presets and yours, and CLASSIC (←→ or a tap)
+      const own = ` ${TYPE_NAMES[s.cat]} `;
+      g.put(0, 2, own, classic ? 'd' : 'i').put(own.length + 1, 2, ' CLASSIC ', classic ? 'i' : 'd');
+      g.zone(0, 2, own.length, 1, `${TYPE_NAMES[s.cat]} presets`, 'data-ptab="own"');
+      g.zone(own.length + 1, 2, 9, 1, 'CLASSIC presets', 'data-ptab="classic"');
+    }
     list.slice(s.top, s.top + 16).forEach((x, i) => {
       const r = s.top + i;
+      if (classic) {
+        // the group's name at its first preset (and at the top of the window); the engine it loads as
+        const first = i === 0 || list[r - 1].group !== x.group;
+        if (first) g.put(11, 3 + i, x.group, 'a');
+        g.put(2, 3 + i, x.name, r === s.row ? 'i c' : 'h').put(21, 3 + i, x.kind === 'fm' ? 'FM' : 'SYNTH', 'd');
+        return;
+      }
       g.put(0, 3 + i, x.src, x.src === 'U' ? 'a' : 'd').put(2, 3 + i, x.name.slice(0, 24), r === s.row ? 'i c' : 'h');
     });
-    if (!list.some((x) => x.src === 'U') && list.length < 16) g.put(0, 3 + list.length, 'NO USER PRESETS YET', 'd');
+    if (!classic && !list.some((x) => x.src === 'U') && list.length < 16) g.put(0, 3 + list.length, 'NO USER PRESETS YET', 'd');
     rightPanel(g, app, 'presets');
-    info(g, app, [[`${list.length} PRESETS. `, 'd'], ['PLAY LISTENS, EDIT LOADS', '']]);
-    hints(g, [['PLAY', 'LISTEN'], ['A', 'LOAD'], ['A+B', 'DEL USER'], ['B', 'BACK']]);
+    const it = list[s.row];
+    if (classic) info(g, app, [[`LOADS AS ${it.kind === 'fm' ? 'FM SYNTH' : 'SYNTH'}. `, 'd'], ['PLAY LISTENS', '']]);
+    else info(g, app, [[`${list.length} PRESETS. `, 'd'], ['PLAY LISTENS, EDIT LOADS', '']]);
+    hints(g, [['PLAY', 'LISTEN'], ['A', 'LOAD'], ...(tabs ? [['←→', 'CATEGORY']] : []), ['A+B', 'DEL USER'], ['B', 'BACK']]);
     return g;
   },
   input(app, ev) {
     const { ui, project: p, engine } = app;
     const s = ui.presets;
-    const list = presetList(s.cat);
+    const classic = classicTab(s);
+    const list = presetList(s.cat, classic ? 'classic' : null);
     const it = list[s.row];
+    const kind = it?.kind ?? s.cat; // a CLASSIC preset plays and loads as its own type
+    const tab = (t) => { if (!CLASSIC_CATS.has(s.cat) || (s.tab ?? 'own') === t) return; s.tab = t; s.row = 0; s.top = 0; };
     switch (ev.type) {
-      case 'move': if (ev.dir === 'up' || ev.dir === 'down') s.row = wrap(s.row + (ev.dir === 'up' ? -1 : 1), list.length); return true;
+      case 'tapTab': tab(ev.tab); return true;
+      case 'move':
+        if (ev.dir === 'left' || ev.dir === 'right') { tab(classic ? 'own' : 'classic'); return true; }
+        s.row = wrap(s.row + (ev.dir === 'up' ? -1 : 1), list.length); return true;
       case 'opt': if (ev.dir === 'up' || ev.dir === 'down') s.row = clamp(s.row + (ev.dir === 'up' ? -16 : 16), 0, list.length - 1); return true;
-      case 'play': case 'preview': engine.audition(it.make(), s.cat); return true;
-      case 'pianoNote': if (s.cat === 'voice' || s.cat === 'kit') engine.audition(it.make(), s.cat); else engine.audition(it.make(), s.cat, ev.note); return true;
+      case 'play': case 'preview': if (it.note != null) engine.audition(it.make(), kind, it.note); else engine.audition(it.make(), kind); return true;
+      case 'pianoNote': if (s.cat === 'voice' || s.cat === 'kit') engine.audition(it.make(), s.cat); else engine.audition(it.make(), kind, ev.note); return true;
       case 'a':
         if (s.cat === 'voice') {
           const kitId = voiceKitId(app);
@@ -956,14 +986,13 @@ export const presets = {
           p.instruments[kitId].pads[ui.pad] = { name: v.name.slice(0, 6), model: v.model, route: v.route ?? 0, choke: v.choke ?? 0, p: v.p };
           app.hitPad(kitId, ui.pad);
         } else {
-          p.instruments[ui.instId] = it.make();
-          delete p.instruments[ui.instId].label;
-          delete p.instruments[ui.instId].tag;
+          p.instruments[ui.instId] = classic ? migrateInst(it.make()) : it.make();
+          for (const k of ['label', 'tag', 'group', 'note']) delete p.instruments[ui.instId][k];
           engine.instrumentReplaced(ui.instId);
           if (s.cat === 'sampler') engine.samples.ensure(p.instruments[ui.instId].sample);
-          if (s.cat === 'synth' || s.cat === 'macry' || s.cat === 'fm') engine.preview(ui.instId, 45);
+          if (kind === 'synth' || kind === 'macry' || kind === 'fm') engine.preview(ui.instId, it.note ?? 45);
         }
-        app.msg(`LOADED ${it.name}`);
+        app.msg(classic && kind !== s.cat ? `LOADED ${it.name} AS ${TYPE_NAMES[kind]}` : `LOADED ${it.name}`);
         app.go(s.back ?? 'inst');
         return true;
       case 'del':
