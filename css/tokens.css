@@ -10,6 +10,8 @@
   --font-pixel: "Unifont", ui-monospace, monospace;
   --cw: 8px;          /* character cell width */
   --lh: 17px;         /* character cell height */
+  --d1: 1px; --d2: 2px; --d3: 3px; /* 1, 2, 3 px as whole device pixels (main.js snapCells) */
+  --arrow-top: 7px;   /* the SHIFT arrows beside a highlight (main.js snapCells) */
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
 }

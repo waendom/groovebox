@@ -9,6 +9,9 @@ export const LH = 17;
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;' };
 export const hex = (n) => n.toString(16).toUpperCase().padStart(2, '0');
 
+/** Position and size of a block of cells, in the screen's cell units. */
+const cellBox = (x, y, w, h) => `left:calc(${x} * var(--cw));top:calc(${y} * var(--lh));width:calc(${w} * var(--cw));height:calc(${h} * var(--lh))`;
+
 export class Grid {
   constructor() {
     this.rows = Array.from({ length: ROWS }, () => Array.from({ length: COLS }, () => [' ', '']));
@@ -39,13 +42,15 @@ export class Grid {
 
   /** Pixel graphic (SVG) placed over a block of cells; cls: more classes for the svg. */
   gfx(x, y, w, h, inner, cls = '') {
-    this.overlays.push(`<svg class="gfx${cls ? ` ${cls}` : ''}" style="left:${x * CW}px;top:${y * LH}px" width="${w * CW}" height="${h * LH}" viewBox="0 0 ${w * CW} ${h * LH}" aria-hidden="true">${inner}</svg>`);
+    // drawn in 8 x 17 units per cell; placed and sized in the screen's cells (--cw, --lh: main.js snaps them
+    // to whole device pixels, so they can be a hair off 8 x 17)
+    this.overlays.push(`<svg class="gfx${cls ? ` ${cls}` : ''}" style="${cellBox(x, y, w, h)}" viewBox="0 0 ${w * CW} ${h * LH}" preserveAspectRatio="none" aria-hidden="true">${inner}</svg>`);
     return this;
   }
 
   /** Invisible touch target over a block of cells. */
   zone(x, y, w, h, label, data = '') {
-    this.overlays.push(`<button class="zone" style="left:${x * CW}px;top:${y * LH}px;width:${w * CW}px;height:${h * LH}px" aria-label="${label}" ${data}></button>`);
+    this.overlays.push(`<button class="zone" style="${cellBox(x, y, w, h)}" aria-label="${label}" ${data}></button>`);
     return this;
   }
 

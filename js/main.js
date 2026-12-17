@@ -72,27 +72,77 @@ const windowEl = screenEl.closest('.window');
 const headEl = screenEl.closest('.head');
 // Landscape on a tablet or computer (html.wide): the screen with its top bar is scaled up as far
 // as it fits between the D-pad and the keys and above the piano, so targets get bigger.
+// The cells are 8 x 17 CSS px, snapped to whole device pixels (--cw, --lh), and the screen's corner sits on a
+// whole device pixel (alignScreen): with a device pixel ratio like 2.625 (Pixel 9) rows would start at fractions
+// of a pixel, and every row would round its highlights and letters a little differently. The row height is also
+// chosen so the 16 px letters sit a whole pixel below the row's top (half the room left over is whole), not on a
+// half pixel that tiny rounding differences push either way. scale: device pixels per CSS px, zoom included;
+// fit: never larger (after a zoom was measured for the room there is).
+function snapCells(scale0, fit = false) {
+  const whole = (v) => Math.abs(v - Math.round(v)) < 1e-4;
+  const scale = whole(scale0) ? Math.round(scale0) : scale0;
+  const font = 16 * scale, want = 17 * scale;
+  let lh = want;
+  if (!whole(want)) {
+    const near = Math.round(want);
+    const cands = [near - 2, near - 1, near, near + 1, near + 2].filter((c) => c > font && (!fit || c <= want));
+    const off = (c) => { const h = (c - font) / 2; return Math.abs(h - Math.round(h)); }; // 0: whole, 0.5: half a pixel
+    cands.sort((p, q) => off(p) - off(q) || Math.abs(p - want) - Math.abs(q - want) || q - p);
+    lh = cands[0] ?? Math.floor(want);
+  }
+  const cw = whole(8 * scale) ? Math.round(8 * scale) : (fit ? Math.floor : Math.round)(8 * scale);
+  const root = document.documentElement.style;
+  root.setProperty('--cw', `${cw / scale}px`);
+  root.setProperty('--lh', `${lh / scale}px`);
+  // 1, 2 and 3 px as whole device pixels, and the top of the SHIFT arrows (10 px high at 1, centred on the
+  // capitals in rows 4..13): the highlights' edges then fall on whole pixels, the same in every row
+  const dev = (px) => Math.max(1, Math.round(px * scale));
+  [1, 2, 3].forEach((n) => root.setProperty(`--d${n}`, `${dev(n) / scale}px`));
+  root.setProperty('--arrow-top', `${Math.round(9 * scale - dev(2)) / scale}px`);
+}
+/** Moves the screen by less than a device pixel so its top left corner sits just past a whole one (after layout):
+ *  a tenth of a pixel past, so the tiny rounding of row positions never lands just short of it. */
+function alignScreen() {
+  screenEl.style.left = screenEl.style.top = '';
+  const dpr = window.devicePixelRatio || 1;
+  const r = screenEl.getBoundingClientRect();
+  const zoom = r.width / (screenEl.offsetWidth || 1); // zoom of the window or the head, as drawn
+  const to = (v) => (Math.round(v * dpr - 0.1) + 0.1 - v * dpr) / dpr / zoom;
+  const dx = to(r.left), dy = to(r.top);
+  if (Math.abs(dx) > 0.001) screenEl.style.left = `${dx}px`;
+  if (Math.abs(dy) > 0.001) screenEl.style.top = `${dy}px`;
+}
 function fitWindow() {
   if (!windowEl) return;
   const wide = isWide();
+  const dpr = window.devicePixelRatio || 1;
   document.documentElement.classList.toggle('wide', wide);
   windowEl.style.zoom = '';
   headEl.style.zoom = '';
+  snapCells(dpr);
   if (wide) {
     const w = headEl.offsetWidth, h = headEl.offsetHeight;
     const roomW = window.innerWidth - 2 * Math.max(200, window.innerWidth * 0.2);
     const pianoH = (Math.min(760, window.innerWidth * 0.7) * 86) / 620;
     const roomH = window.innerHeight - pianoH - 48;
-    headEl.style.zoom = String(Math.max(0.5, Math.min(3, roomW / w, roomH / h))); // a phone held sideways gets a smaller screen
+    const zoom = Math.max(0.5, Math.min(3, roomW / w, roomH / h));
+    headEl.style.zoom = String(zoom); // a phone held sideways gets a smaller screen
+    snapCells(dpr * zoom, true);
     return;
   }
   const room = document.documentElement.clientWidth - 6;
   const need = windowEl.offsetWidth;
-  if (need > room) windowEl.style.zoom = String(Math.max(0.5, room / need));
+  if (need > room) {
+    const zoom = Math.max(0.5, room / need);
+    windowEl.style.zoom = String(zoom);
+    snapCells(dpr * zoom, true);
+  }
 }
 fitWindow();
+requestAnimationFrame(alignScreen);
 window.addEventListener('resize', () => {
   fitWindow();
+  requestAnimationFrame(alignScreen);
   // the deck takes a lower drawing on short screens and another one in landscape; redraw on change
   if (deckNeedsLayout(deckEl)) redrawDeck();
 });
@@ -728,7 +778,8 @@ app.redrawnRows = 0; app.draws = 0; // rows replaced and redraws since the start
 function paintScreen(g) {
   if (!rowEls) {
     screenEl.textContent = '';
-    rowEls = Array.from({ length: ROWS }, () => screenEl.appendChild(Object.assign(document.createElement('div'), { className: 'ln' })));
+    // each row placed on its own (top: row x --lh, screen.css), so the rounding of --lh does not add up down the screen
+    rowEls = Array.from({ length: ROWS }, (_, i) => { const el = screenEl.appendChild(Object.assign(document.createElement('div'), { className: 'ln' })); el.style.setProperty('--row', i); return el; });
     overlayEl = screenEl.appendChild(Object.assign(document.createElement('div'), { className: 'overlay' }));
   }
   g.lines().forEach((html, y) => {
@@ -945,7 +996,8 @@ function onInput(ev) {
 
 renderDeck(deckEl, ui.kbdBase, ui.rec, ui.rehearse);
 // the first drawing may come before the layout is final: check again once it is
-requestAnimationFrame(() => { if (deckNeedsLayout(deckEl)) redrawDeck(); });
+requestAnimationFrame(() => { if (deckNeedsLayout(deckEl)) redrawDeck(); alignScreen(); });
+document.fonts?.ready.then(() => requestAnimationFrame(alignScreen));
 // the name window of PROJECT is open: a computer keyboard types into the name (before any other key use)
 window.addEventListener('keydown', (e) => {
   if (!ui.nameKb || ui.screen !== 'project' || ui.menu.open || e.ctrlKey || e.metaKey || e.altKey) return;

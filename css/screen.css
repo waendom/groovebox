@@ -8,7 +8,8 @@
   text-shadow: var(--txt-shadow);
   font-kerning: none;
 }
-.ln { height: var(--lh); }
+/* each row on its own top (--row from main.js), so the rounding of a snapped --lh does not add up down the screen */
+.ln { position: absolute; left: 0; right: 0; top: calc(var(--row, 0) * var(--lh)); height: var(--lh); }
 /* graphics and touch targets keep their cell coordinates relative to the screen */
 .overlay { display: contents; }
 
@@ -30,23 +31,24 @@
    come from main.js showMods */
 /* position highlights (the cursor, the current track on the right, this page's letter on the map): the dark
    field sits on the characters with 2 px beside and below them and 3 px above (the pixel font's capitals
-   stand in rows 4..13 of the 17 px line). The padding box runs 2 px wider each side and 1 px lower (the
-   margins keep the layout); the field is drawn 1 px inside it. EDIT fills the padding box, OPTION's dashed
-   frame is its edge, so both sit around the field */
-.s-c, .s-i.s-m, .s-i.s-p { padding: 0 2px 1px; margin: 0 -2px; background: linear-gradient(var(--fg), var(--fg)) 1px 1px / calc(100% - 2px) calc(100% - 2px) no-repeat; }
+   stand in rows 4..13 of the 16 px letters, which start at the row's top). The padding box runs 2 px wider
+   each side and 1 px lower (the margins keep the layout); the field reaches 1 px past the cell. EDIT fills the
+   padding box, OPTION's dashed frame is its edge, so both sit around the field. The px are whole device
+   pixels (--d1, --d2), so every row draws the same field */
+.s-c, .s-i.s-m, .s-i.s-p { padding: 0 var(--d2) var(--d1); margin: 0 calc(-1 * var(--d2)); background: linear-gradient(var(--fg), var(--fg)) calc(var(--d2) - var(--d1)) var(--d1) / calc(100% - 2 * (var(--d2) - var(--d1))) calc(100% - 2 * var(--d1)) no-repeat; }
 .s-c { position: relative; }
 #screen[data-mods~="select"] .s-c::before, #screen[data-mods~="select"] .s-c::after,
 #screen[data-tap="select"] .s-c::before, #screen[data-tap="select"] .s-c::after,
 #screen[data-mods~="select"] .s-m.s-i::before, #screen[data-mods~="select"] .s-m.s-i::after,
 #screen[data-tap="select"] .s-m.s-i::before, #screen[data-tap="select"] .s-m.s-i::after {
-  content: ''; position: absolute; top: 7px; width: 0; height: 0; border: 2px solid transparent;
+  content: ''; position: absolute; top: var(--arrow-top); width: 0; height: 0; border: var(--d2) solid transparent;
 }
 #screen[data-mods~="select"] .s-c::before, #screen[data-tap="select"] .s-c::before,
-#screen[data-mods~="select"] .s-m.s-i::before, #screen[data-tap="select"] .s-m.s-i::before { right: 100%; border-right: 3px solid var(--hi); border-left-width: 0; }
+#screen[data-mods~="select"] .s-m.s-i::before, #screen[data-tap="select"] .s-m.s-i::before { right: 100%; border-right: var(--d3) solid var(--hi); border-left-width: 0; }
 #screen[data-mods~="select"] .s-c::after, #screen[data-tap="select"] .s-c::after,
-#screen[data-mods~="select"] .s-m.s-i::after, #screen[data-tap="select"] .s-m.s-i::after { left: 100%; border-left: 3px solid var(--hi); border-right-width: 0; }
+#screen[data-mods~="select"] .s-m.s-i::after, #screen[data-tap="select"] .s-m.s-i::after { left: 100%; border-left: var(--d3) solid var(--hi); border-right-width: 0; }
 #screen[data-mods~="a"] .s-c, #screen[data-tap="a"] .s-c { background: var(--acc); color: var(--bg); }
-#screen[data-mods~="b"] .s-c, #screen[data-tap="b"] .s-c { background: none; color: var(--hi); text-shadow: var(--txt-shadow); outline: 1px dashed var(--fg); outline-offset: -1px; }
+#screen[data-mods~="b"] .s-c, #screen[data-tap="b"] .s-c { background: none; color: var(--hi); text-shadow: var(--txt-shadow); outline: var(--d1) dashed var(--fg); outline-offset: calc(-1 * var(--d1)); }
 /* the mini-map's letters stand half a cell left of their cells (centred under HELP, MENU) */
 .s-m { position: relative; left: calc(var(--cw) / -2); }
 

@@ -17,15 +17,16 @@ export function keyText(spec) {
     .replace(/(^|[\s+(])B(?=$|[\s+,:)])/g, '$1OPT');
 }
 
-// pixel arrows for the bottom line, in place of the font's: rects [x, y, w, h] in one 8 x 17 cell (the capitals
-// stand in rows 4..13). Arrows across 7 x 5 px, up and down 5 x 7 px: a solid head on a one-pixel shaft; ← sits
-// one pixel right in its cell, so ←→ joins into one double arrow.
+// pixel arrows for the bottom line, in place of the font's: rects [x, y, w, h] in one 8 x 17 cell. They sit
+// like the font's + (columns 1..7, centre column 4 and row 9; capitals stand in rows 4..13): across 7 x 5 px,
+// up and down 5 x 7 px, a solid head on a one-pixel shaft. ← followed by → joins into one double arrow.
 const ARROWS = {
-  '→': [[0, 8, 4, 1], [4, 6, 1, 5], [5, 7, 1, 3], [6, 8, 1, 1]],
-  '←': [[4, 8, 4, 1], [3, 6, 1, 5], [2, 7, 1, 3], [1, 8, 1, 1]],
-  '↑': [[3, 5, 1, 1], [2, 6, 3, 1], [1, 7, 5, 1], [3, 8, 1, 4]],
-  '↓': [[3, 5, 1, 4], [1, 9, 5, 1], [2, 10, 3, 1], [3, 11, 1, 1]],
+  '→': [[1, 9, 4, 1], [5, 7, 1, 5], [6, 8, 1, 3], [7, 9, 1, 1]],
+  '←': [[4, 9, 4, 1], [3, 7, 1, 5], [2, 8, 1, 3], [1, 9, 1, 1]],
+  '↑': [[4, 6, 1, 1], [3, 7, 3, 1], [2, 8, 5, 1], [4, 9, 1, 4]],
+  '↓': [[4, 6, 1, 4], [2, 10, 5, 1], [3, 11, 3, 1], [4, 12, 1, 1]],
 };
+const JOIN = [8, 9, 1, 1]; // the pixel between ← and a → after it
 /** Text with the arrows drawn as pixel graphics (the cells keep a space), in the colour of the style. */
 export function putArrows(g, x, y, text, cls = '') {
   const chars = [...text];
@@ -34,7 +35,8 @@ export function putArrows(g, x, y, text, cls = '') {
   const tone = codes.includes('a') ? 'a' : codes.includes('d') ? 'd' : codes.includes('h') ? 'h' : '';
   chars.forEach((c, i) => {
     if (!ARROWS[c]) return;
-    g.gfx(x + i, y, 1, 1, ARROWS[c].map(([rx, ry, w, h]) => `<rect x="${rx}" y="${ry}" width="${w}" height="${h}"/>`).join(''), `arrow${tone ? ` arrow-${tone}` : ''}`);
+    const rects = c === '←' && chars[i + 1] === '→' ? [...ARROWS[c], JOIN] : ARROWS[c];
+    g.gfx(x + i, y, 1, 1, rects.map(([rx, ry, w, h]) => `<rect x="${rx}" y="${ry}" width="${w}" height="${h}"/>`).join(''), `arrow${tone ? ` arrow-${tone}` : ''}`);
   });
   return g;
 }

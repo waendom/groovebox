@@ -617,7 +617,7 @@ def app_checks(browser, base):
         const here = scr.querySelector('.s-m.s-i');
         return { mods: scr.dataset.mods ?? '', tap: scr.dataset.tap ?? '', before: c ? getComputedStyle(c, '::before').borderRightWidth : '', after: c ? getComputedStyle(c, '::after').borderLeftWidth : '',
           outline: cs?.outlineStyle, bg: cs?.backgroundColor, map: here ? `${getComputedStyle(here, '::before').borderRightWidth} ${getComputedStyle(here, '::after').borderLeftWidth}` : '',
-          line: scr.querySelectorAll('.ln')[20].textContent.trim(), arrows: [...scr.querySelectorAll('svg.gfx.arrow')].filter((v) => v.style.top === '340px').length }; };
+          line: scr.querySelectorAll('.ln')[20].textContent.trim(), arrows: [...scr.querySelectorAll('svg.gfx.arrow')].filter((v) => v.style.top.startsWith('calc(20 ')).length }; };
       const out = { cursors: scr.querySelectorAll('.s-c').length, none: look() };
       key('ShiftLeft', 'keydown'); await wait(400); out.shift = look(); key('ShiftLeft', 'keyup'); await wait(30); out.shiftTap = look().tap; await wait(80); out.shiftGone = look().line;
       key('KeyX', 'keydown'); await wait(50); out.edit = look(); key('KeyX', 'keyup'); await wait(30); out.editTap = look().tap;
@@ -1134,6 +1134,41 @@ def app_checks(browser, base):
     return res
 
 
+def pixel_ratio_checks(pw, base):
+    """A phone with a fractional pixel ratio (Pixel 9: 2.625), set for real (not emulated: that lays out in CSS px):
+    the cursor's dark field is the same in every row, with the letters 3 px below its top edge and 2 px beside."""
+    import io
+    from PIL import Image
+    res = []
+    dpr = 2.625
+    b = pw.chromium.launch(executable_path=CHROME, args=[f'--force-device-scale-factor={dpr}', '--window-size=412,716'])
+    try:
+        page = b.new_page(no_viewport=True)
+        page.goto(base + '/?test'); page.wait_for_function("() => window.groovebox", timeout=15000); time.sleep(0.8)
+        page.evaluate("""() => { localStorage.setItem('groovebox.tour', 'done'); document.querySelector('.tour')?.remove(); const a = groovebox;
+          for (const row of a.project.song) row.fill(null); for (let r = 0; r < 16; r++) a.project.song[r][3] = 0x40 + r; a.go('song'); a.dirty(); }""")
+        time.sleep(0.3)
+        fields = []
+        for row in range(16):
+            page.evaluate(f"() => {{ groovebox.ui.song.row = {row}; groovebox.ui.song.col = 3; groovebox.dirty(); }}"); time.sleep(0.08)
+            r = page.evaluate("""() => { const d = devicePixelRatio, c = document.querySelector('#screen .s-c'), b = c.getBoundingClientRect(), ln = c.closest('.ln').getBoundingClientRect();
+              return { x: b.left * d, w: b.width * d, top: ln.top * d }; }""")
+            im = Image.open(io.BytesIO(page.screenshot())).convert('L'); px = im.load()
+            top = round(r['top'])
+            # down a column inside the field beside the letters, and across it at the letters' top
+            xc = int(r['x'] + round(2 * dpr) - 1)
+            dark = [y - top for y in range(top - 3, top + int(18 * dpr)) if px[xc, y] < 110]
+            yc = top + round(5 * dpr)
+            across = [x for x in range(int(r['x']) - 2, int(r['x'] + r['w']) + 2) if px[x, yc] < 110]
+            fields.append((dark[0], dark[-1], across[0] - int(r['x']), across[-1] - int(r['x'])) if dark and across else None)
+        same = len(set(fields)) == 1 and fields[0] is not None
+        add(res, 'Bildschirm', f'Pixel-Verhältnis {dpr} (echt, wie Pixel 9): dunkles Feld des Kursors in allen 16 Zeilen gleich (Lage und Größe)',
+            same and fields[0][1] - fields[0][0] + 1 == 39, f'{sorted(set(fields))}')
+    finally:
+        b.close()
+    return res
+
+
 def wide_checks(browser, base):
     """Landscape on tablet and computer, and the computer keyboard."""
     res = []
@@ -1301,6 +1336,7 @@ def main():
         res, fp = suite(browser, base)
         res += app_checks(browser, base)
         browser.close()
+        res += pixel_ratio_checks(pw, base)
     httpd.shutdown()
     if args.update_baseline:
         with open(os.path.join(ROOT, 'tests', 'baseline.json'), 'w') as f:
