@@ -326,7 +326,7 @@ const app = {
       },
     });
   },
-  /** One input event as if it came from the keys (the tour's keys that show themselves). */
+  /** One input event as if it came from the keys (the tests: snapshots and guards as for a key). */
   input(ev) { onInput(ev); needsDraw = true; },
   /** The tour: a test for every key input (null: all go through). */
   setInputGate(fn) { inputGate = fn; },
@@ -954,7 +954,20 @@ window.addEventListener('keydown', (e) => {
   needsDraw = true;
   scheduleAutosave();
 }, true);
-const input = createInput(deckEl, onInput, () => engine.unlock());
+// the cursor shows which of SHIFT, EDIT, OPTION is held (data-mods on the screen) and flashes briefly
+// when one is tapped (data-tap); the looks are in screen.css (.s-c)
+let tapTimer = 0;
+function showMods(held, tapped) {
+  const mods = ['select', 'a', 'b'].filter((k) => held.has(k)).join(' ');
+  if (screenEl.dataset.mods !== mods) screenEl.dataset.mods = mods;
+  if (!tapped) return;
+  delete screenEl.dataset.tap;
+  void screenEl.offsetWidth; // the same key tapped again: its flash starts over
+  screenEl.dataset.tap = tapped;
+  clearTimeout(tapTimer);
+  tapTimer = setTimeout(() => { delete screenEl.dataset.tap; }, 400);
+}
+const input = createInput(deckEl, onInput, () => engine.unlock(), showMods);
 
 /* ---------- vibration on key press (Android Chrome; iOS has no vibration for web pages) ---------- */
 // a setting of this device, not of the song: kept in localStorage, on by default where it works

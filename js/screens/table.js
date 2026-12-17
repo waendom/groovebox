@@ -95,7 +95,7 @@ export const table = {
           text = d.part === 'c' ? (fx ? fx.c : '---') : (fx ? hex(fx.a) : '--');
           cls = fx ? (PHRASE_ONLY.has(fx.c) ? 'd' : 'a') : 'd';
         }
-        cls = mark(k, col) || (c.row === k && c.col === col ? 'i' : cls);
+        cls = mark(k, col) || (c.row === k && c.col === col ? 'i c' : cls);
         g.put(d.x, y, text, cls);
       });
       g.zone(0, y, 27, 1, `Row ${k}`, `data-tblrow="${k}"`);

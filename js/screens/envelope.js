@@ -120,7 +120,7 @@ export const env = {
     const e = list[c.k], v = e.values;
     const first = e.pad ? 2 : 1;
     c.row = clamp(c.row, 0, first + e.defs.length - 1);
-    g.put(0, 1, '◂', c.row === 0 ? 'a' : 'd').put(2, 1, e.name, c.row === 0 ? 'i' : 'h').put(3 + e.name.length, 1, '▸', c.row === 0 ? 'a' : 'd');
+    g.put(0, 1, '◂', c.row === 0 ? 'a' : 'd').put(2, 1, e.name, c.row === 0 ? 'i c' : 'h').put(3 + e.name.length, 1, '▸', c.row === 0 ? 'a' : 'd');
     g.put(23, 1, `${c.k + 1}/${list.length}`, 'd');
     g.zone(0, 1, 22, 1, 'Next envelope', 'data-envnext="1"');
     g.put(0, 2, e.sub.slice(0, 28), 'd');
@@ -133,7 +133,7 @@ export const env = {
     let y = 11;
     if (e.pad) {
       const pad = obj.pads[ui.pad ?? 0];
-      g.put(0, y, 'PAD', c.row === 1 ? 'h' : 'd').put(9, y, `${hex((ui.pad ?? 0) + 1)} ${pad.name}`, c.row === 1 ? 'i' : 'h');
+      g.put(0, y, 'PAD', c.row === 1 ? 'h' : 'd').put(9, y, `${hex((ui.pad ?? 0) + 1)} ${pad.name}`, c.row === 1 ? 'i c' : 'h');
       y++;
     }
     paramRows(g, y, e.defs, v, c.row - first);

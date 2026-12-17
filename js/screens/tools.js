@@ -77,7 +77,7 @@ export const phtools = {
     const vals = [`${t.hits} OF 16, TURN ${t.rot}`, '◀ ▶', 'NOW', `±${t.amount * 4}`, keyName(p.key)];
     ROWS.forEach((label, i) => {
       const y = 2 + i * 2, cur = t.row === i;
-      g.put(0, y, label, cur ? 'h' : 'd').put(11, y, vals[i], cur ? 'i' : 'h');
+      g.put(0, y, label, cur ? 'h' : 'd').put(11, y, vals[i], cur ? 'i c' : 'h');
       g.zone(0, y, 28, 1, label, `data-tool="${i}"`);
     });
     // the phrase as it is now: ■ note, · empty, ○ off; EUCLID shows its pattern under it

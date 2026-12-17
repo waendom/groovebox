@@ -72,11 +72,11 @@ export const mods = {
         const cur = c.slot === i && c.row === r;
         const [label, val] = rowText(m, r);
         if (r === 0) {
-          g.put(x, y, String(i + 1), on ? 'a' : 'd').put(x + 2, y, val, cur ? 'i' : on ? 'h' : 'd');
+          g.put(x, y, String(i + 1), on ? 'a' : 'd').put(x + 2, y, val, cur ? 'i c' : on ? 'h' : 'd');
           continue;
         }
         if (!on) continue;
-        g.put(x, y + r, label, 'd').put(x + 6, y + r, val.slice(0, 7), cur ? 'i' : '');
+        g.put(x, y + r, label, 'd').put(x + 6, y + r, val.slice(0, 7), cur ? 'i c' : '');
       }
     });
     g.put(0, 9, '─'.repeat(27), 'd');

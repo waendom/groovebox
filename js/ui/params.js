@@ -9,10 +9,10 @@ export function paramRows(g, y0, defs, values, cursor) {
     const cur = i === cursor;
     g.put(0, y, d.label, cur ? 'h' : 'd');
     if (d.enumLabels) {
-      g.put(9, y, d.enumLabels[v], cur ? 'i' : 'h');
+      g.put(9, y, d.enumLabels[v], cur ? 'i c' : 'h');
       return;
     }
-    g.put(9, y, hex(v), cur ? 'i' : 'h');
+    g.put(9, y, hex(v), cur ? 'i c' : 'h');
     const [on, off] = bar(v / d.max, 10);
     g.put(12, y, on, cur ? 'a' : '').put(12 + on.length, y, off, 'd');
     g.put(23, y, String((d.fmtCtx && d.fmtCtx(v, values)) || d.fmt(v)).slice(0, 6));

@@ -91,8 +91,8 @@ export const fx = {
       const y = HEAD_Y[s];
       const def = FX_DEFS[slot.type];
       const head = cur.row === s * 2;
-      g.put(0, y, 'AB'[s], head ? 'i' : 'h').put(2, y, slot.on ? '●' : '○', slot.on ? 'h' : 'd');
-      g.put(4, y, def.name, head ? 'i' : slot.on ? 'h' : '');
+      g.put(0, y, 'AB'[s], head ? 'i c' : 'h').put(2, y, slot.on ? '●' : '○', slot.on ? 'h' : 'd');
+      g.put(4, y, def.name, head ? 'i c' : slot.on ? 'h' : '');
       g.put(25, y, slot.on ? ' ON' : 'OFF', slot.on ? 'i' : 'd');
       g.zone(0, y, 4, 1, `Slot ${'AB'[s]} on or off`, `data-fxslot="${s}" data-fxc="${c}"`);
       g.zone(4, y, 20, 1, `Choose effect for slot ${'AB'[s]}`, `data-fxlist="${s}" data-fxc="${c}"`);
@@ -106,7 +106,7 @@ export const fx = {
     if (c < 8) {
       const on = !!p.rec.motion;
       const sel = (k) => cur.row === 4 && cur.col === k;
-      g.put(0, 14, 'MOTION', 'd').put(7, 14, on ? ' REC ON ' : ' REC OFF', sel(0) ? 'i' : on ? 'h' : 'd').put(17, 14, ' ERASE ', sel(1) ? 'i' : '');
+      g.put(0, 14, 'MOTION', 'd').put(7, 14, on ? ' REC ON ' : ' REC OFF', sel(0) ? 'i c' : on ? 'h' : 'd').put(17, 14, ' ERASE ', sel(1) ? 'i c' : '');
       g.zone(7, 14, 8, 1, 'Motion recording on or off', 'data-fxmotion="0"');
       g.zone(17, 14, 7, 1, 'Erase motion in this phrase', 'data-fxmotion="1"');
       const lanes = pid === null ? [] : lanesOf(p, pid);
@@ -115,7 +115,7 @@ export const fx = {
     } else if (c === INPUT_CH) {
       const open = app.engine.inputOpen;
       const sel = (k) => cur.row === 4 && cur.col === k;
-      g.put(0, 14, 'INPUT', 'd').put(7, 14, open ? ' OPEN ' : ' CLOSED', sel(0) ? 'i' : open ? 'h' : 'd').put(15, 14, p.input.monitor ? ' MONITOR ON ' : ' MONITOR OFF', sel(1) ? 'i' : p.input.monitor ? 'h' : 'd');
+      g.put(0, 14, 'INPUT', 'd').put(7, 14, open ? ' OPEN ' : ' CLOSED', sel(0) ? 'i c' : open ? 'h' : 'd').put(15, 14, p.input.monitor ? ' MONITOR ON ' : ' MONITOR OFF', sel(1) ? 'i c' : p.input.monitor ? 'h' : 'd');
       g.zone(7, 14, 7, 1, 'Open the audio input', 'data-fxinput="0"');
       g.zone(15, 14, 12, 1, 'Monitor the input', 'data-fxinput="1"');
       g.put(0, 15, 'MIC OR LINE IN, THRU A AND B', 'd').put(0, 16, 'SAMPLE IT: INST > SAMPLES', 'd');
@@ -247,7 +247,7 @@ export const fxlist = {
       const y = 2 + i;
       const first = r === 0 || FX_DEFS[FX_ORDER[r - 1]].cat !== d.cat;
       if (first) g.put(0, y, d.cat, 'd');
-      g.put(8, y, d.name.padEnd(13), r === L.row ? 'i' : id === curType ? 'h' : '');
+      g.put(8, y, d.name.padEnd(13), r === L.row ? 'i c' : id === curType ? 'h' : '');
       if (id === curType) g.put(22, y, '◀', 'a');
       g.zone(8, y, 14, 1, `Use ${d.name}`, `data-pick="${r}"`);
     }
@@ -303,11 +303,11 @@ export const mixer = {
     p.tracks.forEach((t, i) => {
       const y = 2 + i;
       const cur = row === i;
-      g.put(0, y, String(i + 1), 'd').put(2, y, t.name.slice(0, 6).padEnd(6), cur && col === 0 ? 'i' : 'h');
+      g.put(0, y, String(i + 1), 'd').put(2, y, t.name.slice(0, 6).padEnd(6), cur && col === 0 ? 'i c' : 'h');
       g.put(9, y, hex(t.vol), cur ? 'h' : '');
       // SW: the track's own swing; dim = it follows the project's SWING; G = a groove plays instead (GROOVE page)
-      if (t.groove) g.put(28, y, 'G' + (t.groove ?? 0).toString(16).toUpperCase(), cur && col === 1 ? 'i' : 'a');
-      else g.put(28, y, String(t.swing ?? p.swing).padStart(2), cur && col === 1 ? 'i' : t.swing === null || t.swing === undefined ? 'd' : 'h');
+      if (t.groove) g.put(28, y, 'G' + (t.groove ?? 0).toString(16).toUpperCase(), cur && col === 1 ? 'i c' : 'a');
+      else g.put(28, y, String(t.swing ?? p.swing).padStart(2), cur && col === 1 ? 'i c' : t.swing === null || t.swing === undefined ? 'd' : 'h');
       const [on, off] = bar(t.vol / 255, 8);
       g.put(12, y, on, cur ? 'h' : '').put(12 + on.length, y, off, 'd');
       p.fx[i].slots.forEach((s, k) => g.put(21 + k, y, s.on ? '●' : '○', s.on ? 'h' : 'd'));

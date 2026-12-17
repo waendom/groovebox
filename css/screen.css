@@ -23,6 +23,28 @@
 .s-g { color: var(--sel); }
 .s-i.s-g { background: var(--sel); }
 .s-i.s-a, .s-i.s-h, .s-i.s-d, .s-i.s-r, .s-i.s-g { color: var(--bg); }
+/* the cursor (s-c, with s-i) shows the keys held: SHIFT ◂ ▸ at its sides (to another page), EDIT the
+   accent colour with a thin ring (the value changes), OPTION a dashed frame (select, copy, move);
+   a key tapped alone flashes once. data-mods and data-tap on the screen come from main.js showMods */
+.s-c { position: relative; transition: background-color .12s, color .12s; }
+#screen[data-mods~="select"] .s-c::before, #screen[data-mods~="select"] .s-c::after,
+#screen[data-tap="select"] .s-c::before, #screen[data-tap="select"] .s-c::after {
+  position: absolute; top: 0; width: var(--cw); color: var(--hi); background: none; text-shadow: var(--txt-shadow);
+}
+#screen[data-mods~="select"] .s-c::before, #screen[data-tap="select"] .s-c::before { content: '◂'; right: 100%; }
+#screen[data-mods~="select"] .s-c::after, #screen[data-tap="select"] .s-c::after { content: '▸'; left: 100%; }
+#screen[data-tap="select"]:not([data-mods~="select"]) .s-c::before { animation: cur-side-l .35s ease-out both; }
+#screen[data-tap="select"]:not([data-mods~="select"]) .s-c::after { animation: cur-side-r .35s ease-out both; }
+#screen[data-mods~="a"] .s-c { background: var(--acc); color: var(--bg); box-shadow: 0 0 0 1px var(--acc); }
+#screen[data-mods~="b"] .s-c { background: none; color: var(--hi); text-shadow: var(--txt-shadow); outline: 1px dashed var(--fg); outline-offset: 0; }
+#screen[data-tap="a"]:not([data-mods~="a"]) .s-c { animation: cur-pop .35s ease-out; }
+#screen[data-tap="b"]:not([data-mods~="b"]) .s-c { animation: cur-ring .35s ease-out; }
+@keyframes cur-pop { from { box-shadow: 0 0 0 0 var(--acc); background: var(--acc); } 40% { box-shadow: 0 0 0 3px var(--acc); } to { box-shadow: 0 0 0 5px transparent; } }
+@keyframes cur-ring { from { outline: 1px dashed var(--fg); outline-offset: 0; } to { outline: 1px dashed transparent; outline-offset: 4px; } }
+@keyframes cur-side-l { from { opacity: 1; transform: translateX(0); } to { opacity: 0; transform: translateX(-3px); } }
+@keyframes cur-side-r { from { opacity: 1; transform: translateX(0); } to { opacity: 0; transform: translateX(3px); } }
+@media (prefers-reduced-motion: reduce) { #screen .s-c, #screen .s-c::before, #screen .s-c::after { animation: none !important; } }
+
 /* the mini-map's letters stand half a cell left of their cells (centred under HELP, MENU) */
 .s-m { position: relative; left: calc(var(--cw) / -2); }
 

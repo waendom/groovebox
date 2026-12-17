@@ -106,16 +106,16 @@ function summary(m) {
 /** The top row: the type, and right of it TABLE TIC (how fast the instrument's table runs). */
 function typeRow(g, y, obj, active, tcol = 0) {
   g.put(0, y, 'TYPE', active ? 'h' : 'd');
-  if (!obj) { g.put(9, y, '-------', active ? 'i' : 'd'); return; }
+  if (!obj) { g.put(9, y, '-------', active ? 'i c' : 'd'); return; }
   const onType = active && tcol === 0;
-  g.put(9, y, TYPE_NAMES[obj.type], onType ? 'i' : 'h');
+  g.put(9, y, TYPE_NAMES[obj.type], onType ? 'i c' : 'h');
   if (onType) g.put(9 + TYPE_NAMES[obj.type].length + 1, y, '◀▶', 'a');
-  g.put(21, y, 'TIC', active && tcol === 1 ? 'h' : 'd').put(25, y, hex(obj.tic ?? 1), active && tcol === 1 ? 'i' : obj.table ? 'a' : '');
+  g.put(21, y, 'TIC', active && tcol === 1 ? 'h' : 'd').put(25, y, hex(obj.tic ?? 1), active && tcol === 1 ? 'i c' : obj.table ? 'a' : '');
 }
 function nameRow(g, y, name, cursorChar, active) {
   g.put(0, y, 'NAME', active ? 'h' : 'd');
   const s = name.padEnd(8).slice(0, 8);
-  [...s].forEach((ch, i) => g.put(9 + i, y, ch === ' ' ? '·' : ch, active && i === cursorChar ? 'i' : ch === ' ' ? 'd' : 'h'));
+  [...s].forEach((ch, i) => g.put(9 + i, y, ch === ' ' ? '·' : ch, active && i === cursorChar ? 'i c' : ch === ' ' ? 'd' : 'h'));
 }
 function editName(obj, ui, dir) {
   const s = obj.name.padEnd(8).slice(0, 8).split('');
@@ -126,8 +126,8 @@ function editName(obj, ui, dir) {
 }
 function presetRow(g, y, active, col, label = 'PRESET', cables = false) {
   g.put(0, y, label, active ? 'h' : 'd');
-  g.put(9, y, ' LOAD ', active && col === 0 ? 'i' : '').put(16, y, ' SAVE ', active && col === 1 ? 'i' : '');
-  if (cables) g.put(22, y, ' PATCH', active && col === 2 ? 'i' : 'a');
+  g.put(9, y, ' LOAD ', active && col === 0 ? 'i c' : '').put(16, y, ' SAVE ', active && col === 1 ? 'i c' : '');
+  if (cables) g.put(22, y, ' PATCH', active && col === 2 ? 'i c' : 'a');
 }
 
 /* ---------- preset browser ---------- */
@@ -207,7 +207,7 @@ export const inst = {
       const f = obj.p ?? { cutoff: 255, reso: 0 };
       const on = c.row === 3;
       g.put(0, 4, 'FILTER', on ? 'h' : 'd');
-      KIT_FILTER.forEach((d, k) => g.put(9 + k * 11, 4, `${d.label} ${d.fmt(f[d.k] ?? d.def)}`, on && Math.min(c.col, 1) === k ? 'i' : (f[d.k] ?? d.def) !== d.def ? 'a' : ''));
+      KIT_FILTER.forEach((d, k) => g.put(9 + k * 11, 4, `${d.label} ${d.fmt(f[d.k] ?? d.def)}`, on && Math.min(c.col, 1) === k ? 'i c' : (f[d.k] ?? d.def) !== d.def ? 'a' : ''));
       g.put(3, 5, 'VOICE', 'd').put(9, 5, 'MODEL', 'd').put(15, 5, 'LEVEL', 'd').put(24, 5, 'RT', 'd').put(27, 5, 'CH', 'd');
     } else g.put(3, 4, 'MODULE', 'd').put(12, 4, 'SETTING', 'd');
     for (let i = 0; i < VIS; i++) {
@@ -218,14 +218,14 @@ export const inst = {
       const cur = idx === sel;
       if (isKit) {
         const s = (col) => cur && c.col === col;
-        g.put(0, y, hex(idx + 1), 'd').put(3, y, it.name.padEnd(6).slice(0, 6), s(0) ? 'i' : cur ? 'h' : '');
-        g.put(10, y, DRUM_MODELS[it.model].slice(0, 5), s(1) ? 'i' : '');
-        g.put(16, y, hex(it.p.level), s(2) ? 'i' : '');
+        g.put(0, y, hex(idx + 1), 'd').put(3, y, it.name.padEnd(6).slice(0, 6), s(0) ? 'i c' : cur ? 'h' : '');
+        g.put(10, y, DRUM_MODELS[it.model].slice(0, 5), s(1) ? 'i c' : '');
+        g.put(16, y, hex(it.p.level), s(2) ? 'i c' : '');
         const on = Math.round((it.p.level / 255) * 4);
         g.put(19, y, '■'.repeat(on), 'a').put(19 + on, y, '·'.repeat(4 - on), 'd');
-        g.put(24, y, ROUTE_SHORT[it.route ?? 0], s(3) ? 'i' : it.route ? 'h' : 'd').put(27, y, it.choke ? String(it.choke) : '-', s(4) ? 'i' : 'd');
+        g.put(24, y, ROUTE_SHORT[it.route ?? 0], s(3) ? 'i c' : it.route ? 'h' : 'd').put(27, y, it.choke ? String(it.choke) : '-', s(4) ? 'i c' : 'd');
       } else {
-        g.put(0, y, hex(idx), 'd').put(3, y, it.name.padEnd(8), cur ? 'i' : it.off ? 'd' : 'h');
+        g.put(0, y, hex(idx), 'd').put(3, y, it.name.padEnd(8), cur ? 'i c' : it.off ? 'd' : 'h');
         g.put(12, y, it.off ? 'BYPASSED' : summary(it).slice(0, 16), it.off ? 'd' : '');
       }
     }
@@ -447,8 +447,8 @@ function renderSampler(app, g, obj) {
   const e = lib.info(obj.sample);
   // SAMPLE row: the sample (column 0) and ●REC (column 1), which records the microphone into a new sample
   const recCol = c.row === 3 && c.col === 1, rec = app.ui.micRec;
-  g.put(0, 4, 'SAMPLE', c.row === 3 ? 'h' : 'd').put(9, 4, sampleLabel(app, obj.sample).slice(0, 13), c.row === 3 && !recCol ? 'i' : 'h');
-  g.put(23, 4, rec ? '■STOP' : '●REC', recCol ? 'i' : rec ? 'r' : 'a').zone(22, 4, 7, 1, rec ? 'Stop recording' : 'Record the microphone', 'data-micrec="1"');
+  g.put(0, 4, 'SAMPLE', c.row === 3 ? 'h' : 'd').put(9, 4, sampleLabel(app, obj.sample).slice(0, 13), c.row === 3 && !recCol ? 'i c' : 'h');
+  g.put(23, 4, rec ? '■STOP' : '●REC', recCol ? 'i c' : rec ? 'r' : 'a').zone(22, 4, 7, 1, rec ? 'Stop recording' : 'Record the microphone', 'data-micrec="1"');
   const slices = SLICE_COUNTS[obj.p.slice];
   if (rec) {
     // recording: time and a level bar instead of the waveform
@@ -547,11 +547,11 @@ export const samples = {
     s.row = clamp(s.row, 0, total - 1);
     const g = new Grid();
     title(g, 'INST/SAMPLES', `INTO INST ${hex(app.ui.instId)}`);
-    g.put(0, 1, ' IMPORT FILE... ', s.row === 0 ? 'i' : 'h');
+    g.put(0, 1, ' IMPORT FILE... ', s.row === 0 ? 'i c' : 'h');
     g.zone(0, 1, 16, 1, 'Import an audio file', 'data-import="1"');
     const busy = app.ui.resampling;
-    g.put(0, 2, 'FROM', 'd').put(7, 2, ` ${sourceLabel(app, s.src)} `, s.row === 1 ? 'i' : 'h');
-    g.put(0, 3, 'LENGTH', 'd').put(7, 3, busy ? ' RECORDING... ' : ` ${RESAMPLE_BARS[s.bars]} BAR${RESAMPLE_BARS[s.bars] > 1 ? 'S' : ''} `, busy ? 'i r' : s.row === 2 ? 'i' : 'h');
+    g.put(0, 2, 'FROM', 'd').put(7, 2, ` ${sourceLabel(app, s.src)} `, s.row === 1 ? 'i c' : 'h');
+    g.put(0, 3, 'LENGTH', 'd').put(7, 3, busy ? ' RECORDING... ' : ` ${RESAMPLE_BARS[s.bars]} BAR${RESAMPLE_BARS[s.bars] > 1 ? 'S' : ''} `, busy ? 'i r' : s.row === 2 ? 'i c' : 'h');
     if (!busy) g.put(17, 3, 'EDIT: REC', s.row === 2 ? 'a' : 'd');
     const li = s.row - HEAD;
     if (li >= 0) { if (li < s.top) s.top = li; if (li >= s.top + 13) s.top = li - 12; }
@@ -560,7 +560,7 @@ export const samples = {
       const r = s.top + i;
       const y = 5 + i;
       const sel = r === li;
-      g.put(0, y, e.src, e.src === 'U' ? 'a' : 'd').put(2, y, e.id, 'd').put(6, y, e.name.padEnd(12).slice(0, 12), sel ? 'i' : 'h');
+      g.put(0, y, e.src, e.src === 'U' ? 'a' : 'd').put(2, y, e.id, 'd').put(6, y, e.name.padEnd(12).slice(0, 12), sel ? 'i c' : 'h');
       const st = e.ch ? `${(e.ch[0].length / e.sr).toFixed(1)}S` : '';
       g.put(28 - st.length, y, st, 'd');
       if (cur?.sample === e.id) g.put(19, y, '◀', 'a');
@@ -653,11 +653,11 @@ export const cables = {
       const y = 3 + i;
       const cb = obj.cables[r];
       g.put(0, y, hex(r), 'd');
-      if (!cb) { g.put(3, y, '---', r === c.row ? 'i' : 'd'); continue; }
+      if (!cb) { g.put(3, y, '---', r === c.row ? 'i c' : 'd'); continue; }
       const cls = portCls(obj, cb.from);
       const s = (col) => r === c.row && c.col === col;
-      g.put(3, y, portLabel(obj, cb.from), s(0) ? 'i' : cls).put(13, y, '→', 'd').put(14, y, portLabel(obj, cb.to), s(1) ? 'i' : cls);
-      g.put(25, y, cb.to.endsWith('.GATE') ? 'ON' : hex(cb.amt), s(2) ? 'i' : '');
+      g.put(3, y, portLabel(obj, cb.from), s(0) ? 'i c' : cls).put(13, y, '→', 'd').put(14, y, portLabel(obj, cb.to), s(1) ? 'i c' : cls);
+      g.put(25, y, cb.to.endsWith('.GATE') ? 'ON' : hex(cb.amt), s(2) ? 'i c' : '');
     }
     rightPanel(g, app, 'cables');
     const cb = obj.cables[c.row];
@@ -842,11 +842,11 @@ export const voice = {
     c.row = clamp(c.row, 0, 5);
     title(g, 'DRUM SYNTH', `${hex(kitId)} ${kit.name}`);
     const sel = (r, k) => c.row === r && c.col === k;
-    g.put(0, 1, 'PAD', 'd').put(4, 1, hex(ui.pad + 1), sel(0, 0) ? 'i' : 'h').put(7, 1, pad.name.padEnd(6).slice(0, 6), 'h');
-    g.put(14, 1, DRUM_MODELS[pad.model], sel(0, 1) ? 'i' : '').put(21, 1, ROUTES[pad.route ?? 0], sel(0, 2) ? 'i' : pad.route ? 'h' : 'd');
+    g.put(0, 1, 'PAD', 'd').put(4, 1, hex(ui.pad + 1), sel(0, 0) ? 'i c' : 'h').put(7, 1, pad.name.padEnd(6).slice(0, 6), 'h');
+    g.put(14, 1, DRUM_MODELS[pad.model], sel(0, 1) ? 'i c' : '').put(21, 1, ROUTES[pad.route ?? 0], sel(0, 2) ? 'i c' : pad.route ? 'h' : 'd');
     g.zone(0, 1, 13, 1, 'Next pad', 'data-voice="pad"');
-    g.put(0, 2, 'PRESET', 'd').put(7, 2, ' LOAD ', sel(1, 0) ? 'i' : '').put(14, 2, ' SAVE ', sel(1, 1) ? 'i' : '');
-    if (pad.model === DRUM_SAMPLE) g.put(21, 2, (pad.sample ?? '--').padEnd(8).slice(0, 8), sel(1, 2) ? 'i' : 'h');
+    g.put(0, 2, 'PRESET', 'd').put(7, 2, ' LOAD ', sel(1, 0) ? 'i c' : '').put(14, 2, ' SAVE ', sel(1, 1) ? 'i c' : '');
+    if (pad.model === DRUM_SAMPLE) g.put(21, 2, (pad.sample ?? '--').padEnd(8).slice(0, 8), sel(1, 2) ? 'i c' : 'h');
     g.zone(7, 2, 6, 1, 'Load a drum sound', 'data-voice="load"');
     DRUM_LAYOUT.forEach((row, r) => row.forEach((key, k) => {
       encoder(g, k * 7, 3 + r * 4, 7, drumEncoder(app, kitId, pad, key, c.row === r + 2 && c.col === k, () => { c.row = r + 2; c.col = k; }));
@@ -931,7 +931,7 @@ export const presets = {
     g.put(0, 1, s.cat === 'voice' ? `INTO PAD ${app.ui.pad + 1} OF KIT ${hex(voiceKitId(app))}` : `INTO INST ${hex(app.ui.instId)}`, 'd');
     list.slice(s.top, s.top + 16).forEach((x, i) => {
       const r = s.top + i;
-      g.put(0, 3 + i, x.src, x.src === 'U' ? 'a' : 'd').put(2, 3 + i, x.name.slice(0, 24), r === s.row ? 'i' : 'h');
+      g.put(0, 3 + i, x.src, x.src === 'U' ? 'a' : 'd').put(2, 3 + i, x.name.slice(0, 24), r === s.row ? 'i c' : 'h');
     });
     if (!list.some((x) => x.src === 'U') && list.length < 16) g.put(0, 3 + list.length, 'NO USER PRESETS YET', 'd');
     rightPanel(g, app, 'presets');

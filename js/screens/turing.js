@@ -161,7 +161,7 @@ export const turing = {
     g.put(0, 7, '7', 'd').put(5, 1, '12', 'd').put(12, 7, '5', 'd').put(0, 2, '×2', 'd').put(10, 2, 'LCK', 'd');
     // swipe over the knob to turn it (up or right opens toward 5 o'clock); it is drawn on every move
     g.enc(2, 2, 9, 5, { label: 'Big knob', get: () => knobOf(tm) + 100, set: (v) => { delete tm.prevKnob; setKnob(tm, v - 100); }, max: 200, fmt: () => knobClock(knobOf(tm)) });
-    g.put(0, 8, `${knobClock(k)} ${knobState(k)}`.padEnd(17), c.row === 0 ? 'i' : 'h');
+    g.put(0, 8, `${knobClock(k)} ${knobState(k)}`.padEnd(17), c.row === 0 ? 'i c' : 'h');
     const locked = k >= 97;
     g.put(18, 8, locked ? '[UNLOCK]' : ' [LOCK] ', locked ? 'i a' : 'a');
     g.zone(18, 8, 8, 1, 'Lock the last notes', 'data-tmlock="1"');
@@ -170,7 +170,7 @@ export const turing = {
     TM_LENGTHS.forEach((L, i) => {
       const x = 15 + (i % 4) * 3, y = 3 + Math.floor(i / 4) * 2;
       const on = tm.len === L;
-      g.put(x, y, String(L).padStart(2), on ? (c.row === 1 ? 'i' : 'i a') : 'd');
+      g.put(x, y, String(L).padStart(2), on ? (c.row === 1 ? 'i c' : 'i a') : 'd');
       g.zone(x, y, 2, 1, `Length ${L}`, `data-tmlen="${L}"`);
     });
     // LEDs: the register, bit 0 left; inside the length they loop
@@ -198,7 +198,7 @@ export const turing = {
       `EVERY ${tm.div}`, plays, `16 STEPS → PHRASE ${hex(ui.phraseId)}`];
     for (let i = 2; i < ROWS.length; i++) {
       const y = 10 + i, cur = c.row === i;
-      g.put(0, y, ROWS[i], cur ? 'h' : 'd').put(9, y, vals[i], cur ? 'i' : (i === 2 && tm.mode) || (i === 7 && (other != null || (muted && tm.mode))) ? 'a' : 'h');
+      g.put(0, y, ROWS[i], cur ? 'h' : 'd').put(9, y, vals[i], cur ? 'i c' : (i === 2 && tm.mode) || (i === 7 && (other != null || (muted && tm.mode))) ? 'a' : 'h');
     }
     rightPanel(g, app, 'turing');
     const pid = trackPhrase(app, ui.track);

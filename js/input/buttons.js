@@ -26,7 +26,11 @@ const KEYMAP = {
 };
 const DOUBLE_MS = 320;
 
-export function createInput(deckEl, emit, onGesture) {
+// SHIFT, EDIT, OPTION: onMods(held, tapped) hears every press and release of them (tapped: the key
+// released without taking part in anything), so the cursor can show them
+const MODS = new Set(['select', 'a', 'b']);
+
+export function createInput(deckEl, emit, onGesture, onMods = () => {}) {
   const held = new Set();
   const used = {};
   let selByShift = false;
@@ -51,6 +55,7 @@ export function createInput(deckEl, emit, onGesture) {
     held.add(key);
     used[key] = false;
     setKeyDown(deckEl, key, true);
+    if (MODS.has(key)) onMods(held, null);
     const prev = lastKey;
     lastKey = key;
 
@@ -112,6 +117,7 @@ export function createInput(deckEl, emit, onGesture) {
     if (key === 'a') emit({ type: 'aUp', tap: !used.a }); // tap: A was not part of a combo
     if (key === 'b' && !used.b) emit({ type: 'b' });
     if (key === 'select' && !cloneTimer) selByShift = false;
+    if (MODS.has(key)) onMods(held, used[key] ? null : key);
   }
 
   // touch / mouse: every finger holds its own button(s), so two-thumb combos work.

@@ -89,7 +89,7 @@ export const pads = {
       const x = FX_X[s];
       const def = FX_DEFS[slot.type];
       const head = c.zone === 'fx' && c.fx === s * 4;
-      g.put(x, 15, 'AB'[s], head ? 'i' : 'h').put(x + 1, 15, slot.on ? '●' : '○', slot.on ? 'h' : 'd').put(x + 2, 15, def.name.slice(0, 11), slot.on ? 'h' : 'd');
+      g.put(x, 15, 'AB'[s], head ? 'i c' : 'h').put(x + 1, 15, slot.on ? '●' : '○', slot.on ? 'h' : 'd').put(x + 2, 15, def.name.slice(0, 11), slot.on ? 'h' : 'd');
       g.zone(x, 15, 2, 1, `Slot ${'AB'[s]} on or off`, `data-fxslot="${s}" data-fxc="${ch}"`);
       g.zone(x + 2, 15, 11, 1, `Choose effect for slot ${'AB'[s]}`, `data-fxlist="${s}" data-fxc="${ch}"`);
       for (let i = 0; i < 3; i++) {

@@ -126,15 +126,15 @@ function renderName(g, app) {
   const p = app.project, n = app.ui.nameKb;
   g.put(0, 1, 'NAME', n.focus === 0 ? 'h' : 'd');
   const s = p.name.padEnd(NAME_MAX).slice(0, NAME_MAX);
-  [...s].forEach((ch, k) => g.put(9 + k, 1, ch === ' ' ? '·' : ch, k === n.pos && n.focus === 0 ? 'i' : k === n.pos ? 'a' : ch === ' ' ? 'd' : 'h'));
+  [...s].forEach((ch, k) => g.put(9 + k, 1, ch === ' ' ? '·' : ch, k === n.pos && n.focus === 0 ? 'i c' : k === n.pos ? 'a' : ch === ' ' ? 'd' : 'h'));
   if (n.pos >= NAME_MAX && n.focus === 0) g.put(9 + NAME_MAX, 1, '▏', 'a');
   g.zone(9, 1, NAME_MAX, 1, 'Song name', 'data-nname="1"');
-  g.put(0, 3, 'RANDOM', n.focus === 1 ? 'h' : 'd').put(9, 3, ' NEW NAME ', n.focus === 1 ? 'i' : 'a');
+  g.put(0, 3, 'RANDOM', n.focus === 1 ? 'h' : 'd').put(9, 3, ' NEW NAME ', n.focus === 1 ? 'i c' : 'a');
   g.zone(9, 3, 10, 1, 'Random name', 'data-nrand="1"');
   g.put(0, 5, 'KEYBOARD', n.focus >= 2 ? 'h' : 'd');
   KB.forEach((row, r) => row.forEach((key, c) => {
     const x = KB_X(r, c), y = KB_Y(r), on = n.focus === 2 + r && n.kc === c;
-    g.put(x, y, key, on ? 'i' : key.length > 1 ? 'a' : 'h');
+    g.put(x, y, key, on ? 'i c' : key.length > 1 ? 'a' : 'h');
     g.zone(x, y, Math.max(2, key.length), 1, `Key ${key}`, `data-nkey="${r},${c}"`);
   }));
 }
@@ -179,8 +179,8 @@ export const project = {
       g.put(0, y, label, cur ? 'h' : 'd');
       if (i === 0) {
         const s = p.name.padEnd(12).slice(0, 12);
-        [...s].forEach((ch, k) => g.put(9 + k, y, ch === ' ' ? '·' : ch, cur ? 'i' : ch === ' ' ? 'd' : 'h'));
-      } else g.put(9, y, vals[i], cur ? 'i' : 'h');
+        [...s].forEach((ch, k) => g.put(9 + k, y, ch === ' ' ? '·' : ch, cur ? 'i c' : ch === ' ' ? 'd' : 'h'));
+      } else g.put(9, y, vals[i], cur ? 'i c' : 'h');
     });
     rightPanel(g, app, 'project');
     if (c.row === R.STORAGE) {
@@ -278,7 +278,7 @@ export const projects = {
     if (s.row > s.top + 15) s.top = s.row - 15;
     list.slice(s.top, s.top + 16).forEach((x, k) => {
       const i = s.top + k;
-      g.put(0, 2 + k, x.name.slice(0, 16), i === s.row ? 'i' : 'h')
+      g.put(0, 2 + k, x.name.slice(0, 16), i === s.row ? 'i c' : 'h')
         .put(18, 2 + k, x.factory ? 'DEMO' : new Date(x.saved).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }), x.factory ? 'a' : 'd');
     });
     rightPanel(g, app, 'projects');

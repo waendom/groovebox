@@ -31,7 +31,7 @@ export const cuts = {
     const c = (ui.cuts ??= { row: 1, sel: 0 });
     title(g, 'INST/SLICES', `${hex(ui.instId)} ${sampleLabel(app, obj.sample).slice(0, 16)}`);
     const lib = engine.samples, e = lib.info(obj.sample), list = cutsOf(obj, lib);
-    g.put(0, 2, 'FIND HITS', c.row === 0 ? 'h' : 'd').put(12, 2, 'EDIT: SLICES AT THE HITS', c.row === 0 ? 'i' : 'd');
+    g.put(0, 2, 'FIND HITS', c.row === 0 ? 'h' : 'd').put(12, 2, 'EDIT: SLICES AT THE HITS', c.row === 0 ? 'i c' : 'd');
     if (!list || !e?.peaks) {
       g.put(0, 6, e?.failed ? 'SAMPLE NOT FOUND IN THIS BROWSER' : 'LOADING THE SAMPLE…', 'd');
       rightPanel(g, app, 'cuts');
@@ -42,7 +42,7 @@ export const cuts = {
     g.gfx(0, 4, 28, 6, sampleGraph(e.peaks, obj.p, 0, 28 * 8, 6 * 17, list, c.sel));
     const dur = lib.seconds(obj.sample) || 0;
     const a = list[c.sel], z = list[c.sel + 1] ?? 1;
-    g.put(0, 11, 'SLICE', c.row === 1 ? 'h' : 'd').put(9, 11, `${String(c.sel + 1).padStart(2, '0')} OF ${list.length}`, c.row === 1 ? 'i' : 'h');
+    g.put(0, 11, 'SLICE', c.row === 1 ? 'h' : 'd').put(9, 11, `${String(c.sel + 1).padStart(2, '0')} OF ${list.length}`, c.row === 1 ? 'i c' : 'h');
     g.put(0, 12, 'KEY', 'd').put(9, 12, ['C-', 'C#', 'D-', 'D#', 'E-', 'F-', 'F#', 'G-', 'G#', 'A-', 'A#', 'B-'][(60 + c.sel) % 12] + (4 + Math.floor(c.sel / 12)), 'h');
     g.put(0, 13, 'STARTS', 'd').put(9, 13, secs(a * dur), 'h');
     g.put(0, 14, 'LENGTH', 'd').put(9, 14, secs((z - a) * dur), 'h');

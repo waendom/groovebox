@@ -68,7 +68,7 @@ export function renderMenu(app, screen, screenId) {
   if (m.level === 'manual') {
     MANUAL.forEach((c, i) => {
       const y = 3 + i;
-      g.put(1, y, '▸', 'a').put(3, y, c.title, m.mcat === i ? 'i' : 'h');
+      g.put(1, y, '▸', 'a').put(3, y, c.title, m.mcat === i ? 'i c' : 'h');
       g.zone(1, y, 24, 1, c.title, `data-item="man${i}"`);
     });
     g.put(0, 20, 'EDIT', 'a').put(5, 20, 'READ', 'd').put(11, 20, 'OPT', 'a').put(15, 20, 'CLOSE', 'd').put(22, 20, '←', 'a').put(24, 20, 'PAGE HELP', 'd');

@@ -105,7 +105,7 @@ export const smpedit = {
     ROWS.forEach((label, i) => {
       const y = 8 + i * 1 + (i >= 4 ? 1 : 0) + (i === 6 ? 1 : 0);
       const cur = s.row === i;
-      g.put(0, y, label, cur ? 'h' : 'd').put(10, y, vals[i], cur ? 'i' : (i === 4 && s.norm) || (i === 5 && s.rev) || ((i === 2 || i === 3) && vals[i] !== 'OFF') ? 'a' : 'h');
+      g.put(0, y, label, cur ? 'h' : 'd').put(10, y, vals[i], cur ? 'i c' : (i === 4 && s.norm) || (i === 5 && s.rev) || ((i === 2 || i === 3) && vals[i] !== 'OFF') ? 'a' : 'h');
       g.zone(0, y, 28, 1, label, `data-smprow="${i}"`);
     });
     g.put(0, 17, `LENGTH ${((s.to - s.from) * secs).toFixed(3)} S OF ${secs.toFixed(2)} S`, 'd');

@@ -48,19 +48,19 @@ export const groove = {
     const g = new Grid();
     title(g, 'GROOVE', `${hex(c.g)}`);
     const sel = (r) => c.row === r;
-    g.put(0, 2, 'GROOVE', sel(0) ? 'h' : 'd').put(9, 2, hex(c.g), sel(0) ? 'i' : 'h');
-    g.put(0, 3, 'LENGTH', sel(1) ? 'h' : 'd').put(9, 3, hex(len), sel(1) ? 'i' : 'h').put(12, 3, `STEP${len > 1 ? 'S' : ''}, THEN AGAIN`, 'd');
+    g.put(0, 2, 'GROOVE', sel(0) ? 'h' : 'd').put(9, 2, hex(c.g), sel(0) ? 'i c' : 'h');
+    g.put(0, 3, 'LENGTH', sel(1) ? 'h' : 'd').put(9, 3, hex(len), sel(1) ? 'i c' : 'h').put(12, 3, `STEP${len > 1 ? 'S' : ''}, THEN AGAIN`, 'd');
     g.put(0, 5, 'TICKS', sel(2) ? 'h' : 'd');
     for (let k = 0; k < 16; k++) {
       const x = (k % 8) * 3 + 6, y = 5 + Math.floor(k / 8);
       const on = k < len;
-      g.put(x, y, on ? hex(gr.t[k]) : '--', sel(2) && c.col === k ? 'i' : on ? (gr.t[k] === 6 ? '' : 'a') : 'd');
+      g.put(x, y, on ? hex(gr.t[k]) : '--', sel(2) && c.col === k ? 'i c' : on ? (gr.t[k] === 6 ? '' : 'a') : 'd');
     }
     g.gfx(0, 8, 29, 3, timingSvg(gr.t, 29 * 8, 3 * 17));
     g.put(0, 12, 'TRACKS', sel(3) ? 'h' : 'd');
     for (let t = 0; t < 8; t++) {
       const x = 7 + t * 3, v = p.tracks[t]?.groove ?? 0;
-      g.put(x, 12, String(t + 1), 'd').put(x, 13, hex(v), sel(3) && c.col === t ? 'i' : v ? 'a' : 'd');
+      g.put(x, 12, String(t + 1), 'd').put(x, 13, hex(v), sel(3) && c.col === t ? 'i c' : v ? 'a' : 'd');
       g.zone(x, 12, 2, 2, `Groove of track ${t + 1}`, `data-groovetrack="${t}"`);
     }
     g.put(0, 15, '00 = STRAIGHT, WITH SWING', 'd');

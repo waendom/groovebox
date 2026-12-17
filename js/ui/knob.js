@@ -43,7 +43,7 @@ export function encoder(g, x, y, w, def) {
   g.gfx(kx, y, 4, 2, knobSvg(v / def.max, { active: def.active, dim: def.dim, bipolar: def.bipolar }));
   const label = def.label.slice(0, w - 1);
   const val = String(def.fmt(v)).slice(0, w - 1);
-  g.put(x + Math.floor((w - [...label].length) / 2), y + 2, label, def.active ? 'i' : def.dim ? 'd' : '');
+  g.put(x + Math.floor((w - [...label].length) / 2), y + 2, label, def.active ? 'i c' : def.dim ? 'd' : '');
   g.put(x + Math.floor((w - [...val].length) / 2), y + 3, val, def.active ? 'h' : 'd');
   if (def.mark) g.put(x + w - 2, y, def.mark, 'a');
   g.enc(x, y, w, 4, def);
@@ -52,7 +52,7 @@ export function encoder(g, x, y, w, def) {
 /** Compact encoder for strips: 4 cells wide, knob plus a short label below (3 lines). */
 export function encoderCompact(g, x, y, def) {
   g.gfx(x, y, 4, 2, knobSvg(def.get() / def.max, { active: def.active, dim: def.dim, bipolar: def.bipolar }));
-  g.put(x, y + 2, def.label.slice(0, 4), def.active ? 'i' : def.dim ? 'd' : '');
+  g.put(x, y + 2, def.label.slice(0, 4), def.active ? 'i c' : def.dim ? 'd' : '');
   if (def.mark) g.put(x + 3, y, def.mark, 'a');
   g.enc(x, y, 4, 3, def);
 }

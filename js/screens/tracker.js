@@ -99,7 +99,7 @@ export const song = {
       g.put(1, y, hex(r), r % 4 ? 'd' : '');
       for (let t = 0; t < 8; t++) {
         const v = p.song[r][t];
-        g.put(4 + t * 3, y, v === null ? '--' : hex(v), mark(r, t) || (r === c.row && t === c.col ? 'i' : v === null ? 'd' : ''));
+        g.put(4 + t * 3, y, v === null ? '--' : hex(v), mark(r, t) || (r === c.row && t === c.col ? 'i c' : v === null ? 'd' : ''));
         if (perf) {
           // the cell a track loops is marked ▶ (blinking ■ when it goes out), a waiting cell blinks ▶
           const st = pl.trackState(t);
@@ -227,8 +227,8 @@ export const chain = {
         const row = ch[r];
         if (playing && (ui.play.crows?.[ui.track] ?? ui.play.crow) === r) g.put(0, y, '▶', 'a');
         g.put(1, y, hex(r), r % 4 ? 'd' : '');
-        g.put(4, y, row.p === null ? '--' : hex(row.p), mark(r, 0) || (c.row === r && c.col === 0 ? 'i' : row.p === null ? 'd' : ''));
-        g.put(7, y, tsp(row.t), mark(r, 1) || (c.row === r && c.col === 1 ? 'i' : row.t ? '' : 'd'));
+        g.put(4, y, row.p === null ? '--' : hex(row.p), mark(r, 0) || (c.row === r && c.col === 0 ? 'i c' : row.p === null ? 'd' : ''));
+        g.put(7, y, tsp(row.t), mark(r, 1) || (c.row === r && c.col === 1 ? 'i c' : row.t ? '' : 'd'));
       }
     }
     rightPanel(g, app, 'chain');
@@ -396,7 +396,7 @@ export const phrase = {
           text = d.part === 'c' ? (fx ? fx.c : '---') : (fx ? hex(fx.a) : '--');
           cls = fx ? 'a' : 'd';
         }
-        cls = mark(s, col) || (c.row === s && c.col === col ? 'i' : cls);
+        cls = mark(s, col) || (c.row === s && c.col === col ? 'i c' : cls);
         g.put(d.x, y, text, cls);
       });
     }
@@ -594,8 +594,8 @@ export const fxhelp = {
       const sel = it.key === h.cur;
       if (it.group) {
         const open = h.open === it.group.id;
-        g.put(0, y, `${open ? '▼' : '▶'} ${it.group.name}`, sel ? 'i' : open ? 'h' : '').put(22, y, `(${it.count})`, 'd');
-      } else g.put(2, y, it.code, sel ? 'i' : 'a').put(6, y, COMMANDS[it.code].name, sel ? 'h' : '');
+        g.put(0, y, `${open ? '▼' : '▶'} ${it.group.name}`, sel ? 'i c' : open ? 'h' : '').put(22, y, `(${it.count})`, 'd');
+      } else g.put(2, y, it.code, sel ? 'i c' : 'a').put(6, y, COMMANDS[it.code].name, sel ? 'h' : '');
       g.zone(0, y, 28, 1, it.group ? it.group.name : it.code, `data-cmd="${it.key}"`);
     });
     if (h.top > 0) g.put(29, LIST_TOP, '▲', 'd');

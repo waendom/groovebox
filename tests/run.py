@@ -416,13 +416,13 @@ def app_checks(browser, base):
       return { codes: [...new Set(codes)], single: codes.filter((c) => c.length !== 3) }; }""")
     add(res, 'App', 'Live-Aufnahme schreibt DEL/KIL (keine alten Ein-Buchstaben-Befehle)', not lr['single'] and ('DEL' in lr['codes'] or 'KIL' in lr['codes']), str(lr))
 
-    # TOUR: 15 bubbles along one through-running track of a demo song, text in short lines, each bubble clear of the
-    # window's edges. Each: read (what it talks about is lit, the text types itself, nothing reaches the app), then
-    # your turn (keys lit with a hand, YOUR TURN; only the one input, once), then a quiet check and chime where it is
-    # not plain to see (none for PLAY); NEXT (or a tap in the dark) opens only then, nothing moves on by itself. The
-    # lights follow the cursor at once and leave a page at once. Once the keys show themselves (SHIFT + →) while it
-    # is already your turn: your own press stops it and counts, ↺ shows it again. Undo with two fingers, delete by
-    # the gap; the tempo changes and comes back afterwards. A last page, one button; from PROJECT the song comes back
+    # TOUR: 14 bubbles along one through-running track of a demo song, text in short lines, the bubble one size all
+    # the way and clear of the window's edges. The first one asks for PLAY. Each: read (what it talks about is lit,
+    # the text types itself, nothing reaches the app), then your turn (keys lit with a hand, YOUR TURN; only the one
+    # input, once; for SHIFT + arrows a small hand on the map slides that way), then a quiet check and chime where it
+    # is not plain to see (none for PLAY); NEXT (or a tap in the dark) opens only then, nothing moves on by itself.
+    # The lights follow the cursor at once and leave a page at once. Undo with two fingers, delete by the gap; the
+    # tempo changes and comes back afterwards. A last page, one button; from PROJECT the song comes back
     tour = page.evaluate("""async () => { const a = groovebox, wait = (ms) => new Promise((r) => setTimeout(r, ms));
       const at = (sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); };
       const ptr = (el, type, id) => el.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: id, pointerType: 'touch' }));
@@ -434,11 +434,11 @@ def app_checks(browser, base):
       let fid = 500;
       const fingers = (n) => { const hit = document.querySelector('.tour-hit'); for (let k = 0; k < 2; k++) { const ids = Array.from({ length: n }, () => fid++);
         ids.forEach((id) => ptr(hit, 'pointerdown', id)); ids.forEach((id) => ptr(hit, 'pointerup', id)); } };
-      const btn = () => document.querySelector('[data-tour="next"]'), rep = () => document.querySelector('[data-tour="replay"]');
+      const btn = () => document.querySelector('[data-tour="next"]');
       const waiting = () => btn().classList.contains('is-waiting');
       const count = () => document.querySelector('.tour-count')?.textContent;
       const typing = () => document.querySelector('.tour-bubble').classList.contains('is-typing');
-      const hands = () => document.querySelectorAll('.tour-hand').length, ghosts = () => document.querySelectorAll('.tour-ghost').length;
+      const hands = () => document.querySelectorAll('.tour-hand').length;
       const cap = () => document.querySelector('.tour-cap').hidden ? '' : document.querySelector('.tour-cap').textContent;
       const capKind = () => document.querySelector('.tour-cap').dataset.kind;
       const text = () => document.querySelector('.tour-text .tour-sr')?.textContent ?? '';
@@ -449,7 +449,7 @@ def app_checks(browser, base):
       // a tap in the dark: below the screen's middle, where no light is
       const dark = () => { const hit = document.querySelector('.tour-hit'); const r = document.querySelector('.window').getBoundingClientRect();
         const el = document.elementFromPoint(4, innerHeight - 4); tap(el && el.closest('.tour') && !el.closest('.tour-bubble') ? el : hit); };
-      const reach = async (n) => { for (let k = 0; k < 40 && count() !== `${n}/15`; k++) await wait(100); await wait(650); return count() === `${n}/15`; }; // the bubble may glide for half a second
+      const reach = async (n) => { for (let k = 0; k < 40 && count() !== `${n}/14`; k++) await wait(100); await wait(650); return count() === `${n}/14`; }; // the bubble may glide for half a second
       const tones = []; const start0 = OscillatorNode.prototype.start;
       OscillatorNode.prototype.start = function (...x) { if (this.type === 'sine' && this.frequency.value > 1000) tones.push(Math.round(this.frequency.value)); return start0.apply(this, x); };
       const { tourTrack } = await import('./js/ui/tour.js');
@@ -461,8 +461,12 @@ def app_checks(browser, base):
       const litEl = (el) => { const r0 = R(el); return rings().some((r) => meet(r, r0)); };
       const lit = (sel) => litEl(document.querySelector(sel));
       const line = (y) => document.querySelectorAll('#screen .ln')[y];
-      const off = [], words = [], pages = [];
-      const look = () => { pages.push(a.ui.screen); for (const el of document.querySelectorAll('.tour-bubble, .tour-hand')) { const r = el.getBoundingClientRect(), m = el.matches('.tour-bubble') ? 19 : 0;
+      const off = [], words = [], pages = [], sizes = new Set();
+      // the small hand on the map: under this page's letter, sliding towards the next one (right or up)
+      const mapHand = (dir) => { const h = document.querySelector('.tour-maphand'), here = document.querySelector('#screen .s-m.s-i');
+        if (!h || h.hidden || !here) return false; const r = here.getBoundingClientRect(), x = parseFloat(h.style.getPropertyValue('--dx')), y = parseFloat(h.style.getPropertyValue('--dy'));
+        return Math.abs(parseFloat(h.style.top) - r.bottom) < 3 && (dir === 'right' ? x > 4 && Math.abs(y) < 3 : y < -4 && Math.abs(x) < 10); };
+      const look = () => { pages.push(a.ui.screen); { const b = document.querySelector('.tour-bubble').getBoundingClientRect(); sizes.add(`${Math.round(b.width)}x${Math.round(b.height)}`); } for (const el of document.querySelectorAll('.tour-bubble, .tour-hand')) { const r = el.getBoundingClientRect(), m = el.matches('.tour-bubble') ? 19 : 0;
         if (r.left < m || r.top < m || r.right > innerWidth - m || r.bottom > innerHeight - m) off.push(`${count()} ${el.className} ${[r.left, r.top, r.right, r.bottom].map(Math.round)}`); }
         words.push(text().split(' ').length); };
       // on a demo song (as from PROJECT: the fixture comes back afterwards)
@@ -470,27 +474,27 @@ def app_checks(browser, base):
       const fixture = JSON.stringify(a.project.song);
       const t = a.startTour(true); await wait(400);
       const notes = [];
-      // 1 intro: all dark, the text types; a tap shows it all and stays here; then a tap in the dark goes on
-      look(); notes.push(document.querySelector('.tour-dim path').getAttribute('d').split('M').length - 1 === 1 ? 'all dark' : 'holes');
-      notes.push(typing() && count() === '1/15' ? 'types' : 'no typing');
-      tap(btn()); await wait(150); notes.push(!typing() && count() === '1/15' && document.querySelectorAll('.tour-ch:not(.on)').length === 0 ? 'tap shows all' : 'tap lost');
-      notes.push(document.querySelectorAll('.tour-text br').length >= 3 ? 'short lines' : 'one block');
-      await opened(); dark(); notes.push(await reach(2) ? 'a tap in the dark goes on' : `still ${count()}`);
-      // 2 song: while you read PLAY does nothing; then PLAY lights up with a hand, the song stays lit; it waits for you;
-      // your PLAY: no check line, no chime (you hear it), NEXT opens, nothing moves on by itself; two fingers in the dark are no NEXT
-      look(); press('Space'); await wait(100); notes.push(!a.player.playing && !lit('[data-key="start"]') ? 'read first' : 'plays too early');
+      // 1 straight in: all dark but the song, the text types; while you read PLAY does nothing; a tap shows the text;
+      // then PLAY lights up with a hand; it waits for you; a tap in the dark is no NEXT yet; your PLAY: no check line,
+      // no chime (you hear it), NEXT opens, nothing moves on by itself; two fingers in the dark are no NEXT; a tap in the dark goes on
+      look(); notes.push(document.querySelector('.tour-dim path').getAttribute('d').split('M').length - 1 === 2 ? 'only the song lit' : 'holes');
+      notes.push(typing() && count() === '1/14' ? 'types' : 'no typing');
+      press('Space'); await wait(100); notes.push(!a.player.playing && !lit('[data-key="start"]') ? 'read first' : 'plays too early');
+      tap(btn()); await wait(150); notes.push(!typing() && document.querySelectorAll('.tour-ch:not(.on)').length === 0 ? 'tap shows all' : 'tap lost');
+      notes.push(document.querySelectorAll('.tour-text br').length >= 2 ? 'short lines' : 'one block');
       await turn();
       notes.push(lit('[data-key="start"]') && !at('[data-key="start"]').closest('.tour') && hands() === 1 && cap() === 'YOUR TURN: PRESS PLAY' && litEl(line(5)) ? 'then PLAY, song lit' : `PLAY ${hands()} ${cap()}`);
-      dark(); await wait(2500); notes.push(!a.player.playing && waiting() && count() === '2/15' ? 'waits for PLAY' : 'plays by itself');
+      dark(); await wait(2500); notes.push(!a.player.playing && waiting() && count() === '1/14' ? 'waits for PLAY' : 'plays by itself');
       tones.length = 0; tap(at('[data-key="start"]').closest('[data-key]')); await wait(150); press('Space'); await wait(400); notes.push(a.player.playing ? 'you start it' : 'silent');
       notes.push(t.phase() === 'done' && cap() === '' && !tones.length ? 'no check for PLAY' : `${t.phase()} ${cap()} ${tones.join(' ')}`);
-      await opened(); fingers(2); await wait(300); notes.push(count() === '2/15' && !waiting() ? 'NEXT open, fingers no NEXT' : `${count()} ${waiting()}`); await next(); await reach(3);
-      // 3 cursor: ↓ waits for the text; YOUR TURN with a key picture and a hand; other arrows do nothing; ↓ (touch) once,
+      await opened(); fingers(2); await wait(300); notes.push(count() === '1/14' && !waiting() ? 'NEXT open, fingers no NEXT' : `${count()} ${waiting()}`);
+      dark(); notes.push(await reach(2) ? 'a tap in the dark goes on' : `still ${count()}`);
+      // 2 cursor: ↓ waits for the text; YOUR TURN with a key picture and a hand; other arrows do nothing; ↓ (touch) once,
       // the light on the new cell at once, a quiet check with the chime
       look(); const tt = tourTrack(a.project);
       { const row = a.ui.song.row; press('ArrowDown'); await wait(100); notes.push(a.ui.song.row === row ? 'waits for the text' : 'too early'); }
       await turn();
-      notes.push(cap().startsWith('YOUR TURN') && document.querySelector('.tour-cap .tour-key svg') && hands() === 1 && rep().hidden && waiting() ? 'your turn, key, hand' : `turn ${cap()} ${hands()}`);
+      notes.push(cap().startsWith('YOUR TURN') && document.querySelector('.tour-cap .tour-key svg') && hands() === 1 && waiting() ? 'your turn, key, hand' : `turn ${cap()} ${hands()}`);
       notes.push(tt >= 0 && a.ui.song.col === tt ? 'tour track' : `col ${a.ui.song.col} / ${tt}`);
       notes.push(document.querySelectorAll('.tour-m-holes rect[rx="12"]').length ? 'soft round lights' : 'sharp lights');
       { const map = unionOf(document.querySelectorAll('#screen .s-m')), b = document.querySelector('.tour-bubble').getBoundingClientRect();
@@ -503,26 +507,21 @@ def app_checks(browser, base):
         notes.push(rings().some((r) => r[1] < cell[3] && r[3] > cell[1] && r[3] - r[1] < 40) && !rings().some((r) => r[3] <= cell[1] + 2 && r[3] - r[1] < 40) ? 'the light follows at once' : `rings ${rings().join(' ')} cell ${cell}`);
         await wait(300); notes.push(cap().includes('ONE ROW DOWN') && capKind() === 'done' && hands() === 0 && tones.join(' ') === '1319 1760' ? 'quiet check, chime' : `${cap()} ${tones.join(' ')}`); }
       await next(); await reach(4);
-      // 4 SHIFT + →: the keys show themselves while it is already your turn (YOUR TURN, a hand pressing, no WATCH line); it
-      // goes into the chain and back; then ↺ shows it again, and your own SHIFT + → (touch, twice in a hurry) stops it:
-      // the chain opens once, the hands go, the song's light goes at once
-      look(); await turn();
-      { const seen = []; for (let k = 0; k < 120 && t.showing(); k++) { seen.push([a.ui.screen, ghosts(), cap()]); await wait(50); }
-        notes.push(seen.length && seen.some((x) => x[0] === 'chain') && seen.some((x) => x[1] > 0) && seen.every((x) => x[2].startsWith('YOUR TURN')) && a.ui.screen === 'song' && !rep().hidden && hands() === 2
-          ? 'keys show themselves, then ↺' : `shown ${[...new Set(seen.map((x) => x[0]))]} ${a.ui.screen} ${rep().hidden} ${hands()}`); }
+      // 3 SHIFT + →: nothing shows itself, the page stays; the map and the cell are lit, a hand on SHIFT and on →, the small hand
+      // on the map slides to C; your SHIFT + → (touch, twice in a hurry) opens the chain once, the song's light goes at once
+      look(); await turn(); await wait(1500);
+      notes.push(a.ui.screen === 'song' && hands() === 2 && mapHand('right') ? 'two hands, a hand on the map' : `at ${a.ui.screen} ${hands()} ${mapHand('right')}`);
       notes.push(litEl(document.querySelector('#screen .s-m')) && litEl(line(3 + a.ui.song.row - a.ui.song.top)) ? 'map and cell lit' : 'map or cell dark');
-      tap(rep()); await wait(1000); const showing = t.showing() && rep().hidden && hands() === 0;
       { const cell = R(line(3 + a.ui.song.row - a.ui.song.top)), shift = at('[data-key="select"]').closest('[data-key]'), right = at('.dpad [data-key="right"]').closest('[data-key]');
         ptr(shift, 'pointerdown', 11); tap(right, 12); tap(right, 13); ptr(shift, 'pointerup', 11); window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 11 })); await wait(150);
-        notes.push(showing && a.ui.screen === 'chain' && !t.showing() && t.phase() === 'done' ? 'your press takes over, chain once' : `showing ${showing} at ${a.ui.screen} ${t.phase()}`);
-        notes.push(!rings().some((r) => meet(r, [cell[0] + 30, cell[1], cell[2], cell[3]]) && r[3] - r[1] < 40) ? 'old light gone at once' : `rings ${rings().join(' ')}`);
-        await wait(400); notes.push(!ghosts() ? 'hands gone' : `${ghosts()} hands`); }
-      await next(); await reach(5);
-      // 5 chain: the playhead in view; SHIFT + ← does nothing, SHIFT + → twice opens the phrase once
+        notes.push(a.ui.screen === 'chain' && t.phase() === 'done' && document.querySelector('.tour-maphand').hidden ? 'into chain once' : `at ${a.ui.screen} ${t.phase()}`);
+        notes.push(!rings().some((r) => meet(r, [cell[0] + 30, cell[1], cell[2], cell[3]]) && r[3] - r[1] < 40) ? 'old light gone at once' : `rings ${rings().join(' ')}`); }
+      await next(); await reach(4);
+      // 4 chain: the playhead in view; SHIFT + ← does nothing, SHIFT + → twice opens the phrase once
       look(); notes.push(document.querySelector('#screen').innerText.split('\\n').slice(3, 19).some((l) => l.includes('▶')) ? 'playhead in chain' : 'no playhead');
-      await turn(); key('ShiftLeft', 'keydown'); press('ArrowLeft'); press('ArrowRight'); press('ArrowRight'); key('ShiftLeft', 'keyup'); await wait(400);
-      notes.push(a.ui.screen === 'phrase' ? 'into phrase once' : `at ${a.ui.screen}`); await next(); await reach(6);
-      // 6 phrase: it plays; ↓ and OPTION do nothing, EDIT (twice) writes one note
+      await turn(); notes.push(mapHand('right') ? 'map hand to P' : 'no map hand'); key('ShiftLeft', 'keydown'); press('ArrowLeft'); press('ArrowRight'); press('ArrowRight'); key('ShiftLeft', 'keyup'); await wait(400);
+      notes.push(a.ui.screen === 'phrase' ? 'into phrase once' : `at ${a.ui.screen}`); await next(); await reach(5);
+      // 5 phrase: it plays; ↓ and OPTION do nothing, EDIT (twice) writes one note
       look(); const pid = a.ui.phraseId, before = JSON.stringify(a.project.phrases[pid]);
       notes.push(a.ui.play?.phrases?.[a.ui.track] === pid ? 'phrase plays' : 'phrase silent');
       const places = [bub()];
@@ -530,36 +529,36 @@ def app_checks(browser, base):
       notes.push(a.ui.screen === 'phrase' && JSON.stringify(a.project.phrases[pid]) === before ? 'edit blocked' : 'edit leak');
       notes.push(lit('[data-key="a"]') && litEl(line(3 + a.ui.phrase.row)) ? 'EDIT and step lit' : 'step dark');
       press('KeyX'); press('KeyX'); await wait(500);
-      const row = a.ui.phrase.row, n0 = a.project.phrases[pid][row].n; places.push(bub()); await next(); await reach(7);
-      // 7 EDIT alone does nothing, EDIT + ↑ twice: one octave
+      const row = a.ui.phrase.row, n0 = a.project.phrases[pid][row].n; places.push(bub()); await next(); await reach(6);
+      // 6 EDIT alone does nothing, EDIT + ↑ twice: one octave
       look(); await turn(); press('KeyX'); key('KeyX', 'keydown'); press('ArrowUp'); press('ArrowUp'); key('KeyX', 'keyup'); await wait(500);
-      notes.push(n0 !== null && a.project.phrases[pid][row].n === n0 + 12 ? 'written, an octave up' : `n ${n0} ${a.project.phrases[pid][row].n}`); places.push(bub()); await next(); await reach(8);
-      // 8 undo: fingertips show it; Ctrl+Y and three fingers do nothing, two fingers tapped twice take the octave back
+      notes.push(n0 !== null && a.project.phrases[pid][row].n === n0 + 12 ? 'written, an octave up' : `n ${n0} ${a.project.phrases[pid][row].n}`); places.push(bub()); await next(); await reach(7);
+      // 7 undo: fingertips show it; Ctrl+Y and three fingers do nothing, two fingers tapped twice take the octave back
       look(); await turn(); notes.push(document.querySelectorAll('.tour-tap').length === 2 && !document.querySelector('.tour-taps').hidden ? 'two fingertips' : `${document.querySelectorAll('.tour-tap').length} tips`);
       press('KeyY', { ctrlKey: true }); fingers(3); await wait(200);
       notes.push(a.project.phrases[pid][row].n === n0 + 12 ? 'wrong gesture nothing' : 'wrong gesture acts');
-      fingers(2); await wait(500); notes.push(a.project.phrases[pid][row].n === n0 ? 'undo, two fingers' : `n ${a.project.phrases[pid][row].n}`); places.push(bub()); await next(); await reach(9);
-      // 9 the gap between OPTION and EDIT, all of it lit: deletes
+      fingers(2); await wait(500); notes.push(a.project.phrases[pid][row].n === n0 ? 'undo, two fingers' : `n ${a.project.phrases[pid][row].n}`); places.push(bub()); await next(); await reach(8);
+      // 8 the gap between OPTION and EDIT, all of it lit: deletes
       look(); await turn();
       { const gap = R(document.querySelector('[data-chord] .k-hit'));
         notes.push(cap().includes('GAP') && rings().some((r) => r[0] <= gap[0] && r[1] <= gap[1] && r[2] >= gap[2] && r[3] >= gap[3]) ? 'gap lit' : `gap ${gap} ${rings().join(' ')}`); }
       key('KeyZ', 'keydown'); key('KeyX', 'keydown'); key('KeyX', 'keyup'); key('KeyZ', 'keyup'); await wait(500);
       notes.push(a.project.phrases[pid][row].n === null && cap().includes('DELETED') ? 'deleted' : `n ${a.project.phrases[pid][row].n}`); places.push(bub());
-      notes.push(new Set(places).size === 1 ? 'edit bubbles stay' : `bubble moves ${places.join(' / ')}`); await next(); await reach(10);
-      // 10 into the instrument (the phrase is back as it was)
+      notes.push(new Set(places).size === 1 ? 'edit bubbles stay' : `bubble moves ${places.join(' / ')}`); await next(); await reach(9);
+      // 9 into the instrument (the phrase is back as it was)
       look(); notes.push(JSON.stringify(a.project.phrases[pid]) === before ? 'phrase back' : 'phrase changed');
-      await turn(); shiftRight(); await wait(400); await next(); await reach(11);
-      // 11 the piano with hands, live; NEXT is open without playing; 12 REC dark for taps
-      look(); await turn(); await wait(800); notes.push(!at('[data-note]').closest('.tour') && hands() >= 2 && !waiting() ? 'piano live, NEXT open' : `piano ${hands()} ${waiting()}`); await next(); await reach(12);
-      look(); notes.push(at('[data-rec]').closest('.tour') ? 'REC covered' : 'REC open'); await next(); await reach(13);
-      // 13 back on SONG: SHIFT + ↑ opens the project; 14 TEMPO lit, your EDIT + ↑ changes it (song stopped: nothing else moves it)
-      look(); await turn(); key('ShiftLeft', 'keydown'); press('ArrowUp'); key('ShiftLeft', 'keyup'); await wait(400);
-      notes.push(a.ui.screen === 'project' && cap().includes('THE PROJECT') ? 'into the project' : `at ${a.ui.screen}`); await next(); await reach(14);
+      await turn(); shiftRight(); await wait(400); await next(); await reach(10);
+      // 10 the piano with hands, live; NEXT is open without playing; 11 REC dark for taps
+      look(); await turn(); await wait(800); notes.push(!at('[data-note]').closest('.tour') && hands() >= 2 && !waiting() ? 'piano live, NEXT open' : `piano ${hands()} ${waiting()}`); await next(); await reach(11);
+      look(); notes.push(at('[data-rec]').closest('.tour') ? 'REC covered' : 'REC open'); await next(); await reach(12);
+      // 12 back on SONG: SHIFT + ↑ opens the project (the small hand on the map slides up to P); 13 TEMPO lit, your EDIT + ↑ changes it (song stopped: nothing else moves it)
+      look(); await turn(); notes.push(mapHand('up') ? 'map hand up' : 'no map hand up'); key('ShiftLeft', 'keydown'); press('ArrowUp'); key('ShiftLeft', 'keyup'); await wait(400);
+      notes.push(a.ui.screen === 'project' && cap().includes('THE PROJECT') ? 'into the project' : `at ${a.ui.screen}`); await next(); await reach(13);
       a.player.stop(); look(); const bpm0 = a.project.bpm;
       await turn(); notes.push(a.ui.screen === 'project' && litEl(line(2)) ? 'tempo lit' : 'tempo dark');
       key('KeyX', 'keydown'); press('ArrowUp'); key('KeyX', 'keyup'); await wait(400);
-      notes.push(a.project.bpm === bpm0 + 10 && cap().includes('A NEW TEMPO') ? 'a new tempo' : `bpm ${a.project.bpm}`); await next(); await reach(15);
-      // 15 the last page: on SONG, ? lit, one button; afterwards the tempo is as before
+      notes.push(a.project.bpm === bpm0 + 10 && cap().includes('A NEW TEMPO') ? 'a new tempo' : `bpm ${a.project.bpm}`); await next(); await reach(14);
+      // 14 the last page: on SONG, ? lit, one button; afterwards the tempo is as before
       look(); await typed(); notes.push(a.ui.screen === 'song' && lit('[data-help]') && document.querySelector('[data-tour="skip"]').hidden && document.querySelector('.tour-label').textContent === "LET'S GO" ? 'last page, one button' : 'no last page');
       // (started from PROJECT, your song comes back at the end: the demo's tempo is seen when the tour puts it back)
       const retime0 = a.engine.retime; let bpmBack = null;
@@ -574,18 +573,43 @@ def app_checks(browser, base):
       document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await wait(200);
       const back = { name: a.project.name, screen: a.ui.screen, undo: a.undoCount() === undo, tour: !!document.querySelector('.tour') };
       a.player.stop();
-      return { pages: pages.join(' '), notes: notes.join(', '), off, words: words.reduce((x, y) => x + y, 0), closed, demo, back }; }""")
-    want_pages = 'song song song song chain phrase phrase phrase phrase phrase inst inst song project song'
-    want_notes = ('all dark, types, tap shows all, short lines, a tap in the dark goes on, read first, then PLAY, song lit, waits for PLAY, you start it, '
-                  'no check for PLAY, NEXT open, fingers no NEXT, waits for the text, your turn, key, hand, tour track, soft round lights, map free, '
-                  'others blocked, one row down, the light follows at once, quiet check, chime, keys show themselves, then ↺, map and cell lit, '
-                  'your press takes over, chain once, old light gone at once, hands gone, playhead in chain, into phrase once, phrase plays, edit blocked, '
+      return { pages: pages.join(' '), notes: notes.join(', '), off, words: words.reduce((x, y) => x + y, 0), sizes: [...sizes], closed, demo, back }; }""")
+    want_pages = 'song song song chain phrase phrase phrase phrase phrase inst inst song project song'
+    want_notes = ('only the song lit, types, read first, tap shows all, short lines, then PLAY, song lit, waits for PLAY, you start it, no check for PLAY, '
+                  'NEXT open, fingers no NEXT, a tap in the dark goes on, waits for the text, your turn, key, hand, tour track, soft round lights, map free, '
+                  'others blocked, one row down, the light follows at once, quiet check, chime, two hands, a hand on the map, map and cell lit, '
+                  'into chain once, old light gone at once, playhead in chain, map hand to P, into phrase once, phrase plays, edit blocked, '
                   'EDIT and step lit, written, an octave up, two fingertips, wrong gesture nothing, undo, two fingers, gap lit, deleted, edit bubbles stay, '
-                  'phrase back, piano live, NEXT open, REC covered, into the project, tempo lit, a new tempo, last page, one button')
+                  'phrase back, piano live, NEXT open, REC covered, map hand up, into the project, tempo lit, a new tempo, last page, one button')
     demo_names = ['DUSTY CRATES', 'VELVET HOUR', 'ROLLING SOUL', 'NIGHT BUS']
-    add(res, 'App', 'Tour: 15 Blasen mit Abstand zum Rand, lesen dann selbst tun (Tasten zeigen sich nur bei SHIFT+→, dein Druck übernimmt), Licht folgt sofort, Tipp ins Dunkle = NEXT, Löschen, Tempo zurück',
-        tour['pages'] == want_pages and tour['notes'] == want_notes and not tour['off'] and tour['closed']
+    add(res, 'App', 'Tour: 14 Blasen in einer Größe mit Abstand zum Rand, beginnt mit PLAY, lesen dann selbst tun, Hand auf der Karte bei SHIFT+Pfeil, Licht folgt sofort, Tipp ins Dunkle = NEXT, Löschen, Tempo zurück',
+        tour['pages'] == want_pages and tour['notes'] == want_notes and not tour['off'] and tour['closed'] and len(tour['sizes']) == 1
         and tour['demo'] in demo_names and tour['back'] == {'name': 'MY SONG', 'screen': 'project', 'undo': True, 'tour': False} and tour['words'] <= 320, str(tour))
+    # the cursor shows the keys held: SHIFT ◂ ▸ beside it, EDIT the accent colour, OPTION a dashed frame; a key tapped
+    # alone flashes once (data-tap), a key that took part in a combo does not (inputs held back by a gate: no side effects)
+    mods = page.evaluate("""async () => { const a = groovebox, wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const key = (code, type) => document.body.dispatchEvent(new KeyboardEvent(type, { code, key: code, bubbles: true }));
+      a.player.stop(); a.go('song'); a.ui.song.row = 0; a.ui.song.col = 0; a.dirty(); await wait(150);
+      a.setInputGate(() => false);
+      const scr = document.getElementById('screen');
+      const look = () => { const c = scr.querySelector('.s-c'), cs = c ? getComputedStyle(c) : null;
+        return { mods: scr.dataset.mods ?? '', tap: scr.dataset.tap ?? '', before: c ? getComputedStyle(c, '::before').content : '', after: c ? getComputedStyle(c, '::after').content : '', outline: cs?.outlineStyle, bg: cs?.backgroundColor }; };
+      const out = { cursors: scr.querySelectorAll('.s-c').length, none: look() };
+      key('ShiftLeft', 'keydown'); await wait(50); out.shift = look(); key('ShiftLeft', 'keyup'); await wait(30); out.shiftTap = look().tap;
+      key('KeyX', 'keydown'); await wait(50); out.edit = look(); key('KeyX', 'keyup'); await wait(30); out.editTap = look().tap;
+      key('KeyZ', 'keydown'); await wait(50); out.opt = look(); key('KeyZ', 'keyup'); await wait(30); out.optTap = look().tap;
+      await wait(450); out.later = look().tap;
+      key('ShiftLeft', 'keydown'); key('KeyX', 'keydown'); await wait(50); out.both = look().mods; key('KeyX', 'keyup'); key('ShiftLeft', 'keyup'); await wait(30); out.comboTap = look().tap;
+      a.setInputGate(null); a.dirty(); await wait(100);
+      return out; }""")
+    mo = mods
+    add(res, 'Bedienung', 'Kursor zeigt gehaltene Tasten: SHIFT ◂ ▸, EDIT Akzentfarbe, OPTION gestrichelter Rahmen; allein getippt blitzt er kurz, nach einer Kombination nicht',
+        mo['cursors'] == 1 and mo['none']['mods'] == '' and mo['none']['before'] in ('none', 'normal')
+        and mo['shift']['mods'] == 'select' and mo['shift']['before'] == '"◂"' and mo['shift']['after'] == '"▸"' and mo['shiftTap'] == 'select'
+        and mo['edit']['mods'] == 'a' and mo['edit']['bg'] != mo['none']['bg'] and mo['editTap'] == 'a'
+        and mo['opt']['mods'] == 'b' and mo['opt']['outline'] == 'dashed' and mo['optTap'] == 'b'
+        and mo['later'] == '' and mo['both'] == 'select a' and mo['comboTap'] == '', str(mods))
+
     # skip back: one recording slot, S blinks under I until visited, trim/save/delete on its page
     sk = page.evaluate("""async () => { const a = groovebox, S = a.engine.samples; a.engine.unlock(); a.go('song'); a.ui.song.row = 0; a.ui.perf = false;
       const users0 = S.user().length;

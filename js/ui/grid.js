@@ -1,5 +1,5 @@
 // Text-mode canvas: 42 x 21 character cells. Each cell holds a char and a style code.
-// Style codes: '' normal, d dim, h bright, a accent, r alert, i inverse (combinable: 'i a').
+// Style codes: '' normal, d dim, h bright, a accent, r alert, i inverse, c the cursor (with i: it shows the held SHIFT, EDIT, OPTION), combinable: 'i a'.
 
 export const COLS = 42;
 export const ROWS = 21;
