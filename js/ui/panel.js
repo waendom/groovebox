@@ -60,11 +60,8 @@ export function rightPanel(g, app, screenId) {
   const perfHere = ui.perf && here === 'song';
   const views = mapViews(app);
   if (!views[here] && VIEWS[here]) views[here] = VIEWS[here];
-  const at = views[here];
   for (const [id, v] of Object.entries(views)) {
-    // n: one SHIFT + arrow away (lights up while SHIFT is held: screen.css)
-    const near = at && id !== here && !v.soon && Math.abs(v.r - at.r) + Math.abs(v.c - at.c) === 1;
-    const cls = `${id === here && !perfHere ? 'i' : v.soon ? 'd' : v.r === at?.r ? '' : 'd'}${near ? ' n' : ''}`.trim();
+    const cls = id === here && !perfHere ? 'i' : v.soon ? 'd' : v.r === views[here]?.r ? '' : 'd';
     // a new skip back recording: its S blinks until you go there
     if (id === 'skip' && ui.skipNew && id !== here) { if (ui.blink) g.put(mx(v.c), 15 + v.r, 'S', 'a m'); }
     else g.put(mx(v.c), 15 + v.r, v.code, cls ? `${cls} m` : 'm');
@@ -87,14 +84,21 @@ export function info(g, app, segs) {
 }
 
 /** Line 20: [[key, label], ...] keys in accent, labels dim. */
+/** Which of SHIFT (ks), EDIT (ke), OPTION (ko) a hint's keys use, as style codes; k: a hint. While one of
+ *  them is held (data-mods on the screen) its hints come forward a little, the others step back (screen.css). */
+function hintCodes(key) {
+  const t = key.toUpperCase().split(/[^A-Z]+/);
+  return ['k', t.includes('SHIFT') && 'ks', (t.includes('A') || t.includes('EDIT')) && 'ke', (t.includes('B') || t.includes('OPT') || t.includes('OPTION')) && 'ko'].filter(Boolean).join(' ');
+}
+
 export function hints(g, pairs) {
   let x = 0;
   pairs.forEach(([key, l]) => {
-    const k = keyText(key);
+    const k = keyText(key), c = hintCodes(key);
     if (x + [...k].length + [...l].length + 1 > 42) return;
-    g.put(x, 20, k, 'a');
+    g.put(x, 20, k, `a ${c}`);
     x += [...k].length + 1;
-    g.put(x, 20, l, 'd');
+    g.put(x, 20, l, `d ${c}`);
     x += [...l].length + 2;
   });
 }

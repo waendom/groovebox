@@ -183,8 +183,19 @@ def app_checks(browser, base):
     page.locator('[data-help]').click(); time.sleep(0.2)
     first = page.inner_text('#screen').split('\n')[0]
     nsteps.append(('? öffnet die Hilfe der Seite', 'HELP' in first and 'PADS' in first, first.strip()))
+    page.evaluate("() => { groovebox.ui.menu.level = 'more'; groovebox.dirty(); }"); time.sleep(0.15)
+    line1 = page.inner_text('#screen').split('\n')[1]
+    nsteps.append(('MORE KEYS: Kopfzeile ohne Reste der Reiter', line1.strip() == 'MORE KEYS', line1))
+    page.evaluate("() => { groovebox.ui.menu.level = 'help'; groovebox.dirty(); }"); time.sleep(0.15)
     page.locator('[data-item=tabman]').click(); time.sleep(0.15)
     txt = page.inner_text('#screen'); nsteps.append(('Tab MANUAL zeigt die Kategorien', 'COMMANDS' in txt and 'TURING' in txt))
+    man = page.evaluate("""async () => { const m = await import('./js/screens/menu.js'); const { MANUAL } = await import('./js/screens/manual.js');
+      const all = MANUAL.map((c, i) => m.manualPages(i));
+      return { pages: all.reduce((n, p) => n + p.length, 0), long: all.flat().filter((p) => p.length > 16).length,
+        lonely: all.flat().filter((p) => p.length && p.at(-1).h).length, heads: all.flat(2).filter((l) => l.h).length,
+        wide: all.flat(2).filter((l) => [...l.t].length > 42).length }; }""")
+    nsteps.append(('Handbuch: Zwischenüberschriften, Seiten ≤ 16 Zeilen, keine Überschrift am Seitenende, höchstens 30 Seiten',
+        man['heads'] >= 40 and man['long'] == 0 and man['lonely'] == 0 and man['wide'] == 0 and man['pages'] <= 30, man))
     page.locator('[data-item=man8]').click(); time.sleep(0.15)
     txt = page.inner_text('#screen'); nsteps.append(('Kategorie COMMANDS erklärt die Gruppen und Befehle', all(w in txt for w in ['THREE LETTERS', 'SEQUENCER', 'PAGE 1/'])))
     press('[data-key=right]'); nsteps.append(('Pfeil blättert', 'PAGE 2/' in page.inner_text('#screen')))
@@ -593,20 +604,22 @@ def app_checks(browser, base):
     add(res, 'App', 'Tour: 14 Blasen in einer Größe, beginnt mit PLAY, nach SHIFT+Pfeil sofort weiter, NEXT füllt sich in 10 s, Hand auf der Karte, Undo überall, Kernsatz hervorgehoben',
         tour['pages'] == want_pages and tour['notes'] == want_notes and not tour['off'] and tour['closed'] and len(tour['sizes']) == 1
         and tour['demo'] in demo_names and tour['back'] == {'name': 'MY SONG', 'screen': 'project', 'undo': True, 'tour': False} and tour['words'] <= 320, str(tour))
-    # the cursor shows the keys held: SHIFT tiny arrows beside it (and on the map a ring round this page, the pages one
-    # SHIFT + arrow away bright), EDIT the accent colour, OPTION a dashed frame; a key tapped alone shows the same for a
-    # moment (data-tap, a state, no fade), a key that took part in a combo does not (inputs held back by a gate)
+    # the cursor shows the keys held: SHIFT tiny arrows beside it (and beside this page's letter on the map), EDIT the
+    # accent colour, OPTION a dashed frame; the hint line at the bottom brings the hints with the held key forward and
+    # lets the others step back; a key tapped alone shows the same for a moment (data-tap, a state, no fade), a key that
+    # took part in a combo does not (inputs held back by a gate)
     mods = page.evaluate("""async () => { const a = groovebox, wait = (ms) => new Promise((r) => setTimeout(r, ms));
       const key = (code, type) => document.body.dispatchEvent(new KeyboardEvent(type, { code, key: code, bubbles: true }));
       a.player.stop(); a.go('song'); a.ui.song.row = 0; a.ui.song.col = 0; a.dirty(); await wait(150);
       a.setInputGate(() => false);
       const scr = document.getElementById('screen');
       const look = () => { const c = scr.querySelector('.s-c'), cs = c ? getComputedStyle(c) : null;
-        const near = scr.querySelector('.s-m.s-n'), here = scr.querySelector('.s-m.s-i');
+        const here = scr.querySelector('.s-m.s-i'), hs = scr.querySelector('.s-k.s-ks'), ho = scr.querySelector('.s-k:not(.s-ks)');
         return { mods: scr.dataset.mods ?? '', tap: scr.dataset.tap ?? '', before: c ? getComputedStyle(c, '::before').borderRightWidth : '', after: c ? getComputedStyle(c, '::after').borderLeftWidth : '',
-          outline: cs?.outlineStyle, bg: cs?.backgroundColor, near: near ? getComputedStyle(near).color : '', ring: here ? getComputedStyle(here).boxShadow : '' }; };
+          outline: cs?.outlineStyle, bg: cs?.backgroundColor, map: here ? `${getComputedStyle(here, '::before').borderRightWidth} ${getComputedStyle(here, '::after').borderLeftWidth}` : '',
+          hint: hs && ho ? `${getComputedStyle(hs).opacity} ${getComputedStyle(ho).opacity}` : 'none' }; };
       const out = { cursors: scr.querySelectorAll('.s-c').length, none: look() };
-      key('ShiftLeft', 'keydown'); await wait(50); out.shift = look(); key('ShiftLeft', 'keyup'); await wait(30); out.shiftTap = look().tap;
+      key('ShiftLeft', 'keydown'); await wait(200); out.shift = look(); key('ShiftLeft', 'keyup'); await wait(30); out.shiftTap = look().tap;
       key('KeyX', 'keydown'); await wait(50); out.edit = look(); key('KeyX', 'keyup'); await wait(30); out.editTap = look().tap;
       key('KeyZ', 'keydown'); await wait(50); out.opt = look(); key('KeyZ', 'keyup'); await wait(30); out.optTap = look().tap;
       await wait(450); out.later = look().tap;
@@ -614,38 +627,13 @@ def app_checks(browser, base):
       a.setInputGate(null); a.dirty(); await wait(100);
       return out; }""")
     mo = mods
-    add(res, 'Bedienung', 'Kursor zeigt gehaltene Tasten: SHIFT kleine Pfeile (und auf der Karte Ring und helle Nachbarn), EDIT Akzentfarbe, OPTION gestrichelt; allein getippt kurz derselbe Zustand, nach einer Kombination nicht',
+    add(res, 'Bedienung', 'Kursor zeigt gehaltene Tasten: SHIFT kleine Pfeile (auch am Buchstaben auf der Karte), EDIT Akzentfarbe, OPTION gestrichelt; Hinweiszeile hebt die Hinweise der gehaltenen Taste hervor; allein getippt kurz derselbe Zustand',
         mo['cursors'] == 1 and mo['none']['mods'] == '' and mo['none']['before'] == '0px'
         and mo['shift']['mods'] == 'select' and mo['shift']['before'] == '3px' and mo['shift']['after'] == '3px' and mo['shiftTap'] == 'select'
-        and mo['shift']['near'] != mo['none']['near'] and mo['shift']['ring'] != mo['none']['ring']
+        and mo['shift']['map'] == '3px 3px' and mo['none']['map'] == '0px 0px' and mo['none']['hint'] == '1 1' and mo['shift']['hint'] == '1 0.5'
         and mo['edit']['mods'] == 'a' and mo['edit']['bg'] != mo['none']['bg'] and mo['editTap'] == 'a'
         and mo['opt']['mods'] == 'b' and mo['opt']['outline'] == 'dashed' and mo['optTap'] == 'b'
         and mo['later'] == '' and mo['both'] == 'select a' and mo['comboTap'] == '', str(mods))
-
-    # key lists (help of a page): while SHIFT, EDIT or OPTION is held, the combinations with that key stand out (bold,
-    # bright), the rest fade; EDIT or OPTION held longer only shows (no MORE, no BACK), a quick tap still opens or goes back
-    keys = page.evaluate("""async () => { const a = groovebox, wait = (ms) => new Promise((r) => setTimeout(r, ms));
-      const key = (code, type) => document.body.dispatchEvent(new KeyboardEvent(type, { code, key: code, bubbles: true }));
-      const hold = async (code, ms, fn) => { key(code, 'keydown'); await wait(ms); const v = fn(); key(code, 'keyup'); await wait(60); return v; };
-      a.player.stop(); a.ui.menu.open = false; a.go('song'); a.dirty(); await wait(100);
-      document.querySelector('[data-help]').dispatchEvent(new PointerEvent('pointerup', { button: 0, pointerType: 'mouse', bubbles: true })); await wait(120);
-      const scr = document.getElementById('screen'), m = () => a.ui.menu;
-      const look = (cls) => { const on = scr.querySelector(`.s-k.${cls}`), off = scr.querySelector(`.s-k:not(.${cls})`);
-        return !!on && getComputedStyle(on).textShadow !== 'none' && (!off || (getComputedStyle(off).textShadow === 'none' && getComputedStyle(on).color !== getComputedStyle(off).color)); };
-      const out = { open: m().open && m().level === 'help', rows: scr.querySelectorAll('.s-k').length > 0 };
-      const plain = scr.querySelector('.s-k') && getComputedStyle(scr.querySelector('.s-k')).textShadow;
-      out.edit = await hold('KeyX', 520, () => look('s-ke')); out.afterLongEdit = m().level;
-      out.opt = await hold('KeyZ', 520, () => look('s-ko')); out.afterLongOpt = `${m().open} ${m().level}`;
-      key('KeyX', 'keydown'); key('KeyX', 'keyup'); await wait(80); out.afterTapEdit = m().level;
-      out.shift = await hold('ShiftLeft', 80, () => look('s-ks'));
-      key('KeyZ', 'keydown'); key('KeyZ', 'keyup'); await wait(80); out.afterTapOpt = `${m().open} ${m().level}`;
-      out.calm = scr.querySelector('.s-k') && getComputedStyle(scr.querySelector('.s-k')).textShadow === plain;
-      a.closeMenu(); a.dirty(); await wait(80);
-      return out; }""")
-    k = keys
-    add(res, 'Bedienung', 'Hilfe: gehaltene Taste hebt ihre Kombinationen hervor, der Rest tritt zurück; langes Halten von EDIT/OPTION öffnet oder schließt nichts',
-        k['open'] and k['rows'] and k['shift'] and k['edit'] and k['opt'] and k['afterLongEdit'] == 'help' and k['afterTapEdit'] == 'more'
-        and k['afterLongOpt'] == 'true help' and k['afterTapOpt'] == 'true help' and k['calm'], str(keys))
 
     # skip back: one recording slot, S blinks under I until visited, trim/save/delete on its page
     sk = page.evaluate("""async () => { const a = groovebox, S = a.engine.samples; a.engine.unlock(); a.go('song'); a.ui.song.row = 0; a.ui.perf = false;

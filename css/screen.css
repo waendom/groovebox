@@ -23,33 +23,32 @@
 .s-g { color: var(--sel); }
 .s-i.s-g { background: var(--sel); }
 .s-i.s-a, .s-i.s-h, .s-i.s-d, .s-i.s-r, .s-i.s-g { color: var(--bg); }
-/* the cursor (s-c, with s-i) shows the keys held: SHIFT tiny arrows at its sides (to another page), EDIT
-   the accent colour with a thin ring (the value changes), OPTION a dashed frame (select, copy, move).
-   A key tapped alone shows the same for a moment (data-tap). Only states, no fades: taps in quick
-   succession just keep it on. data-mods and data-tap on the screen come from main.js showMods */
+/* the cursor (s-c, with s-i) shows the keys held: SHIFT tiny arrows at its sides (to another page; the
+   page's letter on the map gets the same), EDIT the accent colour with a thin ring (the value changes),
+   OPTION a dashed frame (select, copy, move). A key tapped alone shows the same for a moment (data-tap).
+   Only states, no fades: taps in quick succession just keep it on. data-mods and data-tap on the screen
+   come from main.js showMods */
 .s-c { position: relative; }
 #screen[data-mods~="select"] .s-c::before, #screen[data-mods~="select"] .s-c::after,
-#screen[data-tap="select"] .s-c::before, #screen[data-tap="select"] .s-c::after {
+#screen[data-tap="select"] .s-c::before, #screen[data-tap="select"] .s-c::after,
+#screen[data-mods~="select"] .s-m.s-i::before, #screen[data-mods~="select"] .s-m.s-i::after,
+#screen[data-tap="select"] .s-m.s-i::before, #screen[data-tap="select"] .s-m.s-i::after {
   content: ''; position: absolute; top: 50%; margin-top: -2px; width: 0; height: 0; border: 2px solid transparent;
 }
-#screen[data-mods~="select"] .s-c::before, #screen[data-tap="select"] .s-c::before { right: calc(100% + 1px); border-right: 3px solid var(--hi); border-left-width: 0; }
-#screen[data-mods~="select"] .s-c::after, #screen[data-tap="select"] .s-c::after { left: calc(100% + 1px); border-left: 3px solid var(--hi); border-right-width: 0; }
+#screen[data-mods~="select"] .s-c::before, #screen[data-tap="select"] .s-c::before,
+#screen[data-mods~="select"] .s-m.s-i::before, #screen[data-tap="select"] .s-m.s-i::before { right: calc(100% + 1px); border-right: 3px solid var(--hi); border-left-width: 0; }
+#screen[data-mods~="select"] .s-c::after, #screen[data-tap="select"] .s-c::after,
+#screen[data-mods~="select"] .s-m.s-i::after, #screen[data-tap="select"] .s-m.s-i::after { left: calc(100% + 1px); border-left: 3px solid var(--hi); border-right-width: 0; }
 #screen[data-mods~="a"] .s-c, #screen[data-tap="a"] .s-c { background: var(--acc); color: var(--bg); box-shadow: 0 0 0 1px var(--acc); }
 #screen[data-mods~="b"] .s-c, #screen[data-tap="b"] .s-c { background: none; color: var(--hi); text-shadow: var(--txt-shadow); outline: 1px dashed var(--fg); outline-offset: 0; }
-/* the map while SHIFT is held (or was just tapped), softly: a thin ring round the page you are on, the
-   pages one SHIFT + arrow away a little brighter with a faint line under them */
-#screen[data-mods~="select"] .s-m.s-i, #screen[data-tap="select"] .s-m.s-i { box-shadow: 0 0 0 1px var(--bg), 0 0 0 2px var(--dim); }
-#screen[data-mods~="select"] .s-m.s-n, #screen[data-tap="select"] .s-m.s-n { color: var(--fg); }
-.s-m.s-n::after { content: ''; position: absolute; left: 2px; right: 2px; bottom: 0; height: 1px; background: var(--dim); opacity: 0; transition: opacity .15s; }
-#screen[data-mods~="select"] .s-m.s-n::after, #screen[data-tap="select"] .s-m.s-n::after { opacity: 1; }
-/* key lists (help, more keys, all keys): while SHIFT, EDIT or OPTION is held, the combinations with that key
-   stand out and the others fade (with two held: the ones with both). Classes from menu.js comboCodes */
-.s-k { transition: color .12s; }
-#screen[data-mods~="select"] .s-ks, #screen[data-mods~="a"] .s-ke, #screen[data-mods~="b"] .s-ko { color: var(--hi); text-shadow: 1px 0 0 currentColor; }
-#screen[data-mods~="select"] .s-k:not(.s-ks), #screen[data-mods~="a"] .s-k:not(.s-ke), #screen[data-mods~="b"] .s-k:not(.s-ko) { color: var(--dim); text-shadow: none; }
+/* the hint line at the bottom: while SHIFT, EDIT or OPTION is held, its hints with that key come forward a
+   little and the others step back (with two held: the ones with both). Classes from panel.js hints */
+.s-k { transition: color .12s, opacity .12s; }
+#screen[data-mods~="select"] .s-ks, #screen[data-mods~="a"] .s-ke, #screen[data-mods~="b"] .s-ko { color: var(--hi); }
+#screen[data-mods~="select"] .s-k:not(.s-ks), #screen[data-mods~="a"] .s-k:not(.s-ke), #screen[data-mods~="b"] .s-k:not(.s-ko) { opacity: .5; }
 
 /* the mini-map's letters stand half a cell left of their cells (centred under HELP, MENU) */
-.s-m { position: relative; left: calc(var(--cw) / -2); transition: color .15s, box-shadow .15s; }
+.s-m { position: relative; left: calc(var(--cw) / -2); }
 
 /* pixel graphics placed on cell coordinates */
 .gfx { position: absolute; overflow: visible; shape-rendering: crispEdges; pointer-events: none; }

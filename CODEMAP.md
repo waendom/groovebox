@@ -60,16 +60,15 @@ line numbers: they drift. Keep this file up to date when a file, view or concept
 `rec`, `reh`. Emits events `{type}`: `move`, `edit`, `opt`, `nav`, `a`, `aDouble`, `aUp`, `b`, `del`, `erase`, `clone`,
 `play`, `playSong`, `cue`, … Pointer fingers are tracked in a Map (`fingers`), release on window, `remark()` after redraw.
 `KEYMAP` = computer keys by `e.code`. `onMods(held, tapped)` on every press and release of SHIFT, EDIT, OPTION (`MODS`;
-tapped = released without a combo). `aUp` and `b` say how long the key was held (`ms`).
+tapped = released without a combo).
 
 Cursor shows the held keys (everywhere, not only in the tour): cursor cells have the style code `c` with `i` (`'i c'` in
 the views, class `s-c`); main.js `showMods` sets `data-mods` (held SHIFT/EDIT/OPTION) and for 180 ms `data-tap` on
 `#screen`; the looks in `css/screen.css` (`.s-c`: SHIFT tiny CSS arrows beside it, EDIT accent colour with a ring, OPTION
-dashed frame; with SHIFT the map softly rings this page's letter and brightens and underlines the letters one SHIFT +
-arrow away, class `n` from panel.js). States only, no fades: quick taps in a row keep the state on (nothing piles up).
-Key lists (help, MORE, ALL KEYS: menu.js `keyRows`, `comboCodes` → classes `k`, `ks`, `ke`, `ko`): while SHIFT, EDIT or
-OPTION is held, the rows with that key turn bold and bright, the others dim. There EDIT or OPTION held longer than
-`LOOK_MS` (400 ms) opens or closes nothing (`aUp` and `b` carry `ms`, how long the key was held).
+dashed frame; with SHIFT the map's letter of this page (`.s-m.s-i`) gets the same tiny arrows). States only, no fades:
+quick taps in a row keep the state on (nothing piles up). The hint line at the bottom (panel.js `hints`, `hintCodes` →
+classes `k`, `ks`, `ke`, `ko`): while SHIFT, EDIT or OPTION is held, the hints with that key turn a little brighter and
+the others fade to half (`.s-k` in screen.css); the ? menu's key lists stay as they are.
 
 ## Views (screens): `js/screens/*`, registry `js/screens/index.js` (`SCREENS`)
 
@@ -94,7 +93,7 @@ Map (letters, positions, SHIFT+arrow neighbours, hidden views): `js/screens/map.
 | S (below I, after skip back) | `skip` | `skipback.js` | blink flag `ui.skipNew` |
 | L / D (below I, kit only) | `pads` / `voice` | `drums.js` / `instrument.js` (`export const voice`) | kit choice `padKitId` / `voiceKitId` (instId first, then `ui.voiceKit`); pad model SAMPLE: `setPadModel`, `setPadSample` (D row 1 col 2) |
 | V / E (below S) | `mixer` / `fx`, `fxlist` | `fx.js` | MIXER column SW = swing per track (`t.swing`, null follows the project; `ui.mixer.col`) |
-| menu + help + manual | — | `menu.js` (`renderMenu`, `COLX` map columns, `GLOBAL` keys, `manualPages`), `manual.js` (`MANUAL`) |
+| menu + help + manual | — | `menu.js` (`renderMenu`, `COLX` map columns, `GLOBAL` keys, `manualPages`: pages of 16 lines, whole sections per page), `manual.js` (`MANUAL`; a paragraph starting `# ` is a subheading) |
 
 Shared helpers: `common.js` (wrap, STEP, new/clone ids; selection, clipboard, paste and move for SONG/CHAIN/PHRASE/TABLE: each view gives a spec `songSpec`/`chainSpec`/`phraseSpec` in tracker.js, `tableSpec` in table.js with fields and kinds; `gridEdit` (SHIFT+OPT green selection, OPT copy, EDIT+OPT cut, OPT+arrows move, SHIFT+EDIT paste) puts a waiting block in `ui.place`, drawn red with its values by `withPlacing` + `markOf`, placed by EDIT; `selLines`, `pasteHint`; the quick-second-EDIT guard `ui.placedAt` in main.js `onInput`), `js/ui/panel.js` (`title`, `rightPanel`
 mini map: letters at `mx(c)` with class `m` = half a cell left, centred under HELP, MENU; `.s-m` in screen.css), `info` line 19, `hints` line 20), `js/ui/params.js` (`paramRows`, `editParam`), `js/ui/grid.js` (42×21 cells:

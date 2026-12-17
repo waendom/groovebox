@@ -33,19 +33,11 @@ function wrapText(text, width) {
   return lines;
 }
 
-/** Which of SHIFT (ks), EDIT (ke), OPTION (ko) a key combination uses, as style codes; k: a row of the list.
- *  While one of them is held (data-mods on the screen) its rows stand out and the others fade (screen.css). */
-function comboCodes(key) {
-  if (key.startsWith('PC:')) return 'k';
-  const t = key.toUpperCase().split(/[^A-Z]+/);
-  return ['k', t.includes('SHIFT') && 'ks', (t.includes('A') || t.includes('EDIT')) && 'ke', (t.includes('B') || t.includes('OPT') || t.includes('OPTION')) && 'ko'].filter(Boolean).join(' ');
-}
-
 function keyRows(g, keys, y0) {
   keys.forEach(([key, v], i) => {
-    const k = keyText(key), c = comboCodes(key);
+    const k = keyText(key);
     const x = Math.max(15, [...k].length + 1);
-    g.put(0, y0 + i, k, `a ${c}`).put(x, y0 + i, v.slice(0, 42 - x), c);
+    g.put(0, y0 + i, k, 'a').put(x, y0 + i, v.slice(0, 42 - x));
   });
 }
 
@@ -67,8 +59,8 @@ export function renderMenu(app, screen, screenId) {
   const perfHere = app.ui.perf && here === 'song';
   const head = m.level === 'map' || m.level === 'keys' ? ' MENU ' : ' HELP ';
   g.put(0, 0, head, 'i').put(7, 0, perfHere ? 'SONG/PERFORM' : viewPath(screenId), 'h');
-  // the help window has two tabs: this page's keys, and the manual
-  if (m.via === 'help') {
+  // the help window has two tabs: this page's keys, and the manual (MORE KEYS has its own line there)
+  if (m.via === 'help' && m.level !== 'more') {
     const onMan = m.level === 'manual' || m.level === 'manpage';
     g.put(0, 1, ' THIS PAGE ', onMan ? 'd' : 'i').put(12, 1, ' MANUAL ', onMan ? 'i' : 'd');
     g.zone(0, 1, 11, 1, 'Help for this page', 'data-item="tabhelp"').zone(12, 1, 8, 1, 'Manual', 'data-item="tabman"');
@@ -87,7 +79,7 @@ export function renderMenu(app, screen, screenId) {
     const pages = manualPages(m.mcat);
     m.mpage = Math.max(0, Math.min(pages.length - 1, m.mpage ?? 0));
     g.put(0, 2, MANUAL[m.mcat].title, 'a').put(30, 2, `PAGE ${m.mpage + 1}/${pages.length}`, 'd');
-    pages[m.mpage].forEach((l, i) => g.put(0, 3 + i, l));
+    pages[m.mpage].forEach((l, i) => g.put(0, 3 + i, l.t, l.h ? 'a' : undefined));
     g.put(0, 20, '◀ PREV', m.mpage ? 'a' : 'd').put(8, 20, 'NEXT ▶', m.mpage < pages.length - 1 ? 'a' : 'd').put(16, 20, 'OPT', 'a').put(20, 20, 'CONTENTS', 'd');
     g.zone(0, 20, 6, 1, 'Previous page', 'data-item="mprev"').zone(8, 20, 6, 1, 'Next page', 'data-item="mnext"').zone(16, 20, 12, 1, 'Contents', 'data-item="back"');
     return g;
@@ -152,17 +144,33 @@ export function renderMenu(app, screen, screenId) {
   return g;
 }
 
-/** A manual category as pages of 16 lines (paragraphs wrapped, a blank line between them). */
+/** A manual category as pages of 16 lines, each line { t, h } (h: a subheading). A paragraph that starts with
+ *  "# " begins a section: a blank line above it (not at the top of a page). A section that does not fit on the
+ *  rest of a page starts on the next one; one longer than a page breaks between paragraphs, and its heading keeps
+ *  at least one paragraph with it. Other paragraphs follow on the next line, without a blank line. */
 export function manualPages(i) {
-  const lines = [];
-  MANUAL[i].text.split('\n').forEach((para, k) => { if (k) lines.push(''); lines.push(...wrapText(para, 42)); });
+  const sections = [[]];
+  MANUAL[i].text.split('\n').forEach((para) => {
+    if (para.startsWith('# ')) sections.push([[{ t: para.slice(2), h: true }]]);
+    else sections.at(-1).push(wrapText(para, 42).map((t) => ({ t })));
+  });
   const pages = [];
-  for (let s = 0; s < lines.length; s += 16) {
-    let page = lines.slice(s, s + 16);
-    while (page.length && page[0] === '') page = page.slice(1);
-    pages.push(page);
-  }
-  return pages.length ? pages : [['']];
+  let page = [];
+  const full = () => { if (page.length) pages.push(page); page = []; };
+  const size = (paras) => paras.reduce((n, p) => n + p.length, 0);
+  sections.filter((sec) => sec.length).forEach((sec) => {
+    const [head, ...rest] = sec[0][0]?.h ? [sec[0], ...sec.slice(1)] : [[], ...sec];
+    const room = () => 16 - page.length - (page.length ? 1 : 0);
+    if (page.length && size(sec) > room() && (size(sec) <= 16 || head.length + (rest[0]?.length ?? 0) > room())) full();
+    if (page.length) page.push({ t: '' });
+    page.push(...head);
+    rest.forEach((p) => {
+      if (page.length + p.length > 16) full();
+      p.forEach((l) => { if (page.length === 16) full(); page.push(l); });
+    });
+  });
+  full();
+  return pages.length ? pages : [[{ t: '' }]];
 }
 
 function open(app, what) {
@@ -193,12 +201,8 @@ function back(app) {
 /** A tap on a list entry or on BACK. */
 export function menuTap(app, what) { open(app, what); }
 
-/** Held longer than this, EDIT or OPTION only shows its combos in a key list (it does not open or go back). */
-const LOOK_MS = 400;
-
 export function menuInput(app, ev) {
   const m = app.ui.menu;
-  if (ev.type === 'b' && ev.ms >= LOOK_MS && ['help', 'more', 'keys'].includes(m.level)) return true;
   if (ev.type === 'b') { back(app); return true; }
   if (m.level === 'manual') {
     if (ev.type === 'move' && (ev.dir === 'up' || ev.dir === 'down')) m.mcat = (m.mcat + (ev.dir === 'up' ? MANUAL.length - 1 : 1)) % MANUAL.length;
@@ -211,8 +215,7 @@ export function menuInput(app, ev) {
     return true;
   }
   if (m.level !== 'map') {
-    // (on release: EDIT held to see its combos opens nothing)
-    if (ev.type === 'aUp' && ev.tap && !(ev.ms >= LOOK_MS) && m.level === 'help') open(app, 'more');
+    if (ev.type === 'a' && m.level === 'help') open(app, 'more');
     if (ev.type === 'move' && ev.dir === 'right' && m.via === 'help' && m.level === 'help') { m.level = 'manual'; m.mcat ??= 0; }
     return true;
   }
