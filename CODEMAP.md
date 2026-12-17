@@ -66,9 +66,13 @@ Cursor shows the held keys (everywhere, not only in the tour): cursor cells have
 the views, class `s-c`); main.js `showMods` sets `data-mods` (held SHIFT/EDIT/OPTION) and for 180 ms `data-tap` on
 `#screen`; the looks in `css/screen.css` (`.s-c`: SHIFT tiny CSS arrows beside it, EDIT accent colour with a ring, OPTION
 dashed frame; with SHIFT the map's letter of this page (`.s-m.s-i`) gets the same tiny arrows). States only, no fades:
-quick taps in a row keep the state on (nothing piles up). The hint line at the bottom (panel.js `hints`, `hintCodes` →
-classes `k`, `ks`, `ke`, `ko`): while SHIFT, EDIT or OPTION is held, the hints with that key turn a little brighter and
-the others fade to half (`.s-k` in screen.css); the ? menu's key lists stay as they are.
+quick taps in a row keep the state on (nothing piles up). The cursor's field is centred on its characters (`.s-c`:
+padding 1 px each side and 2 px below, a gradient drawn from the second row). The hint line at the bottom (panel.js
+`hints`): a key held for `HINT_HOLD_MS` (250 ms, main.js `hintLine` → panel.js `setHintMods`) turns it into what that
+key does on the page: "SHIFT+ → CHAIN  ↑ PROJECT ...", from `js/ui/modhints.js` `heldPairs` (the page's own pairs that
+use the key, for SHIFT the pages SHIFT + arrows reach, the view's entries in `VIEW`, then `EVERYWHERE`). A page may pass
+more pairs than fit: the rest show only while the key is held. The ? menu's key lists stay as they are. A test renders
+every page (no key, SHIFT, EDIT, OPTION held), every menu level and manual page and checks nothing overlaps on line 20.
 
 ## Views (screens): `js/screens/*`, registry `js/screens/index.js` (`SCREENS`)
 
@@ -93,7 +97,7 @@ Map (letters, positions, SHIFT+arrow neighbours, hidden views): `js/screens/map.
 | S (below I, after skip back) | `skip` | `skipback.js` | blink flag `ui.skipNew` |
 | L / D (below I, kit only) | `pads` / `voice` | `drums.js` / `instrument.js` (`export const voice`) | kit choice `padKitId` / `voiceKitId` (instId first, then `ui.voiceKit`); pad model SAMPLE: `setPadModel`, `setPadSample` (D row 1 col 2) |
 | V / E (below S) | `mixer` / `fx`, `fxlist` | `fx.js` | MIXER column SW = swing per track (`t.swing`, null follows the project; `ui.mixer.col`) |
-| menu + help + manual | — | `menu.js` (`renderMenu`, `COLX` map columns, `GLOBAL` keys, `manualPages`: pages of 16 lines, whole sections per page), `manual.js` (`MANUAL`; a paragraph starting `# ` is a subheading) |
+| menu + help + manual | — | `menu.js` (`renderMenu`, `COLX` map columns, `GLOBAL` keys, `manualPages`: pages of 16 lines, whole sections per page; contents in two columns), `manual.js` (`MANUAL`; a paragraph starting `# ` is a subheading) |
 
 Shared helpers: `common.js` (wrap, STEP, new/clone ids; selection, clipboard, paste and move for SONG/CHAIN/PHRASE/TABLE: each view gives a spec `songSpec`/`chainSpec`/`phraseSpec` in tracker.js, `tableSpec` in table.js with fields and kinds; `gridEdit` (SHIFT+OPT green selection, OPT copy, EDIT+OPT cut, OPT+arrows move, SHIFT+EDIT paste) puts a waiting block in `ui.place`, drawn red with its values by `withPlacing` + `markOf`, placed by EDIT; `selLines`, `pasteHint`; the quick-second-EDIT guard `ui.placedAt` in main.js `onInput`), `js/ui/panel.js` (`title`, `rightPanel`
 mini map: letters at `mx(c)` with class `m` = half a cell left, centred under HELP, MENU; `.s-m` in screen.css), `info` line 19, `hints` line 20), `js/ui/params.js` (`paramRows`, `editParam`), `js/ui/grid.js` (42×21 cells:

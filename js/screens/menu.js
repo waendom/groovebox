@@ -66,10 +66,12 @@ export function renderMenu(app, screen, screenId) {
     g.zone(0, 1, 11, 1, 'Help for this page', 'data-item="tabhelp"').zone(12, 1, 8, 1, 'Manual', 'data-item="tabman"');
   }
   if (m.level === 'manual') {
+    // two columns (the chapters in order, down the left one first), clear of the key line at the bottom
+    const half = Math.ceil(MANUAL.length / 2);
     MANUAL.forEach((c, i) => {
-      const y = 3 + i;
-      g.put(1, y, '▸', 'a').put(3, y, c.title, m.mcat === i ? 'i c' : 'h');
-      g.zone(1, y, 24, 1, c.title, `data-item="man${i}"`);
+      const x = i < half ? 1 : 22, y = 3 + (i % half);
+      g.put(x, y, '▸', 'a').put(x + 2, y, c.title, m.mcat === i ? 'i c' : 'h');
+      g.zone(x, y, 20, 1, c.title, `data-item="man${i}"`);
     });
     g.put(0, 20, 'EDIT', 'a').put(5, 20, 'READ', 'd').put(11, 20, 'OPT', 'a').put(15, 20, 'CLOSE', 'd').put(22, 20, '←', 'a').put(24, 20, 'PAGE HELP', 'd');
     g.zone(11, 20, 9, 1, 'Close', 'data-item="back"');

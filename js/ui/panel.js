@@ -1,6 +1,7 @@
 // Shared screen furniture: right status column (cols 30-41), info line (19), key hints (20).
 import { VIEWS, home, mapViews } from '../screens/map.js';
 import { hex, noteName } from '../state/notes.js';
+import { heldPairs } from './modhints.js';
 
 const X = 30;
 
@@ -84,21 +85,27 @@ export function info(g, app, segs) {
 }
 
 /** Line 20: [[key, label], ...] keys in accent, labels dim. */
-/** Which of SHIFT (ks), EDIT (ke), OPTION (ko) a hint's keys use, as style codes; k: a hint. While one of
- *  them is held (data-mods on the screen) its hints come forward a little, the others step back (screen.css). */
-function hintCodes(key) {
-  const t = key.toUpperCase().split(/[^A-Z]+/);
-  return ['k', t.includes('SHIFT') && 'ks', (t.includes('A') || t.includes('EDIT')) && 'ke', (t.includes('B') || t.includes('OPT') || t.includes('OPTION')) && 'ko'].filter(Boolean).join(' ');
-}
+let held = [], hintApp = null;
+/** main.js: the keys of SHIFT ('select'), EDIT ('a'), OPTION ('b') held for a moment (in that order), and the app. */
+export function setHintMods(app, keys) { hintApp = app; held = keys; }
 
+/** The hint line (line 20): the page's pairs [key spec, label]; while SHIFT, EDIT or OPTION is held, what
+ *  that key does here instead (modhints.js), after the held key(s): "SHIFT+ → CHAIN  ↑ PROJECT ...". */
 export function hints(g, pairs) {
   let x = 0;
-  pairs.forEach(([key, l]) => {
-    const k = keyText(key), c = hintCodes(key);
+  let list = pairs;
+  if (held.length && hintApp) {
+    const h = heldPairs(hintApp, held, pairs);
+    g.put(0, 20, h.prefix, 'h');
+    x = [...h.prefix].length + 1;
+    list = h.pairs;
+  }
+  list.forEach(([key, l]) => {
+    const k = keyText(key);
     if (x + [...k].length + [...l].length + 1 > 42) return;
-    g.put(x, 20, k, `a ${c}`);
+    g.put(x, 20, k, 'a');
     x += [...k].length + 1;
-    g.put(x, 20, l, `d ${c}`);
+    g.put(x, 20, l, 'd');
     x += [...l].length + 2;
   });
 }

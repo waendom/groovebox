@@ -19,6 +19,7 @@ import { createInput } from './input/buttons.js';
 import { renderDeck, deckNeedsLayout, setNoteDown, setNotePlaying, HOME, isWide, PIANO_CODES, keyboardC } from './ui/deck.js';
 import { Scope } from './ui/scope.js';
 import { ROWS } from './ui/grid.js';
+import { setHintMods } from './ui/panel.js';
 import { MASTER_CH, INPUT_CH } from './state/fxdefs.js';
 import { startRoll, stopRoll, padKitId } from './screens/drums.js';
 import { toggleFxSlot, openFxList, pickFx, bottomAction } from './screens/fx.js';
@@ -958,9 +959,20 @@ window.addEventListener('keydown', (e) => {
 // and, for a moment, which one was tapped alone (data-tap); states only, no fades, so quick taps in a
 // row just keep it on; the looks are in screen.css (.s-c, .s-m)
 let tapTimer = 0;
+// the hint line (panel.js hints) shows what a held key does on the page once it has been held for HINT_HOLD_MS
+// (a quick tap or SHIFT+arrow does not flip the line); with another one added or all let go, at once
+const HINT_HOLD_MS = 250;
+let hintTimer = 0, hintMods = '';
+function hintLine(mods) {
+  clearTimeout(hintTimer);
+  const show = (m) => { if (hintMods === m) return; hintMods = m; setHintMods(app, m ? m.split(' ') : []); needsDraw = true; };
+  if (!mods || hintMods) show(mods);
+  else hintTimer = setTimeout(() => show(mods), HINT_HOLD_MS);
+}
 function showMods(held, tapped) {
   const mods = ['select', 'a', 'b'].filter((k) => held.has(k)).join(' ');
   if (screenEl.dataset.mods !== mods) screenEl.dataset.mods = mods;
+  hintLine(mods);
   if (!tapped) return;
   if (screenEl.dataset.tap !== tapped) screenEl.dataset.tap = tapped;
   clearTimeout(tapTimer);

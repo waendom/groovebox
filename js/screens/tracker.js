@@ -124,7 +124,7 @@ export const song = {
     if (lines) { info(g, app, lines.info); hints(g, lines.hints); return g; }
     info(g, app, v === null ? [['EMPTY.', 'd'], [' EDIT INSERTS ', ''], [hex(ui.last.chain), 'h'], [', EDIT×2 NEW', '']]
       : [[`CHAIN ${hex(v)}`, 'h'], [`: ${chainLength(p.chains[v])} PHRASES`, '']]);
-    hints(g, pasteHint(app, 'song', v === null ? [['A', 'INSERT'], ['B+PLAY', 'SOLO'], ['SHIFT+→', 'CHAIN']] : [['A+←→', 'CHAIN'], ['A+B', 'DEL'], ['SHIFT+→', 'OPEN']]));
+    hints(g, pasteHint(app, 'song', v === null ? [['A', 'INSERT'], ['B+PLAY', 'SOLO'], ['SHIFT+→', 'CHAIN']] : [['A+←→', 'CHAIN'], ['A+B', 'DEL'], ['SHIFT+→', 'OPEN'], ['A+↑↓', '±16']]));
     return g;
   },
   input(app, ev) {
@@ -237,7 +237,7 @@ export const chain = {
     info(g, app, !row ? [['', '']] : c.col === 1 ? [['TRANSPOSE ', 'd'], [`${row.t >= 0 ? '+' : ''}${row.t} SEMITONES`, '']]
       : row.p === null ? [['EMPTY.', 'd'], [' EDIT INSERTS ', ''], [hex(ui.last.phrase), 'h'], [', EDIT×2 NEW', '']]
         : [[`PHRASE ${hex(row.p)}`, 'h'], [`: ${p.phrases[row.p]?.filter((s) => s.n !== null).length ?? 0} NOTES`, '']]);
-    hints(g, pasteHint(app, 'chain', c.col === 1 ? [['A+←→', '±1'], ['A+↑↓', 'OCTAVE'], ['A+B', 'RESET']] : [['A', 'INSERT'], ['A+B', 'DEL'], ['SHIFT+→', 'OPEN']]));
+    hints(g, pasteHint(app, 'chain', c.col === 1 ? [['A+←→', '±1'], ['A+↑↓', 'OCTAVE'], ['A+B', 'RESET']] : [['A', 'INSERT'], ['A+B', 'DEL'], ['SHIFT+→', 'OPEN'], ...(row?.p == null ? [] : [['A+←→', '±1'], ['A+↑↓', '±16']])]));
     return g;
   },
   input(app, ev) {

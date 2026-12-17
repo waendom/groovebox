@@ -605,8 +605,8 @@ def app_checks(browser, base):
         tour['pages'] == want_pages and tour['notes'] == want_notes and not tour['off'] and tour['closed'] and len(tour['sizes']) == 1
         and tour['demo'] in demo_names and tour['back'] == {'name': 'MY SONG', 'screen': 'project', 'undo': True, 'tour': False} and tour['words'] <= 320, str(tour))
     # the cursor shows the keys held: SHIFT tiny arrows beside it (and beside this page's letter on the map), EDIT the
-    # accent colour, OPTION a dashed frame; the hint line at the bottom brings the hints with the held key forward and
-    # lets the others step back; a key tapped alone shows the same for a moment (data-tap, a state, no fade), a key that
+    # accent colour, OPTION a dashed frame; held a moment, the hint line at the bottom says what that key does on the
+    # page (a quick tap leaves it); a key tapped alone shows the same for a moment (data-tap, a state, no fade), a key that
     # took part in a combo does not (inputs held back by a gate)
     mods = page.evaluate("""async () => { const a = groovebox, wait = (ms) => new Promise((r) => setTimeout(r, ms));
       const key = (code, type) => document.body.dispatchEvent(new KeyboardEvent(type, { code, key: code, bubbles: true }));
@@ -614,27 +614,59 @@ def app_checks(browser, base):
       a.setInputGate(() => false);
       const scr = document.getElementById('screen');
       const look = () => { const c = scr.querySelector('.s-c'), cs = c ? getComputedStyle(c) : null;
-        const here = scr.querySelector('.s-m.s-i'), hs = scr.querySelector('.s-k.s-ks'), ho = scr.querySelector('.s-k:not(.s-ks)');
+        const here = scr.querySelector('.s-m.s-i');
         return { mods: scr.dataset.mods ?? '', tap: scr.dataset.tap ?? '', before: c ? getComputedStyle(c, '::before').borderRightWidth : '', after: c ? getComputedStyle(c, '::after').borderLeftWidth : '',
           outline: cs?.outlineStyle, bg: cs?.backgroundColor, map: here ? `${getComputedStyle(here, '::before').borderRightWidth} ${getComputedStyle(here, '::after').borderLeftWidth}` : '',
-          hint: hs && ho ? `${getComputedStyle(hs).opacity} ${getComputedStyle(ho).opacity}` : 'none' }; };
+          line: scr.querySelectorAll('.ln')[20].textContent.trim() }; };
       const out = { cursors: scr.querySelectorAll('.s-c').length, none: look() };
-      key('ShiftLeft', 'keydown'); await wait(200); out.shift = look(); key('ShiftLeft', 'keyup'); await wait(30); out.shiftTap = look().tap;
+      key('ShiftLeft', 'keydown'); await wait(400); out.shift = look(); key('ShiftLeft', 'keyup'); await wait(30); out.shiftTap = look().tap; await wait(80); out.shiftGone = look().line;
       key('KeyX', 'keydown'); await wait(50); out.edit = look(); key('KeyX', 'keyup'); await wait(30); out.editTap = look().tap;
       key('KeyZ', 'keydown'); await wait(50); out.opt = look(); key('KeyZ', 'keyup'); await wait(30); out.optTap = look().tap;
+      key('KeyZ', 'keydown'); await wait(400); out.optHeld = look().line; key('KeyZ', 'keyup'); await wait(80);
+      key('KeyX', 'keydown'); await wait(400); out.editHeld = look().line; key('KeyX', 'keyup'); await wait(80);
       await wait(450); out.later = look().tap;
       key('ShiftLeft', 'keydown'); key('KeyX', 'keydown'); await wait(50); out.both = look().mods; key('KeyX', 'keyup'); key('ShiftLeft', 'keyup'); await wait(30); out.comboTap = look().tap;
       a.setInputGate(null); a.dirty(); await wait(100);
       return out; }""")
     mo = mods
-    add(res, 'Bedienung', 'Kursor zeigt gehaltene Tasten: SHIFT kleine Pfeile (auch am Buchstaben auf der Karte), EDIT Akzentfarbe, OPTION gestrichelt; Hinweiszeile hebt die Hinweise der gehaltenen Taste hervor; allein getippt kurz derselbe Zustand',
+    add(res, 'Bedienung', 'Kursor zeigt gehaltene Tasten: SHIFT kleine Pfeile (auch am Buchstaben auf der Karte), EDIT Akzentfarbe, OPTION gestrichelt; gehalten zeigt die Hinweiszeile, was die Taste auf der Seite tut (kurz getippt nicht); allein getippt kurz derselbe Zustand',
         mo['cursors'] == 1 and mo['none']['mods'] == '' and mo['none']['before'] == '0px'
         and mo['shift']['mods'] == 'select' and mo['shift']['before'] == '3px' and mo['shift']['after'] == '3px' and mo['shiftTap'] == 'select'
-        and mo['shift']['map'] == '3px 3px' and mo['none']['map'] == '0px 0px' and mo['none']['hint'] == '1 1' and mo['shift']['hint'] == '1 0.5'
+        and mo['shift']['map'] == '3px 3px' and mo['none']['map'] == '0px 0px'
+        and mo['shift']['line'].startswith('SHIFT+') and '↑ PROJECT' in mo['shift']['line'] and mo['shiftGone'] == mo['none']['line']
+        and mo['edit']['line'] == mo['none']['line'] and mo['opt']['line'] == mo['none']['line']
+        and mo['optHeld'].startswith('OPT+') and '16 ROWS' in mo['optHeld'] and mo['editHeld'].startswith('EDIT+') and 'SHIFT' not in mo['editHeld']
         and mo['edit']['mods'] == 'a' and mo['edit']['bg'] != mo['none']['bg'] and mo['editTap'] == 'a'
         and mo['opt']['mods'] == 'b' and mo['opt']['outline'] == 'dashed' and mo['optTap'] == 'b'
         and mo['later'] == '' and mo['both'] == 'select a' and mo['comboTap'] == '', str(mods))
 
+    # nothing collides on the bottom line: every page (no key held, SHIFT, EDIT, OPTION held) and every level of
+    # the menu and help, every manual page; two writes on line 20 that overlap, or text past column 42, count
+    bottom = page.evaluate("""async () => { const a = groovebox;
+      const { Grid } = await import('./js/ui/grid.js'); const { setHintMods } = await import('./js/ui/panel.js');
+      const { SCREENS } = await import('./js/screens/index.js'); const { renderMenu, manualPages } = await import('./js/screens/menu.js');
+      const { MANUAL } = await import('./js/screens/manual.js');
+      const put = Grid.prototype.put; let writes = [];
+      Grid.prototype.put = function (x, y, text, cls) { if (y === 20 && String(text).trim()) writes.push([x, x + [...String(text)].length, String(text)]); return put.call(this, x, y, text, cls); };
+      const bad = [], seen = []; let pages = 0;
+      const check = (name, draw) => { writes = []; try { draw(); } catch (e) { return; } pages++;
+        const w = [...writes].sort((p, q) => p[0] - q[0]);
+        for (let i = 0; i < w.length; i++) { if (w[i][1] > 42) bad.push(`${name}: past 42 ${w[i][2]}`); if (i && w[i][0] < w[i - 1][1]) bad.push(`${name}: ${w[i - 1][2]} / ${w[i][2]}`); } };
+      const keep = { screen: a.ui.screen, menu: { ...a.ui.menu } };
+      try {
+        for (const [id, scr] of Object.entries(SCREENS)) {
+          a.ui.screen = id;
+          for (const held of [[], ['select'], ['a'], ['b']]) { setHintMods(a, held); check(`${id} ${held}`, () => scr.render(a)); }
+        }
+        setHintMods(a, []); a.ui.screen = 'song';
+        const m = a.ui.menu; m.open = true;
+        for (const [level, via] of [['map', 'menu'], ['keys', 'menu'], ['help', 'help'], ['more', 'help'], ['manual', 'help']]) { m.level = level; m.via = via; check(`menu ${level}`, () => renderMenu(a, SCREENS.song, 'song')); }
+        m.level = 'manpage'; m.via = 'help';
+        MANUAL.forEach((c, i) => manualPages(i).forEach((p, k) => { m.mcat = i; m.mpage = k; check(`manual ${c.title} ${k + 1}`, () => renderMenu(a, SCREENS.song, 'song')); }));
+      } finally { Grid.prototype.put = put; setHintMods(a, []); a.ui.screen = keep.screen; Object.assign(a.ui.menu, keep.menu); a.dirty(); }
+      return { pages, bad }; }""")
+    add(res, 'Bedienung', 'Unterste Zeile: nichts überlappt (alle Seiten ohne und mit gehaltener Taste, Menü, Hilfe, jede Handbuchseite)',
+        bottom['pages'] >= 120 and not bottom['bad'], f"{bottom['pages']} Bilder, {bottom['bad'][:6]}")
     # skip back: one recording slot, S blinks under I until visited, trim/save/delete on its page
     sk = page.evaluate("""async () => { const a = groovebox, S = a.engine.samples; a.engine.unlock(); a.go('song'); a.ui.song.row = 0; a.ui.perf = false;
       const users0 = S.user().length;
