@@ -28,22 +28,25 @@
    OPTION a dashed frame (select, copy, move). A key tapped alone shows the same for a moment (data-tap).
    Only states, no fades: taps in quick succession just keep it on. data-mods and data-tap on the screen
    come from main.js showMods */
-/* the dark field of the cursor sits centred on its characters: one pixel lower than a plain inverted cell (the
-   pixel font's letters sit low in their 16 px) and one wider on each side. The padding box runs 1 px wider each
-   side and 2 px lower; the field is drawn from its second row (the margins keep the layout as it was) */
-.s-c { position: relative; padding: 0 1px 2px; margin: 0 -1px; background: linear-gradient(var(--fg), var(--fg)) 0 1px / 100% calc(100% - 2px) no-repeat; }
+/* position highlights (the cursor, the current track on the right, this page's letter on the map): the dark
+   field sits on the characters with 2 px beside and below them and 3 px above (the pixel font's capitals
+   stand in rows 4..13 of the 17 px line). The padding box runs 2 px wider each side and 1 px lower (the
+   margins keep the layout); the field is drawn 1 px inside it. EDIT fills the padding box, OPTION's dashed
+   frame is its edge, so both sit around the field */
+.s-c, .s-i.s-m, .s-i.s-p { padding: 0 2px 1px; margin: 0 -2px; background: linear-gradient(var(--fg), var(--fg)) 1px 1px / calc(100% - 2px) calc(100% - 2px) no-repeat; }
+.s-c { position: relative; }
 #screen[data-mods~="select"] .s-c::before, #screen[data-mods~="select"] .s-c::after,
 #screen[data-tap="select"] .s-c::before, #screen[data-tap="select"] .s-c::after,
 #screen[data-mods~="select"] .s-m.s-i::before, #screen[data-mods~="select"] .s-m.s-i::after,
 #screen[data-tap="select"] .s-m.s-i::before, #screen[data-tap="select"] .s-m.s-i::after {
-  content: ''; position: absolute; top: 50%; margin-top: -2px; width: 0; height: 0; border: 2px solid transparent;
+  content: ''; position: absolute; top: 7px; width: 0; height: 0; border: 2px solid transparent;
 }
 #screen[data-mods~="select"] .s-c::before, #screen[data-tap="select"] .s-c::before,
-#screen[data-mods~="select"] .s-m.s-i::before, #screen[data-tap="select"] .s-m.s-i::before { right: calc(100% + 1px); border-right: 3px solid var(--hi); border-left-width: 0; }
+#screen[data-mods~="select"] .s-m.s-i::before, #screen[data-tap="select"] .s-m.s-i::before { right: 100%; border-right: 3px solid var(--hi); border-left-width: 0; }
 #screen[data-mods~="select"] .s-c::after, #screen[data-tap="select"] .s-c::after,
-#screen[data-mods~="select"] .s-m.s-i::after, #screen[data-tap="select"] .s-m.s-i::after { left: calc(100% + 1px); border-left: 3px solid var(--hi); border-right-width: 0; }
-#screen[data-mods~="a"] .s-c, #screen[data-tap="a"] .s-c { background: var(--acc); color: var(--bg); box-shadow: -1px 0 0 var(--acc), 1px 0 0 var(--acc); }
-#screen[data-mods~="b"] .s-c, #screen[data-tap="b"] .s-c { background: none; color: var(--hi); text-shadow: var(--txt-shadow); outline: 1px dashed var(--fg); outline-offset: 0; }
+#screen[data-mods~="select"] .s-m.s-i::after, #screen[data-tap="select"] .s-m.s-i::after { left: 100%; border-left: 3px solid var(--hi); border-right-width: 0; }
+#screen[data-mods~="a"] .s-c, #screen[data-tap="a"] .s-c { background: var(--acc); color: var(--bg); }
+#screen[data-mods~="b"] .s-c, #screen[data-tap="b"] .s-c { background: none; color: var(--hi); text-shadow: var(--txt-shadow); outline: 1px dashed var(--fg); outline-offset: -1px; }
 /* the mini-map's letters stand half a cell left of their cells (centred under HELP, MENU) */
 .s-m { position: relative; left: calc(var(--cw) / -2); }
 
@@ -56,3 +59,8 @@
 /* invisible touch targets over text cells (pads, sliders) */
 .zone { position: absolute; z-index: 2; touch-action: none; }
 .px-bg { fill: var(--bg); }
+/* pixel arrows on the bottom line (panel.js putArrows): the text's colour and its LCD shadow or glow */
+.gfx.arrow { color: var(--fg); fill: currentColor; filter: drop-shadow(var(--txt-shadow)); }
+.gfx.arrow-a { color: var(--acc); }
+.gfx.arrow-d { color: var(--dim); }
+.gfx.arrow-h { color: var(--hi); }

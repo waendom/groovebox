@@ -617,7 +617,7 @@ def app_checks(browser, base):
         const here = scr.querySelector('.s-m.s-i');
         return { mods: scr.dataset.mods ?? '', tap: scr.dataset.tap ?? '', before: c ? getComputedStyle(c, '::before').borderRightWidth : '', after: c ? getComputedStyle(c, '::after').borderLeftWidth : '',
           outline: cs?.outlineStyle, bg: cs?.backgroundColor, map: here ? `${getComputedStyle(here, '::before').borderRightWidth} ${getComputedStyle(here, '::after').borderLeftWidth}` : '',
-          line: scr.querySelectorAll('.ln')[20].textContent.trim() }; };
+          line: scr.querySelectorAll('.ln')[20].textContent.trim(), arrows: [...scr.querySelectorAll('svg.gfx.arrow')].filter((v) => v.style.top === '340px').length }; };
       const out = { cursors: scr.querySelectorAll('.s-c').length, none: look() };
       key('ShiftLeft', 'keydown'); await wait(400); out.shift = look(); key('ShiftLeft', 'keyup'); await wait(30); out.shiftTap = look().tap; await wait(80); out.shiftGone = look().line;
       key('KeyX', 'keydown'); await wait(50); out.edit = look(); key('KeyX', 'keyup'); await wait(30); out.editTap = look().tap;
@@ -633,7 +633,8 @@ def app_checks(browser, base):
         mo['cursors'] == 1 and mo['none']['mods'] == '' and mo['none']['before'] == '0px'
         and mo['shift']['mods'] == 'select' and mo['shift']['before'] == '3px' and mo['shift']['after'] == '3px' and mo['shiftTap'] == 'select'
         and mo['shift']['map'] == '3px 3px' and mo['none']['map'] == '0px 0px'
-        and mo['shift']['line'].startswith('SHIFT+') and '↑ PROJECT' in mo['shift']['line'] and mo['shiftGone'] == mo['none']['line']
+        and mo['shift']['line'].startswith('SHIFT+') and 'PROJECT' in mo['shift']['line'] and 'CHAIN' not in mo['shift']['line'] and mo['shift']['arrows'] >= 2
+        and '→' not in mo['shift']['line'] and mo['shiftGone'] == mo['none']['line']
         and mo['edit']['line'] == mo['none']['line'] and mo['opt']['line'] == mo['none']['line']
         and mo['optHeld'].startswith('OPT+') and '16 ROWS' in mo['optHeld'] and mo['editHeld'].startswith('EDIT+') and 'SHIFT' not in mo['editHeld']
         and mo['edit']['mods'] == 'a' and mo['edit']['bg'] != mo['none']['bg'] and mo['editTap'] == 'a'

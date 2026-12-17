@@ -77,6 +77,10 @@ function navTarget(app, view, dir) {
   if (view === 'song' && dir === 'right' && perf) return 'SONG';
   const t = neighbour(view, dir, mapViews(app));
   if (!t && perf && dir === 'left' && VIEWS[home(view)]?.c === 1) return 'PERFORM';
+  // as main.js goView: CHAIN only from a song cell with a chain, PHRASE only from a chain row with a phrase
+  const { ui, project } = app;
+  if (view === 'song' && t === 'chain' && (project.song[ui.song.row]?.[ui.song.col] ?? null) === null) return null;
+  if (view === 'chain' && t === 'phrase' && (ui.chainId == null ? null : project.chains[ui.chainId]?.[ui.chain.row]?.p ?? null) === null) return null;
   return t ? PAGE[t] ?? null : null;
 }
 

@@ -4,7 +4,7 @@
 // The view you are in is inverse everywhere; the menu cursor is a [ ] frame, never inverse.
 import { Grid } from '../ui/grid.js';
 import { VIEWS, home, neighbour, viewPath, mapViews } from './map.js';
-import { keyText } from '../ui/panel.js';
+import { keyText, putArrows } from '../ui/panel.js';
 import { MANUAL } from './manual.js';
 
 export const GLOBAL = [
@@ -73,7 +73,8 @@ export function renderMenu(app, screen, screenId) {
       g.put(x, y, '▸', 'a').put(x + 2, y, c.title, m.mcat === i ? 'i c' : 'h');
       g.zone(x, y, 20, 1, c.title, `data-item="man${i}"`);
     });
-    g.put(0, 20, 'EDIT', 'a').put(5, 20, 'READ', 'd').put(11, 20, 'OPT', 'a').put(15, 20, 'CLOSE', 'd').put(22, 20, '←', 'a').put(24, 20, 'PAGE HELP', 'd');
+    g.put(0, 20, 'EDIT', 'a').put(5, 20, 'READ', 'd').put(11, 20, 'OPT', 'a').put(15, 20, 'CLOSE', 'd').put(24, 20, 'PAGE HELP', 'd');
+    putArrows(g, 22, 20, '←', 'a');
     g.zone(11, 20, 9, 1, 'Close', 'data-item="back"');
     return g;
   }
@@ -114,7 +115,8 @@ export function renderMenu(app, screen, screenId) {
       if (m.cur === id) g.put(2, y, '[', 'a').put(3 + l.length, y, ']', 'a');
       g.zone(1, y, l.length + 2, 1, l, `data-item="${id}"`);
     });
-    g.put(0, 20, 'EDIT', 'a').put(5, 20, 'OPEN', 'd').put(11, 20, 'OPT', 'a').put(15, 20, 'CLOSE', 'd').put(22, 20, '←↑↓→', 'a').put(27, 20, 'MOVE', 'd');
+    g.put(0, 20, 'EDIT', 'a').put(5, 20, 'OPEN', 'd').put(11, 20, 'OPT', 'a').put(15, 20, 'CLOSE', 'd').put(27, 20, 'MOVE', 'd');
+    putArrows(g, 22, 20, '←↑↓→', 'a');
     g.zone(11, 20, 9, 1, 'Close menu', 'data-close="1"');
     return g;
   }
@@ -141,7 +143,7 @@ export function renderMenu(app, screen, screenId) {
   let x = 0;
   if (canOpen) { g.put(0, 20, 'EDIT', 'a').put(5, 20, 'MORE', 'd'); x = 11; }
   g.put(x, 20, 'OPT', 'a').put(x + 4, 20, 'BACK', 'd');
-  if (m.via === 'help' && m.level === 'help') g.put(x + 10, 20, '→', 'a').put(x + 12, 20, 'MANUAL', 'd');
+  if (m.via === 'help' && m.level === 'help') putArrows(g, x + 10, 20, '→', 'a').put(x + 12, 20, 'MANUAL', 'd');
   g.zone(x, 20, 8, 1, 'Back', 'data-item="back"');
   return g;
 }

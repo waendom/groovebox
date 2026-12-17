@@ -318,7 +318,7 @@ const KNOWN_DROPS = new Set([
   'fx.js|EDIT+↑↓ LIST', 'fx.js|EDIT+OPT ERASE M', 'instrument.js|EDIT+PLAY PLAY', 'instrument.js|OPT+←→ MODULE',
   'instrument.js|EDIT PLAY', 'instrument.js|OPT BACK', 'mods.js|EDIT+OPT OFF',
   // more than fits, on purpose: shown while EDIT is held (modhints.js)
-  'tracker.js|EDIT+↑↓ ±16',
+  'tracker.js|EDIT+↑↓ ±16', 'tracker.js|EDIT+←→ ±1',
 ]);
 
 async function hintTests() {

@@ -37,9 +37,9 @@ export class Grid {
     return this;
   }
 
-  /** Pixel graphic (SVG) placed over a block of cells. */
-  gfx(x, y, w, h, inner) {
-    this.overlays.push(`<svg class="gfx" style="left:${x * CW}px;top:${y * LH}px" width="${w * CW}" height="${h * LH}" viewBox="0 0 ${w * CW} ${h * LH}" aria-hidden="true">${inner}</svg>`);
+  /** Pixel graphic (SVG) placed over a block of cells; cls: more classes for the svg. */
+  gfx(x, y, w, h, inner, cls = '') {
+    this.overlays.push(`<svg class="gfx${cls ? ` ${cls}` : ''}" style="left:${x * CW}px;top:${y * LH}px" width="${w * CW}" height="${h * LH}" viewBox="0 0 ${w * CW} ${h * LH}" aria-hidden="true">${inner}</svg>`);
     return this;
   }
 

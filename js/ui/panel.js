@@ -17,6 +17,28 @@ export function keyText(spec) {
     .replace(/(^|[\s+(])B(?=$|[\s+,:)])/g, '$1OPT');
 }
 
+// pixel arrows for the bottom line, in place of the font's: rects [x, y, w, h] in one 8 x 17 cell (the capitals
+// stand in rows 4..13). Arrows across 7 x 5 px, up and down 5 x 7 px: a solid head on a one-pixel shaft; ← sits
+// one pixel right in its cell, so ←→ joins into one double arrow.
+const ARROWS = {
+  '→': [[0, 8, 4, 1], [4, 6, 1, 5], [5, 7, 1, 3], [6, 8, 1, 1]],
+  '←': [[4, 8, 4, 1], [3, 6, 1, 5], [2, 7, 1, 3], [1, 8, 1, 1]],
+  '↑': [[3, 5, 1, 1], [2, 6, 3, 1], [1, 7, 5, 1], [3, 8, 1, 4]],
+  '↓': [[3, 5, 1, 4], [1, 9, 5, 1], [2, 10, 3, 1], [3, 11, 1, 1]],
+};
+/** Text with the arrows drawn as pixel graphics (the cells keep a space), in the colour of the style. */
+export function putArrows(g, x, y, text, cls = '') {
+  const chars = [...text];
+  g.put(x, y, chars.map((c) => (ARROWS[c] ? ' ' : c)).join(''), cls);
+  const codes = cls.split(' ');
+  const tone = codes.includes('a') ? 'a' : codes.includes('d') ? 'd' : codes.includes('h') ? 'h' : '';
+  chars.forEach((c, i) => {
+    if (!ARROWS[c]) return;
+    g.gfx(x + i, y, 1, 1, ARROWS[c].map(([rx, ry, w, h]) => `<rect x="${rx}" y="${ry}" width="${w}" height="${h}"/>`).join(''), `arrow${tone ? ` arrow-${tone}` : ''}`);
+  });
+  return g;
+}
+
 function meter(g, x, y, v, w) {
   const on = Math.round(Math.max(0, Math.min(1, v)) * w);
   g.put(x, y, '■'.repeat(on), 'a').put(x + on, y, '·'.repeat(w - on), 'd');
@@ -33,7 +55,7 @@ export function rightPanel(g, app, screenId) {
   const solo = p.tracks.some((t) => t.solo);
   p.tracks.forEach((t, i) => {
     const y = 3 + i;
-    g.put(X, y, String(i + 1), i === ui.track ? 'i' : 'd');
+    g.put(X, y, String(i + 1), i === ui.track ? 'i p' : 'd');
     if (t.mute || (solo && !t.solo)) { g.put(X + 2, y, 'MUTE', 'r'); return; }
     const n = ui.mon[i];
     g.put(X + 2, y, noteName(n ?? null), n === null || n === undefined ? 'd' : '');
@@ -103,9 +125,9 @@ export function hints(g, pairs) {
   list.forEach(([key, l]) => {
     const k = keyText(key);
     if (x + [...k].length + [...l].length + 1 > 42) return;
-    g.put(x, 20, k, 'a');
+    putArrows(g, x, 20, k, 'a');
     x += [...k].length + 1;
-    g.put(x, 20, l, 'd');
+    putArrows(g, x, 20, l, 'd');
     x += [...l].length + 2;
   });
 }

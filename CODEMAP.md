@@ -66,8 +66,11 @@ Cursor shows the held keys (everywhere, not only in the tour): cursor cells have
 the views, class `s-c`); main.js `showMods` sets `data-mods` (held SHIFT/EDIT/OPTION) and for 180 ms `data-tap` on
 `#screen`; the looks in `css/screen.css` (`.s-c`: SHIFT tiny CSS arrows beside it, EDIT accent colour with a ring, OPTION
 dashed frame; with SHIFT the map's letter of this page (`.s-m.s-i`) gets the same tiny arrows). States only, no fades:
-quick taps in a row keep the state on (nothing piles up). The cursor's field is centred on its characters (`.s-c`:
-padding 1 px each side and 2 px below, a gradient drawn from the second row). The hint line at the bottom (panel.js
+quick taps in a row keep the state on (nothing piles up). Position highlights (the cursor `.s-c`, the current track
+on the right `'i p'` → `.s-p`, this page's letter on the map `.s-i.s-m`) share one field: 2 px beside and below the
+characters, 3 px above (padding 2 px each side and 1 px below, a gradient 1 px inside; EDIT fills the padding box,
+OPTION's dashed outline is its edge). The bottom line draws its arrows ← → ↑ ↓ as pixel graphics (panel.js
+`putArrows`, `ARROWS`; svg `.gfx.arrow` in screen.css, the text's colour and shadow). The hint line at the bottom (panel.js
 `hints`): a key held for `HINT_HOLD_MS` (250 ms, main.js `hintLine` → panel.js `setHintMods`) turns it into what that
 key does on the page: "SHIFT+ → CHAIN  ↑ PROJECT ...", from `js/ui/modhints.js` `heldPairs` (the page's own pairs that
 use the key, for SHIFT the pages SHIFT + arrows reach, the view's entries in `VIEW`, then `EVERYWHERE`). A page may pass
