@@ -16,6 +16,7 @@
 // hats is 10). Each song has one track that is not drums and runs through the whole song on one chain
 // of one phrase with transposes (the tour goes down it, the playhead always in view): DUSTY CRATES
 // KEYS, VELVET HOUR KEYS, ROLLING SOUL PAD, NIGHT BUS CHORDS.
+// A held sound ends where its track falls silent (endBeforeSilence), also at the loop back to the start.
 // A first visit (no autosave yet) and DEMO in PROJECT open one of the four at random. The old NIGHT BUS
 // (`createDemo` in demo.js) stays the test fixture for `?test` pages.
 import { ph, emptyProject, emptyChain } from './demo.js';
@@ -26,7 +27,7 @@ import { modSlot } from './mods.js';
 import { emptyTableRow } from './migrate.js';
 import { defaultGrooves } from './groove.js';
 import { defaultTuring } from './turing.js';
-import { parseNote } from './notes.js';
+import { parseNote, NOTE_OFF } from './notes.js';
 
 /* ---------------- helpers ---------------- */
 const songRows = (rows) => { const s = Array.from({ length: 64 }, () => Array(8).fill(null)); rows.forEach((r, i) => { s[i] = r; }); return s; };
@@ -471,11 +472,42 @@ function nightBus() {
 }
 
 /** The factory songs of the LOAD list. */
+/**
+ * A held sound (a pad, a bass, a long sample) ends where its track falls silent, instead of ringing on
+ * into the quiet part: the last phrase a chain plays before an empty song cell (the loop back to the
+ * first row too) gets OFF on its last step, or KIL on the note that sits there. Not for drum kits (their
+ * hits end by themselves), FM without sustain, or a phrase whose one note on step 0 is meant to fill it
+ * (a riser, a pad).
+ */
+function endBeforeSilence(p) {
+  const last = p.song.reduce((m, row, r) => (row.some((v) => v !== null) ? r : m), -1);
+  const seen = new Set();
+  for (let t = 0; t < 8; t++) for (let r = 0; r <= last; r++) {
+    const c = p.song[r][t];
+    if (c === null || (r === last ? p.song[0][t] : p.song[r + 1][t]) !== null) continue;
+    const rows = (p.chains[c] ?? []).filter((x) => x.p !== null);
+    const id = rows[rows.length - 1]?.p;
+    const steps = p.phrases[id];
+    if (!steps || seen.has(id)) continue;
+    seen.add(id);
+    const notes = steps.flatMap((st, k) => (st.n !== null && st.n !== NOTE_OFF ? [k] : []));
+    if (!notes.length || (notes.length === 1 && notes[0] === 0)) continue;
+    const k = notes[notes.length - 1];
+    const ik = steps.slice(0, k + 1).findLastIndex((st) => st.i !== null);
+    const inst = p.instruments[steps[ik]?.i];
+    if (!inst || inst.type === 'kit' || (inst.type === 'fm' && inst.p?.s === 0)) continue;
+    const end = steps[15];
+    if (end.n === null) end.n = NOTE_OFF;
+    else if (k === 15 && !end.fx.some((f) => f?.c === 'KIL')) { const free = end.fx.findIndex((f) => !f); if (free >= 0) end.fx[free] = { c: 'KIL', a: 0x0C }; }
+  }
+  return p;
+}
+
 export const DEMOS = [
-  { name: 'DUSTY CRATES', make: () => byTrack(dustyCrates()) },
-  { name: 'VELVET HOUR', make: () => byTrack(velvetHour()) },
-  { name: 'ROLLING SOUL', make: () => byTrack(rollingSoul()) },
-  { name: 'NIGHT BUS', make: () => byTrack(nightBus()) },
+  { name: 'DUSTY CRATES', make: () => endBeforeSilence(byTrack(dustyCrates())) },
+  { name: 'VELVET HOUR', make: () => endBeforeSilence(byTrack(velvetHour())) },
+  { name: 'ROLLING SOUL', make: () => endBeforeSilence(byTrack(rollingSoul())) },
+  { name: 'NIGHT BUS', make: () => endBeforeSilence(byTrack(nightBus())) },
 ];
 
 /** One of the four, at random. */

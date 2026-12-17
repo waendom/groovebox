@@ -60,8 +60,11 @@ export function rightPanel(g, app, screenId) {
   const perfHere = ui.perf && here === 'song';
   const views = mapViews(app);
   if (!views[here] && VIEWS[here]) views[here] = VIEWS[here];
+  const at = views[here];
   for (const [id, v] of Object.entries(views)) {
-    const cls = id === here && !perfHere ? 'i' : v.soon ? 'd' : v.r === views[here]?.r ? '' : 'd';
+    // n: one SHIFT + arrow away (lights up while SHIFT is held: screen.css)
+    const near = at && id !== here && !v.soon && Math.abs(v.r - at.r) + Math.abs(v.c - at.c) === 1;
+    const cls = `${id === here && !perfHere ? 'i' : v.soon ? 'd' : v.r === at?.r ? '' : 'd'}${near ? ' n' : ''}`.trim();
     // a new skip back recording: its S blinks until you go there
     if (id === 'skip' && ui.skipNew && id !== here) { if (ui.blink) g.put(mx(v.c), 15 + v.r, 'S', 'a m'); }
     else g.put(mx(v.c), 15 + v.r, v.code, cls ? `${cls} m` : 'm');

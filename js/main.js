@@ -954,18 +954,17 @@ window.addEventListener('keydown', (e) => {
   needsDraw = true;
   scheduleAutosave();
 }, true);
-// the cursor shows which of SHIFT, EDIT, OPTION is held (data-mods on the screen) and flashes briefly
-// when one is tapped (data-tap); the looks are in screen.css (.s-c)
+// the cursor (and for SHIFT the map) shows which of SHIFT, EDIT, OPTION is held (data-mods on the screen)
+// and, for a moment, which one was tapped alone (data-tap); states only, no fades, so quick taps in a
+// row just keep it on; the looks are in screen.css (.s-c, .s-m)
 let tapTimer = 0;
 function showMods(held, tapped) {
   const mods = ['select', 'a', 'b'].filter((k) => held.has(k)).join(' ');
   if (screenEl.dataset.mods !== mods) screenEl.dataset.mods = mods;
   if (!tapped) return;
-  delete screenEl.dataset.tap;
-  void screenEl.offsetWidth; // the same key tapped again: its flash starts over
-  screenEl.dataset.tap = tapped;
+  if (screenEl.dataset.tap !== tapped) screenEl.dataset.tap = tapped;
   clearTimeout(tapTimer);
-  tapTimer = setTimeout(() => { delete screenEl.dataset.tap; }, 400);
+  tapTimer = setTimeout(() => { delete screenEl.dataset.tap; }, 180);
 }
 const input = createInput(deckEl, onInput, () => engine.unlock(), showMods);
 

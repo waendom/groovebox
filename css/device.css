@@ -111,17 +111,17 @@
    types itself (.tour-ch), keys show as small key pictures (.tour-key), a pixel hand nods at the key to
    press (.tour-hand), a small hand on the map slides the way SHIFT + an arrow goes (.tour-maphand).
    The bubble has one size the whole way: text on top, the line under it just above the buttons, the
-   buttons at the bottom. Calm: fades of a third of a second, slow breathing frames, no blinking. */
+   buttons at the bottom. Calm: fades of a third of a second, frames that stand still, no blinking. */
 .tour { position: fixed; inset: 0; z-index: 1000; pointer-events: none; -webkit-user-select: none; user-select: none; }
 .tour-dim { position: fixed; left: 0; top: 0; }
 /* the shade has soft, rounded holes (tour-mask); the invisible .tour-hit path takes the taps outside them */
 .tour-dim .tour-shade { fill: rgba(0, 0, 0, .7); pointer-events: none; }
 .tour-dim .tour-hit { fill: transparent; pointer-events: fill; touch-action: none; }
 /* a light's frame: rounded like its hole, a soft glow that breathes slowly */
+/* the frames around the lights stand still: an endless glow animation repaints large soft shadows every frame
+   (on a phone that takes time the music needs) */
 .tour-ring { position: fixed; box-sizing: border-box; border-radius: 12px; border: 2px solid color-mix(in srgb, var(--bg) 75%, transparent);
-  box-shadow: 0 0 16px 3px color-mix(in srgb, var(--bg) 50%, transparent), inset 0 0 10px color-mix(in srgb, var(--bg) 25%, transparent); pointer-events: none;
-  animation: tour-breathe 2.4s ease-in-out infinite; }
-@keyframes tour-breathe { 50% { box-shadow: 0 0 6px 1px color-mix(in srgb, var(--bg) 35%, transparent), inset 0 0 4px color-mix(in srgb, var(--bg) 15%, transparent); } }
+  box-shadow: 0 0 12px 2px color-mix(in srgb, var(--bg) 45%, transparent), inset 0 0 8px color-mix(in srgb, var(--bg) 20%, transparent); pointer-events: none; }
 .tour-block { position: fixed; pointer-events: auto; touch-action: none; }
 .tour-bubble { position: fixed; box-sizing: border-box; width: min(360px, calc(100vw - 40px)); padding: 10px 12px 8px; background: var(--bg); color: var(--fg);
   font: 16px/18px var(--font-pixel); border: 3px solid var(--fg); box-shadow: 0 0 0 2px var(--bg), 6px 7px 0 2px rgba(0, 0, 0, .5); pointer-events: auto; touch-action: none;
@@ -133,6 +133,10 @@
 @keyframes tour-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @keyframes tour-lights { from { opacity: 0; } to { opacity: 1; } }
 .tour-text { min-height: 36px; grid-row: 1; }
+/* key words: bold in the pixel font (a second copy one pixel to the right, no blurred synthetic bold) */
+.tour-b { font-weight: normal; text-shadow: 1px 0 0 currentColor; }
+/* the sentence to remember: a block that stands out */
+.tour-fact { display: block; margin: 0 -2px 8px; padding: 5px 8px; background: var(--fg); color: var(--bg); box-shadow: 3px 3px 0 color-mix(in srgb, var(--fg) 35%, transparent); }
 .tour-cap { grid-row: 2; }
 .tour-row { grid-row: 3; }
 .tour-ch { visibility: hidden; }
@@ -153,14 +157,14 @@
   100% { opacity: 0; transform: translate(var(--dx), var(--dy)); } }
 /* measures how wide a line of a bubble's text is (the bubble is never narrower) */
 .tour-probe { position: fixed; left: -9999px; top: 0; visibility: hidden; white-space: nowrap; font: 16px/18px var(--font-pixel); }
-/* undo and redo: two or three fingertips tap twice on the screen, then rest; on a dark pill so the
-   letters under them do not get in the way */
-.tour-taps { position: fixed; display: flex; align-items: flex-end; gap: 10px; padding: 14px 18px 10px; border-radius: 34px; pointer-events: none;
-  background: color-mix(in srgb, var(--fg) 70%, transparent); box-shadow: 0 0 18px color-mix(in srgb, var(--bg) 35%, transparent); }
+/* undo: two big fingertips tap twice in the middle of the lit screen, then rest (on a soft dark
+   ground so the letters under them do not get in the way; the whole screen is the place to tap) */
+.tour-taps { position: fixed; display: flex; align-items: flex-end; gap: 22px; padding: 18px 26px 14px; border-radius: 48px; pointer-events: none;
+  background: color-mix(in srgb, var(--fg) 55%, transparent); box-shadow: 0 0 30px 10px color-mix(in srgb, var(--fg) 45%, transparent); }
 .tour-taps[hidden] { display: none; }
-.tour-tap { display: block; width: 34px; height: 44px; border-radius: 50% / 45%; box-sizing: border-box; border: 4px solid var(--bg);
+.tour-tap { display: block; width: 44px; height: 58px; border-radius: 50% / 45%; box-sizing: border-box; border: 5px solid var(--bg);
   box-shadow: 0 0 12px color-mix(in srgb, var(--bg) 60%, transparent); animation: tour-tap 2.4s ease-in-out infinite; }
-.tour-tap:nth-child(2) { margin-bottom: 8px; }
+.tour-tap:nth-child(2) { margin-bottom: 12px; }
 @keyframes tour-tap {
   0%, 100% { transform: translateY(-10px); background: transparent; opacity: .6; }
   12% { transform: translateY(0); background: var(--bg); opacity: 1; }
@@ -186,8 +190,11 @@
 /* SKIP: quiet, always there */
 .tour-btn[data-tour="skip"] { background: transparent; color: var(--dim); padding: 6px 4px; }
 .tour-btn[hidden] { display: none; }
-/* NEXT while the text types (or the task waits): faint; open, a ▼ nods in it; as wide for every label */
+/* NEXT while the text types (or the task waits): faint; open, a ▼ nods in it; as wide for every label;
+   after a task a bar along its bottom fills up in 10 s (then it goes on by itself) */
 .tour-btn--next { min-width: 112px; }
+.tour-fill { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--bg); transform: scaleX(0); transform-origin: left; pointer-events: none; }
+.tour-btn--next.is-filling .tour-fill { transform: scaleX(1); transition: transform 10s linear; }
 .tour-btn--next.is-waiting { background: var(--dim); cursor: default; }
 .tour-arrow { display: none; margin-left: 6px; vertical-align: 1px; fill: currentColor; }
 .tour-btn--next:not(.is-waiting) .tour-arrow { display: inline-block; animation: tour-nudge .9s ease-in-out infinite alternate; }
@@ -196,4 +203,4 @@
 .tour-tail[data-side="top"] { top: -9px; border-left: 3px solid var(--fg); border-top: 3px solid var(--fg); }
 .tour-tail[data-side="bottom"] { bottom: -9px; border-right: 3px solid var(--fg); border-bottom: 3px solid var(--fg); }
 .tour-tail[hidden] { display: none; }
-@media (prefers-reduced-motion: reduce) { .tour-ring, .tour-enter, .tour-fade, .tour-hand, .tour-maphand, .tour-tap, .tour-btn--next .tour-arrow { animation: none; } .tour-bubble.is-placed { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .tour-fill { transition: none !important; } .tour-enter, .tour-fade, .tour-hand, .tour-maphand, .tour-tap, .tour-btn--next .tour-arrow { animation: none; } .tour-bubble.is-placed { transition: none; } }
