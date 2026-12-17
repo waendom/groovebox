@@ -3,12 +3,12 @@
 //   arrows                 move         cursor (auto-repeat)
 //   SELECT + arrow         nav          change view
 //   A                      a            insert / confirm      A twice: aDouble (new unused)
-//   A released             aUp          tap: true when A was pressed alone (switches act on this)
+//   A released             aUp          tap: true when A was pressed alone (switches act on this); ms: how long it was held
 //   A + arrow              edit         change value (left/right fine, up/down coarse)
 //   B + arrow              opt          jumps (track, chain, phrase, instrument, 16 rows)
 //   A + B (either order)   del          delete / cut (the bridge between OPTION and EDIT presses both)
 //   A + B held + arrow     erase        move, then delete there: deletes along the way
-//   B alone                b            leave a sub-view, copy in selection mode
+//   B alone                b            leave a sub-view, copy in selection mode (ms: how long it was held)
 //   SELECT + B             selToggle    selection mode on/off
 //   SELECT + B, then A     clone        (twice A: deepClone)
 //   SELECT + A             paste
@@ -33,6 +33,7 @@ const MODS = new Set(['select', 'a', 'b']);
 export function createInput(deckEl, emit, onGesture, onMods = () => {}) {
   const held = new Set();
   const used = {};
+  const downAt = {}; // when each key went down (aUp and b say how long it was held)
   let selByShift = false;
   let lastKey = null;
   let lastATime = 0;
@@ -54,6 +55,7 @@ export function createInput(deckEl, emit, onGesture, onMods = () => {}) {
     if (held.has(key)) return;
     held.add(key);
     used[key] = false;
+    downAt[key] = performance.now();
     setKeyDown(deckEl, key, true);
     if (MODS.has(key)) onMods(held, null);
     const prev = lastKey;
@@ -114,8 +116,9 @@ export function createInput(deckEl, emit, onGesture, onMods = () => {}) {
     held.delete(key);
     setKeyDown(deckEl, key, false);
     if (DIRS.includes(key) && repeat?.key === key) stopRepeat();
-    if (key === 'a') emit({ type: 'aUp', tap: !used.a }); // tap: A was not part of a combo
-    if (key === 'b' && !used.b) emit({ type: 'b' });
+    const ms = performance.now() - (downAt[key] ?? 0);
+    if (key === 'a') emit({ type: 'aUp', tap: !used.a, ms }); // tap: A was not part of a combo
+    if (key === 'b' && !used.b) emit({ type: 'b', ms });
     if (key === 'select' && !cloneTimer) selByShift = false;
     if (MODS.has(key)) onMods(held, used[key] ? null : key);
   }

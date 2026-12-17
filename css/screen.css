@@ -36,16 +36,20 @@
 #screen[data-mods~="select"] .s-c::after, #screen[data-tap="select"] .s-c::after { left: calc(100% + 1px); border-left: 3px solid var(--hi); border-right-width: 0; }
 #screen[data-mods~="a"] .s-c, #screen[data-tap="a"] .s-c { background: var(--acc); color: var(--bg); box-shadow: 0 0 0 1px var(--acc); }
 #screen[data-mods~="b"] .s-c, #screen[data-tap="b"] .s-c { background: none; color: var(--hi); text-shadow: var(--txt-shadow); outline: 1px dashed var(--fg); outline-offset: 0; }
-/* the map while SHIFT is held (or was just tapped): a ring round the page you are on, the pages one
-   SHIFT + arrow away bright and underlined */
-#screen[data-mods~="select"] .s-m.s-i, #screen[data-tap="select"] .s-m.s-i { box-shadow: 0 0 0 1px var(--bg), 0 0 0 2px var(--hi); }
-#screen[data-mods~="select"] .s-m.s-n, #screen[data-tap="select"] .s-m.s-n { color: var(--hi); text-shadow: 1px 0 0 currentColor; }
-#screen[data-mods~="select"] .s-m.s-n::after, #screen[data-tap="select"] .s-m.s-n::after {
-  content: ''; position: absolute; left: 1px; right: 1px; bottom: -1px; height: 1px; background: var(--hi);
-}
+/* the map while SHIFT is held (or was just tapped), softly: a thin ring round the page you are on, the
+   pages one SHIFT + arrow away a little brighter with a faint line under them */
+#screen[data-mods~="select"] .s-m.s-i, #screen[data-tap="select"] .s-m.s-i { box-shadow: 0 0 0 1px var(--bg), 0 0 0 2px var(--dim); }
+#screen[data-mods~="select"] .s-m.s-n, #screen[data-tap="select"] .s-m.s-n { color: var(--fg); }
+.s-m.s-n::after { content: ''; position: absolute; left: 2px; right: 2px; bottom: 0; height: 1px; background: var(--dim); opacity: 0; transition: opacity .15s; }
+#screen[data-mods~="select"] .s-m.s-n::after, #screen[data-tap="select"] .s-m.s-n::after { opacity: 1; }
+/* key lists (help, more keys, all keys): while SHIFT, EDIT or OPTION is held, the combinations with that key
+   stand out and the others fade (with two held: the ones with both). Classes from menu.js comboCodes */
+.s-k { transition: color .12s; }
+#screen[data-mods~="select"] .s-ks, #screen[data-mods~="a"] .s-ke, #screen[data-mods~="b"] .s-ko { color: var(--hi); text-shadow: 1px 0 0 currentColor; }
+#screen[data-mods~="select"] .s-k:not(.s-ks), #screen[data-mods~="a"] .s-k:not(.s-ke), #screen[data-mods~="b"] .s-k:not(.s-ko) { color: var(--dim); text-shadow: none; }
 
 /* the mini-map's letters stand half a cell left of their cells (centred under HELP, MENU) */
-.s-m { position: relative; left: calc(var(--cw) / -2); }
+.s-m { position: relative; left: calc(var(--cw) / -2); transition: color .15s, box-shadow .15s; }
 
 /* pixel graphics placed on cell coordinates */
 .gfx { position: absolute; overflow: visible; shape-rendering: crispEdges; pointer-events: none; }

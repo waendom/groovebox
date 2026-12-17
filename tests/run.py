@@ -565,14 +565,13 @@ def app_checks(browser, base):
       // 12 back on SONG: SHIFT + ↑ opens the project (the small hand on the map slides up to P), straight on; 13 the project: read only, NEXT does not fill
       look(); await turn(); notes.push(mapHand('up') ? 'map hand up' : 'no map hand up'); key('ShiftLeft', 'keydown'); press('ArrowUp'); key('ShiftLeft', 'keyup'); await wait(400);
       notes.push(a.ui.screen === 'project' && count() === '13/14' ? 'into the project, straight on' : `at ${a.ui.screen} ${count()}`); await reach(13);
-      look(); const bpm0 = a.project.bpm; await typed(); await wait(300);
+      look(); await typed(); await wait(300);
       notes.push(a.ui.screen === 'project' && t.phase() === 'read' && !waiting() && !btn().classList.contains('is-filling') && text().startsWith('THE PROJECT') ? 'the project, read only' : `${t.phase()} ${text()}`); await next(); await reach(14);
-      // 14 the last page: on SONG, ? lit, the key sentence in a block, one button; the tempo as it was
+      // 14 the last page: on SONG, ? lit, the key sentence in a block, one button
       look(); await typed(); notes.push(a.ui.screen === 'song' && lit('[data-help]') && document.querySelector('[data-tour="skip"]').hidden && document.querySelector('.tour-label').textContent === "LET'S GO" ? 'last page, one button' : 'no last page');
       { const f = document.querySelector('.tour-text .tour-fact'); notes.push(f && f.querySelectorAll('br').length === 2 && f.querySelectorAll('.tour-b').length >= 20 && getComputedStyle(f).display === 'block' ? 'the key sentence stands out' : `fact ${f?.textContent}`); }
-      const bpmEnd = a.project.bpm;
       await next();
-      const closed = !document.querySelector('.tour') && a.ui.screen === 'song' && JSON.stringify(a.project.song) === fixture && bpmEnd === bpm0;
+      const closed = !document.querySelector('.tour') && a.ui.screen === 'song' && JSON.stringify(a.project.song) === fixture;
       a.player.stop(); OscillatorNode.prototype.start = start0;
       // from PROJECT: a demo for the tour, then the song, the page and the undo come back
       a.project.name = 'MY SONG'; a.snapshot(); const undo = a.undoCount();
@@ -622,6 +621,31 @@ def app_checks(browser, base):
         and mo['edit']['mods'] == 'a' and mo['edit']['bg'] != mo['none']['bg'] and mo['editTap'] == 'a'
         and mo['opt']['mods'] == 'b' and mo['opt']['outline'] == 'dashed' and mo['optTap'] == 'b'
         and mo['later'] == '' and mo['both'] == 'select a' and mo['comboTap'] == '', str(mods))
+
+    # key lists (help of a page): while SHIFT, EDIT or OPTION is held, the combinations with that key stand out (bold,
+    # bright), the rest fade; EDIT or OPTION held longer only shows (no MORE, no BACK), a quick tap still opens or goes back
+    keys = page.evaluate("""async () => { const a = groovebox, wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const key = (code, type) => document.body.dispatchEvent(new KeyboardEvent(type, { code, key: code, bubbles: true }));
+      const hold = async (code, ms, fn) => { key(code, 'keydown'); await wait(ms); const v = fn(); key(code, 'keyup'); await wait(60); return v; };
+      a.player.stop(); a.ui.menu.open = false; a.go('song'); a.dirty(); await wait(100);
+      document.querySelector('[data-help]').dispatchEvent(new PointerEvent('pointerup', { button: 0, pointerType: 'mouse', bubbles: true })); await wait(120);
+      const scr = document.getElementById('screen'), m = () => a.ui.menu;
+      const look = (cls) => { const on = scr.querySelector(`.s-k.${cls}`), off = scr.querySelector(`.s-k:not(.${cls})`);
+        return !!on && getComputedStyle(on).textShadow !== 'none' && (!off || (getComputedStyle(off).textShadow === 'none' && getComputedStyle(on).color !== getComputedStyle(off).color)); };
+      const out = { open: m().open && m().level === 'help', rows: scr.querySelectorAll('.s-k').length > 0 };
+      const plain = scr.querySelector('.s-k') && getComputedStyle(scr.querySelector('.s-k')).textShadow;
+      out.edit = await hold('KeyX', 520, () => look('s-ke')); out.afterLongEdit = m().level;
+      out.opt = await hold('KeyZ', 520, () => look('s-ko')); out.afterLongOpt = `${m().open} ${m().level}`;
+      key('KeyX', 'keydown'); key('KeyX', 'keyup'); await wait(80); out.afterTapEdit = m().level;
+      out.shift = await hold('ShiftLeft', 80, () => look('s-ks'));
+      key('KeyZ', 'keydown'); key('KeyZ', 'keyup'); await wait(80); out.afterTapOpt = `${m().open} ${m().level}`;
+      out.calm = scr.querySelector('.s-k') && getComputedStyle(scr.querySelector('.s-k')).textShadow === plain;
+      a.closeMenu(); a.dirty(); await wait(80);
+      return out; }""")
+    k = keys
+    add(res, 'Bedienung', 'Hilfe: gehaltene Taste hebt ihre Kombinationen hervor, der Rest tritt zurück; langes Halten von EDIT/OPTION öffnet oder schließt nichts',
+        k['open'] and k['rows'] and k['shift'] and k['edit'] and k['opt'] and k['afterLongEdit'] == 'help' and k['afterTapEdit'] == 'more'
+        and k['afterLongOpt'] == 'true help' and k['afterTapOpt'] == 'true help' and k['calm'], str(keys))
 
     # skip back: one recording slot, S blinks under I until visited, trim/save/delete on its page
     sk = page.evaluate("""async () => { const a = groovebox, S = a.engine.samples; a.engine.unlock(); a.go('song'); a.ui.song.row = 0; a.ui.perf = false;

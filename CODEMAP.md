@@ -60,13 +60,16 @@ line numbers: they drift. Keep this file up to date when a file, view or concept
 `rec`, `reh`. Emits events `{type}`: `move`, `edit`, `opt`, `nav`, `a`, `aDouble`, `aUp`, `b`, `del`, `erase`, `clone`,
 `play`, `playSong`, `cue`, … Pointer fingers are tracked in a Map (`fingers`), release on window, `remark()` after redraw.
 `KEYMAP` = computer keys by `e.code`. `onMods(held, tapped)` on every press and release of SHIFT, EDIT, OPTION (`MODS`;
-tapped = released without a combo).
+tapped = released without a combo). `aUp` and `b` say how long the key was held (`ms`).
 
 Cursor shows the held keys (everywhere, not only in the tour): cursor cells have the style code `c` with `i` (`'i c'` in
 the views, class `s-c`); main.js `showMods` sets `data-mods` (held SHIFT/EDIT/OPTION) and for 180 ms `data-tap` on
 `#screen`; the looks in `css/screen.css` (`.s-c`: SHIFT tiny CSS arrows beside it, EDIT accent colour with a ring, OPTION
-dashed frame; with SHIFT the map rings this page's letter and brightens the letters one SHIFT + arrow away, class `n`
-from panel.js). States only, no fades: quick taps in a row keep the state on (nothing piles up).
+dashed frame; with SHIFT the map softly rings this page's letter and brightens and underlines the letters one SHIFT +
+arrow away, class `n` from panel.js). States only, no fades: quick taps in a row keep the state on (nothing piles up).
+Key lists (help, MORE, ALL KEYS: menu.js `keyRows`, `comboCodes` → classes `k`, `ks`, `ke`, `ko`): while SHIFT, EDIT or
+OPTION is held, the rows with that key turn bold and bright, the others dim. There EDIT or OPTION held longer than
+`LOOK_MS` (400 ms) opens or closes nothing (`aUp` and `b` carry `ms`, how long the key was held).
 
 ## Views (screens): `js/screens/*`, registry `js/screens/index.js` (`SCREENS`)
 

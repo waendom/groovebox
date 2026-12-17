@@ -33,11 +33,19 @@ function wrapText(text, width) {
   return lines;
 }
 
+/** Which of SHIFT (ks), EDIT (ke), OPTION (ko) a key combination uses, as style codes; k: a row of the list.
+ *  While one of them is held (data-mods on the screen) its rows stand out and the others fade (screen.css). */
+function comboCodes(key) {
+  if (key.startsWith('PC:')) return 'k';
+  const t = key.toUpperCase().split(/[^A-Z]+/);
+  return ['k', t.includes('SHIFT') && 'ks', (t.includes('A') || t.includes('EDIT')) && 'ke', (t.includes('B') || t.includes('OPT') || t.includes('OPTION')) && 'ko'].filter(Boolean).join(' ');
+}
+
 function keyRows(g, keys, y0) {
   keys.forEach(([key, v], i) => {
-    const k = keyText(key);
+    const k = keyText(key), c = comboCodes(key);
     const x = Math.max(15, [...k].length + 1);
-    g.put(0, y0 + i, k, 'a').put(x, y0 + i, v.slice(0, 42 - x));
+    g.put(0, y0 + i, k, `a ${c}`).put(x, y0 + i, v.slice(0, 42 - x), c);
   });
 }
 
@@ -185,8 +193,12 @@ function back(app) {
 /** A tap on a list entry or on BACK. */
 export function menuTap(app, what) { open(app, what); }
 
+/** Held longer than this, EDIT or OPTION only shows its combos in a key list (it does not open or go back). */
+const LOOK_MS = 400;
+
 export function menuInput(app, ev) {
   const m = app.ui.menu;
+  if (ev.type === 'b' && ev.ms >= LOOK_MS && ['help', 'more', 'keys'].includes(m.level)) return true;
   if (ev.type === 'b') { back(app); return true; }
   if (m.level === 'manual') {
     if (ev.type === 'move' && (ev.dir === 'up' || ev.dir === 'down')) m.mcat = (m.mcat + (ev.dir === 'up' ? MANUAL.length - 1 : 1)) % MANUAL.length;
@@ -199,7 +211,8 @@ export function menuInput(app, ev) {
     return true;
   }
   if (m.level !== 'map') {
-    if (ev.type === 'a' && m.level === 'help') open(app, 'more');
+    // (on release: EDIT held to see its combos opens nothing)
+    if (ev.type === 'aUp' && ev.tap && !(ev.ms >= LOOK_MS) && m.level === 'help') open(app, 'more');
     if (ev.type === 'move' && ev.dir === 'right' && m.via === 'help' && m.level === 'help') { m.level = 'manual'; m.mcat ??= 0; }
     return true;
   }
