@@ -362,6 +362,8 @@ const CHECK = pix(['.......x', '......xx', 'x....xx.', 'xx..xx..', '.xxxx...', '
 const M = 20;
 /** After a task NEXT fills up in this time, then goes on by itself. */
 const FILL_MS = 10000;
+// the first visit (the tour starts by itself) asks first: YES shows bubble 1 as usual, NO ends the tour
+const ASK = 'WELCOME!\nWANT A QUICK *TOUR*?\nABOUT 2 MINUTES.';
 
 /** Start the tour. hooks.end(skipped): called once it closes (the app puts back what the tour changed). */
 export function startTour(app, hooks = {}) {
@@ -393,7 +395,8 @@ export function startTour(app, hooks = {}) {
   const bubble = el.querySelector('.tour-bubble'), tail = el.querySelector('.tour-tail'), cap = el.querySelector('.tour-cap'), textEl = el.querySelector('.tour-text');
   const nextBtn = el.querySelector('[data-tour="next"]'), label = el.querySelector('.tour-label');
   let i = 0, alive = true, loop = 0, typeT = 0, ready = 0;
-  let phase = 'look'; // look: you read; act: your turn; done: you did it; read: nothing to do, NEXT is open
+  let phase = 'look'; // look: you read; act: your turn; done: you did it; read: nothing to do, NEXT is open; ask: YES or NO first
+  let asking = !hooks.fromProject;
   let editCopy = null; // the phrase the edit bubbles change
   const restores = new Map(); // what the tour changed in the song, put back when it ends
   const newState = (ed) => ({ remember: (k, fn) => { if (!restores.has(k)) restores.set(k, fn); }, ...(ed ? { ed } : {}) });
@@ -416,7 +419,7 @@ export function startTour(app, hooks = {}) {
    *  when done, where it took you. */
   const spotsNow = () => {
     const st = TOUR[i], a = st.act;
-    if (phase === 'look' || phase === 'read' || !a) return st.look ?? [];
+    if (phase === 'look' || phase === 'read' || phase === 'ask' || !a) return st.look ?? [];
     if (phase === 'done') return a.watch ?? [];
     return [...(a.watch ?? []), ...a.spots];
   };
@@ -817,12 +820,15 @@ export function startTour(app, hooks = {}) {
     if (mem[0] === i) for (const k of mem.slice(1).reverse()) TOUR[k].setup?.(app, newState(state.ed && { ...state.ed }));
     st.setup?.(app, state);
     app.dirty?.();
-    el.querySelector('.tour-count').textContent = `${i + 1}/${TOUR.length}`;
+    const skipBtn = el.querySelector('[data-tour="skip"]');
+    el.querySelector('.tour-count').textContent = asking ? '' : `${i + 1}/${TOUR.length}`;
+    skipBtn.textContent = asking ? 'NO' : 'SKIP';
     // the closing page: one button that ends the tour
-    el.querySelector('[data-tour="skip"]').hidden = !!st.last;
-    waitNext(st.last ? "LET'S GO" : 'NEXT');
+    skipBtn.hidden = !!st.last;
+    waitNext(asking ? 'YES' : st.last ? "LET'S GO" : 'NEXT');
     // the first bubble fades in; later ones stay (or glide) and only their text changes
     if (first) { bubble.classList.add('tour-enter'); setTimeout(() => bubble.classList.add('is-placed'), 400); }
+    if (asking) { phase = 'ask'; type(ASK, () => openNext(250)); return; }
     type(textOf(st), startTurn);
   }
 
@@ -871,6 +877,7 @@ export function startTour(app, hooks = {}) {
   function next() {
     if (typing) { finishTyping(true); return; } // the first tap shows the whole text
     if (performance.now() < ready) return; // your turn is not done yet
+    if (asking) { asking = false; show(); return; } // YES: the tour begins with bubble 1
     advance();
   }
 
@@ -906,7 +913,7 @@ export function startTour(app, hooks = {}) {
     downOn = null;
     if (t && t === was && t.dataset.tour === 'skip') { close(true); return; }
     if (typing) { finishTyping(true); return; }
-    if (t ? t === was : was === el && !many) next();
+    if (t ? t === was : was === el && !many && !asking) next(); // the question takes only YES or NO
   });
   el.addEventListener('click', (e) => e.preventDefault());
   window.addEventListener('resize', place);

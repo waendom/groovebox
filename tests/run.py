@@ -721,6 +721,33 @@ def app_checks(browser, base):
     add(res, 'App', 'Tour: 14 Blasen in einer Größe, beginnt mit PLAY, nach SHIFT+Pfeil sofort weiter, NEXT füllt sich in 10 s, Hand auf der Karte, Undo überall, Kernsatz hervorgehoben',
         tour['pages'] == want_pages and tour['notes'] == want_notes and not tour['off'] and tour['closed'] and len(tour['sizes']) == 1
         and tour['demo'] in demo_names and tour['back'] == {'name': 'MY SONG', 'screen': 'project', 'undo': True, 'tour': False} and tour['words'] <= 320, str(tour))
+    # the first visit (the tour starts by itself) asks first: YES / NO, nothing else answers it (a tap in the dark,
+    # PLAY); YES shows bubble 1 as usual; NO ends the tour; from PROJECT it starts without the question
+    ask = page.evaluate("""async () => { const a = groovebox, wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const tap = (el) => { for (const type of ['pointerdown', 'pointerup']) el.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 7, isPrimary: true })); };
+      const txt = () => document.querySelector('.tour-text .tour-sr')?.textContent ?? '', count = () => document.querySelector('.tour-count')?.textContent;
+      const skip = () => document.querySelector('[data-tour="skip"]'), yes = () => document.querySelector('[data-tour="next"]');
+      a.player.stop(); a.go('song'); a.dirty(); await wait(200);
+      const song = JSON.stringify(a.project.song);
+      a.startTour(false); await wait(400);
+      tap(document.querySelector('.tour-bubble')); await wait(350); // a tap shows the whole question
+      const q = { text: txt(), count: count(), no: skip().textContent, noShown: !skip().hidden, yes: document.querySelector('.tour-label').textContent };
+      tap(document.querySelector('.tour-hit')); document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', key: ' ', bubbles: true })); await wait(300);
+      const still = txt() === q.text && count() === '' && !a.player.playing;
+      tap(yes()); await wait(300);
+      const started = count() === '1/14' && skip().textContent === 'SKIP' && txt() !== q.text;
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await wait(250);
+      a.startTour(false); await wait(400); tap(document.querySelector('.tour-bubble')); await wait(350);
+      tap(skip()); await wait(250);
+      const ended = !document.querySelector('.tour');
+      a.startTour(true); await wait(400);
+      const direct = count() === '1/14' && skip().textContent === 'SKIP';
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await wait(250);
+      a.player.stop();
+      return { ...q, still, started, ended, direct, song: JSON.stringify(a.project.song) === song, gone: !document.querySelector('.tour') }; }""")
+    add(res, 'App', 'Tour beim ersten Besuch: fragt zuerst (YES/NO), nur die zwei Knöpfe antworten; aus PROJECT ohne Frage',
+        ask['text'] == 'WELCOME! WANT A QUICK TOUR? ABOUT 2 MINUTES.' and ask['count'] == '' and ask['no'] == 'NO' and ask['noShown'] and ask['yes'] == 'YES'
+        and ask['still'] and ask['started'] and ask['ended'] and ask['direct'] and ask['song'] and ask['gone'], str(ask))
     # the cursor shows the keys held: SHIFT tiny arrows beside it (and beside this page's letter on the map), EDIT the
     # accent colour, OPTION a dashed frame; held a moment, the hint line at the bottom says what that key does on the
     # page (a quick tap leaves it); a key tapped alone shows the same for a moment (data-tap, a state, no fade), a key that
