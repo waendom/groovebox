@@ -18,7 +18,7 @@ import { quantize, shiftDegrees, inKey, rng } from '../js/state/scale.js';
 import { clockTuring, turingNote, defaultTuring, previewTuring, setKnob, knobClock, flipChance } from '../js/state/turing.js';
 import { writeTuring } from '../js/screens/turing.js';
 import { euclid, applyTool } from '../js/screens/tools.js';
-import { migrateProject, VERSION } from '../js/state/migrate.js';
+import { migrateProject, migrateInst, VERSION } from '../js/state/migrate.js';
 import { CHANNELS, fxSlot } from '../js/state/fxdefs.js';
 import { MACRY_MODELS, FM_ALGOS, FM_WIRING, FM_RATIOS, SLICE_FREE, DRUM_SAMPLE as SAMPLE_MODEL, DRUM_MODELS, PLAY_MODES, SAMPLER_FILTERS } from '../js/state/schema.js';
 import { COMMANDS } from '../js/sequencer/commands.js';
@@ -26,6 +26,7 @@ import { FX_DEFS } from '../js/state/fxdefs.js';
 import { MOD_TYPE_ORDER, MOD_DESTS } from '../js/state/mods.js';
 import { modSlot } from '../js/state/mods.js';
 import { FM_PRESETS, CLASSIC_PRESETS, CLASSIC_GROUPS, macryPreset, fmPreset, synthPreset, kitPreset } from '../js/state/presets.js';
+import { MACRO_SETS, initMacros, setMacro, macroValue, macroText, macroUsable, macrosOf } from '../js/state/macros.js';
 import { feedbackShape } from '../js/audio/fmvoice.js';
 import { detectHits } from '../js/audio/onsets.js';
 import { SCREENS } from '../js/screens/index.js';
@@ -803,6 +804,68 @@ async function renderInst(inst, note = 48, dur = 1.2, at = 0.05) {
   return (await off.startRendering()).getChannelData(0);
 }
 const rmsOf = (d, a, b) => { let x = 0, n = 0; for (let i = Math.floor(a * SR); i < Math.min(d.length, b * SR); i++) { x += d[i] * d[i]; n++; } return Math.sqrt(x / Math.max(1, n)); };
+// KNOBS of the CLASSIC instruments (macros.js): every set belongs to a CLASSIC preset of the same engine; every knob
+// moves something and stays in range; turning back to where it was loaded gives the preset exactly; a value set by
+// hand is kept (it becomes the starting point); all knobs at 00 and at FF still sound, finite and not blown up;
+// a song keeps the knobs, broken knob data is dropped.
+async function knobsTest() {
+  const G = 'Regler (CLASSIC)';
+  const presets = Object.fromEntries(CLASSIC_PRESETS.map((f) => { const x = f(); return [x.name, x]; }));
+  const fresh = (name) => { const x = migrateInst(JSON.parse(JSON.stringify(presets[name]))); delete x.group; delete x.note; initMacros(x, name); return x; };
+  const sound = (x) => { const y = JSON.parse(JSON.stringify(x)); delete y.macros; return JSON.stringify(y); };
+  const bad = [], moved = [], rows = [];
+  for (const name of Object.keys(MACRO_SETS)) {
+    if (!presets[name]) { bad.push(`${name}: KEIN PRESET`); continue; }
+    // a parameter is either moved by ± knobs or set by one knob alone, never both
+    const shared = new Set(MACRO_SETS[name].flatMap((m) => (m.targets ? m.targets.map((t) => t[0]) : [])));
+    for (const m of MACRO_SETS[name]) for (const path of m.kind === 'val' ? [m.path] : m.kind === 'vib' ? [`mods.${m.lfo}.amt`, `mods.${m.env}.p.s`] : []) if (shared.has(path)) bad.push(`${name} ${m.label}: ${path} DOPPELT`);
+    const x = fresh(name);
+    if (!macrosOf(x) || MACRO_SETS[name].length !== 6) { bad.push(`${name}: KEINE 6 REGLER`); continue; }
+    const start = sound(x);
+    MACRO_SETS[name].forEach((m, k) => {
+      if (m.label.length > 8) bad.push(`${name} ${m.label}: NAME ZU LANG`);
+      if (!macroUsable(x, k)) { bad.push(`${name} ${m.label}: NICHT NUTZBAR`); return; }
+      const v0 = macroValue(x, k);
+      setMacro(x, k, 0); const lo = sound(x);
+      setMacro(x, k, 255); const hi = sound(x);
+      if (lo === hi) moved.push(`${name} ${m.label}`);
+      if (/null|NaN/.test(hi + lo)) bad.push(`${name} ${m.label}: WERT KAPUTT`);
+      setMacro(x, k, v0);
+      if (macroText(x, k) === '---') bad.push(`${name} ${m.label}: TEXT`);
+    });
+    if (sound(x) !== start) bad.push(`${name}: ZURÜCK ≠ PRESET`);
+    // all at 00, then all at FF: the instrument still sounds
+    for (const end of [0, 255]) {
+      const y = fresh(name);
+      MACRO_SETS[name].forEach((_, k) => setMacro(y, k, end));
+      const d = await renderInst(y, presets[name].note, 1.0);
+      let peak = 0, finite = true;
+      for (const v of d) { if (!Number.isFinite(v)) finite = false; peak = Math.max(peak, Math.abs(v)); }
+      if (!finite || peak > 1.5 || rmsOf(d, 0.1, 0.6) < 0.002) bad.push(`${name} ALLE ${end ? 'FF' : '00'}: SPITZE ${peak.toFixed(2)}`);
+      rows.push(`${name} ${end ? 'FF' : '00'} ${peak.toFixed(2)}`);
+    }
+  }
+  add(G, `${Object.keys(MACRO_SETS).length} Instrumente mit je 6 Reglern: jeder bewegt etwas, zurück = Preset, alle auf 00/FF klingen`,
+    bad.length || moved.length ? 'fail' : 'ok', [...bad, ...moved.map((x) => `${x} BEWEGT NICHTS`)].join(', ') || `Spitzen ${rows.join(', ')}`);
+  // a value set by hand stays: it is where the knob starts from
+  const v = fresh('VIOLIN');
+  const fb0 = v.p.fb;
+  setMacro(v, 0, 200); const turned = v.p.fb;
+  v.p.fb = 100; setMacro(v, 0, 200); const kept = v.p.fb;
+  setMacro(v, 0, 128); const back = v.p.fb;
+  add(G, 'Von Hand gesetzter Wert bleibt (wird neuer Ausgangspunkt der Regler)', turned > fb0 && kept === 100 && back < 100 ? 'ok' : 'fail', `FEEDBACK ${fb0} → ${turned}, von Hand 100 → ${kept}, Mitte ${back}`);
+  // the vibrato knob speaks in cents and writes the two MODS slots like the preset did
+  setMacro(v, 2, Math.round((14 / 40) * 255));
+  const vib = macroText(v, 2), slots = [v.mods[0].p.s, v.mods[1].amt];
+  setMacro(v, 2, 0);
+  add(G, 'VIBRATO-Regler: Cent über die zwei MODS-Slots, 0 = kein Vibrato', vib === '14 CT' && v.mods[1].amt === 128 && macroText(v, 2) === '0 CT' ? 'ok' : 'fail', `${vib} (SUS ${slots[0]}, AMT ${slots[1]}), 0: ${macroText(v, 2)}`);
+  // a song keeps them; broken data is dropped
+  const j = JSON.parse(JSON.stringify(fresh('VIOLIN')));
+  migrateInst(j);
+  const kept2 = !!j.macros;
+  j.macros.v = [1, 2]; migrateInst(j);
+  add(G, 'Song behält die Regler, kaputte Regler-Daten werden verworfen', kept2 && !j.macros ? 'ok' : 'fail', `behalten ${kept2}, verworfen ${!j.macros}`);
+}
 async function newInstTest() {
   const G = 'Neue Instrumente';
   const rows = [];
@@ -1434,7 +1497,7 @@ export async function runOffline() {
     if (res.ok) baseline = await res.json();
   } catch { /* no baseline */ }
   const instruments = () => instrumentRender(baseline); // named, so ?only=instruments finds it
-  const steps = [clickTests, instruments, songTest, migrationTests, hintTests, clipperTest, mapTest, perfTest, toolsTest, turingTest, tableTest, demosTest, demoCoverageTest, demoNumbersTest, newInstTest, kitFilterTest, drumEnvTest, fmFeedbackTest, freeSlicesTest, sampleEditTest, samplePadTest, modsTest, fxClockTest, exportTest, fxStopTest, previewAfterStopTest, trackSwingTest, grooveTest, newCommandsTest, instCommandsTest, transferTest, loadTest];
+  const steps = [clickTests, instruments, songTest, migrationTests, hintTests, clipperTest, mapTest, perfTest, toolsTest, turingTest, tableTest, demosTest, demoCoverageTest, demoNumbersTest, newInstTest, knobsTest, kitFilterTest, drumEnvTest, fmFeedbackTest, freeSlicesTest, sampleEditTest, samplePadTest, modsTest, fxClockTest, exportTest, fxStopTest, previewAfterStopTest, trackSwingTest, grooveTest, newCommandsTest, instCommandsTest, transferTest, loadTest];
   // ?only=name1,name2 runs just those steps (by function name), e.g. tests/index.html?auto&only=loadTest
   const only = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('only')?.split(',') : null;
   for (const step of steps) {

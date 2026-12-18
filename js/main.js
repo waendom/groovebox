@@ -1394,6 +1394,7 @@ screenEl.addEventListener('pointerdown', (e) => {
   else if (d.tblrow !== undefined) { SCREENS.table.input(app, { type: 'tapRow', row: +d.tblrow }); }
   else if (d.ptab !== undefined) { SCREENS.presets.input(app, { type: 'tapTab', tab: d.ptab }); }
   else if (d.exrow !== undefined) { SCREENS.export.input(app, { type: 'tapRow', key: d.exrow }); }
+  else if (d.instview !== undefined) { SCREENS.inst.input(app, { type: 'instView' }); }
   else if (d.exch !== undefined) { SCREENS.export.input(app, { type: 'tapCh', t: +d.exch }); }
   else if (d.groovetrack !== undefined) { SCREENS.groove.input(app, { type: 'tapTrack', track: +d.groovetrack }); }
   else if (d.smprow !== undefined) { app.snapshot(); SCREENS.smpedit.input(app, { type: 'tapRow', row: +d.smprow }); }

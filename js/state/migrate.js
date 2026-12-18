@@ -4,6 +4,7 @@ import { defaultTuring } from './turing.js';
 import { defaultFx, defaultSlots, FX_DEFS, fxSlot, CHANNELS } from './fxdefs.js';
 import { DRUM_PARAMS, DRUM_MODELS, MACRY_PARAMS, FM_PARAMS, defaults } from './schema.js';
 import { defaultMods, modSlot } from './mods.js';
+import { checkMacros } from './macros.js';
 import { LEGACY } from '../sequencer/commands.js';
 import { defaultGrooves, GROOVES, TICK_MAX } from './groove.js';
 
@@ -39,6 +40,7 @@ export function migrateInst(inst) {
   if (inst.type === 'kit') { for (const pad of inst.pads ?? []) migratePad(pad); inst.p = { cutoff: 255, reso: 0, ...(inst.p ?? {}) }; }
   if (inst.type === 'macry') inst.p = { ...defaults(MACRY_PARAMS), ...(inst.p ?? {}) };
   if (inst.type === 'fm') inst.p = { ...defaults(FM_PARAMS), ...(inst.p ?? {}) };
+  checkMacros(inst); // KNOBS of a CLASSIC instrument (macros.js)
   if (inst.type === 'synth') {
     for (const m of inst.modules ?? []) {
       if (m.type === 'output' && 'bus' in m.p) { m.p.route = 0; delete m.p.bus; }

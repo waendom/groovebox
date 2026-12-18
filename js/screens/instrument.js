@@ -24,6 +24,7 @@ import {
 } from '../state/presets.js';
 import { migrateInst, migratePad } from '../state/migrate.js';
 import { storage } from '../state/storage.js';
+import { macrosOf, macroValue, macroText, macroInfo, macroUsable, setMacro, initMacros } from '../state/macros.js';
 import { wrap, STEP } from './common.js';
 
 const TYPE_CLS = { audio: '', mod: 'a', gate: 'r' };
@@ -176,7 +177,7 @@ export const inst = {
     about: 'THE INSTRUMENT UNDER THE PHRASE CURSOR. TYPE ON TOP: SYNTH, DRUMS OR SAMPLER.',
     keys: [['A+LEFT/RIGHT ON TYPE', 'CHANGE TYPE'], ['A ON LOAD/SAVE', 'PRESETS'], ['A ON SAMPLE', 'SAMPLES, IMPORT, RESAMPLE'],
       ['A ON MODULE/PAD', 'ITS KNOBS / PARAMETERS'], ['A ON PATCH', 'SYNTH CABLES'], ['B+LEFT/RIGHT', 'PREV/NEXT INSTRUMENT'],
-      ['OPT', 'ENVELOPES, DRAWN'], ['SHIFT+UP', 'MODS (LFOS, ENVELOPES)'], ['SHIFT+DOWN', 'LIVE PADS'], ['SHIFT+B / SHIFT+A', 'COPY/PASTE INST']],
+      ['OPT', 'ENVELOPES, DRAWN'], ['A ON TYPE', 'KNOBS / PARAMETERS'], ['SHIFT+UP', 'MODS (LFOS, ENVELOPES)'], ['SHIFT+DOWN', 'LIVE PADS'], ['SHIFT+B / SHIFT+A', 'COPY/PASTE INST']],
   },
   render(app) {
     const { ui } = app;
@@ -199,9 +200,13 @@ export const inst = {
     title(g, 'INST', `${hex(ui.instId)} ${TYPE_NAMES[obj.type]}`);
     // the envelope page: OPT, or a tap here
     g.put(25, 0, 'ENV', 'a').zone(24, 0, 5, 1, 'Envelopes', 'data-go="env"');
+    // a CLASSIC instrument: its own knobs or the engine's parameters (A on TYPE, or a tap here)
+    const knobs = knobView(app, obj);
+    if (macrosOf(obj)) g.put(18, 0, knobs ? 'PARAMS' : 'KNOBS', 'a').zone(17, 0, 7, 1, knobs ? 'Show the parameters' : 'Show the knobs', 'data-instview="1"');
     typeRow(g, 1, obj, c.row === 0, c.tcol ?? 0);
     nameRow(g, 2, obj.name, c.char, c.row === 1);
     presetRow(g, 3, c.row === 2, c.col, 'PRESET', obj.type === 'synth');
+    if (knobs) return renderKnobs(app, g, obj);
     if (obj.type === 'sampler') return renderSampler(app, g, obj);
     if (PARAM_TYPES[obj.type]) return renderParamInst(app, g, obj, PARAM_TYPES[obj.type]);
     const isKit = obj.type === 'kit';
@@ -272,6 +277,7 @@ export const inst = {
       if (ev.type === 'a') { setInstType(app, ui.instId, 'synth'); app.msg('SYNTH CREATED. EDIT+←→ CHANGES THE TYPE'); return true; }
       return false;
     }
+    if (ev.type === 'instView') { if (macrosOf(obj)) toggleView(app, obj); return true; }
     c.row = clamp(c.row, 0, rowCount(obj) - 1);
     // an OPT tap (not part of a combination) opens the envelopes of this instrument
     if (ev.type === 'b') { if (obj.type === 'kit' && c.row >= 4) { ui.pad = c.row - 4; ui.pads.i = ui.pad; } app.goView('env'); return true; }
@@ -300,8 +306,10 @@ export const inst = {
         setInstType(app, ui.instId, type);
         return true;
       }
+      if (ev.type === 'a' && macrosOf(obj)) { toggleView(app, obj); return true; }
       return ev.type === 'move' || ev.type === 'edit' || ev.type === 'a';
     }
+    if (knobView(app, obj)) return knobInput(app, ev, obj);
     if (obj.type === 'sampler') return samplerInput(app, ev, obj);
     if (PARAM_TYPES[obj.type]) return paramInstInput(app, ev, obj, PARAM_TYPES[obj.type]);
     const isKit = obj.type === 'kit';
@@ -381,6 +389,10 @@ function headerInfo(app, g, obj) {
     const tic = obj.tic ?? 1;
     info(g, app, [['TABLE TIC ', 'd'], [hex(tic), 'h'], [tic === 0 ? ': ONE TABLE ROW PER NOTE' : `: A ROW EVERY ${tic} TICK${tic > 1 ? 'S' : ''} (6 = 1 STEP)`, 'd']]);
     hints(g, [['A+←→', '±1'], ['A+↑↓', '±16'], ['A', 'TABLE']]);
+  } else if (c.row === 0 && macrosOf(obj)) {
+    const knobs = knobView(app, obj);
+    info(g, app, [[`${obj.macros.set} `, 'h'], [knobs ? 'KNOBS. EDIT SHOWS THE PARAMETERS' : `ON ${TYPE_NAMES[obj.type]}. EDIT SHOWS THE KNOBS`, 'd']]);
+    hints(g, [['A+←→', 'TYPE'], ['A', knobs ? 'PARAMS' : 'KNOBS'], ['B+←→', 'INST']]);
   } else if (c.row === 0) {
     info(g, app, [[TYPE_NAMES[obj.type], 'h'], ['. EDIT+←→ SWITCHES, KEEPS EDITS', 'd']]);
     hints(g, [['A+←→', 'TYPE'], ['B+←→', 'INST'], ['SHIFT+←', 'PHRASE']]);
@@ -391,6 +403,91 @@ function headerInfo(app, g, obj) {
     info(g, app, [[[`LOAD A ${TYPE_NAMES[cat]} PRESET (FACTORY OR YOURS)`, `SAVE AS USER PRESET "${obj.name}"`, 'THE CABLES BETWEEN THE SYNTH MODULES'][c.col] ?? '', 'd']]);
     hints(g, [['A', ['OPEN LIST', 'SAVE', 'PATCH'][c.col] ?? ''], ['←→', 'CHOOSE'], ['SHIFT+↑', 'MODS']]);
   }
+}
+
+/* ---------- KNOBS of a CLASSIC instrument (macros.js): type, name, preset, then six knobs ----------
+   Rows: 0 TYPE, 1 NAME, 2 PRESET, 3 and 4 the two rows of knobs (ui.inst.kcol picks one of three). */
+const knobView = (app, obj) => !!macrosOf(obj) && app.ui.inst.view !== 'params';
+function toggleView(app, obj) {
+  const c = app.ui.inst;
+  c.view = knobView(app, obj) ? 'params' : 'knobs';
+  c.row = Math.min(c.row, 2);
+  app.msg(c.view === 'knobs' ? `${obj.macros.set} KNOBS` : `${TYPE_NAMES[obj.type]} PARAMETERS`);
+}
+function wrapWords(text, w) {
+  const out = [];
+  let line = '';
+  for (const word of text.split(' ')) {
+    if (line && (line + ' ' + word).length > w) { out.push(line); line = word; } else line = line ? `${line} ${word}` : word;
+  }
+  if (line) out.push(line);
+  return out;
+}
+/** Turn knob k to v and tell the engine what moved. */
+function turnKnob(app, obj, k, v) {
+  const ch = setMacro(obj, k, v);
+  const id = app.ui.instId, e = app.engine;
+  if (ch.params) e.paramChanged(id);
+  for (const m of ch.modules) e.paramChanged(id, m);
+  if (ch.mods) e.modsChanged(id, false);
+  if (ch.cables) e.patchChanged(id);
+}
+function knobDef(app, obj, k, active, focus) {
+  const m = macrosOf(obj)[k];
+  return {
+    label: m.label, max: 255, active, dim: !macroUsable(obj, k), bipolar: m.kind === 'bi',
+    get: () => macroValue(obj, k), fmt: () => macroText(obj, k), set: (v) => turnKnob(app, obj, k, v), focus,
+  };
+}
+function renderKnobs(app, g, obj) {
+  const c = app.ui.inst;
+  c.row = clamp(c.row, 0, 4);
+  c.kcol = clamp(c.kcol ?? 0, 0, 2);
+  const defs = macrosOf(obj);
+  defs.forEach((m, k) => {
+    const r = 3 + Math.floor(k / 3), col = k % 3;
+    encoder(g, col * 9, 5 + Math.floor(k / 3) * 5, 9, knobDef(app, obj, k, c.row === r && c.kcol === col, () => { c.row = r; c.kcol = col; }));
+  });
+  rightPanel(g, app, 'inst');
+  if (c.row < 3) { headerInfo(app, g, obj); return g; }
+  const k = (c.row - 3) * 3 + c.kcol, m = defs[k];
+  let y = 15;
+  for (const line of wrapWords(`${m.label}: ${m.about}`, 29).slice(0, 3)) g.put(0, y++, line, y === 16 ? 'h' : 'd');
+  info(g, app, [[macroUsable(obj, k) ? macroInfo(obj, k).slice(0, 42) : 'THE MODS SLOTS OF THIS KNOB WERE CHANGED', macroUsable(obj, k) ? 'a' : 'r']]);
+  hints(g, [['A+←→', 'TURN'], ['A+↑↓', '×16'], ['A', 'PLAY']]);
+  return g;
+}
+function knobInput(app, ev, obj) {
+  const { ui, engine } = app;
+  const c = ui.inst;
+  c.row = clamp(c.row, 0, 4);
+  c.kcol = clamp(c.kcol ?? 0, 0, 2);
+  const k = (c.row - 3) * 3 + c.kcol;
+  switch (ev.type) {
+    case 'move':
+      if (ev.dir === 'up' || ev.dir === 'down') { c.row = wrap(c.row + (ev.dir === 'up' ? -1 : 1), 5); return true; }
+      if (c.row === 1) c.char = clamp(c.char + (ev.dir === 'left' ? -1 : 1), 0, 7);
+      else if (c.row === 2) c.col = c.col ? 0 : 1;
+      else c.kcol = clamp(c.kcol + (ev.dir === 'left' ? -1 : 1), 0, 2);
+      return true;
+    case 'a':
+      if (c.row === 2) { if (c.col === 0) openPresets(app, obj.type); else savePreset(app, obj.type, obj); return true; }
+      if (c.row >= 3) engine.preview(ui.instId, classicNote(obj));
+      return true;
+    case 'edit':
+      if (c.row === 1) { editName(obj, ui, ev.dir); return true; }
+      if (c.row >= 3) turnKnob(app, obj, k, macroValue(obj, k) + STEP[ev.dir]);
+      return true;
+    case 'del':
+      // back to where the knob stood when the preset was loaded
+      if (c.row >= 3 && macroUsable(obj, k)) { turnKnob(app, obj, k, obj.macros.v0[k]); app.msg(`${macrosOf(obj)[k].label} AS LOADED`); }
+      return true;
+    default: return false;
+  }
+}
+/** The note a CLASSIC instrument is heard at in the preset list (its range), else C-3. */
+function classicNote(obj) {
+  return CLASSIC_PRESETS.map((f) => f()).find((x) => x.name === obj.macros?.set)?.note ?? 48;
 }
 
 /* ---------- MACRYSYN and FM SYNTH: type, name, preset, then their parameters ---------- */
@@ -988,6 +1085,7 @@ export const presets = {
         } else {
           p.instruments[ui.instId] = classic ? migrateInst(it.make()) : it.make();
           for (const k of ['label', 'tag', 'group', 'note']) delete p.instruments[ui.instId][k];
+          if (classic) { initMacros(p.instruments[ui.instId], it.name); ui.inst.view = 'knobs'; }
           engine.instrumentReplaced(ui.instId);
           if (s.cat === 'sampler') engine.samples.ensure(p.instruments[ui.instId].sample);
           if (kind === 'synth' || kind === 'macry' || kind === 'fm') engine.preview(ui.instId, it.note ?? 45);

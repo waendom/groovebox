@@ -382,6 +382,29 @@ def app_checks(browser, base):
           and cl['ens'] == {'type': 'synth', 'name': 'ENSEMBLE'} and cl['tapped'])
     add(res, 'App', 'Presets: Kategorie CLASSIC (→ oder Tipp), Vorhören auf eigener Note, Laden setzt den Typ', ok, str(cl))
 
+    # KNOBS: a CLASSIC preset loads with its own six knobs on the INST page; EDIT+→ turns one (the parameters move,
+    # the info line says which), DEL puts it back, A on TYPE and a tap on PARAMS/KNOBS switch to the engine's
+    # parameter list and back; an instrument without knobs keeps its page
+    kn = page.evaluate("""async () => { const a = groovebox, u = a.ui; const { CLASSIC_PRESETS } = await import('./js/state/presets.js');
+      const names = CLASSIC_PRESETS.map((f) => f().name); const id = u.instId, keep = JSON.stringify(a.project.instruments[id]);
+      const draw = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      u.presets = { cat: 'fm', tab: 'classic', row: names.indexOf('VIOLIN'), top: 0, back: 'inst' }; a.go('presets'); a.screenInput({ type: 'a' });
+      a.go('inst'); u.inst.row = 3; u.inst.kcol = 0; u.msg = null; a.dirty(); await draw();
+      const inst = a.project.instruments[id], t0 = document.getElementById('screen').innerText;
+      const shows = ['PRESSURE', 'BOW SPD', 'VIBRATO', 'VIB DLY', 'BOW POS', 'LEGATO'].every((w) => t0.includes(w)) && !t0.includes('ALGO');
+      const fb0 = inst.p.fb; a.screenInput({ type: 'edit', dir: 'up' }); await draw();
+      const turned = inst.p.fb > fb0 && inst.p.l2 > 95, said = document.getElementById('screen').innerText.includes('FEEDBACK D2>');
+      a.screenInput({ type: 'del' }); const reset = inst.p.fb === fb0 && inst.p.l2 === 95;
+      u.inst.row = 0; u.inst.tcol = 0; a.screenInput({ type: 'a' }); a.dirty(); await draw();
+      const params = document.getElementById('screen').innerText.includes('ALGO');
+      document.querySelector('[data-instview]').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 9 })); a.dirty(); await draw();
+      const back = document.getElementById('screen').innerText.includes('PRESSURE');
+      a.project.instruments[id] = JSON.parse(keep); a.engine.instrumentReplaced(id); a.dirty(); await draw();
+      const plain = !document.getElementById('screen').innerText.includes('PRESSURE') && !document.querySelector('[data-instview]');
+      u.inst.row = 3; a.go('song');
+      return { shows, turned, said, reset, params, back, plain }; }""")
+    add(res, 'App', 'Regler: CLASSIC-Preset lädt mit 6 eigenen Reglern, EDIT+→ dreht, DEL zurück, A auf TYPE / Tipp wechselt zu den Parametern', all(kn.values()), str(kn))
+
     # the export window (PROJECT > EXPORT): rows for file / whole mix / channels, EXPERT opens and closes, channels
     # toggle (only those with chains), and the exports themselves: names, files, bit depth, rate, loops
     ex = page.evaluate("""async () => { const a = groovebox; a.player.stop();
