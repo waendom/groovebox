@@ -205,6 +205,26 @@ export const FM_PARAMS = [
   p('vol', 'VOLUME', 200, conv.db), p('pan', 'PAN', 128, (b) => (b === 128 ? 'C' : b < 128 ? `L${128 - b}` : `R${b - 128}`)),
   en('route', 'ROUTE', ROUTES),
 ];
+/* ---------------- ACOUSTIC (physical modelling, js/audio/pm/) ----------------
+   Phase 1 of the engine: one model, TEST (a struck modal bank that proves the engine). The type is not
+   offered in the instrument list yet; HARDNESS, DECAY and DAMPING are the model's knobs m0..m2 (the
+   times as in models.js: DECAY 0.05 s × 160^x, DAMPING 0.02 s × 100^x). */
+export const ACOUSTIC_MODELS = ['TEST'];
+export const ACOUSTIC_MODEL_IDS = ['test']; // the processor's model names (js/audio/pm/models.js MODELS)
+const secs = (v) => (v < 1 ? `${Math.round(v * 1000)}MS` : `${v.toFixed(1)}S`);
+export const ACOUSTIC_PARAMS = [
+  en('model', 'MODEL', ACOUSTIC_MODELS),
+  p('hard', 'HARDNESS', 140, pct),
+  p('decay', 'DECAY', 150, (b) => secs(0.05 * 160 ** (b / 255))),
+  p('damp', 'DAMPING', 120, (b) => secs(0.02 * 100 ** (b / 255))),
+  p('cutoff', 'CUTOFF', 255, (b) => hz(Math.min(18000, conv.cutoff(b)))), p('reso', 'RESO', 0, pct),
+  p('tune', 'TUNE', 24, (b) => signed(b, 24, 'ST'), 48), p('glide', 'GLIDE', 0, (b) => ms(b * 4)),
+  p('vol', 'VOLUME', 200, conv.db), p('pan', 'PAN', 128, (b) => (b === 128 ? 'C' : b < 128 ? `L${128 - b}` : `R${b - 128}`)),
+  en('route', 'ROUTE', ROUTES),
+];
+/** The model's knobs m0..m7 from the instrument's bytes (0..1). */
+export const ACOUSTIC_KNOBS = ['hard', 'decay', 'damp'];
+
 /** Base cutoff and resonance of the FM SYNTH and the drum kit bus (18 kHz at FF: the old open filter). */
 export const lowpassHz = (b) => Math.min(18000, conv.cutoff(b));
 export const lowpassQ = (b) => 0.5 + (b / 255) * 19.5;

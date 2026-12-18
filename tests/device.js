@@ -378,6 +378,39 @@ export async function stressTest({ ctx }, add) {
   // an export that rings out renders the song once (plus its tail), a seamless one twice (the first pass gives the tails)
   add(SG, 'Tempo des WAV-Exports', speed ? 'ok' : 'warn',
     speed ? `${desc(ref)}: ${speed.toFixed(1)}× Echtzeit; eine Minute Song braucht ausklingend etwa ${Math.round(60 / speed)} s, nahtlos etwa ${Math.round(120 / speed)} s` : 'nicht gemessen');
+  await acousticCost(add, SG);
+}
+
+/**
+ * ACOUSTIC engine (physical modelling, phase 1): what its voices cost on this device. Rendered
+ * offline at full speed: 8 voices with 6 ringing notes each (48 slots, the most one pool holds), then
+ * 32 voices at rest. Above 1× the device keeps up; the margin is what other tracks and effects have left.
+ */
+async function acousticCost(add, SG) {
+  const SR = 48000, sec = 5;
+  const run = async (voices, playing) => {
+    const off = new OfflineAudioContext(1, SR * sec, SR);
+    await off.audioWorklet.addModule(new URL('../js/audio/pm/processor.js', import.meta.url).href);
+    for (let v = 0; v < voices; v++) {
+      const node = new AudioWorkletNode(off, 'gb-pm', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [1], processorOptions: { model: 'test', pool: 6 } });
+      node.connect(off.destination);
+      node.parameters.get('m1').value = 1;
+      if (playing) for (let k = 0; k < 6; k++) {
+        const t = 0.01 + k * 0.05, P = (x) => node.parameters.get(x);
+        P('pitch').setValueAtTime(v * 100 + k * 200 - 1200, t); P('vel').setValueAtTime(0.7, t); P('trig').setValueAtTime(k + 1, t); P('gate').setValueAtTime(1, t);
+      }
+    }
+    const t0 = performance.now();
+    await off.startRendering();
+    return sec / ((performance.now() - t0) / 1000);
+  };
+  try {
+    const busy = await run(8, true), rest = await run(32, false);
+    add(SG, 'ACOUSTIC-Engine (Phase 1, Testmodell): Rechenzeit', busy > 2 ? 'ok' : 'warn',
+      `48 klingende Noten (8 Stimmen × 6): ${busy.toFixed(1)}× Echtzeit; 32 ruhende Stimmen: ${rest.toFixed(0)}× Echtzeit`);
+  } catch (err) {
+    add(SG, 'ACOUSTIC-Engine (Phase 1, Testmodell): Rechenzeit', 'warn', `nicht gemessen: ${err.message}`);
+  }
 }
 
 /**

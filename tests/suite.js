@@ -804,6 +804,138 @@ async function renderInst(inst, note = 48, dur = 1.2, at = 0.05) {
   return (await off.startRendering()).getChannelData(0);
 }
 const rmsOf = (d, a, b) => { let x = 0, n = 0; for (let i = Math.floor(a * SR); i < Math.min(d.length, b * SR); i++) { x += d[i] * d[i]; n++; } return Math.sqrt(x / Math.max(1, n)); };
+/* ---------- ACOUSTIC engine, phase 1 (js/audio/pm/): the frame, with its TEST model ---------- */
+// The processor alone (an OfflineAudioContext with only 'gb-pm'): notes start on the exact sample,
+// sound at the right pitch, two renders are identical, a stolen note and a released key leave no
+// jump, and how much one voice costs. Then the integration: the engine's voice, the player through
+// the export, PIT, MODS, a song saved and loaded.
+const pmWin = (d, a, b) => { const out = []; for (let i = Math.floor(a * SR); i < Math.min(d.length, Math.floor(b * SR)); i++) out.push(d[i]); return out; };
+/** Strongest frequency near f0 (±60 cents), to about 0.05 cent: Goertzel power over a Hann window. */
+function pmPitch(seg, f0) {
+  const n = seg.length, w = seg.map((v, i) => v * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (n - 1))));
+  const power = (f) => { const c = 2 * Math.cos((2 * Math.PI * f) / SR); let s1 = 0, s2 = 0; for (let i = 0; i < n; i++) { const s0 = w[i] + c * s1 - s2; s2 = s1; s1 = s0; } return s1 * s1 + s2 * s2 - c * s1 * s2; };
+  let best = 0, bp = -1;
+  for (let ct = -60; ct <= 60; ct += 1) { const pw = power(f0 * 2 ** (ct / 1200)); if (pw > bp) { bp = pw; best = ct; } }
+  let fine = best; bp = -1;
+  for (let ct = best - 1; ct <= best + 1; ct += 0.02) { const pw = power(f0 * 2 ** (ct / 1200)); if (pw > bp) { bp = pw; fine = ct; } }
+  return fine; // cents off f0
+}
+async function pmRender(sec, notes, { pool = 6, knobs = [0.55, 0.6, 0.47], gates = [] } = {}) {
+  const off = new OfflineAudioContext(1, Math.round(sec * SR), SR);
+  await off.audioWorklet.addModule(new URL('../js/audio/pm/processor.js', import.meta.url).href);
+  const node = new AudioWorkletNode(off, 'gb-pm', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [1], processorOptions: { model: 'test', pool } });
+  node.connect(off.destination);
+  knobs.forEach((v, i) => { node.parameters.get(`m${i}`).value = v; });
+  const P = (k) => node.parameters.get(k);
+  notes.forEach(([t, cents, vel], i) => { P('pitch').setValueAtTime(cents, t); P('vel').setValueAtTime(vel, t); P('trig').setValueAtTime(i + 1, t); P('gate').setValueAtTime(1, t); });
+  for (const t of gates) P('gate').setValueAtTime(0, t);
+  return (await off.startRendering()).getChannelData(0);
+}
+/** Largest step between two samples in [a, b) seconds. */
+const pmStep = (d, a, b) => { let m = 0; for (let i = Math.max(1, Math.floor(a * SR)); i < Math.min(d.length, Math.floor(b * SR)); i++) m = Math.max(m, Math.abs(d[i] - d[i - 1])); return m; };
+
+async function acousticTest() {
+  const G = 'ACOUSTIC-Engine (Phase 1)';
+  // 1. a note starts on its sample: set at frame 4417.3, heard from frame 4418
+  const at = 4417.3 / SR;
+  const d1 = await pmRender(0.3, [[at, 900, 0.8]]);
+  const first = d1.findIndex((v) => v !== 0);
+  add(G, 'Note startet samplegenau (geplant bei Sample 4417,3)', first === 4418 ? 'ok' : 'fail', `erstes Sample ${first}`);
+  // 2. pitch: A-3, A-4, A-5 (TUNE and the note are the voice's job, the processor gets cents)
+  const offs = [];
+  for (const [cents, f] of [[-300, 220], [900, 440], [2100, 880]]) {
+    const d = await pmRender(0.8, [[0.01, cents, 0.8]], { knobs: [0.2, 0.8, 0.5] });
+    offs.push(pmPitch(pmWin(d, 0.1, 0.7), f));
+  }
+  add(G, 'Stimmung: A-3, A-4, A-5 auf 1 Cent genau', offs.every((c) => Math.abs(c) < 1) ? 'ok' : 'fail', offs.map((c) => `${c >= 0 ? '+' : ''}${c.toFixed(2)} ct`).join(', '));
+  // 3. the same notes twice give the same samples
+  const seq = [[0.02, 0, 0.9], [0.13, 700, 0.5], [0.21, -500, 1], [0.33, 1200, 0.3]];
+  const r1 = await pmRender(0.6, seq), r2 = await pmRender(0.6, seq);
+  add(G, 'Reproduzierbar: zwei Renders derselben Noten sind bitgleich', r1.every((v, i) => v === r2[i]) && r1.some((v) => v !== 0) ? 'ok' : 'fail', `${r1.length} Samples verglichen`);
+  // 4. a stolen note fades in 5 ms: with a pool of 2 the third note takes the first one's slot;
+  //    its share is (all three) - (notes 2 and 3 alone), the model being linear
+  const long = { pool: 2, knobs: [0.6, 1, 1] };
+  const A = await pmRender(0.5, [[0.05, 0, 1], [0.1, 400, 0.6], [0.2, 700, 0.6]], long);
+  const B = await pmRender(0.5, [[0.1, 400, 0.6], [0.2, 700, 0.6]], long);
+  const one = A.map((v, i) => v - B[i]);
+  const before = pmStep(one, 0.185, 0.2), during = pmStep(one, 0.2, 0.206), after = Math.max(...pmWin(one, 0.206, 0.25).map(Math.abs));
+  add(G, 'Stimme stehlen: die alte Note blendet in 5 ms aus, ohne Sprung', during <= before * 1.05 && after < 1e-6 && before > 0 ? 'ok' : 'fail',
+    `größter Schritt davor ${before.toFixed(5)}, beim Ausblenden ${during.toFixed(5)}, danach ${after.toExponential(1)}`);
+  // 5. letting the key go damps the note without a jump
+  const R = await pmRender(0.5, [[0.02, 0, 1]], { knobs: [0.6, 1, 0.3], gates: [0.2] });
+  const rb = pmStep(R, 0.18, 0.2), ra = pmStep(R, 0.2, 0.22), rest = rmsOf(R, 0.4, 0.5), held = rmsOf(R, 0.1, 0.2);
+  add(G, 'Note-Off: Dämpfung ohne Sprung, der Ton klingt ab', ra <= rb * 1.05 && rest < held * 0.05 ? 'ok' : 'fail', `größter Schritt davor ${rb.toFixed(5)}, danach ${ra.toFixed(5)}, Pegel 0,2 s später ${db(rest / held).toFixed(0)} dB`);
+  // 6. cost: 8 voices, each with 6 notes ringing (48 slots), 10 s; and 32 voices at rest
+  const cost = async (voices, sec, playing) => {
+    const off = new OfflineAudioContext(1, Math.round(sec * SR), SR);
+    await off.audioWorklet.addModule(new URL('../js/audio/pm/processor.js', import.meta.url).href);
+    for (let v = 0; v < voices; v++) {
+      const node = new AudioWorkletNode(off, 'gb-pm', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [1], processorOptions: { model: 'test', pool: 6 } });
+      node.connect(off.destination);
+      node.parameters.get('m1').value = 1;
+      if (!playing) continue;
+      for (let k = 0; k < 6; k++) {
+        const t = 0.01 + k * 0.05, P = (x) => node.parameters.get(x);
+        P('pitch').setValueAtTime(v * 100 + k * 200 - 1200, t); P('vel').setValueAtTime(0.7, t); P('trig').setValueAtTime(k + 1, t); P('gate').setValueAtTime(1, t);
+      }
+    }
+    const t0 = performance.now();
+    await off.startRendering();
+    return sec / ((performance.now() - t0) / 1000);
+  };
+  const busy = await cost(8, 10, true), rest2 = await cost(32, 10, false);
+  add(G, 'Rechenzeit offline (dieser Rechner): 48 klingende Testnoten, 32 ruhende Stimmen', busy > 1 ? 'ok' : 'warn', `${busy.toFixed(1)}× Echtzeit mit 48 Noten, ${rest2.toFixed(0)}× Echtzeit mit 32 ruhenden Stimmen (Handy: Selbsttest)`);
+
+  // 7. integration: the engine's voice (TUNE, note), through an ordinary track
+  const inst = migrateInst({ type: 'acoustic', name: 'TEST' });
+  inst.p.decay = 230;
+  const d7 = await renderInst(inst, 69, 1.0);
+  const c7 = pmPitch(pmWin(d7, 0.15, 0.6), 440);
+  add(G, 'Stimme der Engine: Note A-4 klingt bei 440 Hz durch Spur und Master', Math.abs(c7) < 1 && rmsOf(d7, 0.1, 0.5) > 0.002 ? 'ok' : 'fail', `${c7 >= 0 ? '+' : ''}${c7.toFixed(2)} ct, Pegel ${db(rmsOf(d7, 0.1, 0.5)).toFixed(0)} dB`);
+  // PIT (setBend) and a MODS LFO on PITCH reach the processor's pitch
+  {
+    const p = project(); p.instruments[0x30] = migrateInst({ type: 'acoustic', name: 'TEST' }); p.instruments[0x30].p.decay = 230; migrateProject(p);
+    const { off, e } = await engineFor(p, 1.0);
+    const v = e.voice(0, 0x30);
+    v.setBend(1200, 0); v.noteOn(57, 0.9, 0.05, { glide: 0 });
+    const d = (await off.startRendering()).getChannelData(0);
+    const cb = pmPitch(pmWin(d, 0.15, 0.6), 440);
+    const q = project(); q.instruments[0x30] = migrateInst({ type: 'acoustic', name: 'TEST' }); q.instruments[0x30].p.decay = 230;
+    q.instruments[0x30].mods = [modSlot('lfo', 'pitch', 200), modSlot(), modSlot(), modSlot()];
+    migrateProject(q);
+    const g2 = await engineFor(q, 1.0), w = g2.e.voice(0, 0x30);
+    w.noteOn(69, 0.9, 0.05, { glide: 0 });
+    const dm = (await g2.off.startRendering()).getChannelData(0);
+    const plain = d7, diff = Math.max(...pmWin(dm, 0.2, 0.6).map((x, i) => Math.abs(x - (plain[Math.floor(0.2 * SR) + i] ?? 0))));
+    add(G, 'PIT (+1 Oktave) und MODS-LFO auf PITCH erreichen die Tonhöhe', Math.abs(cb) < 1 && diff > 0.01 ? 'ok' : 'fail', `A-3 + 1200 ct: ${cb >= 0 ? '+' : ''}${cb.toFixed(2)} ct zu 440 Hz; LFO ändert den Klang um bis zu ${diff.toFixed(3)}`);
+  }
+  // the player, through the export: a phrase on track 1 plays the ACOUSTIC instrument
+  {
+    const p = project();
+    p.song = p.song.map((r, i) => r.map((c, t) => (i === 0 && t === 0 ? 0xe0 : null)));
+    p.chains[0xe0] = Array.from({ length: 16 }, (_, i) => ({ p: i === 0 ? 0xe0 : null, t: 0 }));
+    p.phrases[0xe0] = Array.from({ length: 16 }, (_, i) => ({ n: i % 4 === 0 ? 69 : null, v: null, i: i % 4 === 0 ? 0x30 : null, fx: [null, null, null] }));
+    p.instruments[0x30] = migrateInst({ type: 'acoustic', name: 'TEST' });
+    p.instruments[0x30].p.decay = 200;
+    migrateProject(p);
+    const lib = new Engine(p, new OfflineAudioContext(2, 128, SR)).samples;
+    const r = await renderAudio(p, { loops: 1, end: 'ring', samples: lib, sampleRate: SR });
+    const L = r.channels?.[0] ?? new Float32Array(0), sd = 60 / p.bpm / 4;
+    const ce = pmPitch(pmWin(L, 0.05, Math.min(0.05 + 3 * sd, 0.5)), 440), lv = rmsOf(L, 0.02, 0.4);
+    // the first note starts where the same phrase on a SYNTH starts (the export's own start)
+    p.instruments[0x30] = synthPreset('INIT'); migrateProject(p);
+    const ref = (await renderAudio(p, { loops: 1, end: 'ring', samples: lib, sampleRate: SR })).channels[0];
+    const on = L.findIndex((x) => Math.abs(x) > 1e-6), onRef = ref.findIndex((x) => Math.abs(x) > 1e-6);
+    add(G, 'Phrase über den Player (Export): Noten klingen, richtige Tonhöhe, Start wie bei SYNTH', lv > 0.002 && Math.abs(ce) < 1 && on >= 0 && Math.abs(on - onRef) <= SR * 0.00025 ? 'ok' : 'fail',
+      `Pegel ${db(lv).toFixed(0)} dB, ${ce >= 0 ? '+' : ''}${ce.toFixed(2)} ct, erster Ton bei ${(on / SR * 1000).toFixed(2)} ms (SYNTH ${(onRef / SR * 1000).toFixed(2)} ms), ${(L.length / SR).toFixed(2)} s`);
+  }
+  // a song keeps the instrument: saved, loaded, the same parameters
+  {
+    const x = migrateInst({ type: 'acoustic', name: 'TEST', p: { hard: 10 } });
+    const y = migrateInst(JSON.parse(JSON.stringify(x)));
+    add(G, 'Song speichern und laden: Instrument und Werte bleiben', y.type === 'acoustic' && y.p.hard === 10 && y.p.decay === 150 && JSON.stringify(x) === JSON.stringify(y) ? 'ok' : 'fail', `HARDNESS ${y.p.hard}, DECAY ${y.p.decay} (Standard)`);
+  }
+}
 // KNOBS of the CLASSIC instruments (macros.js): every set belongs to a CLASSIC preset of the same engine; every knob
 // moves something and stays in range; turning back to where it was loaded gives the preset exactly; a value set by
 // hand is kept (it becomes the starting point); all knobs at 00 and at FF still sound, finite and not blown up;
@@ -1497,7 +1629,7 @@ export async function runOffline() {
     if (res.ok) baseline = await res.json();
   } catch { /* no baseline */ }
   const instruments = () => instrumentRender(baseline); // named, so ?only=instruments finds it
-  const steps = [clickTests, instruments, songTest, migrationTests, hintTests, clipperTest, mapTest, perfTest, toolsTest, turingTest, tableTest, demosTest, demoCoverageTest, demoNumbersTest, newInstTest, knobsTest, kitFilterTest, drumEnvTest, fmFeedbackTest, freeSlicesTest, sampleEditTest, samplePadTest, modsTest, fxClockTest, exportTest, fxStopTest, previewAfterStopTest, trackSwingTest, grooveTest, newCommandsTest, instCommandsTest, transferTest, loadTest];
+  const steps = [clickTests, instruments, songTest, migrationTests, hintTests, clipperTest, mapTest, perfTest, toolsTest, turingTest, tableTest, demosTest, demoCoverageTest, demoNumbersTest, newInstTest, knobsTest, acousticTest, kitFilterTest, drumEnvTest, fmFeedbackTest, freeSlicesTest, sampleEditTest, samplePadTest, modsTest, fxClockTest, exportTest, fxStopTest, previewAfterStopTest, trackSwingTest, grooveTest, newCommandsTest, instCommandsTest, transferTest, loadTest];
   // ?only=name1,name2 runs just those steps (by function name), e.g. tests/index.html?auto&only=loadTest
   const only = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('only')?.split(',') : null;
   for (const step of steps) {

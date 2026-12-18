@@ -15,7 +15,7 @@ import { openSampleEdit } from './smpedit.js';
 import { hex, clamp } from '../state/notes.js';
 import {
   MODULES, WAVES, FILTER_MODES, ROUTES, DRUM_MODELS, DRUM_PARAMS, DRUM_LAYOUT, DRUM_ROW_NAMES, SAMPLER_PARAMS, SLICE_COUNTS, SLICE_FREE, DRUM_SAMPLE, padSemis, portType,
-  MACRY_PARAMS, MACRY_ABOUT, FM_PARAMS, FM_ALGOS, FM_WIRING, KIT_FILTER,
+  MACRY_PARAMS, MACRY_ABOUT, FM_PARAMS, ACOUSTIC_PARAMS, FM_ALGOS, FM_WIRING, KIT_FILTER,
 } from '../state/schema.js';
 import { encoder } from '../ui/knob.js';
 import {
@@ -31,9 +31,10 @@ const TYPE_CLS = { audio: '', mod: 'a', gate: 'r' };
 const CHARS = ' ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.#';
 const ROUTE_SHORT = ['FX', 'DR'];
 export const TYPES = ['synth', 'kit', 'sampler', 'macry', 'fm'];
-export const TYPE_NAMES = { synth: 'SYNTH', kit: 'DRUMS', sampler: 'SAMPLER', macry: 'MACRYSYN', fm: 'FM SYNTH' };
+export const TYPE_NAMES = { synth: 'SYNTH', kit: 'DRUMS', sampler: 'SAMPLER', macry: 'MACRYSYN', fm: 'FM SYNTH', acoustic: 'ACOUSTIC' };
 // types that are one list of parameters (no modules, pads or sample)
-const PARAM_TYPES = { macry: MACRY_PARAMS, fm: FM_PARAMS };
+// ACOUSTIC is not in TYPES yet (phase 1 of the engine has no instrument to offer), but a song that has one shows its list
+const PARAM_TYPES = { macry: MACRY_PARAMS, fm: FM_PARAMS, acoustic: ACOUSTIC_PARAMS };
 const VISIBLE = 14;
 const SMP_VISIBLE = 10;
 
@@ -142,7 +143,7 @@ function presetList(cat, tab = null) {
     return CLASSIC_PRESETS.map((f) => { const x = f(); return { src: 'F', name: x.name, kind: x.type, note: x.note, group: x.group, make: () => clone(x) }; });
   }
   return [
-    ...FACTORY[cat].map((f) => { const x = f(); return { src: 'F', name: x.label ?? x.name, make: () => clone(x) }; }),
+    ...(FACTORY[cat] ?? []).map((f) => { const x = f(); return { src: 'F', name: x.label ?? x.name, make: () => clone(x) }; }),
     ...storage.presets(cat).map((x) => ({ src: 'U', name: x.name, make: () => (cat === 'voice' ? migrateVoice(clone(x.data)) : migrateInst(clone(x.data))) })),
   ];
 }

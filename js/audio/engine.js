@@ -9,6 +9,7 @@ import { SamplerVoice } from './sampler.js';
 import { KitVoice } from './kitvoice.js';
 import { MacryVoice } from './macry.js';
 import { FmVoice } from './fmvoice.js';
+import { PmVoice } from './pmvoice.js';
 import { SampleLibrary } from './samples.js';
 import { createFx, FX_TRIGGERED } from './fx.js';
 import { conv } from '../state/schema.js';
@@ -36,7 +37,7 @@ function softClipCurve() {
 export const SKIP_SECONDS = 20;
 
 // the voice class of each instrument type (anything else is the modular SYNTH)
-const VOICE_OF = { sampler: SamplerVoice, kit: KitVoice, macry: MacryVoice, fm: FmVoice };
+const VOICE_OF = { sampler: SamplerVoice, kit: KitVoice, macry: MacryVoice, fm: FmVoice, acoustic: PmVoice };
 // stop: effects fade with this time constant (-40 dB after about 1.2 s), then start clean
 const FX_FADE_TAU = 0.25, FX_FADE_MS = 1400;
 // master limiter: peaks stay at or under -1 dBFS; the output comes 3 ms later
@@ -219,6 +220,11 @@ export class Engine {
         await ctx.audioWorklet.addModule(new URL('./worklet.js', import.meta.url).href);
         if (ctx === this.ctx) { this.worklet = true; this.rebuildType('crusher'); }
       } catch { /* no worklets: fallbacks are used */ }
+      // the ACOUSTIC engine (physical modelling): its own module, so a failure here keeps the rest
+      try {
+        await ctx.audioWorklet.addModule(new URL('./pm/processor.js', import.meta.url).href);
+        if (ctx === this.ctx) this.pm = true;
+      } catch { /* ACOUSTIC instruments stay silent */ }
       return this.worklet;
     })();
     return this.workletP;
@@ -251,6 +257,7 @@ export class Engine {
     const old = this.ctx;
     this.ctx = null;
     this.worklet = false;
+    this.pm = false;
     this.workletP = null;
     this.needsRestart = false;
     this.ch = null;
