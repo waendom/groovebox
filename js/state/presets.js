@@ -451,7 +451,8 @@ export const FM_PRESETS = [
   () => fm('E.PIANO', 'PAIRS', [1, 215, 1, 105, 4, 70, 14, 60], { mdec: 130, msus: 25, a: 0, d: 200, s: 90, r: 120 }),
   () => fm('FM BELL', 'PAIRS', [1, 200, 3.5, 150, 1, 150, 1.41, 140], { mdec: 210, msus: 40, a: 0, d: 220, s: 0, r: 200 }),
   () => fm('FM BASS', 'STACK', [0.5, 235, 0.5, 170, 1, 90, 1, 0], { mdec: 110, msus: 40, a: 0, d: 160, s: 150, r: 60, glide: 6 }),
-  () => fm('BRASS', 'Y', [1, 220, 1, 150, 1, 90, 2, 70], { mdec: 170, msus: 150, a: 70, d: 170, s: 200, r: 110 }),
+  // operator 2 under modulators at even ratios only (4 and 2): none of its partials falls on 0 Hz
+  () => fm('BRASS', 'Y', [1, 220, 1, 150, 4, 90, 2, 70], { mdec: 170, msus: 150, a: 70, d: 170, s: 200, r: 110 }),
   () => fm('MARIMBA', '3 TO 1', [1, 225, 4, 110, 10, 60, 1, 40], { mdec: 90, msus: 0, a: 0, d: 150, s: 0, r: 100 }),
   () => fm('ORGAN', 'ORGAN', [0.5, 190, 1, 200, 2, 150, 3, 110], { a: 8, d: 150, s: 255, r: 70 }),
   () => fm('PLUCK', 'STACK', [1, 220, 2, 160, 3, 80, 1, 0], { mdec: 100, msus: 0, a: 0, d: 140, s: 0, r: 80 }),
@@ -466,7 +467,8 @@ export const FM_PRESETS = [
 // a modulator that is itself modulated must not put a partial on 0 Hz (its ratio a whole multiple of
 // its modulator's, as 1 under 1), or that DC detunes the carrier and every partial goes off the
 // harmonic series. So: modulators of modulators at ratios 2 or 3 under 1, or algorithms whose
-// modulators are plain sines (PAIRS, 3 TO 1); the run.py test checks the partials.
+// modulators are plain sines (PAIRS, 3 TO 1). Two modulators on one operator add up: 3 and 2 under 1
+// give 1 + 3 - 2·2 = 0, so there both even (BRASS: 4 and 2). The suite (newInstTest) checks every FM preset.
 const pctAmt = (pct) => Math.max(1, Math.min(255, Math.round(128 + (pct / 100) * 127)));
 const OFF = () => modSlot('off', 'pan');
 // a vibrato that fades in: an envelope falling from 1 to SUS (MOD AMT at -100%) opens the LFO in the next

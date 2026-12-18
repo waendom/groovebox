@@ -860,18 +860,24 @@ async function newInstTest() {
     clOk && groupsUsed.size === CLASSIC_GROUPS.length && spread <= 6 ? 'ok' : 'fail', `Spanne ${spread.toFixed(1)} dB: ${clRows.join(', ')}`);
   // The FM SYNTH modulates frequency: a modulator that is itself modulated gets a partial at 0 Hz when its ratio is a
   // whole multiple of its modulator's, and that DC detunes the carrier (every partial off the harmonic series)
+  // Two modulators on one operator add up too (ratio 1 under 3 and 2: 1 + 3 - 2·2 = 0), so every partial of a
+  // modulator's output counts: its own ratio plus whole multiples (up to 3 in all) of its modulators' partials.
   const dcHits = [];
-  for (const mk of CLASSIC_PRESETS) {
-    const x = mk();
+  const fmPartials = (x, op, w, depth = 0) => {
+    // feedback (operator 4) adds its own harmonics, no 0 Hz: the PeriodicWave has no DC term
+    const own = FM_RATIOS[x.p[`r${op}`]];
+    const from = w.mods.filter(([m, t]) => t === op && x.p[`l${m}`]).flatMap(([m]) => (depth < 3 ? fmPartials(x, m, w, depth + 1) : []));
+    const parts = [...new Set(from.map((f) => +f.toFixed(6)))];
+    let out = op === 4 && x.p.fb ? [own, 2 * own, 3 * own] : [own];
+    for (let n = 0; n < 3; n++) out = [...new Set(out.flatMap((f) => [f, ...parts.flatMap((q) => [f + q, f - q])]).map((f) => +f.toFixed(6)))];
+    return out;
+  };
+  for (const x of [...CLASSIC_PRESETS.map((f) => f()), ...FM_PRESETS.map((f) => f())]) {
     if (x.type !== 'fm') continue;
     const w = FM_WIRING[x.p.algo], isMod = new Set(w.mods.map(([m]) => m));
-    for (const [from, to] of w.mods) {
-      if (!isMod.has(to) || !x.p[`l${from}`]) continue;
-      const q = FM_RATIOS[x.p[`r${to}`]] / FM_RATIOS[x.p[`r${from}`]];
-      if (Math.abs(q - Math.round(q)) < 1e-6) dcHits.push(`${x.name} ${from}>${to}`);
-    }
+    for (const op of isMod) if (x.p[`l${op}`] && fmPartials(x, op, w).some((f) => Math.abs(f) < 1e-6)) dcHits.push(`${x.name} OP${op}`);
   }
-  add(G, 'CLASSIC FM: Teiltöne bleiben harmonisch (kein Modulator eines Modulators auf ganzzahligem Verhältnis)', dcHits.length ? 'fail' : 'ok', dcHits.join(', ') || 'alle FM-Presets');
+  add(G, 'FM-Presets (CLASSIC und FM SYNTH): Teiltöne bleiben harmonisch (kein Modulator mit einem Teilton auf 0 Hz)', dcHits.length ? 'fail' : 'ok', dcHits.join(', ') || 'alle FM-Presets');
   // the FM index holds across the keyboard: two octaves apart the spectrum keeps its shape
   const ep = fmPreset('E.PIANO');
   const lo = await renderInst(ep, 36), hi = await renderInst(fmPreset('E.PIANO'), 60);
