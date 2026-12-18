@@ -7,21 +7,48 @@
 // effects schedule lands on the audio clock (see Engine.fxCommand), so the result is sample-exact.
 import { Engine, LIMIT_LOOKAHEAD } from './engine.js';
 import { Player } from '../sequencer/player.js';
+import { conv } from '../state/schema.js';
 
 const PIECE = 0.05;       // seconds between planning steps
-const TAIL = 6;           // SONG: how long tails may ring after the last step (silence is cut off)
-const MAX_SECONDS = 600;  // longer songs are not rendered (memory on a phone)
+const TAIL = 6;           // RING OUT: how long tails may ring after the last step (silence is cut off)
+const MAX_SECONDS = 600;  // longer renders are not made (memory on a phone)
+export const MAX_LOOPS = 16;
 
-/** Song steps of one pass through the block that starts at row (rows with chains, up to the first empty one). */
-export function blockSteps(p, row) {
+/**
+ * The song from its first row with chains to its last, as blocks (runs of rows with chains; empty rows
+ * between them are skipped): [{ from, to }], to included. An export plays them one after another.
+ */
+export function songBlocks(p) {
+  const has = (r) => (p.song[r] ?? []).some((c) => c !== null);
+  const blocks = [];
+  for (let r = 0; r < p.song.length; r++) {
+    if (!has(r)) continue;
+    if (blocks.length && blocks.at(-1).to === r - 1) blocks.at(-1).to = r;
+    else blocks.push({ from: r, to: r });
+  }
+  return blocks;
+}
+
+/** Song steps of one pass through the whole song (every block once). */
+export function songSteps(p) {
   const pl = { p, rowHasChains: Player.prototype.rowHasChains, rowLength: Player.prototype.rowLength };
   let steps = 0;
-  for (let r = row; pl.rowHasChains(r); r++) steps += pl.rowLength(r) * 16;
+  for (const b of songBlocks(p)) for (let r = b.from; r <= b.to; r++) steps += pl.rowLength(r) * 16;
   return steps;
 }
 
-/** First row of the block that row belongs to. */
-export function blockStartOf(p, row) { while (row > 0 && (p.song[row - 1] ?? []).some((c) => c !== null)) row--; return row; }
+/** Tracks that hold a chain somewhere in the song (mute and solo aside). */
+export function tracksInSong(p) {
+  const used = new Set();
+  for (const b of songBlocks(p)) for (let r = b.from; r <= b.to; r++) p.song[r].forEach((c, t) => { if (c !== null) used.add(t); });
+  return [...used].sort((a, b) => a - b);
+}
+
+/** Tracks heard in the whole mix: they hold chains, and mute and solo let them through. */
+export function heardTracks(p) {
+  const tr = p.tracks, solo = tr.some((t) => t.solo);
+  return tracksInSong(p).filter((t) => !tr[t].mute && (!solo || tr[t].solo));
+}
 
 /** Every sample an instrument of the project plays (samplers). */
 function samplesOf(p) {
@@ -34,52 +61,53 @@ function samplesOf(p) {
 }
 
 /**
- * What can be rendered: { row, steps, seconds } for kind 'song' (from the first row with chains) or
- * 'loop' (the block at cursorRow), or { error } in upper case for the screen.
+ * What can be rendered: the whole song (songBlocks), loops times in a row. end 'ring': the tails ring out
+ * after the last pass; 'seamless': cut at the end of the last pass, the tails of the pass before at the
+ * start, so the file loops (one pass more is rendered for that). Returns { row (first row), blocks,
+ * steps (one pass), seconds (one pass, at the slowest tempo it may reach), passes (rendered), maxLoops }
+ * or { error } in upper case for the screen.
  */
-export function renderPlan(project, kind, cursorRow = 0) {
+export function renderPlan(project, { loops = 1, end = 'ring' } = {}) {
   const p = project;
-  let row;
-  if (kind === 'loop') {
-    if (!(p.song[cursorRow] ?? []).some((c) => c !== null)) return { error: 'PUT THE SONG CURSOR ON A ROW WITH CHAINS' };
-    row = blockStartOf(p, cursorRow);
-  } else {
-    row = p.song.findIndex((r) => r.some((c) => c !== null));
-    if (row < 0) return { error: 'THE SONG IS EMPTY' };
-  }
-  const steps = blockSteps(p, row);
+  const blocks = songBlocks(p);
+  if (!blocks.length) return { error: 'THE SONG IS EMPTY' };
+  const steps = songSteps(p);
   // TPO commands (in phrases and instrument tables) can slow the song down: plan the render for the slowest tempo it may reach
   let slowest = p.bpm;
   const tpo = (fx) => { for (const f of fx ?? []) if (f?.c === 'TPO' && f.a >= 60 && f.a <= 240) slowest = Math.min(slowest, f.a); };
   for (const ph of Object.values(p.phrases ?? {})) for (const st of ph ?? []) tpo(st?.fx);
   for (const inst of Object.values(p.instruments ?? {})) for (const r of inst?.table?.rows ?? []) tpo(r.fx);
   const seconds = (steps * 60) / slowest / 4;
-  const total = kind === 'loop' ? 2 * seconds : seconds + TAIL;
-  if (total > MAX_SECONDS) return { error: `TOO LONG: ${Math.round(total / 60)} MIN, AT MOST ${MAX_SECONDS / 60}` };
-  return { row, steps, seconds };
+  const extra = end === 'seamless' ? 1 : 0;
+  const after = end === 'seamless' ? 0.05 : TAIL;
+  const maxLoops = Math.max(0, Math.min(MAX_LOOPS, Math.floor((MAX_SECONDS - after) / seconds) - extra));
+  if (!maxLoops) return { error: `TOO LONG: ${Math.round((seconds * (1 + extra) + after) / 60)} MIN, AT MOST ${MAX_SECONDS / 60}` };
+  if (loops > maxLoops) return { error: `${loops} LOOPS ARE TOO LONG, AT MOST ${maxLoops}` };
+  return { row: blocks[0].from, blocks, steps, seconds, passes: loops + extra, maxLoops };
 }
 
 /**
- * Render one pass. opts:
- *   kind: 'song' (one pass from the first row, tails ring out, silence at the end cut off) or
- *         'loop' (the block at cursorRow; the second of two passes, so tails wrap round: loops seamlessly)
- *   stem: null for the whole mix (through the master section and its limiter), or a track 0..7:
- *         that track alone, before the master (no master effects, compressor, reverb or limiter),
- *         so the stems add up to the mix before the master
+ * Render the whole song (every block, first row to last), loops times in a row. opts:
+ *   loops: 1..MAX_LOOPS; end: 'ring' (tails ring out, silence at the end cut off) or 'seamless' (exactly
+ *         loops passes, the tails of the pass before at the start: the file loops without a seam)
+ *   stem: null, or a track 0..7: that track alone, before the master (no master effects, compressor,
+ *         reverb or limiter), so the stems add up to the mix before the master
+ *   only: null, or tracks: these alone through the master, as if the others were muted (mute and solo
+ *         of the project aside). Without stem and only: the whole mix, as mute and solo let it through
  *   samples: the live SampleLibrary (its samples are shared, not copied)
  *   sampleRate, onProgress(0..1), raw (tests: also the whole render and where the cut lies)
- * Returns { channels: [left, right], sampleRate } or { error }.
+ * Returns { channels: [left, right], sampleRate, rendered (seconds computed) } or { error }.
  */
-export async function renderAudio(project, { kind = 'song', cursorRow = 0, stem = null, samples = null, sampleRate = 48000, onProgress = () => {}, raw = false, piece = PIECE } = {}) {
+export async function renderAudio(project, { loops = 1, end = 'ring', stem = null, only = null, samples = null, sampleRate = 48000, onProgress = () => {}, raw = false, piece = PIECE } = {}) {
   const p = JSON.parse(JSON.stringify(project)); // commands change effect settings while they play
   p.rec = { ...p.rec, click: 0 };
-  const plan = renderPlan(p, kind, cursorRow);
+  const plan = renderPlan(p, { loops, end });
   if (plan.error) return plan;
-  if (stem !== null) p.tracks.forEach((t) => { t.mute = false; t.solo = false; });
-  const passes = kind === 'loop' ? 2 : 1;
-  const steps = plan.steps * passes;
-  const maxPlay = plan.seconds * passes; // at the slowest tempo (T commands)
-  const dur = maxPlay + (kind === 'loop' ? 0.05 : TAIL) + LIMIT_LOOKAHEAD;
+  const seamless = end === 'seamless';
+  if (stem !== null || only) p.tracks.forEach((t, i) => { t.mute = only ? !only.includes(i) : false; t.solo = false; });
+  const steps = plan.steps * plan.passes;
+  const maxPlay = plan.seconds * plan.passes; // at the slowest tempo (TPO commands)
+  const dur = maxPlay + (seamless ? 0.05 : TAIL) + LIMIT_LOOKAHEAD;
   const off = new OfflineAudioContext(2, Math.ceil(dur * sampleRate), sampleRate);
 
   const e = new Engine(p, off);
@@ -97,10 +125,20 @@ export async function renderAudio(project, { kind = 'song', cursorRow = 0, stem 
   for (const c of e.ch) for (const s of c.slots) e.killSlot(s); // built before: build again with those timers
   e.applyAllFx();
   let latency = e.limiter ? Math.round(LIMIT_LOOKAHEAD * sampleRate) : 0;
+  // the track levels from the first sample on (live they glide there in 10 ms: a muted track would leak)
+  const solo = p.tracks.some((t) => t.solo);
+  for (let t = 0; t < 8; t++) {
+    const tr = p.tracks[t], g = e.ch[t].vol.gain;
+    g.cancelScheduledValues(0);
+    g.setValueAtTime(tr.mute || (solo && !tr.solo) ? 0 : conv.level(tr.vol), 0);
+  }
   if (stem !== null) {
     // only this track, straight out: the master section stays silent
     for (let t = 0; t < 8; t++) { e.ch[t].vol.disconnect(); if (t === stem) e.ch[t].vol.connect(off.destination); }
     latency = 0;
+  } else if (only) {
+    // the chosen tracks through the master, the others not connected at all
+    for (let t = 0; t < 8; t++) if (!only.includes(t)) e.ch[t].vol.disconnect();
   }
 
   let now = -0.08; // the player starts 80 ms after "now": the first step comes at 0
@@ -109,9 +147,14 @@ export async function renderAudio(project, { kind = 'song', cursorRow = 0, stem 
   pl.worker?.terminate(); pl.worker = null;
   pl.lookahead = piece + 0.07; // the next piece is planned before the render reaches it
   const playStep = pl.playStep.bind(pl);
+  // the blocks one after another: at the last row of a block the song goes on at the next block (after the
+  // last block back to the first) instead of looping the block, as a waiting row does live (Player.cue)
+  const next = {};
+  plan.blocks.forEach((b, i) => { next[b.to] = plan.blocks[(i + 1) % plan.blocks.length].from; });
   let endAt = null, passAt = null;
   pl.playStep = (t, stepDur, odd) => {
-    if (pl.stepIndex === plan.steps && passAt === null) passAt = t; // where the second pass starts (loop)
+    if (pl.stepIndex === plan.steps && passAt === null) passAt = t; // where the second pass starts (seamless)
+    if (next[pl.pos.row] !== undefined) pl.cue = next[pl.pos.row];
     if (pl.stepIndex < steps) return playStep(t, stepDur, odd);
     if (endAt === null) {
       // the end: notes let go and the effects' own noise stops, tails ring on
@@ -144,7 +187,7 @@ export async function renderAudio(project, { kind = 'song', cursorRow = 0, stem 
   const ch = [buf.getChannelData(0), buf.getChannelData(1)];
   const playTime = endAt ?? maxPlay;
   let from = latency, to;
-  if (kind === 'loop') {
+  if (seamless) {
     from = latency + Math.round((passAt ?? plan.seconds) * sampleRate);
     to = latency + Math.round(playTime * sampleRate);
   } else {
@@ -154,10 +197,10 @@ export async function renderAudio(project, { kind = 'song', cursorRow = 0, stem 
     to = Math.min(ch[0].length, last + Math.round(0.05 * sampleRate));
   }
   const out = ch.map((d) => d.slice(from, to));
-  if (kind === 'loop') {
-    // the seam: a note held over the end of the block, or a free-running oscillator, is not in the
+  if (seamless) {
+    // the seam: a note held over the end of the song, or a free-running oscillator, is not in the
     // same phase at the end as at the start. The first 8 ms blend from what really follows the end
-    // (the start of a third pass, rendered too) into the start of this one, so the loop wraps smoothly.
+    // (rendered 50 ms on) into the start of the first pass kept, so the loop wraps smoothly.
     const k = Math.round(0.008 * sampleRate);
     out.forEach((d, c) => {
       for (let i = 0; i < k; i++) {
@@ -169,19 +212,8 @@ export async function renderAudio(project, { kind = 'song', cursorRow = 0, stem 
     const fade = Math.min(Math.round(0.05 * sampleRate), out[0].length - Math.round(playTime * sampleRate));
     for (const d of out) for (let i = 0; i < fade; i++) d[d.length - 1 - i] *= i / fade;
   }
-  const result = { channels: out, sampleRate, rendered: off.length / sampleRate }; // rendered: seconds computed (a loop is played twice)
+  const result = { channels: out, sampleRate, rendered: off.length / sampleRate }; // rendered: seconds computed (seamless: one pass more)
   if (raw) Object.assign(result, { raw: ch, from, to });
   return result;
 }
 
-/** Tracks that are heard in the block that is rendered: they hold chains there, and mute or solo let them through. */
-export function tracksInPlan(project, kind, cursorRow = 0) {
-  const plan = renderPlan(project, kind, cursorRow);
-  if (plan.error) return [];
-  const tr = project.tracks, solo = tr.some((t) => t.solo);
-  const used = new Set();
-  for (let r = plan.row; (project.song[r] ?? []).some((c) => c !== null); r++) {
-    project.song[r].forEach((c, t) => { if (c !== null && !tr[t].mute && (!solo || tr[t].solo)) used.add(t); });
-  }
-  return [...used].sort((a, b) => a - b);
-}

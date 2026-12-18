@@ -2,6 +2,7 @@
 // touch on the screen and the redraw loop.
 import { VIEWS, home, neighbour, hiddenViews, mapViews, KIT_VIEWS } from './screens/map.js';
 import { SCREENS } from './screens/index.js';
+import { exportDefaults } from './screens/export.js';
 import { nameKeyboard, nameTap } from './screens/project.js';
 import { renderMenu, menuInput, menuTap, menuState, helpState } from './screens/menu.js';
 import { createDemo, emptyProject, emptyChain, emptyPhrase } from './state/demo.js';
@@ -54,7 +55,7 @@ function initialUi() {
     instId: 0x02, inst: { row: 3, col: 0, char: 0, top: 0 }, cables: { row: 0, col: 2, top: 0 }, moduleId: 'filt', module: { row: 0 },
     pads: { i: 0, zone: 'pads', item: 1, fx: 1 }, roll: 1, rec: false, pad: 0, voice: { row: 2, col: 0 }, voiceKit: null, voiceBack: 'pads',
     mods: { slot: 0, row: 0 }, clipMod: null,
-    env: { k: 0, row: 0 }, cuts: { row: 1, sel: 0 }, fx: { row: 1, col: 0 }, fxCh: 3, fxlist: { slot: 0, row: 0, top: 0 }, mixer: { row: 0 }, project: { row: 1, char: 0 }, projects: { row: 0 },
+    env: { k: 0, row: 0 }, cuts: { row: 1, sel: 0 }, fx: { row: 1, col: 0 }, fxCh: 3, fxlist: { slot: 0, row: 0, top: 0 }, mixer: { row: 0 }, project: { row: 1, char: 0 }, projects: { row: 0 }, export: exportDefaults(),
     presets: { cat: 'synth', row: 0, top: 0 }, samples: { row: 3, top: 0, bars: 1, src: 0 }, fxhelp: { src: 'phrase', step: 0, f: 0, inst: 1, open: 'seq', cur: 'g:seq', top: 0 },
     // first input of a session: note C-4, volume 64 (of 7F), instrument 01, chain and phrase 00
     last: { note: 60, vol: 0x64, inst: 0x01, fx: { c: 'CUT', a: 0x40 }, chain: 0x00, phrase: 0x00, cable: null },
@@ -177,6 +178,7 @@ function saveBlob(blob, name) {
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 120000);
   app.lastDownload = { name, size: blob.size, blob: params.has('test') ? blob : null }; // tests read it back
+  if (params.has('test')) (app.downloads ??= []).push(app.lastDownload);
 }
 
 /**
@@ -246,41 +248,54 @@ const app = {
     }
   },
   /**
-   * Audio export as 24 bit WAV (render.js): 'song', 'loop' or 'stems' (one file per track heard).
-   * It renders offline from a copy of the project; live playback stops first.
+   * Audio export (render.js, the PROJECT/EXPORT window): the whole song, loops times in a row, as WAV.
+   * o: { loops, end: 'ring' | 'seamless', bits: 16 | 24 | 32 (float), sampleRate, tracks: null (the whole mix,
+   * as mute and solo let it through) or the channels chosen, each: one WAV per channel (before the master)
+   * or false (the chosen channels together, through the master) }. It renders offline from a copy of the
+   * project; live playback stops first.
    */
-  async exportWav(kind) {
+  async exportAudio(o) {
     if (ui.rendering) { app.msg('STILL RENDERING, ONE MOMENT'); return; }
-    const { renderAudio, renderPlan, tracksInPlan } = await import('./audio/render.js');
+    const { renderAudio, renderPlan, heardTracks } = await import('./audio/render.js');
     const { encodeWav } = await import('./state/wav.js');
-    const k = kind === 'stems' ? 'song' : kind;
-    const plan = renderPlan(project, k, ui.song.row);
+    const plan = renderPlan(project, { loops: o.loops, end: o.end });
     if (plan.error) { app.msg(plan.error); return; }
-    const jobs = kind === 'stems' ? tracksInPlan(project, k, ui.song.row) : [null];
-    if (!jobs.length) { app.msg('NO TRACK IS HEARD IN THIS BLOCK'); return; }
+    let jobs;
+    if (!o.tracks) {
+      if (!heardTracks(project).length) { app.msg('NO TRACK IS HEARD: MUTE OR SOLO'); return; }
+      jobs = [{ stem: null, only: null, label: 'mix' }];
+    } else {
+      if (!o.tracks.length) { app.msg('CHOOSE AT LEAST ONE CHANNEL'); return; }
+      jobs = o.each ? o.tracks.map((t) => ({ stem: t, only: null, label: `t${t + 1}` })) : [{ stem: null, only: o.tracks, label: `t${o.tracks.map((t) => t + 1).join('')}` }];
+    }
     if (player.playing) { player.stop(); stopRoll(app); }
     ui.rendering = true;
+    needsDraw = true;
     const slug = fileNameFor(project).replace(/\.groovebox\.json$/, '');
     const bpm = Math.round(project.bpm);
-    let files = 0, bytes = 0;
+    const tag = `${o.loops > 1 ? `-x${o.loops}` : ''}${o.end === 'seamless' ? '-loop' : ''}`;
+    let files = 0, bytes = 0, clipped = 0;
     try {
-      for (const [j, stem] of jobs.entries()) {
-        const label = stem === null ? k : `t${stem + 1}`;
+      for (const [j, job] of jobs.entries()) {
         const of = jobs.length > 1 ? ` ${j + 1}/${jobs.length}` : '';
         const r = await renderAudio(project, {
-          kind: k, cursorRow: ui.song.row, stem, samples: engine.samples, sampleRate: engine.ctx?.sampleRate ?? 48000,
-          onProgress: (x) => app.msg(`RENDERING ${label.toUpperCase()}${of}: ${Math.round(x * 100)}%`),
+          loops: o.loops, end: o.end, stem: job.stem, only: job.only, samples: engine.samples, sampleRate: o.sampleRate,
+          onProgress: (x) => app.msg(`RENDERING ${job.label.toUpperCase()}${of}: ${Math.round(x * 100)}%`),
         });
         if (r.error) { app.msg(r.error); return; }
-        const wav = encodeWav(r.channels, r.sampleRate, { float: stem !== null }); // stems may go over 0 dBFS
-        saveBlob(new Blob([wav], { type: 'audio/wav' }), `${slug}-${label}-${bpm}bpm.wav`);
+        // 16 and 24 bit cut what goes over full scale (only channels before the master can): counted for the message
+        if (o.bits !== 32 && r.channels.some((d) => d.some((x) => x > 1 || x < -1))) clipped++;
+        const wav = encodeWav(r.channels, r.sampleRate, { bits: o.bits });
+        saveBlob(new Blob([wav], { type: 'audio/wav' }), `${slug}-${job.label}${tag}-${bpm}bpm.wav`);
         files++; bytes += wav.byteLength;
       }
-      app.msg(`SAVED ${files} WAV FILE${files > 1 ? 'S' : ''}, ${(bytes / 1048576).toFixed(1)} MB`);
+      const saved = `SAVED ${files} WAV${files > 1 ? 'S' : ''}, ${(bytes / 1048576).toFixed(1)} MB`;
+      app.msg(clipped ? `${saved}; ${clipped} CLIPPED: TRY 32 BIT FLOAT` : saved);
     } catch (e) {
       app.msg(`RENDER FAILED: ${String(e.message || e).toUpperCase().slice(0, 24)}`);
     } finally {
       ui.rendering = false;
+      needsDraw = true;
     }
   },
   /** Open the file picker for a project file (touch grants it only after the finger lifts). */
@@ -1378,6 +1393,8 @@ screenEl.addEventListener('pointerdown', (e) => {
   else if (d.cmd !== undefined) { if (!d.cmd.startsWith('g:') && ui.fxhelp.cur === d.cmd) app.snapshot(); SCREENS.fxhelp.input(app, { type: 'tapCmd', key: d.cmd }); }
   else if (d.tblrow !== undefined) { SCREENS.table.input(app, { type: 'tapRow', row: +d.tblrow }); }
   else if (d.ptab !== undefined) { SCREENS.presets.input(app, { type: 'tapTab', tab: d.ptab }); }
+  else if (d.exrow !== undefined) { SCREENS.export.input(app, { type: 'tapRow', key: d.exrow }); }
+  else if (d.exch !== undefined) { SCREENS.export.input(app, { type: 'tapCh', t: +d.exch }); }
   else if (d.groovetrack !== undefined) { SCREENS.groove.input(app, { type: 'tapTrack', track: +d.groovetrack }); }
   else if (d.smprow !== undefined) { app.snapshot(); SCREENS.smpedit.input(app, { type: 'tapRow', row: +d.smprow }); }
   else if (d.micrec !== undefined) { ui.inst.row = 3; ui.inst.col = 1; app.toggleMicRec(); }

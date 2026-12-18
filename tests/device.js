@@ -358,8 +358,8 @@ export async function stressTest({ ctx }, add) {
   try {
     const rp = stressProject(ref.tracks, ref.voices);
     const t0 = performance.now();
-    const r = await renderAudio(rp, { kind: 'loop', samples: lib, sampleRate: ctx.sampleRate });
-    // the seconds the render really computed: a loop is played twice (the first pass gives the tails)
+    const r = await renderAudio(rp, { loops: 1, end: 'seamless', samples: lib, sampleRate: ctx.sampleRate });
+    // the seconds the render really computed: seamless plays the song twice (the first pass gives the tails)
     speed = r.rendered / ((performance.now() - t0) / 1000);
   } catch { speed = null; }
   const desc = (r) => `${r.n} Stimme${r.n > 1 ? 'n' : ''} (${r.tracks} Spur${r.tracks > 1 ? 'en' : ''} × ${r.voices})`;
@@ -375,9 +375,9 @@ export async function stressTest({ ctx }, add) {
     add(SG, 'Neue Stimmen während der Wiedergabe', builds.build ? 'warn' : 'ok', `8 Stimmen auf einmal aufgebaut: ${builds.build} Aussetzer in 0,8 s (ohne Aufbau im gleichen Zeitraum: ${builds.base})`);
     add(SG, 'Ruhende Stimmen wachen während der Wiedergabe auf', builds.wake ? 'warn' : 'ok', builds.slept ? `${builds.slept} Stimmen eingeschlafen, beim Aufwachen ${builds.wake} Aussetzer in 0,8 s` : 'die Stimmen sind nicht eingeschlafen');
   }
-  // a SONG export renders the song once (plus its tail), a LOOP twice (the first pass gives the tails)
+  // an export that rings out renders the song once (plus its tail), a seamless one twice (the first pass gives the tails)
   add(SG, 'Tempo des WAV-Exports', speed ? 'ok' : 'warn',
-    speed ? `${desc(ref)}: ${speed.toFixed(1)}× Echtzeit; eine Minute braucht als SONG etwa ${Math.round(60 / speed)} s, als LOOP etwa ${Math.round(120 / speed)} s` : 'nicht gemessen');
+    speed ? `${desc(ref)}: ${speed.toFixed(1)}× Echtzeit; eine Minute Song braucht ausklingend etwa ${Math.round(60 / speed)} s, nahtlos etwa ${Math.round(120 / speed)} s` : 'nicht gemessen');
 }
 
 /**

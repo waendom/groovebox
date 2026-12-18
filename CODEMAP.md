@@ -47,7 +47,7 @@ line numbers: they drift. Keep this file up to date when a file, view or concept
 | Undo/redo: stacks `undoStack`, `redoStack` (entry `{ redo, base }`; ended only by an edit since the undo: `editedSinceUndo` set by `snapshot()` and the song differing from base, so recorded motion moving values while playing keeps it); `restoreProject` keeps unchanged instruments' objects → `engine.restored(changed)` (no reload, no gap) | `function restoreProject`, `undo({ quiet })`, `redo()`, `redoCount()` |
 | Undo/redo gestures: two (undo) / three (redo) fingers, double tap on the screen (touch only, not on pads); Ctrl+Z, Ctrl+Y, Ctrl+Shift+Z | `undo and redo gestures:` → `GESTURE`, `gestureUp` ; keys: `Ctrl+Z undo` |
 | SONG→CHAIN and CHAIN→PHRASE only from filled cells | `goView(` (`EMPTY CELL`, `EMPTY ROW`) |
-| WAV export (PROJECT > EXPORT, EDIT+←→ picks FILE / WAV SONG / LOOP / STEMS) | `exportWav(` → `js/audio/render.js` (`renderAudio` (result `rendered` = seconds computed; a LOOP renders 2 passes, `piece` = planning interval, `pl.lookahead`), `renderPlan`, `tracksInPlan`), `js/state/wav.js` (`encodeWav` 24 bit / 32 bit float, `decodeWav`), downloads `function saveBlob` |
+| Export window (PROJECT > EXPORT opens view `export`: groovebox file / WAV whole mix / WAV channels, LOOPS 1–16, EXPERT: bit depth, sample rate, end) | `js/screens/export.js` (`exporter`, `exportRows`, `exportOptions`, `bitsFor`; state `ui.export` from `exportDefaults`; taps `data-exrow`, `data-exch`) → `app.exportProject` / `app.exportAudio(` in main.js → `js/audio/render.js` (`renderPlan(p, { loops, end })`, `renderAudio(p, { loops, end, stem, only, … })`: always the whole song, `songBlocks` one after another (Player `cue` at each block's last row), `songSteps`, `tracksInSong`, `heardTracks`; end 'seamless' renders one pass more and cuts it out; track levels set from the first sample; result `rendered` = seconds computed, `piece` = planning interval, `pl.lookahead`), `js/state/wav.js` (`encodeWav` 16 bit with TPDF dither / 24 bit / 32 bit float, `decodeWav`), downloads `function saveBlob` (tests: `app.downloads`) |
 | Sampler ●REC (microphone into a new sample) | `toggleMicRec(` → `engine.startRecording(` |
 | Touch on the screen: zones (`data-*`), encoders, drags | `touch on the screen:` → `screenEl.addEventListener('pointerdown'`, `function turn` |
 | Screen off / background → stop, engine.sleep() (phones and tablets only; a computer plays on: `handheld`) | `function goToSleep`, `const handheld` |
@@ -89,7 +89,7 @@ Map (letters, positions, SHIFT+arrow neighbours, hidden views): `js/screens/map.
 
 | Map | View id | File | Notes |
 |---|---|---|---|
-| P (above S) | `project`, `projects` | `project.js` | name window (`openName`, `nameType`, `nameRandom`, `nameKeyboard`), names pool `js/state/names.js`; row TOUR starts the tour |
+| P (above S) | `project`, `projects`, `export` | `project.js`, `export.js` | name window (`openName`, `nameType`, `nameRandom`, `nameKeyboard`), names pool `js/state/names.js`; row TOUR starts the tour |
 | S | `song` | `tracker.js` (`export const song`) | perform mode inside (`ui.perf`); the cursor reaches all 64×8 cells, SHIFT+→ only from a cell with a chain (`goView`) |
 | C | `chain` | `tracker.js` | |
 | P | `phrase`, `fxhelp` | `tracker.js` | columns `const COLS` (3-letter commands, step = one hex digit, playhead/motion by its colour), step clear on `del`; COMMANDS list `fxhelp` (groups as accordion, scrolls; `openCommands(app, src, step, f, code)` for phrase or table, `listItems`, `targetFx`) |

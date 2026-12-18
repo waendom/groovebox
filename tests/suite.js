@@ -4,7 +4,7 @@
 // Status per test: ok | fail | warn | known (a known gap, planned in a later phase).
 
 import { Engine, softClip, LIMIT_CEILING, LIMIT_LOOKAHEAD } from '../js/audio/engine.js';
-import { renderAudio, blockSteps, tracksInPlan } from '../js/audio/render.js';
+import { renderAudio, renderPlan, songSteps, songBlocks, tracksInSong } from '../js/audio/render.js';
 import { encodeWav, decodeWav } from '../js/state/wav.js';
 import { neighbour, VIEWS } from '../js/screens/map.js';
 import { GLOBAL } from '../js/screens/menu.js';
@@ -1050,38 +1050,85 @@ async function fxClockTest() {
 async function exportTest() {
   const G = 'Export';
   const p = project({ fx: true });
-  // one song row is enough here: keep the render short
+  // one song row is enough here: keep the renders short
   p.song = p.song.map((r, i) => (i === 0 ? r : r.map(() => null)));
-  const sd = 60 / p.bpm / 4, steps = blockSteps(p, 0), lib = new Engine(p, new OfflineAudioContext(2, 128, SR)).samples;
+  const sd = 60 / p.bpm / 4, steps = songSteps(p), lib = new Engine(p, new OfflineAudioContext(2, 128, SR)).samples;
   const t0 = performance.now();
-  const loop = await renderAudio(p, { kind: 'loop', samples: lib, sampleRate: SR, raw: true });
+  const loop = await renderAudio(p, { loops: 1, end: 'seamless', samples: lib, sampleRate: SR, raw: true });
   const ms = performance.now() - t0;
   const L = loop.channels[0], n = Math.round(steps * sd * SR);
   // seamless: the loop's end goes into its own start without a jump bigger than ordinary sample steps
-  const R = loop.raw[0], typical = (() => { const d = []; for (let i = 1; i < L.length; i += 7) d.push(Math.abs(L[i] - L[i - 1])); d.sort((a, b) => a - b); return d[Math.floor(d.length * 0.99)]; })();
+  const typicalStep = (d) => { const x = []; for (let i = 1; i < d.length; i += 7) x.push(Math.abs(d[i] - d[i - 1])); x.sort((a, b) => a - b); return x[Math.floor(x.length * 0.99)]; };
+  const typical = typicalStep(L);
   const wrap = Math.abs(L[L.length - 1] - L[0]); // the loop's end into its own start
   const peak = (ch) => ch.reduce((m, d) => Math.max(m, d.reduce((x, v) => Math.max(x, Math.abs(v)), 0)), 0);
   const lp = peak(loop.channels);
-  add(G, 'WAV LOOP: Länge exakt, nahtlos, Spitzen unter -1 dBFS', L.length === n && wrap <= 3 * typical && lp <= LIMIT_CEILING + 1e-4 && lp > 0.01 ? 'ok' : 'fail',
+  add(G, 'WAV nahtlos (1 Loop): Länge exakt, nahtlos, Spitzen unter -1 dBFS', L.length === n && wrap <= 3 * typical && lp <= LIMIT_CEILING + 1e-4 && lp > 0.01 ? 'ok' : 'fail',
     `${L.length} von ${n} Samples (${steps} Steps), Abweichung an der Naht ${wrap.toFixed(4)} (Sample-Schritte typisch bis ${typical.toFixed(4)}), Spitze ${db(lp).toFixed(1)} dBFS, ${(ms / 1000).toFixed(1)} s für ${(2 * n / SR).toFixed(1)} s Audio`);
-  const song = await renderAudio(p, { kind: 'song', samples: lib, sampleRate: SR });
+  const song = await renderAudio(p, { loops: 1, end: 'ring', samples: lib, sampleRate: SR });
   const S = song.channels[0], end = rmsOf(S, S.length / SR - 0.02, S.length / SR);
-  add(G, 'WAV SONG: ganzer Durchlauf, Ausklang bis zur Stille', S.length >= n && end < 0.001 && peak(song.channels) <= LIMIT_CEILING + 1e-4 ? 'ok' : 'fail',
+  add(G, 'WAV ausklingend: ganzer Song, Ausklang bis zur Stille', S.length >= n && end < 0.001 && peak(song.channels) <= LIMIT_CEILING + 1e-4 ? 'ok' : 'fail',
     `${(S.length / SR).toFixed(2)} s für ${(n / SR).toFixed(2)} s Song, letzte 20 ms ${db(end).toFixed(0)} dB`);
-  const tracks = tracksInPlan(p, 'song');
+  // loops: 3 passes seamless are exactly 3 times one pass, and still wrap without a seam
+  const three = await renderAudio(p, { loops: 3, end: 'seamless', samples: lib, sampleRate: SR });
+  const T3 = three.channels[0], wrap3 = Math.abs(T3[T3.length - 1] - T3[0]);
+  const n3 = Math.round(3 * steps * sd * SR); // three passes, on the sample (not three rounded passes)
+  add(G, 'LOOPS: 3 Durchläufe nahtlos = genau 3 × die Länge, ohne Naht', T3.length === n3 && wrap3 <= 3 * typicalStep(T3) ? 'ok' : 'fail',
+    `${T3.length} von ${n3} Samples, Naht ${wrap3.toFixed(4)}`);
+  const tracks = tracksInSong(p);
   const stems = [];
-  for (const t of tracks.slice(0, 2)) stems.push(await renderAudio(p, { kind: 'song', stem: t, samples: lib, sampleRate: SR }));
+  for (const t of tracks.slice(0, 2)) stems.push(await renderAudio(p, { stem: t, samples: lib, sampleRate: SR }));
   const quiet = p.song[0].findIndex((c) => c === null);
-  const none = quiet >= 0 ? await renderAudio(p, { kind: 'song', stem: quiet, samples: lib, sampleRate: SR }) : null;
+  const none = quiet >= 0 ? await renderAudio(p, { stem: quiet, samples: lib, sampleRate: SR }) : null;
   const stemOk = stems.length === Math.min(2, tracks.length) && stems.every((x) => peak(x.channels) > 0.005) && (!none || peak(none.channels) < 1e-6);
   const fw = decodeWav(encodeWav(stems[0].channels, SR, { float: true }));
   const fl = fw.float && fw.bits === 32 && fw.channels[1].every((x, i) => x === stems[0].channels[1][i]);
-  add(G, 'WAV STEMS: jede Spur einzeln, leere Spur still, 32 Bit Float ohne Verlust', stemOk && fl ? 'ok' : 'fail',
+  add(G, 'WAV CHANNELS einzeln: jede Spur für sich, leere Spur still, 32 Bit Float ohne Verlust', stemOk && fl ? 'ok' : 'fail',
     `Spuren mit Chains: ${tracks.map((t) => t + 1).join(', ')}; Spitzen ${stems.map((x) => db(peak(x.channels)).toFixed(1)).join(' / ')} dBFS${none ? `, leere Spur ${quiet + 1}: ${db(peak(none.channels) || 1e-9).toFixed(0)} dB` : ''}`);
+  // chosen channels in one file: a muted track is heard when it is chosen; a choice of a track without chains is silent
+  const pm = JSON.parse(JSON.stringify(p));
+  pm.tracks[tracks[0]].mute = true;
+  const chosenMuted = await renderAudio(pm, { only: [tracks[0]], samples: lib, sampleRate: SR });
+  const chosenQuiet = quiet >= 0 ? await renderAudio(p, { only: [quiet], samples: lib, sampleRate: SR }) : null;
+  // the whole mix keeps mute: all heard tracks muted, nothing may leak (not even at the first step)
+  const allMuted = JSON.parse(JSON.stringify(p));
+  allMuted.tracks.forEach((t) => { t.mute = true; });
+  const mutedMix = await renderAudio(allMuted, { samples: lib, sampleRate: SR });
+  add(G, 'WAV CHANNELS zusammen: gewählte Spur klingt (auch stumm geschaltet), leere still; Mix hält MUTE ab dem ersten Sample',
+    peak(chosenMuted.channels) > 0.005 && (!chosenQuiet || peak(chosenQuiet.channels) < 1e-6) && peak(mutedMix.channels) < 1e-6 ? 'ok' : 'fail',
+    `gewählt und stumm: ${db(peak(chosenMuted.channels)).toFixed(1)} dBFS; leer gewählt: ${chosenQuiet ? db(peak(chosenQuiet.channels) || 1e-9).toFixed(0) : '-'} dB; Mix alles stumm: ${db(peak(mutedMix.channels) || 1e-9).toFixed(0)} dB`);
+  // the whole song: two blocks with an empty row between them play one after another. Track b plays only in the
+  // second block: in its stem it is silent for the first block and sounds after it
+  const pb = JSON.parse(JSON.stringify(p));
+  const b = tracks[tracks.length - 1];
+  pb.song[2] = pb.song[0].map((c, t) => (t === b ? c : null));
+  pb.song[0][b] = null;
+  const blocks = songBlocks(pb), first = songSteps({ ...pb, song: pb.song.map((r, i) => (i === 0 ? r : r.map(() => null))) }), all = songSteps(pb);
+  const sb = await renderAudio(pb, { stem: b, samples: lib, sampleRate: SR });
+  const firstEnd = first * sd;
+  const inFirst = rmsOf(sb.channels[0], 0, firstEnd - 0.05), inSecond = rmsOf(sb.channels[0], firstEnd + 0.02, all * sd);
+  add(G, 'Ganzer Song: zwei Blöcke mit Leerzeile dazwischen spielen nacheinander', blocks.length === 2 && sb.channels[0].length >= Math.round(all * sd * SR) && inFirst < 1e-5 && inSecond > 1e-3 ? 'ok' : 'fail',
+    `${blocks.length} Blöcke, ${all} Steps (erster Block ${first}); Spur ${b + 1} nur im zweiten Block: im ersten ${db(inFirst || 1e-9).toFixed(0)} dB, im zweiten ${db(inSecond || 1e-9).toFixed(0)} dB, Länge ${(sb.channels[0].length / SR).toFixed(2)} s`);
+  // plan: an empty song, and too many loops for 10 minutes
+  const empty = renderPlan({ ...p, song: p.song.map((r) => r.map(() => null)) });
+  const big = renderPlan(p, { loops: 16 }), mx = renderPlan(p).maxLoops;
+  add(G, 'Plan: leerer Song gemeldet, höchstens 16 Loops und 10 Minuten', empty.error === 'THE SONG IS EMPTY' && mx >= 1 && mx <= 16 && (mx < 16 ? !!big.error : !big.error) ? 'ok' : 'fail',
+    `leer: ${empty.error}; 1 Durchlauf ${(renderPlan(p).seconds).toFixed(1)} s, höchstens ${mx} Loops`);
+  // the other sample rate than the tests' own (44.1 kHz): rate and length follow
+  const r48 = await renderAudio(p, { loops: 1, end: 'seamless', samples: lib, sampleRate: 48000 });
+  add(G, 'Abtastrate 48 kHz (die Tests laufen mit 44,1): Rate und Länge', r48.sampleRate === 48000 && r48.channels[0].length === Math.round(steps * sd * 48000) ? 'ok' : 'fail',
+    `${r48.sampleRate} Hz, ${r48.channels[0].length} von ${Math.round(steps * sd * 48000)} Samples`);
   const wav = decodeWav(encodeWav(loop.channels, SR));
   let err = 0; for (let i = 0; i < L.length; i += 3) err = Math.max(err, Math.abs(wav.channels[0][i] - L[i]));
   add(G, 'WAV-Datei: 24 Bit, Abtastrate, Inhalt', wav.bits === 24 && wav.sampleRate === SR && wav.channels[0].length === L.length && err < 2e-7 ? 'ok' : 'fail',
     `${wav.bits} Bit, ${wav.sampleRate} Hz, größte Abweichung ${err.toExponential(1)}`);
+  // 16 bit: dithered (TPDF, ±1 LSB), so at most 1.5 LSB from the original; the same bytes on every export
+  const w16 = encodeWav(loop.channels, SR, { bits: 16 }), d16 = decodeWav(w16);
+  let e16 = 0; for (let i = 0; i < L.length; i += 3) e16 = Math.max(e16, Math.abs(d16.channels[0][i] - L[i]));
+  const again = new Uint8Array(encodeWav(loop.channels, SR, { bits: 16 }));
+  const same = new Uint8Array(w16).every((x, i) => x === again[i]);
+  add(G, 'WAV-Datei: 16 Bit mit Dither', d16.bits === 16 && d16.channels[0].length === L.length && e16 <= 1.5 / 32767 && e16 > 0 && same ? 'ok' : 'fail',
+    `${d16.bits} Bit, größte Abweichung ${(e16 * 32767).toFixed(2)} LSB, gleich bei jedem Export: ${same}`);
 }
 
 async function fxStopTest() {
