@@ -405,9 +405,9 @@ def app_checks(browser, base):
       return { shows, turned, said, reset, params, back, plain }; }""")
     add(res, 'App', 'Regler: CLASSIC-Preset lädt mit 6 eigenen Reglern, EDIT+→ dreht, DEL zurück, A auf TYPE / Tipp wechselt zu den Parametern', all(kn.values()), str(kn))
 
-    # ACOUSTIC (phase 1 of the engine, not offered as a type yet): a song that has one shows its INST
+    # ACOUSTIC: legacy TEST still shows its INST
     # page; the mini piano and the preview play it in real time (measured at the voice's output);
-    # LOAD opens its (still empty) preset list
+    # LOAD opens its playable factory preset list
     ac = page.evaluate("""async () => { const a = groovebox, u = a.ui, e = a.engine; const { migrateInst } = await import('./js/state/migrate.js');
       const draw = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -427,10 +427,13 @@ def app_checks(browser, base):
       const piano = await level(() => a.pianoDown(69)); a.pianoUp(69);
       const preview = await level(() => e.preview(id, 69));
       u.inst.row = 2; u.inst.col = 0; a.screenInput({ type: 'a' }); await draw();
-      const list = u.screen === 'presets' && !!u.presets;
+      const list = u.screen === 'presets' && !!u.presets && document.getElementById('screen').innerText.includes('NYLON');
+      a.screenInput({ type: 'a' }); await draw();
+      const loaded = a.project.instruments[id].type === 'acoustic' && a.project.instruments[id].p.model === 1;
+      const newParams = document.getElementById('screen').innerText.includes('PLUCK POS');
       a.project.instruments[id] = keep; e.instrumentReplaced(id); u.instId = keepId; a.go('song');
-      return { shown, pm: !!e.pm, running: e.ctx.state, piano, preview, list }; }""")
-    add(res, 'App', 'ACOUSTIC (Phase 1): INST-Seite, Mini-Piano und Vorhören klingen in Echtzeit, LOAD öffnet die Liste', ac['shown'] and ac['pm'] and ac['piano'] > 0.001 and ac['preview'] > 0.001 and ac['list'], str(ac))
+      return { shown, pm: !!e.pm, running: e.ctx.state, piano, preview, list, loaded, newParams }; }""")
+    add(res, 'App', 'ACOUSTIC: INST-Seite, Mini-Piano, Vorhören und NYLON-Preset laden', ac['shown'] and ac['pm'] and ac['piano'] > 0.001 and ac['preview'] > 0.001 and ac['list'] and ac['loaded'] and ac['newParams'], str(ac))
 
     # the export window (PROJECT > EXPORT): rows for file / whole mix / channels, EXPERT opens and closes, channels
     # toggle (only those with chains), and the exports themselves: names, files, bit depth, rate, loops

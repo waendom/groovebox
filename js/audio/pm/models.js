@@ -1,7 +1,7 @@
 // Instrument models of the ACOUSTIC engine. A model says how one voice slot is excited, how it
 // resonates and how it is let go; the processor (processor.js) owns the slots, the notes, stealing
-// and the output. Phase 1 has one model, TEST: a struck modal bank, to prove the engine and its
-// integration (tracker, MODS, commands, export). It is no instrument and is not offered as one.
+// and the output. TEST is the original struck modal bank retained for regression tests and old saves.
+// Playable physical models are defined in instruments.js.
 //
 // A model is an object with:
 //   alloc(sr)                 one slot's state, every buffer it will ever need (no allocation later)
@@ -11,6 +11,7 @@
 //   release(s, k)             the key is let go (a damper, a bow lifted, breath stopped)
 //   render(s, buf, from, to)  writes (not adds) samples from..to-1 into buf
 //   busy(s)                   still exciting (a strike in progress): the slot may not be put to sleep
+import { acousticModels } from './instruments.js';
 import { setMode, modal, clearModal, decayPerSample } from './dsp.js';
 
 const TWO_PI = 2 * Math.PI;
@@ -75,4 +76,4 @@ export const test = {
 };
 
 /** The models by name (processorOptions.model) and the order of the MODEL parameter. */
-export const MODELS = { test };
+export const MODELS = { test, ...acousticModels };

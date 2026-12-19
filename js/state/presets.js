@@ -1,6 +1,6 @@
 // Factory presets: synth patches, drum kits and single drum voices (taken from the kits).
 // Values are bytes (see schema.js); helpers convert musical units into bytes.
-import { MODULES, DRUM_PARAMS, DRUM_MODELS, SAMPLER_PARAMS, MACRY_PARAMS, FM_PARAMS, FM_ALGOS, FM_RATIOS, defaults } from './schema.js';
+import { MODULES, DRUM_PARAMS, DRUM_MODELS, SAMPLER_PARAMS, MACRY_PARAMS, FM_PARAMS, FM_ALGOS, FM_RATIOS, ACOUSTIC_PARAMS, defaults } from './schema.js';
 import { modSlot } from './mods.js';
 
 const b8 = (x) => Math.max(0, Math.min(255, Math.round(x)));
@@ -458,6 +458,19 @@ export const FM_PRESETS = [
   () => fm('PLUCK', 'STACK', [1, 220, 2, 160, 3, 80, 1, 0], { mdec: 100, msus: 0, a: 0, d: 140, s: 0, r: 80 }),
   () => fm('GLASS', '1 TO 3', [1, 160, 2, 150, 3, 120, 7, 60], { mdec: 230, msus: 120, a: 150, d: 210, s: 190, r: 170 }),
 ];
+/* ---------------- ACOUSTIC: sample-free physical models ---------------- */
+const ac = (name, model, values, note) => ({ type: 'acoustic', name, note, p: { ...defaults(ACOUSTIC_PARAMS), model, ...values } });
+export const ACOUSTIC_PRESETS = [
+  () => ac('NYLON', 1, { hard: 90, decay: 190, damp: 125, position: 100, body: 160 }, 52),
+  () => ac('STEEL', 2, { hard: 182, decay: 206, damp: 132, position: 65, body: 127 }, 52),
+  () => ac('PIANO', 3, { hard: 155, decay: 230, damp: 98, position: 54, body: 145 }, 60),
+  () => ac('MARIMBA', 4, { hard: 122, decay: 162, position: 205, body: 135 }, 60),
+  () => ac('VIOLIN', 5, { hard: 154, damp: 150, position: 47, body: 165, pressure: 148, attack: 93 }, 67),
+  () => ac('CLARINET', 6, { hard: 110, damp: 101, body: 75, pressure: 164, attack: 71, air: 35, cutoff: 218 }, 62),
+  () => ac('TRUMPET', 7, { hard: 180, damp: 95, body: 105, pressure: 177, attack: 76, air: 28, cutoff: 212 }, 67),
+];
+export function acousticPreset(name) { return clone(ACOUSTIC_PRESETS.map(f => f()).find(x => x.name === name)); }
+
 /* ---------------- CLASSIC: acoustic instruments, each on the engine that suits it ---------------- */
 // Shown in the preset browser's CLASSIC category (synth, FM SYNTH and MACRYSYN instruments); loading one
 // sets the instrument's type. group: the heading it stands under; note: the key it is heard at in the list.

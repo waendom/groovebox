@@ -25,7 +25,7 @@ import { COMMANDS } from '../js/sequencer/commands.js';
 import { FX_DEFS } from '../js/state/fxdefs.js';
 import { MOD_TYPE_ORDER, MOD_DESTS } from '../js/state/mods.js';
 import { modSlot } from '../js/state/mods.js';
-import { FM_PRESETS, CLASSIC_PRESETS, CLASSIC_GROUPS, macryPreset, fmPreset, synthPreset, kitPreset } from '../js/state/presets.js';
+import { FM_PRESETS, ACOUSTIC_PRESETS, CLASSIC_PRESETS, CLASSIC_GROUPS, macryPreset, fmPreset, synthPreset, kitPreset } from '../js/state/presets.js';
 import { MACRO_SETS, initMacros, setMacro, macroValue, macroText, macroUsable, macrosOf } from '../js/state/macros.js';
 import { feedbackShape } from '../js/audio/fmvoice.js';
 import { detectHits } from '../js/audio/onsets.js';
@@ -820,10 +820,10 @@ function pmPitch(seg, f0) {
   for (let ct = best - 1; ct <= best + 1; ct += 0.02) { const pw = power(f0 * 2 ** (ct / 1200)); if (pw > bp) { bp = pw; fine = ct; } }
   return fine; // cents off f0
 }
-async function pmRender(sec, notes, { pool = 6, knobs = [0.55, 0.6, 0.47], gates = [] } = {}) {
+async function pmRender(sec, notes, { pool = 6, knobs = [0.55, 0.6, 0.47], gates = [], model = 'test' } = {}) {
   const off = new OfflineAudioContext(1, Math.round(sec * SR), SR);
   await off.audioWorklet.addModule(new URL('../js/audio/pm/processor.js', import.meta.url).href);
-  const node = new AudioWorkletNode(off, 'gb-pm', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [1], processorOptions: { model: 'test', pool } });
+  const node = new AudioWorkletNode(off, 'gb-pm', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [1], processorOptions: { model, pool } });
   node.connect(off.destination);
   knobs.forEach((v, i) => { node.parameters.get(`m${i}`).value = v; });
   const P = (k) => node.parameters.get(k);
@@ -998,6 +998,39 @@ async function knobsTest() {
   j.macros.v = [1, 2]; migrateInst(j);
   add(G, 'Song behält die Regler, kaputte Regler-Daten werden verworfen', kept2 && !j.macros ? 'ok' : 'fail', `behalten ${kept2}, verworfen ${!j.macros}`);
 }
+// Production acoustic models: same AudioWorklet contract as TEST.
+async function acousticModelsTest() {
+  const G = 'ACOUSTIC – instrument models';
+  const { ACOUSTIC_MODEL_IDS, ACOUSTIC_KNOBS } = await import('../js/state/schema.js');
+  const sounds = [];
+  for (const make of ACOUSTIC_PRESETS) {
+    const inst = make(), model = ACOUSTIC_MODEL_IDS[inst.p.model];
+    const knobs = ACOUSTIC_KNOBS.map(k => inst.p[k] / 255);
+    const sustained = ['violin', 'clarinet', 'trumpet'].includes(model);
+    const cfg = { model, knobs, gates: [0.6] };
+    const d = await pmRender(1.3, [[0.02, 0, 0.8]], cfg);
+    const d2 = await pmRender(1.3, [[0.02, 0, 0.8]], cfg);
+    const peak = d.reduce((m, x) => Math.max(m, Math.abs(x)), 0);
+    const level = rmsOf(d, 0.22, 0.5), tail = rmsOf(d, 1.15, 1.3);
+    const pitches = [];
+    for (const [cents, f] of [[-300, 220], [900, 440], [2100, 880]]) {
+      const pitched = await pmRender(0.7, [[0.02, cents, 0.8]], { model, knobs });
+      pitches.push(pmPitch(pmWin(pitched, 0.15, 0.5), f));
+    }
+    const quiet = await pmRender(0.7, [[0.02, 0, 0.25]], { model, knobs });
+    const vel = rmsOf(quiet, 0.15, 0.5) < rmsOf(d, 0.15, 0.5) * 0.85;
+    const good = d.every(Number.isFinite) && peak > 0.015 && peak < 1 && level > 0.0005 &&
+      (!sustained || tail < level * 0.12) && d.every((x, i) => x === d2[i]) && vel &&
+      pitches.every(x => Math.abs(x) < 15);
+    add(G, inst.name + ': tonality, level, release, velocity, repeatability', good ? 'ok' : 'fail',
+      `peak ${peak.toFixed(3)}, RMS ${level.toFixed(4)}, tail ${tail.toFixed(5)}, cents ${pitches.map(x => x.toFixed(1)).join('/')}, velocity ${vel}`);
+    const fromEngine = await renderInst(inst, 60, 1.2);
+    add(G, inst.name + ': plays through Engine and mixer', fromEngine.every(Number.isFinite) && rmsOf(fromEngine, 0.15, 0.55) > 0.0005 ? 'ok' : 'fail', `RMS ${rmsOf(fromEngine, 0.15, 0.55).toFixed(4)}`);
+    sounds.push(d);
+  }
+  add(G, 'Seven distinct sample-free sounds', sounds.every((d,i) => sounds.slice(0,i).every(other => d.some((v,j) => Math.abs(v-other[j]) > 0.01))) ? 'ok' : 'fail', sounds.length + ' models');
+}
+
 async function newInstTest() {
   const G = 'Neue Instrumente';
   const rows = [];
@@ -1629,7 +1662,7 @@ export async function runOffline() {
     if (res.ok) baseline = await res.json();
   } catch { /* no baseline */ }
   const instruments = () => instrumentRender(baseline); // named, so ?only=instruments finds it
-  const steps = [clickTests, instruments, songTest, migrationTests, hintTests, clipperTest, mapTest, perfTest, toolsTest, turingTest, tableTest, demosTest, demoCoverageTest, demoNumbersTest, newInstTest, knobsTest, acousticTest, kitFilterTest, drumEnvTest, fmFeedbackTest, freeSlicesTest, sampleEditTest, samplePadTest, modsTest, fxClockTest, exportTest, fxStopTest, previewAfterStopTest, trackSwingTest, grooveTest, newCommandsTest, instCommandsTest, transferTest, loadTest];
+  const steps = [clickTests, instruments, songTest, migrationTests, hintTests, clipperTest, mapTest, perfTest, toolsTest, turingTest, tableTest, demosTest, demoCoverageTest, demoNumbersTest, newInstTest, knobsTest, acousticTest, acousticModelsTest, kitFilterTest, drumEnvTest, fmFeedbackTest, freeSlicesTest, sampleEditTest, samplePadTest, modsTest, fxClockTest, exportTest, fxStopTest, previewAfterStopTest, trackSwingTest, grooveTest, newCommandsTest, instCommandsTest, transferTest, loadTest];
   // ?only=name1,name2 runs just those steps (by function name), e.g. tests/index.html?auto&only=loadTest
   const only = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('only')?.split(',') : null;
   for (const step of steps) {
