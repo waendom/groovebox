@@ -27,6 +27,9 @@ export class PmVoice {
   build() {
     this.dispose();
     this.alive = true;
+    this.gateOn = false;
+    this.pending = [];
+    const revision = this.revision;
     const ctx = this.ctx;
     const p = this.inst.p;
     this.model = p.model;
@@ -51,7 +54,22 @@ export class PmVoice {
       } catch { this.node = null; }
     } else {
       // the module is still loading (the first tap) or failed: build again once it is there
-      this.e.loadWorklet?.().then(() => { if (this.alive && !this.node && this.e.pm) this.build(); });
+      this.e.loadWorklet?.().then(() => {
+        if (!this.alive || this.revision !== revision || this.node || !this.e.pm) return;
+        const events = this.pending;
+        this.build();
+        if (!this.node || !events.length) return;
+        // First tap/preset while the worklet is loading. Keep future notes and
+        // the most recent still-held note instead of dropping the attack.
+        const now = this.ctx.currentTime;
+        let first = events.findIndex(ev => ev.t >= now);
+        if (first < 0) first = events.length;
+        if (first > 0 && events[first - 1].n !== undefined) first--;
+        for (const ev of events.slice(first)) {
+          if (ev.n === undefined) this.noteOff(Math.max(now, ev.t));
+          else this.noteOn(ev.n, ev.vel, Math.max(now, ev.t), ev.opts);
+        }
+      });
     }
     if (this.node) {
       const prm = (k) => this.node.parameters.get(k);
@@ -85,7 +103,12 @@ export class PmVoice {
     const pr = this.pitch.offset;
     pr.cancelScheduledValues(t);
     this.modBank?.noteOn(t, n, vel);
-    if (!this.node) { this.cents = cents; return; }
+    if (!this.node) {
+      this.cents = cents;
+      if (this.pending.length >= 32) this.pending.shift();
+      this.pending.push({ n, vel, t, opts: { glide } });
+      return;
+    }
     // with glide a sounding note slides on; otherwise a new note is struck
     if (gl > 0.001 && this.gateOn) { pr.setTargetAtTime(cents, t, gl / 3); this.cents = cents; return; }
     pr.setValueAtTime(cents, t);
@@ -101,6 +124,10 @@ export class PmVoice {
     t = Math.max(this.ctx.currentTime, t);
     this.modBank?.noteOff(t);
     this.gateOn = false;
+    if (!this.node) {
+      if (this.pending.length >= 32) this.pending.shift();
+      this.pending.push({ t });
+    }
     this.gate?.setValueAtTime(0, t);
   }
 
@@ -126,6 +153,8 @@ export class PmVoice {
 
   dispose() {
     this.alive = false;
+    this.revision = (this.revision ?? 0) + 1;
+    this.pending = [];
     this.modBank?.dispose();
     this.modBank = null;
     try { this.node?.port.postMessage('end'); } catch { /* closed */ }
