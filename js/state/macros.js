@@ -11,7 +11,7 @@
 //   vib  vibrato depth in cents, over an ADSR slot (to MOD AMT) and the LFO slot (to PITCH) after it
 // Moves of bi/uni knobs on one parameter add up. A parameter edited by hand on the parameter list becomes the
 // new starting point of the knobs that move it (base = value - what the knobs add), so nothing jumps back.
-import { FM_PARAMS, MACRY_PARAMS, MODULES } from './schema.js';
+import { VOCAL_MODEL, acousticParams, FM_PARAMS, MACRY_PARAMS, MODULES } from './schema.js';
 import { MOD_TYPES, amtFmt } from './mods.js';
 import { units } from './presets.js';
 
@@ -41,7 +41,7 @@ const hex = (n) => n.toString(16).toUpperCase().padStart(2, '0');
 function ref(inst, path) {
   const [head, ...rest] = path.split('.');
   if (head === 'p') {
-    const defs = inst.type === 'fm' ? FM_PARAMS : inst.type === 'macry' ? MACRY_PARAMS : null;
+    const defs = inst.type === 'acoustic' ? acousticParams(inst.p.model) : inst.type === 'fm' ? FM_PARAMS : inst.type === 'macry' ? MACRY_PARAMS : null;
     const def = defs?.find((d) => d.k === rest[0]);
     return def && inst.p ? { obj: inst.p, key: rest[0], def, name: def.label } : null;
   }
@@ -67,7 +67,37 @@ function ref(inst, path) {
 const put = (r, v) => { r.obj[r.key] = clamp(Math.round(v), 0, r.def.max ?? 255); };
 const get = (r) => r.obj[r.key] ?? r.def.def ?? 0;
 
-export const macrosOf = (inst) => (inst?.macros && inst.macros.type === inst.type ? MACRO_SETS[inst.macros.set] ?? null : null);
+// ACOUSTIC knobs address the same bytes as PARAMS. No macro state in saved songs.
+const quickPanels = new Map();
+function acousticPanel(model) {
+  if (quickPanels.has(model)) return quickPanels.get(model);
+  const defs = acousticParams(model);
+  const keys = model === VOCAL_MODEL ? ['vowel','pressure','direct','lips','position','air']
+    : model === 5 || model === 9 ? ['hard','position','pressure','body','attack','air']
+    : model === 8 ? ['hard','decay','damp','body','pressure','attack']
+    : defs.filter(d => d.max === 255 && !['reso','glide','pan'].includes(d.k)).slice(0, 6).map(d => d.k);
+  const tips = {
+    hard: 'TONE OF THE EXCITATION', position: 'CONTACT POINT ON THE INSTRUMENT',
+    pressure: model === 8 ? 'DEPTH OF THE MOTOR PULSE' : 'HOW HARD YOU DRIVE THE NOTE',
+    body: 'RESONANCE AND COLOUR', damp: 'HOW LONG A RELEASED NOTE RINGS',
+    attack: model === 8 ? 'SPEED OF THE MOTOR' : 'HOW THE NOTE SWELLS IN',
+    air: model === 5 || model === 9 ? 'PITCH MOVEMENT ON LONG NOTES' : 'BREATH NOISE',
+    decay: 'HOW LONG A HELD NOTE RINGS', cutoff: 'LOW PASS FILTER', vol: 'OUTPUT LEVEL',
+  };
+  if (model === VOCAL_MODEL) Object.assign(tips, {
+    vowel: 'LONG GERMAN A E I O U', pressure: 'AIR SUPPORT AND VOCAL EFFORT',
+    direct: 'RECORDED PULSES / MAX FOR DIRECT', lips: 'SPREAD OR ROUND THE LIPS',
+    air: 'VIBRATO ON HELD NOTES', position: 'AIR IN THE VOICE',
+  });
+  const panel = keys.map(key => {
+    const d = defs.find(d => d.k === key);
+    return val(d.label.replace('PLUCK POS', 'PLUCK AT'), tips[key], 'p.' + key, 0, d.max);
+  });
+  quickPanels.set(model, panel);
+  return panel;
+}
+export const macrosOf = (inst) => inst?.type === 'acoustic' && inst.p?.model ? acousticPanel(inst.p.model)
+  : (inst?.macros && inst.macros.type === inst.type ? MACRO_SETS[inst.macros.set] ?? null : null);
 
 /** What the bi/uni knobs add to one parameter at knob values v. */
 function offsetOf(defs, v, path) {
@@ -155,7 +185,7 @@ export function setMacro(inst, i, v) {
     else out.cables = true;
   };
   // val and vib knobs back where they were loaded: the loaded values exactly (256 knob steps would round them)
-  const back = v === st.v0[i] ? ownPaths(m).every((path) => st.base[path] !== undefined) : false;
+  const back = inst.type !== 'acoustic' && v === st.v0[i] ? ownPaths(m).every((path) => st.base[path] !== undefined) : false;
   if (m.kind === 'val') {
     const r = ref(inst, m.path);
     put(r, back ? st.base[m.path] : m.lo + ((m.hi - m.lo) * v) / 255);

@@ -1,3 +1,6 @@
+import { ARTICULATORS } from '../audio/pm/articulators.js';
+import { auditionKey } from '../state/acoustic.js';
+import { acousticParams } from '../state/schema.js';
 // MODS (above INSTRUMENT, like the M8's instrument modulation view): four modulators for the
 // instrument, laid out 2 x 2. Each has a type, a destination, an amount and its own settings.
 import { Grid } from '../ui/grid.js';
@@ -20,7 +23,14 @@ const ABOUT = {
   trig: 'FIRED BY ANOTHER TRACK. MINUS = DUCKING',
   track: 'FOLLOWS THE NOTE OR ITS VOLUME',
 };
+function destinations(inst) {
+  if (inst?.type !== 'acoustic') return MOD_DESTS;
+  const defs = acousticParams(inst.p.model);
+  return MOD_DESTS.concat(['body', 'pressure', ...ARTICULATORS.map(([k])=>k)].filter(k => defs.some(d => d.k === k)));
+}
 const DEST_ABOUT = {
+  ...Object.fromEntries(ARTICULATORS.map(([k,,,tip])=>[k,tip])),
+  body: 'BODY OR RESONATOR TUBES', pressure: 'BOW, BREATH OR TREMOLO',
   volume: '+ SHAPES THE LEVEL, - DUCKS IT', pitch: '100% = 2 OCTAVES', cutoff: '100% = 5 OCTAVES',
   reso: 'MORE OR LESS RESONANCE', pan: 'LEFT / RIGHT', modamt: 'SCALES THE NEXT MODULATOR',
 };
@@ -121,7 +131,7 @@ export const mods = {
       case 'edit': {
         const s = Math.sign(STEP[ev.dir]);
         if (c.row === 0) { m.type = MOD_TYPE_ORDER[wrap(MOD_TYPE_ORDER.indexOf(m.type) + s, MOD_TYPE_ORDER.length)]; return changed(true); }
-        if (c.row === 1) { m.dest = MOD_DESTS[wrap(MOD_DESTS.indexOf(m.dest) + s, MOD_DESTS.length)]; return changed(true); }
+        if (c.row === 1) { const dest = destinations(currentInst(app)); m.dest = dest[wrap(dest.indexOf(m.dest) + s, dest.length)]; return changed(true); }
         if (c.row === 2) { const was = m.amt; m.amt = clamp(m.amt + STEP[ev.dir], 0, 255); return changed((was === 128) !== (m.amt === 128)); }
         const d = MOD_TYPES[m.type].params[c.row - 3];
         const step = d.enumLabels || d.max < 16 ? s : STEP[ev.dir];
@@ -140,7 +150,7 @@ export const mods = {
         return changed(true);
       case 'a':
         if (currentInst(app)?.type === 'kit') app.hitPad(ui.instId, ui.pad);
-        else engine.preview(ui.instId, currentInst(app)?.type === 'sampler' ? 60 : 48);
+        else engine.preview(ui.instId, auditionKey(currentInst(app), currentInst(app)?.type === 'sampler' ? 60 : 48));
         return true;
       default: return false;
     }

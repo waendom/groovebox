@@ -1,3 +1,4 @@
+import { ARTICULATORS } from '../audio/pm/articulators.js';
 // Parameter schemas shared by screens and audio. Every value is stored as one byte (00-FF)
 // or a small enum index; fmt() turns it into a readable value.
 
@@ -208,17 +209,25 @@ export const FM_PARAMS = [
 /* ---------------- ACOUSTIC (physical modelling, js/audio/pm/) ----------------
    Model 0 remains the original TEST resonator for saved projects and regression tests.
    Models are appended only: saved MODEL indices must never be reordered. */
-export const ACOUSTIC_MODELS = ['TEST', 'NYLON', 'STEEL', 'PIANO', 'MARIMBA', 'VIOLIN', 'CLARINET', 'TRUMPET'];
-export const ACOUSTIC_MODEL_IDS = ['test', 'nylon', 'steel', 'piano', 'marimba', 'violin', 'clarinet', 'trumpet'];
+export const ACOUSTIC_MODELS = ['TEST', 'NYLON', 'STEEL', 'PIANO', 'MARIMBA', 'VIOLIN', 'CLARINET', 'TRUMPET', 'VIBES', 'CELLO', 'FLUTE', 'VOCAL'];
+export const ACOUSTIC_MODEL_IDS = ['test', 'nylon', 'steel', 'piano', 'marimba', 'violin', 'clarinet', 'trumpet', 'vibes', 'cello', 'flute', 'vocal'];
+export const VOCAL_MODEL = ACOUSTIC_MODEL_IDS.indexOf('vocal');
+export const VOICES = ['SOLO MALE', 'SOLO FEMALE', 'CHOIR MALE', 'CHOIR FEMALE', 'CHOIR MIXED'];
+export const VOWELS = ['A', 'E', 'I', 'O', 'U'];
 const secs = (v) => (v < 1 ? `${Math.round(v * 1000)}MS` : `${v.toFixed(1)}S`);
+const vocalShape = ARTICULATORS.map(([k,label,def]) =>
+  p(k,label,def,def===128 ? b => signed(b,128,'') : pct));
 export const ACOUSTIC_PARAMS = [
   en('model', 'MODEL', ACOUSTIC_MODELS),
+  en('range', 'RANGE', ['FREE', 'NATURAL']),
+  en('voice', 'VOICE', VOICES), en('vowel', 'VOWEL', VOWELS),
+  en('cast', 'CAST', ['SOUL', 'VELVET', 'EDGE', 'AMBER', 'CLEAR', 'SMOKE']),
   p('hard', 'HARDNESS', 140, pct),
   p('decay', 'DECAY', 150, (b) => secs(0.05 * 160 ** (b / 255))),
   p('damp', 'DAMPING', 120, (b) => secs(0.02 * 100 ** (b / 255))),
   p('position', 'POSITION', 100, pct), p('body', 'BODY', 115, pct),
   p('pressure', 'PRESSURE', 170, pct), p('attack', 'ATTACK', 100, (b) => secs(0.005 * 80 ** (b / 255))),
-  p('air', 'AIR', 45, pct),
+  p('air', 'AIR', 45, pct), ...vocalShape, en('pedal', 'PEDAL', ['UP', 'DOWN']),
   p('cutoff', 'CUTOFF', 255, (b) => hz(Math.min(18000, conv.cutoff(b)))), p('reso', 'RESO', 0, pct),
   p('tune', 'TUNE', 24, (b) => signed(b, 24, 'ST'), 48), p('glide', 'GLIDE', 0, (b) => ms(b * 4)),
   p('vol', 'VOLUME', 200, conv.db), p('pan', 'PAN', 128, (b) => (b === 128 ? 'C' : b < 128 ? `L${128 - b}` : `R${b - 128}`)),
@@ -232,25 +241,42 @@ const acousticControls = [
   ['hard', 'decay', 'damp'],
   ['hard', 'decay', 'damp', 'position', 'body'],
   ['hard', 'decay', 'damp', 'position', 'body'],
-  ['hard', 'decay', 'damp', 'position', 'body'],
+  ['hard', 'decay', 'damp', 'position', 'body', 'pedal'],
   ['hard', 'decay', 'position', 'body'],
-  ['hard', 'damp', 'position', 'body', 'pressure', 'attack'],
+  ['hard', 'damp', 'position', 'body', 'pressure', 'attack', 'air'],
   ['hard', 'damp', 'body', 'pressure', 'attack', 'air'],
+  ['hard', 'damp', 'body', 'pressure', 'attack', 'air'],
+  ['hard', 'decay', 'damp', 'position', 'body', 'pressure', 'attack', 'pedal'],
+  ['hard', 'damp', 'position', 'body', 'pressure', 'attack', 'air'],
   ['hard', 'damp', 'body', 'pressure', 'attack', 'air'],
 ];
 export function acousticParams(model) {
-  const keys = acousticControls[model] ?? acousticControls[0];
-  const labels = model === 5 ? { hard: 'BOW SPD', position: 'BOW POS', pressure: 'BOW FRIC', damp: 'RELEASE' }
+  const keys = model === VOCAL_MODEL ? ACOUSTIC_KNOBS : acousticControls[model] ?? acousticControls[0];
+  const labels = model === VOCAL_MODEL ? { hard: 'TONE', decay: 'HUMANIZE', damp: 'RELEASE', position: 'BREATH', body: 'TRACT', pressure: 'POWER', air: 'VIBRATO' }
+    : model === 8 ? { hard: 'MALLET', body: 'TUBES', pressure: 'TREMOLO', attack: 'MOTOR' }
+    : model === 10 ? { hard: 'JET EDGE', pressure: 'BREATH', damp: 'RELEASE' }
+    : model === 5 || model === 9 ? { hard: 'BOW SPD', position: 'BOW POS', pressure: 'PRESSURE', damp: 'RELEASE', air: 'VIBRATO' }
     : model === 6 ? { hard: 'REED', pressure: 'BREATH', damp: 'RELEASE' }
       : model === 7 ? { hard: 'LIP EDGE', pressure: 'BREATH', damp: 'RELEASE' }
         : model === 1 || model === 2 ? { hard: 'PICK', position: 'PLUCK POS' } : {};
-  return ACOUSTIC_PARAMS.filter(d => !ACOUSTIC_KNOBS.includes(d.k) || keys.includes(d.k))
-    .map(d => labels[d.k] ? { ...d, label: labels[d.k] } : d);
+  return ACOUSTIC_PARAMS.filter(d => {
+    if (d.k === 'range') return model !== 0;
+    if (d.k === 'voice' || d.k === 'vowel' || d.k === 'cast' || vocalShape.includes(d)) return model === VOCAL_MODEL;
+    return !(ACOUSTIC_KNOBS.includes(d.k) || d.k === 'pedal') || keys.includes(d.k);
+  }).map(d => {
+    if (model === VOCAL_MODEL && d.k === 'decay') return { ...d, label: labels.decay, fmt: pct };
+    if (model === VOCAL_MODEL && d.k === 'air') return { ...d, label: labels.air, fmt: b => Math.round(45 * b / 255) + 'CT' };
+    if (model === 8 && d.k === 'attack') return { ...d, label: 'MOTOR', fmt: b => (0.5 + 7.5 * b / 255).toFixed(1) + 'HZ' };
+    if ((model === 5 || model === 9) && d.k === 'air') return { ...d, label: 'VIBRATO', fmt: b => Math.round(30 * b / 255) + 'CT' };
+    return labels[d.k] ? { ...d, label: labels[d.k] } : d;
+  });
 }
 export const ACOUSTIC_ABOUT = [
   'TEST MODAL RESONATOR', 'NYLON STRING / WAVEGUIDE', 'STEEL STRING / WAVEGUIDE',
   'HAMMER AND INHARMONIC STRINGS', 'MALLET AND RESONANT WOOD BAR',
-  'BOW / STICK-SLIP STRING', 'SINGLE REED / CLOSED AIR COLUMN', 'LIP APERTURE / OPEN BORE MODES',
+  'BOW / STICK-SLIP STRING', 'SINGLE REED / CLOSED AIR COLUMN', 'LIP VALVE / BORE AND BELL',
+  'METAL BARS / TUBES AND MOTOR', 'BOW / CELLO BRIDGE AND BODY', 'AIR JET / OPEN TUBE',
+  'SUSTAINED GERMAN VOWELS / SOLO OR CHOIR',
 ];
 
 /** Base cutoff and resonance of the FM SYNTH and the drum kit bus (18 kHz at FF: the old open filter). */

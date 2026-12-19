@@ -1,0 +1,39 @@
+// Sounding MIDI pitches chosen for these models. Key limits take TUNE into
+// account. A bend, a table transpose or vibrato can still cross a boundary.
+import { VOCAL_MODEL } from './schema.js';
+import { noteName, clamp, NOTE_MIN, NOTE_MAX } from './notes.js';
+
+// Low, high and audition key. Index 0 is the legacy TEST bank.
+export const REGISTERS = [
+  null, [40, 83, 52], [40, 88, 52], [21, 108, 60], [36, 96, 60],
+  [55, 96, 72], [50, 89, 62], [54, 84, 72], [53, 89, 65], [36, 79, 48], [60, 96, 72],
+];
+// In the mixed choir the played key is the men's note. Women sing one octave above it.
+export const VOICE_REGISTERS = [[40, 67, 52], [55, 81, 64], [40, 67, 52], [55, 81, 64], [43, 67, 52]];
+export function registerOf(inst) {
+  return inst.p.model === VOCAL_MODEL ? VOICE_REGISTERS[inst.p.voice] ?? VOICE_REGISTERS[0] : REGISTERS[inst.p.model];
+}
+export function keyRange(inst) {
+  if (inst?.type !== 'acoustic' || !inst.p.range) return null;
+  const r = registerOf(inst);
+  if (!r) return null;
+  const shift = (inst.p.tune ?? 24) - 24;
+  return [Math.max(NOTE_MIN, r[0] - shift), Math.min(NOTE_MAX, r[1] - shift)];
+}
+export function rangeLabel(inst) {
+  const r = keyRange(inst);
+  return r ? noteName(r[0]) + '..' + noteName(r[1]) : 'FREE';
+}
+export function limitKey(inst, n) {
+  const r = keyRange(inst);
+  return r && n != null && n >= 0 ? clamp(n, r[0], r[1]) : n;
+}
+export function auditionKey(inst, fallback = 48) {
+  const r = inst?.type === 'acoustic' && registerOf(inst);
+  return r ? limitKey(inst, r[2] - ((inst.p.tune ?? 24) - 24)) : fallback;
+}
+export function pianoBase(inst, base) {
+  const r = keyRange(inst);
+  // Keep the six-semitone grid and allow access to both endpoints.
+  return r ? clamp(base, Math.floor(r[0] / 6) * 6, Math.min(108, Math.ceil((r[1] - 11) / 6) * 6)) : base;
+}

@@ -24,6 +24,7 @@
 <h1>Groovebox Selbsttest</h1>
 <p>Nur Gerät prüft dieses Gerät (etwa 15 Sekunden, kurz hörbar): Audio, Bildschirm an, Vibration, Speicher, Downloads, ruhende Stimmen, der Takt unter Last mit Tabellen und Akkorden, die App auf diesem Display. Alles testen prüft dazu die Klang-Engine: Knackser beim Neuanschlag, Offline-Renders aller Instrumente, Befehle, Tabellen, Export, Migration alter Stände und der Scheduler mit echter Audio-Uhr (zusammen einige Minuten, zum Schluss etwa 6 Sekunden Demo-Song hörbar). Der Stresstest (etwa 25 Sekunden, laut) spielt immer mehr Stimmen, bis der Ton aussetzt, und nennt die Zahl, die dieses Gerät sauber schafft. Das Mikrofon prüft nur sein eigener Knopf.</p>
 <button id="go" type="button" disabled>Alles testen</button> <button id="dev" type="button" disabled>Nur Gerät</button> <button id="stress" type="button" disabled>Stresstest</button> <button id="mic" type="button" disabled>Mikrofon prüfen</button> <a href="../index.html" style="color:var(--fg);margin-left:12px">Zurück zur App</a>
+<p><button id="acoustic" type="button" disabled>ACOUSTIC 30 min starten</button> Spielt zehn Instrumente und fünf Gesangsbesetzungen im Wechsel. Lautstärke zuerst niedrig einstellen und den Tab geöffnet lassen. Erneut tippen zum Stoppen.</p>
 <div id="summary" role="status" aria-live="polite"></div>
 <table><tbody id="out"></tbody></table>
 <script type="module">
@@ -31,7 +32,7 @@
 // files for 10 minutes (GitHub Pages), and a test from before a release would test the wrong thing
 const v = new URLSearchParams(location.search).get('v') ?? String(Date.now());
 const { runOffline, prepareScheduler, schedulerTest, results, fingerprints, add } = await import(`./suite.js?v=${v}`);
-const { deviceTests, micTest, stressTest } = await import(`./device.js?v=${v}`);
+const { deviceTests, micTest, stressTest, acousticSoak } = await import(`./device.js?v=${v}`);
 
 const out = document.getElementById('out');
 const summary = document.getElementById('summary');
@@ -39,7 +40,8 @@ const btn = document.getElementById('go');
 const devBtn = document.getElementById('dev');
 const micBtn = document.getElementById('mic');
 const stressBtn = document.getElementById('stress');
-const buttons = [btn, devBtn, stressBtn, micBtn];
+const acousticBtn = document.getElementById('acoustic');
+const buttons = [btn, devBtn, stressBtn, micBtn, acousticBtn];
 const LABEL = { ok: 'OK', fail: 'FEHLER', warn: 'WARNUNG', known: 'BEKANNT' };
 const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 
@@ -113,6 +115,23 @@ async function runMic() {
   buttons.forEach((b) => { b.disabled = false; });
 }
 
+let soak;
+acousticBtn.addEventListener('click', async () => {
+  if (soak) { soak.abort(); return; }
+  const prep = prepareScheduler();
+  soak = new AbortController();
+  buttons.forEach(b => { b.disabled = b !== acousticBtn; });
+  acousticBtn.textContent = 'Dauertest stoppen';
+  try { await acousticSoak(prep, add, msg => { summary.textContent = msg; }, soak.signal); }
+  catch (err) { add('ACOUSTIC','Dauertest','warn',err.message); }
+  finally {
+    await prep.ctx.close().catch(()=>{});
+    acousticBtn.textContent = 'ACOUSTIC 30 min starten';
+    soak = null;
+    buttons.forEach(b => { b.disabled = false; });
+    show();
+  }
+});
 btn.addEventListener('click', run);
 buttons.forEach((b) => { b.disabled = false; }); // ready once the test files are loaded
 devBtn.addEventListener('click', runDevice);

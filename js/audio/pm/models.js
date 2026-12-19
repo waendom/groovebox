@@ -11,6 +11,7 @@
 //   release(s, k)             the key is let go (a damper, a bow lifted, breath stopped)
 //   render(s, buf, from, to)  writes (not adds) samples from..to-1 into buf
 //   busy(s)                   still exciting (a strike in progress): the slot may not be put to sleep
+import { vocal } from './vocal.js';
 import { acousticModels } from './instruments.js';
 import { setMode, modal, clearModal, decayPerSample } from './dsp.js';
 
@@ -76,4 +77,4 @@ export const test = {
 };
 
 /** The models by name (processorOptions.model) and the order of the MODEL parameter. */
-export const MODELS = { test, ...acousticModels };
+export const MODELS = { test, ...acousticModels, vocal };

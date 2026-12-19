@@ -25,7 +25,7 @@ import { COMMANDS } from '../js/sequencer/commands.js';
 import { FX_DEFS } from '../js/state/fxdefs.js';
 import { MOD_TYPE_ORDER, MOD_DESTS } from '../js/state/mods.js';
 import { modSlot } from '../js/state/mods.js';
-import { FM_PRESETS, ACOUSTIC_PRESETS, CLASSIC_PRESETS, CLASSIC_GROUPS, macryPreset, fmPreset, synthPreset, kitPreset } from '../js/state/presets.js';
+import { FM_PRESETS, VOCAL_PRESETS, ACOUSTIC_PRESETS, CLASSIC_PRESETS, CLASSIC_GROUPS, macryPreset, fmPreset, synthPreset, kitPreset } from '../js/state/presets.js';
 import { MACRO_SETS, initMacros, setMacro, macroValue, macroText, macroUsable, macrosOf } from '../js/state/macros.js';
 import { feedbackShape } from '../js/audio/fmvoice.js';
 import { detectHits } from '../js/audio/onsets.js';
@@ -820,11 +820,12 @@ function pmPitch(seg, f0) {
   for (let ct = best - 1; ct <= best + 1; ct += 0.02) { const pw = power(f0 * 2 ** (ct / 1200)); if (pw > bp) { bp = pw; fine = ct; } }
   return fine; // cents off f0
 }
-async function pmRender(sec, notes, { pool = 6, knobs = [0.55, 0.6, 0.47], gates = [], model = 'test' } = {}) {
+async function pmRender(sec, notes, { pool = 6, knobs = [0.55, 0.6, 0.47], gates = [], pedal = 0, model = 'test' } = {}) {
   const off = new OfflineAudioContext(1, Math.round(sec * SR), SR);
   await off.audioWorklet.addModule(new URL('../js/audio/pm/processor.js', import.meta.url).href);
   const node = new AudioWorkletNode(off, 'gb-pm', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [1], processorOptions: { model, pool } });
   node.connect(off.destination);
+  node.parameters.get('pedal').value = pedal;
   knobs.forEach((v, i) => { node.parameters.get(`m${i}`).value = v; });
   const P = (k) => node.parameters.get(k);
   notes.forEach(([t, cents, vel], i) => { P('pitch').setValueAtTime(cents, t); P('vel').setValueAtTime(vel, t); P('trig').setValueAtTime(i + 1, t); P('gate').setValueAtTime(1, t); });
@@ -1002,18 +1003,20 @@ async function knobsTest() {
 async function acousticModelsTest() {
   const G = 'ACOUSTIC – instrument models';
   const { ACOUSTIC_MODEL_IDS, ACOUSTIC_KNOBS } = await import('../js/state/schema.js');
+  const { REGISTERS } = await import('../js/state/acoustic.js');
   const sounds = [];
-  for (const make of ACOUSTIC_PRESETS) {
+  for (const make of ACOUSTIC_PRESETS.slice(0,10)) {
     const inst = make(), model = ACOUSTIC_MODEL_IDS[inst.p.model];
     const knobs = ACOUSTIC_KNOBS.map(k => inst.p[k] / 255);
-    const sustained = ['violin', 'clarinet', 'trumpet'].includes(model);
-    const cfg = { model, knobs, gates: [0.6] };
+    const sustained = ['violin', 'clarinet', 'trumpet', 'cello', 'flute'].includes(model);
+    const cfg = { model, knobs, pedal: inst.p.pedal, gates: [0.6] };
     const d = await pmRender(1.3, [[0.02, 0, 0.8]], cfg);
     const d2 = await pmRender(1.3, [[0.02, 0, 0.8]], cfg);
     const peak = d.reduce((m, x) => Math.max(m, Math.abs(x)), 0);
     const level = rmsOf(d, 0.22, 0.5), tail = rmsOf(d, 1.15, 1.3);
     const pitches = [];
-    for (const [cents, f] of [[-300, 220], [900, 440], [2100, 880]]) {
+    for (const key of REGISTERS[inst.p.model]) {
+      const cents = (key - 60) * 100, f = 440 * 2 ** ((key - 69) / 12);
       const pitched = await pmRender(0.7, [[0.02, cents, 0.8]], { model, knobs });
       pitches.push(pmPitch(pmWin(pitched, 0.15, 0.5), f));
     }
@@ -1028,7 +1031,16 @@ async function acousticModelsTest() {
     add(G, inst.name + ': plays through Engine and mixer', fromEngine.every(Number.isFinite) && rmsOf(fromEngine, 0.15, 0.55) > 0.0005 ? 'ok' : 'fail', `RMS ${rmsOf(fromEngine, 0.15, 0.55).toFixed(4)}`);
     sounds.push(d);
   }
-  add(G, 'Seven distinct sample-free sounds', sounds.every((d,i) => sounds.slice(0,i).every(other => d.some((v,j) => Math.abs(v-other[j]) > 0.01))) ? 'ok' : 'fail', sounds.length + ' models');
+  // All five profiles must survive the real Web Audio graph, including
+  // the discrete selectors passed through the AudioWorklet parameters.
+  for (const [i,make] of VOCAL_PRESETS.entries()) {
+    if (i%5 !== Math.floor(i/5)) continue;
+    const x = make(), d = await renderInst(x,x.note,1.7);
+    const held=rmsOf(d,.25,.58), tail=rmsOf(d,1.5,1.65);
+    add(G, x.label+' through engine', d.every(Number.isFinite) && held>.001 && tail<held*.12 ? 'ok':'fail',
+      'RMS '+held.toFixed(4)+' / tail '+tail.toFixed(5));
+  }
+  add(G, 'Ten distinct sample-free sounds', sounds.length === 10 && sounds.every((d,i) => sounds.slice(0,i).every(other => d.some((v,j) => Math.abs(v-other[j]) > 0.01))) ? 'ok' : 'fail', sounds.length + ' models');
 }
 
 async function newInstTest() {

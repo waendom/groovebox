@@ -1,3 +1,4 @@
+import { ARTICULATORS } from '../audio/pm/articulators.js';
 // Instrument modulation, after the M8's MODS view: four modulators per instrument, each with a
 // type, a destination and a signed amount. Times are in milliseconds, LFO periods in steps.
 import { conv } from './schema.js';
@@ -27,8 +28,8 @@ export const MOD_TYPE_ORDER = Object.keys(MOD_TYPES);
 
 /** Destinations and how far 100% reaches. MOD AMT scales the next modulator (1 > 2 > 3 > 4 > 1). */
 export const MOD_DESTS = ['volume', 'pitch', 'cutoff', 'reso', 'pan', 'modamt'];
-export const MOD_DEST_NAMES = { volume: 'VOLUME', pitch: 'PITCH', cutoff: 'CUTOFF', reso: 'RESO', pan: 'PAN', modamt: 'MOD AMT' };
-export const MOD_SCALE = { volume: 1, pitch: 2400, cutoff: 6000, reso: 16, pan: 1, modamt: 1 };
+export const MOD_DEST_NAMES = { ...Object.fromEntries(ARTICULATORS.map(([k,label])=>[k,label])), volume: 'VOLUME', pitch: 'PITCH', cutoff: 'CUTOFF', reso: 'RESO', pan: 'PAN', modamt: 'MOD AMT', pressure: 'PRESS', body: 'BODY' };
+export const MOD_SCALE = { ...Object.fromEntries(ARTICULATORS.map(([k])=>[k,1])), volume: 1, pitch: 2400, cutoff: 6000, reso: 16, pan: 1, modamt: 1, pressure: 1, body: 1 };
 /** LFOs swing both ways on pitch and pan, and only upwards elsewhere (as on the M8). */
 export const BIPOLAR_DESTS = new Set(['pitch', 'pan']);
 

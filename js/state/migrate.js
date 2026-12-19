@@ -1,3 +1,4 @@
+import { ARTICULATORS } from '../audio/pm/articulators.js';
 import { defaultTuring } from './turing.js';
 // Bring stored data up to date. v3: per-track effect slots replace the two global buses,
 // drum pads and synth outputs route to FX or DRY, recording settings, samplers.
@@ -42,6 +43,17 @@ export function migrateInst(inst) {
   if (inst.type === 'fm') inst.p = { ...defaults(FM_PARAMS), ...(inst.p ?? {}) };
   if (inst.type === 'acoustic') {
     inst.p = { ...defaults(ACOUSTIC_PARAMS), ...(inst.p ?? {}) };
+    if (![0,1,2,3,4,5].includes(inst.p.cast)) inst.p.cast = 0;
+    for (const key of ['voice', 'vowel']) {
+      const n = inst.p[key];
+      if (!Number.isInteger(n) || n < 0 || n > 4) inst.p[key] = 0;
+    }
+    for (const [key,,def] of ARTICULATORS) {
+      const n = inst.p[key];
+      inst.p[key] = Number.isFinite(n) ? Math.min(255,Math.max(0,Math.round(n))) : def;
+    }
+    inst.p.range = inst.p.range === 1 ? 1 : 0;
+    inst.p.pedal = inst.p.pedal === 1 ? 1 : 0;
     if (!Number.isInteger(inst.p.model) || inst.p.model < 0 || inst.p.model >= ACOUSTIC_MODELS.length) inst.p.model = 0;
   }
   checkMacros(inst); // KNOBS of a CLASSIC instrument (macros.js)

@@ -10,19 +10,26 @@
 // Real-time rules: every buffer exists from the start (model.alloc), nothing is allocated in
 // process(); slots that have gone quiet cost nothing; a note taken from a slot fades in 5 ms.
 /* global AudioWorkletProcessor, registerProcessor, sampleRate */
+import { ARTICULATORS } from './articulators.js';
 import { MODELS } from './models.js';
 import { hzOf } from './dsp.js';
 
 const QUIET = 3e-6; // about -110 dBFS: a slot this quiet for a whole block goes to sleep
 const FADE_S = 0.005; // a stolen note fades out in 5 ms
 const KNOBS = 8;
+const KNOB_NAMES = Array.from({ length: KNOBS }, (_, i) => `m${i}`);
 const IDLE = 0, ON = 1, FADING = 2;
 
 class PmProcessor extends AudioWorkletProcessor {
   static get parameterDescriptors() {
     const a = (name, defaultValue, minValue, maxValue) => ({ name, defaultValue, minValue, maxValue, automationRate: 'a-rate' });
     const knobs = Array.from({ length: KNOBS }, (_, i) => ({ name: `m${i}`, defaultValue: 0.5, minValue: 0, maxValue: 1, automationRate: 'k-rate' }));
-    return [a('trig', 0, -1e9, 1e9), a('vel', 0.8, 0, 1), a('gate', 0, 0, 1), a('pitch', 0, -1e5, 1e5), ...knobs];
+    return [a('trig', 0, -1e9, 1e9), a('vel', 0.8, 0, 1), a('gate', 0, 0, 1), a('pitch', 0, -1e5, 1e5), ...knobs,
+      { name: 'cast', defaultValue: 0, minValue: 0, maxValue: 5, automationRate: 'k-rate' },
+      ...['voice', 'vowel'].map(name => ({ name, defaultValue: 0, minValue: 0, maxValue: 4, automationRate: 'k-rate' })),
+      ...ARTICULATORS.map(([name,,def]) =>
+        ({name, defaultValue:def/255, minValue:0, maxValue:1, automationRate:'k-rate'})),
+      { name: 'pedal', defaultValue: 0, minValue: 0, maxValue: 1, automationRate: 'k-rate' }];
   }
 
   constructor(options) {
@@ -36,6 +43,8 @@ class PmProcessor extends AudioWorkletProcessor {
     }));
     this.fadeLen = Math.max(1, Math.round(sampleRate * FADE_S));
     this.scratch = new Float32Array(128);
+    // Keep stereo optional for offline mono use and for the other models.
+    this.side = this.model === MODELS.vocal ? new Float32Array(128) : null;
     this.k = {};
     this.ctl = new Float64Array(KNOBS);
     this.seed = (o.seed ?? 22222) >>> 0;
@@ -50,7 +59,8 @@ class PmProcessor extends AudioWorkletProcessor {
   start(cents, vel) {
     const slots = this.slots;
     // the key of the note before is let go by this one (the track plays one note at a time)
-    if (this.cur && this.cur.state === ON && this.gate >= 0.5) this.model.release(this.cur.st, this.k);
+    const previous = this.cur && this.cur.state === ON && this.gate >= 0.5 ? this.cur : null;
+    if (previous) this.model.release(previous.st, this.k);
     let on = 0, oldest = null;
     for (const s of slots) if (s.state === ON) { on++; if (!oldest || s.age < oldest.age) oldest = s; }
     if (on >= this.pool) { oldest.state = FADING; oldest.fade = this.fadeLen; }
@@ -65,16 +75,27 @@ class PmProcessor extends AudioWorkletProcessor {
     slot.fade = 0;
     slot.rng[0] = (this.seed ^ Math.imul(this.notes, 2654435761)) >>> 0;
     this.model.start(slot.st, hzOf(cents), vel, this.k, slot.rng);
+    if (previous && previous !== slot && this.model.connect) this.model.connect(slot.st, previous.st);
     this.cur = slot;
   }
 
   /** Every sounding slot adds its samples from..to-1 into out. */
-  mix(out, from, to) {
+  mix(out, from, to, stereo) {
     const buf = this.scratch;
     for (const s of this.slots) {
       if (s.state === IDLE) continue;
-      this.model.render(s.st, buf, from, to);
-      let peak = s.peak;
+      if (s.st.pedalled && !this.k.pedal) this.model.release(s.st, this.k);
+      this.model.render(s.st, buf, from, to, stereo && this.side);
+      let peakSide = 0;
+      if (stereo) {
+        for (let i=from; i<to; i++) {
+          const g = s.state === FADING ? Math.max(0, s.fade - (i-from)) / this.fadeLen : 1;
+          const side = g * this.side[i];
+          stereo[i] += side;
+          peakSide = Math.max(peakSide, Math.abs(side));
+        }
+      }
+      let peak = Math.max(peakSide, s.peak);
       if (s.state === FADING) {
         for (let i = from; i < to; i++) {
           const g = s.fade > 0 ? s.fade-- / this.fadeLen : 0;
@@ -100,28 +121,49 @@ class PmProcessor extends AudioWorkletProcessor {
     if (!out) return true;
     const n = out.length;
     out.fill(0);
-    for (let j = 0; j < KNOBS; j++) this.ctl[j] = P[`m${j}`][0];
+    const stereo = this.side && outputs[0][1];
+    if (stereo) stereo.fill(0);
+    for (let j = 0; j < KNOBS; j++) this.ctl[j] = P[KNOB_NAMES[j]][0];
+    if (this.model === MODELS.vocal) {
+      for(let j=0;j<ARTICULATORS.length;j++) {
+        const d=ARTICULATORS[j];
+        this.k[d[0]]=P[d[0]]?.[0] ?? d[2]/255;
+      }
+      this.k.cast = Math.round(P.cast?.[0] ?? 0);
+      this.k.voice = Math.round(P.voice?.[0] ?? 0);
+      this.k.vowel = Math.round(P.vowel?.[0] ?? 0);
+    }
+    this.k.pedal = (P.pedal?.[0] ?? 0) >= 0.5;
     this.model.control(this.k, this.ctl);
     const tr = P.trig, ve = P.vel, ga = P.gate, pi = P.pitch;
     // the newest note follows the pitch (glide, PIT, vibrato, MODS), once per block
-    if (this.cur && this.cur.state === ON) this.model.pitch(this.cur.st, hzOf(pi[0]), this.k);
+    if (tr[0] === this.lastTrig && this.cur && this.cur.state === ON && this.gate >= 0.5) this.model.pitch(this.cur.st, hzOf(pi[0]), this.k);
     for (const s of this.slots) s.peak = 0;
     let from = 0;
     for (let i = 0; i < n; i++) {
       const t = tr.length > 1 ? tr[i] : tr[0];
       const g = ga.length > 1 ? ga[i] : ga[0];
       if (t !== this.lastTrig) {
-        if (i > from) { this.mix(out, from, i); from = i; }
+        if (i > from) { this.mix(out, from, i, stereo); from = i; }
         this.lastTrig = t;
         this.start(pi.length > 1 ? pi[i] : pi[0], ve.length > 1 ? ve[i] : ve[0]);
       }
       if (g < 0.5 && this.gate >= 0.5 && this.cur?.state === ON) {
-        if (i > from) { this.mix(out, from, i); from = i; }
+        if (i > from) { this.mix(out, from, i, stereo); from = i; }
         this.model.release(this.cur.st, this.k);
       }
       this.gate = g;
     }
-    if (n > from) this.mix(out, from, n);
+    if (n > from) this.mix(out, from, n, stereo);
+    if (stereo) {
+      // The centre matches Web Audio's equal-power mono pan. Summing
+      // left and right cancels the side signal without phase effects.
+      for (let i=0; i<n; i++) {
+        const mid = out[i], side = stereo[i];
+        out[i] = Math.SQRT1_2 * (mid - side);
+        stereo[i] = Math.SQRT1_2 * (mid + side);
+      }
+    }
     // slots that have gone quiet sleep (they cost nothing until a note wakes them)
     for (const s of this.slots) if (s.state === ON && s.peak < QUIET && !this.model.busy(s.st)) s.state = IDLE;
     return true;

@@ -1,3 +1,4 @@
+import { auditionKey, pianoBase, limitKey, rangeLabel } from './state/acoustic.js';
 // Boot: project state, audio, sequencer, buttons, piano and live recording, menu, autosave,
 // touch on the screen and the redraw loop.
 import { VIEWS, home, neighbour, hiddenViews, mapViews, KIT_VIEWS } from './screens/map.js';
@@ -24,7 +25,7 @@ import { setHintMods } from './ui/panel.js';
 import { MASTER_CH, INPUT_CH } from './state/fxdefs.js';
 import { startRoll, stopRoll, padKitId } from './screens/drums.js';
 import { toggleFxSlot, openFxList, pickFx, bottomAction } from './screens/fx.js';
-import { useSample, currentInst, clearTypeCache } from './screens/instrument.js';
+import { previewInstrument, useSample, currentInst, clearTypeCache } from './screens/instrument.js';
 import { instAt } from './screens/tracker.js';
 import { toggleLock } from './screens/turing.js';
 import { startTour, tourSeen, TOUR_KEY } from './ui/tour.js';
@@ -204,6 +205,10 @@ function restoreProject(json) {
 }
 
 const app = {
+  focusAcoustic(inst) {
+    ui.kbdBase = pianoBase(inst, clamp(Math.floor(auditionKey(inst) / 12) * 12, 12, 108));
+    redrawDeck();
+  },
   project, ui, engine, player,
   dirty() { needsDraw = true; },
   go(id) { ui.screen = id; ui.sel = null; ui.place = null; needsDraw = true; },
@@ -514,6 +519,34 @@ const app = {
     const ua = navigator.userActivation;
     if (!ua || ua.isActive) fileInput.click(); else pendingImport = true;
   },
+  async requestSpeech() {
+    if (ui.makingSpeech) return;
+    const raw = window.prompt('English text, or start with / for ARPAbet. Use | between words.', 'I owe you.');
+    if (!raw?.trim()) return;
+    const line = raw.trim(), id = ui.instId, source = currentInst(app);
+    const original = source?.sample;
+    const speechProject = project;
+    ui.makingSpeech = true;
+    app.msg('MAKING SPEECH...');
+    try {
+      const { speakEnglish } = await import('./audio/english.js');
+      const phones = line.startsWith('/');
+      const { samples, sr, unknown } = speakEnglish(phones ? line.slice(1) : line, { phones });
+      if (project !== speechProject) return;
+      const name = phones ? 'PHONES' : line.toUpperCase().slice(0, 12);
+      const r = await engine.samples.add(name, [samples], sr, 60);
+      if (source?.type === 'sampler' && project === speechProject && id === ui.instId &&
+          currentInst(app) === source && source.sample === original && ui.screen === 'samples') {
+        app.snapshot();
+        useSample(app, r.id);
+        engine.paramChanged(id);
+        scheduleAutosave();
+      } else app.msg('SPEECH SAVED TO ' + r.id);
+      if (unknown.length) app.msg('SPELLED OUT ' + unknown[0].toUpperCase().slice(0, 18));
+    } catch (e) {
+      app.msg(String(e.message || e).toUpperCase().slice(0, 38));
+    } finally { ui.makingSpeech = false; needsDraw = true; }
+  },
   /** Record the master, a track or the input (after their effects) into a new sample, bar-synced. */
   async resample(bars, src = 'master') {
     if (ui.resampling) return;
@@ -808,7 +841,27 @@ function paintScreen(g) {
   if (ov !== shownOverlay) { overlayEl.innerHTML = ov; shownOverlay = ov; }
 }
 
+function keyboardInstrument() {
+  if (ui.screen === 'presets') return previewInstrument(ui.presets);
+  if (ui.screen === 'samples' || ui.screen === 'skip') return null;
+  return project.instruments[pianoInstrument()];
+}
+let paintedRange;
+function syncKeyRange() {
+  const x = keyboardInstrument();
+  const base = pianoBase(x, ui.kbdBase);
+  if (base !== ui.kbdBase) { ui.kbdBase = base; redrawDeck(); }
+  const label = rangeLabel(x);
+  if (label === paintedRange) return;
+  paintedRange = label;
+  for (const key of deckEl.querySelectorAll('[data-note]')) {
+    const n = Number(key.dataset.note), disabled = limitKey(x, n) !== n;
+    key.style.opacity = disabled ? '0.32' : '';
+    key.setAttribute('aria-disabled', String(disabled));
+  }
+}
 function draw() {
+  syncKeyRange();
   engine.setPreviewTarget(ui.track);
   const screen = SCREENS[ui.screen];
   const g = ui.menu.open ? renderMenu(app, screen, ui.screen) : screen.render(app);
@@ -966,7 +1019,7 @@ function playKey(type) {
     case 'preview': {
       const inst = project.instruments[ui.instId];
       if (inst?.type === 'kit') app.hitPad(ui.instId, ui.pad);
-      else if (inst) engine.preview(ui.instId, inst.type === 'sampler' ? 60 : (ui.last.note < 60 ? ui.last.note : 45));
+      else if (inst) engine.preview(ui.instId, auditionKey(inst, inst.type === 'sampler' ? 60 : (ui.last.note < 60 ? ui.last.note : 45)));
       return;
     }
     default:
@@ -1060,6 +1113,8 @@ deckEl.addEventListener('pointerdown', (e) => {
 app.heldKeys = () => [...input.held]; // the keys held right now (tests, console)
 /** The deck is drawn anew (REC, REH, octave, another height): keys and notes still held stay shown. */
 function redrawDeck() {
+  paintedRange = null;
+  needsDraw = true;
   renderDeck(deckEl, ui.kbdBase, ui.rec, ui.rehearse);
   input.remark();
   for (const n of pianoFingers.values()) setNoteDown(deckEl, n, true);
@@ -1097,7 +1152,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyR') { e.preventDefault(); if (input.held.has('select')) { input.use('select'); app.skipBack(); } else if (input.held.has('b')) { input.use('b'); app.captureNotes(); } else app.recTap(); return; }
   if (e.code === 'KeyC' || e.code === 'KeyV') {
     e.preventDefault();
-    ui.kbdBase = clamp(ui.kbdBase + (e.code === 'KeyV' ? 12 : -12), 12, 108);
+    ui.kbdBase = pianoBase(keyboardInstrument(), clamp(ui.kbdBase + (e.code === 'KeyV' ? 12 : -12), 12, 108));
     redrawDeck();
     app.msg(`KEYS ${noteName(keyboardC(ui.kbdBase))} TO ${noteName(keyboardC(ui.kbdBase) + 17)}`);
   }
@@ -1202,6 +1257,7 @@ function pianoDown(n) {
   if (!ui.menu.open && (ui.screen === 'samples' || ui.screen === 'presets' || ui.screen === 'skip') && SCREENS[ui.screen].input?.(app, { type: 'pianoNote', note: n })) { needsDraw = true; return; }
   const id = pianoInstrument();
   const inst = project.instruments[id];
+  if (limitKey(inst, n) !== n) { app.msg('KEYS ' + rangeLabel(inst)); return; }
   const live = ui.rec && player.playing && !rehearse;
   const enter = !live && !rehearse && (ui.screen === 'phrase' || ui.screen === 'table');
   // the note sounds first; step entry, its undo copy and the autosave come after it
@@ -1253,7 +1309,7 @@ deckEl.addEventListener('pointerdown', (e) => {
     return;
   }
   if (oct) {
-    ui.kbdBase = clamp(ui.kbdBase + (oct.dataset.oct === 'up' ? 6 : -6), 12, 108);
+    ui.kbdBase = pianoBase(keyboardInstrument(), clamp(ui.kbdBase + (oct.dataset.oct === 'up' ? 6 : -6), 12, 108));
     redrawDeck();
     app.msg(`PIANO ${noteName(ui.kbdBase)} TO ${noteName(ui.kbdBase + 11)}${ui.kbdBase === HOME ? ' (HOME)' : ''}`);
     return;
@@ -1431,10 +1487,17 @@ screenEl.addEventListener('pointerdown', (e) => {
   scheduleAutosave();
 });
 screenEl.addEventListener('click', (e) => {
+  if (e.target.closest('.zone[data-speech]')) {
+    ui.samples.row = 0;
+    ui.samples.speech = true;
+    app.requestSpeech();
+    return;
+  }
   const z = e.target.closest('.zone[data-import]');
   if (!z) return;
   engine.unlock();
   ui.samples.row = 0;
+  ui.samples.speech = false;
   fileInput.click();
 });
 screenEl.addEventListener('pointermove', (e) => { if (drag?.enc && e.pointerId === drag.id) turn(e); });
