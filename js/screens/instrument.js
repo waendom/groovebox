@@ -1,3 +1,5 @@
+import { ARTICULATORS } from '../audio/pm/articulators.js';
+import { auditionKey, rangeLabel, limitKey } from '../state/acoustic.js';
 // Instrument views, reached from PHRASE with SELECT+RIGHT (like the M8). The first row is the
 // TYPE (synth, drums, sampler), changed with A+LEFT/RIGHT.
 //   inst     - type, name, presets, then the synth's modules, the kit's 16 voices or the sampler
@@ -15,11 +17,11 @@ import { openSampleEdit } from './smpedit.js';
 import { hex, clamp } from '../state/notes.js';
 import {
   MODULES, WAVES, FILTER_MODES, ROUTES, DRUM_MODELS, DRUM_PARAMS, DRUM_LAYOUT, DRUM_ROW_NAMES, SAMPLER_PARAMS, SLICE_COUNTS, SLICE_FREE, DRUM_SAMPLE, padSemis, portType,
-  MACRY_PARAMS, MACRY_ABOUT, FM_PARAMS, acousticParams, ACOUSTIC_ABOUT, FM_ALGOS, FM_WIRING, KIT_FILTER,
+  MACRY_PARAMS, MACRY_ABOUT, FM_PARAMS, VOCAL_MODEL, VOICES, VOWELS, acousticParams, ACOUSTIC_ABOUT, FM_ALGOS, FM_WIRING, KIT_FILTER,
 } from '../state/schema.js';
 import { encoder } from '../ui/knob.js';
 import {
-  SYNTH_PRESETS, KIT_PRESETS, VOICE_PRESETS, SAMPLER_PRESETS, MACRY_PRESETS, FM_PRESETS, ACOUSTIC_PRESETS, CLASSIC_PRESETS, clone, synthPreset, kitPreset,
+  SYNTH_PRESETS, KIT_PRESETS, VOICE_PRESETS, SAMPLER_PRESETS, MACRY_PRESETS, FM_PRESETS, VOCAL_PRESETS, ACOUSTIC_PRESETS, CLASSIC_PRESETS, clone, synthPreset, kitPreset,
   samplerPreset, macryPreset, fmPreset, acousticPreset,
 } from '../state/presets.js';
 import { migrateInst, migratePad } from '../state/migrate.js';
@@ -69,6 +71,7 @@ export function setInstType(app, id, type) {
   // the table and TABLE TIC belong to the instrument slot: they come along to the new type
   const now = p.instruments[id];
   if (old) { now.tic = old.tic ?? 1; if (old.table) now.table = old.table; else delete now.table; }
+  if (type === 'acoustic') app.focusAcoustic?.(now);
   app.engine.instrumentReplaced(id);
   if (type === 'sampler') app.engine.samples.ensure(p.instruments[id].sample);
 }
@@ -143,14 +146,24 @@ function presetList(cat, tab = null) {
   if (tab === 'classic') {
     return CLASSIC_PRESETS.map((f) => { const x = f(); return { src: 'F', name: x.name, kind: x.type, note: x.note, group: x.group, make: () => clone(x) }; });
   }
+  const vocal = cat === 'acoustic' && tab === 'vocal';
+  const bank = vocal ? VOCAL_PRESETS : FACTORY[cat] ?? [];
+  const users = storage.presets(cat).filter(x => cat !== 'acoustic' || (x.data?.p?.model === VOCAL_MODEL) === vocal);
   return [
-    ...(FACTORY[cat] ?? []).map((f) => { const x = f(); return { src: 'F', name: x.label ?? x.name, note: x.note, make: () => clone(x) }; }),
-    ...storage.presets(cat).map((x) => ({ src: 'U', name: x.name, make: () => (cat === 'voice' ? migrateVoice(clone(x.data)) : migrateInst(clone(x.data))) })),
+    ...bank.map((f) => { const x = f(); return { src: 'F', name: x.label ?? x.name, note: x.note, make: () => clone(x) }; }),
+    ...users.map((x) => ({ src: 'U', name: x.name, make: () => (cat === 'voice' ? migrateVoice(clone(x.data)) : migrateInst(clone(x.data))) })),
   ];
+}
+export function previewInstrument(s) {
+  if (s.cat !== 'acoustic') return null;
+  const make = (s.tab === 'vocal' ? VOCAL_PRESETS : ACOUSTIC_PRESETS)[s.row];
+  return make ? make() : presetList(s.cat,s.tab)[s.row]?.make();
 }
 function migrateVoice(v) { return migratePad(v); }
 function openPresets(app, cat) {
-  app.ui.presets = { cat, tab: 'own', row: 0, top: 0, back: app.ui.screen };
+  const p = currentInst(app)?.p;
+  const vocal = cat === 'acoustic' && p?.model === VOCAL_MODEL;
+  app.ui.presets = { cat, tab: vocal ? 'vocal' : 'own', row: vocal ? p.voice * 5 + p.vowel : 0, top: 0, back: app.ui.screen };
   app.go('presets');
 }
 function savePreset(app, cat, obj) {
@@ -208,6 +221,10 @@ export const inst = {
     typeRow(g, 1, obj, c.row === 0, c.tcol ?? 0);
     nameRow(g, 2, obj.name, c.char, c.row === 1);
     presetRow(g, 3, c.row === 2, c.col, 'PRESET', obj.type === 'synth');
+    if (obj.type === 'acoustic' && obj.p.model) g.put(0, 4, 'KEYS ' + rangeLabel(obj), 'd');
+    if (obj.type === 'acoustic' && obj.p.model === VOCAL_MODEL) {
+      g.put(15, 4, VOICES[obj.p.voice] + ' ' + VOWELS[obj.p.vowel], 'a');
+    }
     if (knobs) return renderKnobs(app, g, obj);
     if (obj.type === 'sampler') return renderSampler(app, g, obj);
     if (paramsOf(obj)) return renderParamInst(app, g, obj, paramsOf(obj));
@@ -393,7 +410,7 @@ function headerInfo(app, g, obj) {
     hints(g, [['A+←→', '±1'], ['A+↑↓', '±16'], ['A', 'TABLE']]);
   } else if (c.row === 0 && macrosOf(obj)) {
     const knobs = knobView(app, obj);
-    info(g, app, [[`${obj.macros.set} `, 'h'], [knobs ? 'KNOBS. EDIT SHOWS THE PARAMETERS' : `ON ${TYPE_NAMES[obj.type]}. EDIT SHOWS THE KNOBS`, 'd']]);
+    info(g, app, [[`${obj.macros?.set ?? obj.name} `, 'h'], [knobs ? 'KNOBS. EDIT SHOWS THE PARAMETERS' : `ON ${TYPE_NAMES[obj.type]}. EDIT SHOWS THE KNOBS`, 'd']]);
     hints(g, [['A+←→', 'TYPE'], ['A', knobs ? 'PARAMS' : 'KNOBS'], ['B+←→', 'INST']]);
   } else if (c.row === 0) {
     info(g, app, [[TYPE_NAMES[obj.type], 'h'], ['. EDIT+←→ SWITCHES, KEEPS EDITS', 'd']]);
@@ -409,12 +426,12 @@ function headerInfo(app, g, obj) {
 
 /* ---------- KNOBS of a CLASSIC instrument (macros.js): type, name, preset, then six knobs ----------
    Rows: 0 TYPE, 1 NAME, 2 PRESET, 3 and 4 the two rows of knobs (ui.inst.kcol picks one of three). */
-const knobView = (app, obj) => !!macrosOf(obj) && app.ui.inst.view !== 'params';
+const knobView = (app, obj) => !!macrosOf(obj) && (obj.type === 'acoustic' ? app.ui.inst.view === 'acKnobs' : app.ui.inst.view !== 'params');
 function toggleView(app, obj) {
   const c = app.ui.inst;
-  c.view = knobView(app, obj) ? 'params' : 'knobs';
+  c.view = knobView(app, obj) ? 'params' : obj.type === 'acoustic' ? 'acKnobs' : 'knobs';
   c.row = Math.min(c.row, 2);
-  app.msg(c.view === 'knobs' ? `${obj.macros.set} KNOBS` : `${TYPE_NAMES[obj.type]} PARAMETERS`);
+  app.msg(c.view !== 'params' ? `${obj.macros?.set ?? obj.name} KNOBS` : `${TYPE_NAMES[obj.type]} PARAMETERS`);
 }
 function wrapWords(text, w) {
   const out = [];
@@ -478,9 +495,19 @@ function knobInput(app, ev, obj) {
       return true;
     case 'edit':
       if (c.row === 1) { editName(obj, ui, ev.dir); return true; }
-      if (c.row >= 3) turnKnob(app, obj, k, macroValue(obj, k) + STEP[ev.dir]);
+      if (c.row >= 3) {
+        const step = macrosOf(obj)[k].path === 'p.vowel' ? Math.sign(STEP[ev.dir]) * 64 : STEP[ev.dir];
+        turnKnob(app, obj, k, macroValue(obj, k) + step);
+      }
       return true;
     case 'del':
+      if (c.row >= 3 && obj.type === 'acoustic') {
+        const m = macrosOf(obj)[k];
+        const factory = obj.p.model === VOCAL_MODEL ? VOCAL_PRESETS[obj.p.voice * 5] : ACOUSTIC_PRESETS[obj.p.model - 1];
+        turnKnob(app, obj, k, factory().p[m.path.slice(2)]);
+        app.msg(m.label + ' MODEL DEFAULT');
+        return true;
+      }
       // back to where the knob stood when the preset was loaded
       if (c.row >= 3 && macroUsable(obj, k)) { turnKnob(app, obj, k, obj.macros.v0[k]); app.msg(`${macrosOf(obj)[k].label} AS LOADED`); }
       return true;
@@ -489,6 +516,7 @@ function knobInput(app, ev, obj) {
 }
 /** The note a CLASSIC instrument is heard at in the preset list (its range), else C-3. */
 function classicNote(obj) {
+  if (obj.type === 'acoustic') return auditionKey(obj);
   return CLASSIC_PRESETS.map((f) => f()).find((x) => x.name === obj.macros?.set)?.note ?? 48;
 }
 
@@ -514,6 +542,13 @@ function renderParamInst(app, g, obj, defs) {
       : obj.type === 'macry' && pd.k === 'color' ? 'LOW PASS GATE: 0 VCA, UP ALSO A FILTER'
         : obj.type === 'fm' && pd.k === 'algo' ? `CARRIERS ${FM_WIRING[obj.p.algo].car.join(' ')}`
           : obj.type === 'acoustic' && pd.k === 'model' ? ACOUSTIC_ABOUT[obj.p.model]
+          : obj.type==='acoustic' && obj.p.model===VOCAL_MODEL && ARTICULATORS.some(d=>d[0]===pd.k)
+            ? ARTICULATORS.find(d=>d[0]===pd.k)[3]
+          : pd.k === 'cast' ? 'SINGER AND PHRASING ON THE NEXT NOTE'
+          : pd.k === 'vowel' ? 'A E I O U / HOLD A KEY AND CHANGE VOWEL'
+          : pd.k === 'voice' ? (obj.p.voice === 4 ? 'MIXED: WOMEN ONE OCTAVE ABOVE MEN' : 'VOICE APPLIES ON THE NEXT NOTE')
+          : pd.k === 'range' ? 'NATURAL LIMITS KEYS. FREE OPENS ALL.'
+          : pd.k === 'pedal' ? 'DOWN LETS RELEASED NOTES RING'
           : pd.k === 'route' ? 'FX=TRACK FX, DR=DRY' : '';
     info(g, app, about ? [[about, 'd']] : [[pd.label, 'd'], [' ', ''], [String(pd.fmt(obj.p[pd.k])), 'h']]);
     hints(g, [...PARAM_HINTS, ['B+←→', 'INST'], ['A', 'PLAY']]);
@@ -533,14 +568,20 @@ function paramInstInput(app, ev, obj, defs) {
       return true;
     case 'a':
       if (c.row === 2) { if (c.col === 0) openPresets(app, obj.type); else savePreset(app, obj.type, obj); return true; }
-      if (c.row >= 3) engine.preview(ui.instId, 48);
+      if (c.row >= 3) engine.preview(ui.instId, auditionKey(obj));
       return true;
     case 'edit': {
       if (c.row === 1) { editName(obj, ui, ev.dir); return true; }
       if (c.row < 3) return true;
       const pd = defs[c.row - 3];
       if (!editParam(pd, obj.p, ev.dir)) return true;
-      if (pd.k === 'model' && obj.type === 'acoustic') c.top = 0;
+      if (obj.type === 'acoustic' && ['model', 'voice', 'tune', 'range'].includes(pd.k)) {
+        if (pd.k === 'model') {
+          c.top = 0;
+          obj.p.model = Math.max(1, obj.p.model);
+        }
+        app.focusAcoustic?.(obj);
+      }
       if (pd.k === 'route') engine.patchChanged(ui.instId); else engine.paramChanged(ui.instId);
       return true;
     }
@@ -643,7 +684,7 @@ export const sourceLabel = (app, src) => (src === 1 ? `TRACK ${app.ui.track + 1}
 export const samples = {
   help: {
     about: 'FACTORY SAMPLES (F) AND YOURS (U). SAMPLE THE MASTER, A TRACK OR THE INPUT.',
-    keys: [['UP/DOWN', 'CHOOSE'], ['PLAY', 'LISTEN'], ['PIANO KEY', 'LISTEN AT THAT NOTE'], ['A', 'USE IN THE SAMPLER'], ['A+RIGHT', 'EDIT A COPY OF IT'], ['A ON IMPORT', 'LOAD AN AUDIO FILE'],
+    keys: [['UP/DOWN', 'CHOOSE'], ['PLAY', 'LISTEN'], ['PIANO KEY', 'LISTEN AT THAT NOTE'], ['A', 'USE IN THE SAMPLER'], ['A+RIGHT', 'EDIT A COPY OF IT'], ['A ON IMPORT', 'LOAD AN AUDIO FILE'], ['RIGHT ON IMPORT', 'ENGLISH SPEECH'],
       ['A+←→ ON FROM', 'MASTER / TRACK / INPUT'], ['A ON LENGTH', 'RECORD, IN TIME'], ['A+B', 'DELETE YOUR SAMPLE'], ['B', 'BACK']],
   },
   render(app) {
@@ -655,7 +696,9 @@ export const samples = {
     s.row = clamp(s.row, 0, total - 1);
     const g = new Grid();
     title(g, 'INST/SAMPLES', `INTO INST ${hex(app.ui.instId)}`);
-    g.put(0, 1, ' IMPORT FILE... ', s.row === 0 ? 'i c' : 'h');
+    g.put(0, 1, ' IMPORT FILE... ', s.row === 0 && !s.speech ? 'i c' : 'h');
+    g.put(17, 1, ' SPEECH... ', s.row === 0 && s.speech ? 'i c' : 'h');
+    g.zone(17, 1, 11, 1, 'Synthesize English speech', 'data-speech="1"');
     g.zone(0, 1, 16, 1, 'Import an audio file', 'data-import="1"');
     const busy = app.ui.resampling;
     g.put(0, 2, 'FROM', 'd').put(7, 2, ` ${sourceLabel(app, s.src)} `, s.row === 1 ? 'i c' : 'h');
@@ -674,12 +717,12 @@ export const samples = {
       if (cur?.sample === e.id) g.put(19, y, '◀', 'a');
     });
     rightPanel(g, app, 'samples');
-    if (s.row === 0) info(g, app, [['AUDIO FILE, UP TO 30 S, KEPT IN BROWSER', 'd']]);
+    if (s.row === 0) info(g, app, [[s.speech ? 'ENGLISH TEXT OR /ARPABET TO SAMPLE' : 'RIGHT: SPEECH   AUDIO FILE UP TO 30 S', 'd']]);
     else if (s.row === 1) info(g, app, [[['THE WHOLE MIX, AFTER THE MASTER FX', 'THE CURRENT TRACK, AFTER ITS FX', 'MIC / LINE IN, AFTER THE INPUT FX'][s.src], 'd']]);
     else if (s.row === 2) info(g, app, [['STARTS ON THE NEXT BAR, OR STARTS THE SONG', 'd']]);
     else { const e = list[li]; info(g, app, [[`${e.id} ${e.name}`, 'h'], [e.src === 'F' ? '  RENDERED FROM PRESETS' : '  YOURS', 'd']]); }
     hints(g, s.row === 1 ? [['A+←→', 'SOURCE'], ['B', 'BACK']] : s.row === 2 ? [['A', 'RECORD'], ['A+←→', 'BARS'], ['B', 'BACK']]
-      : s.row ? [['A', 'USE'], ['A+→', 'EDIT'], ['A+B', 'DEL'], ['B', 'BACK']] : [['A', 'IMPORT'], ['B', 'BACK']]);
+      : s.row ? [['A', 'USE'], ['A+→', 'EDIT'], ['A+B', 'DEL'], ['B', 'BACK']] : [['←→', 'SOURCE'], ['A', s.speech ? 'SPEECH' : 'IMPORT'], ['B', 'BACK']]);
     return g;
   },
   input(app, ev) {
@@ -690,7 +733,10 @@ export const samples = {
     const total = HEAD + list.length;
     const e = list[s.row - HEAD];
     switch (ev.type) {
-      case 'move': if (ev.dir === 'up' || ev.dir === 'down') s.row = wrap(s.row + (ev.dir === 'up' ? -1 : 1), total); return true;
+      case 'move':
+        if (ev.dir === 'up' || ev.dir === 'down') s.row = wrap(s.row + (ev.dir === 'up' ? -1 : 1), total);
+        else if (s.row === 0) s.speech = ev.dir === 'right';
+        return true;
       case 'opt': if (ev.dir === 'up' || ev.dir === 'down') s.row = clamp(s.row + (ev.dir === 'up' ? -13 : 13), 0, total - 1); return true;
       case 'edit':
         // EDIT+RIGHT on a sample: the sample editor (start, end, fades, normalize, reverse)
@@ -705,7 +751,7 @@ export const samples = {
         if (e) { engine.auditionSample(e.id, ev.note); return true; }
         return false;
       case 'a':
-        if (s.row === 0) { app.requestImport(); return true; }
+        if (s.row === 0) { if (s.speech) app.requestSpeech(); else app.requestImport(); return true; }
         if (e) useSample(app, e.id);
         return true;
       case 'aUp':
@@ -1025,13 +1071,14 @@ export const voice = {
 /* ================= PRESETS (sub-view) ================= */
 export const presets = {
   help: {
-    about: 'FACTORY PRESETS (F) AND YOURS (U), KEPT IN THIS BROWSER. SYNTH TYPES ALSO HAVE CLASSIC: GUITARS, STRINGS, BASSES, WINDS.',
-    keys: [['UP/DOWN', 'CHOOSE'], ['LEFT/RIGHT', 'THIS TYPE OR CLASSIC'], ['PLAY', 'LISTEN'], ['PIANO KEY', 'LISTEN AT THAT NOTE'], ['A', 'LOAD INTO INSTRUMENT'], ['A+B', 'DELETE USER PRESET'], ['B', 'BACK']],
+    about: 'FACTORY PRESETS (F) AND YOURS (U), KEPT IN THIS BROWSER. ACOUSTIC HAS VOCAL. SYNTH TYPES HAVE CLASSIC.',
+    keys: [['UP/DOWN', 'CHOOSE'], ['LEFT/RIGHT', 'SWITCH CATEGORY'], ['PLAY', 'LISTEN'], ['PIANO KEY', 'LISTEN AT THAT NOTE'], ['A', 'LOAD INTO INSTRUMENT'], ['A+B', 'DELETE USER PRESET'], ['B', 'BACK']],
   },
   render(app) {
     const s = app.ui.presets;
-    const tabs = CLASSIC_CATS.has(s.cat), classic = classicTab(s);
-    const list = presetList(s.cat, classic ? 'classic' : null);
+    const tabs = CLASSIC_CATS.has(s.cat) || s.cat === 'acoustic', classic = classicTab(s);
+    const alt = s.cat === 'acoustic' ? 'vocal' : 'classic';
+    const list = presetList(s.cat, s.tab);
     s.row = clamp(s.row, 0, list.length - 1);
     if (s.row < s.top) s.top = s.row;
     if (s.row > s.top + 15) s.top = s.row - 15;
@@ -1039,11 +1086,11 @@ export const presets = {
     title(g, `${s.back === 'voice' ? 'DRUM SYNTH' : 'INST'}/PRESETS`, { synth: 'SYNTH', kit: 'DRUM KIT', voice: 'DRUM VOICE', sampler: 'SAMPLER', macry: 'MACRYSYN', fm: 'FM SYNTH', acoustic: 'ACOUSTIC' }[s.cat]);
     g.put(0, 1, s.cat === 'voice' ? `INTO PAD ${app.ui.pad + 1} OF KIT ${hex(voiceKitId(app))}` : `INTO INST ${hex(app.ui.instId)}`, 'd');
     if (tabs) {
-      // two categories: this type's presets and yours, and CLASSIC (←→ or a tap)
+      const selected = s.tab === alt;
       const own = ` ${TYPE_NAMES[s.cat]} `;
-      g.put(0, 2, own, classic ? 'd' : 'i').put(own.length + 1, 2, ' CLASSIC ', classic ? 'i' : 'd');
+      g.put(0, 2, own, selected ? 'd' : 'i').put(own.length + 1, 2, ' ' + alt.toUpperCase() + ' ', selected ? 'i' : 'd');
       g.zone(0, 2, own.length, 1, `${TYPE_NAMES[s.cat]} presets`, 'data-ptab="own"');
-      g.zone(own.length + 1, 2, 9, 1, 'CLASSIC presets', 'data-ptab="classic"');
+      g.zone(own.length + 1, 2, alt.length + 2, 1, alt.toUpperCase() + ' presets', 'data-ptab="' + alt + '"');
     }
     list.slice(s.top, s.top + 16).forEach((x, i) => {
       const r = s.top + i;
@@ -1059,7 +1106,8 @@ export const presets = {
     if (!classic && !list.some((x) => x.src === 'U') && list.length < 16) g.put(0, 3 + list.length, 'NO USER PRESETS YET', 'd');
     rightPanel(g, app, 'presets');
     const it = list[s.row];
-    if (classic) info(g, app, [[`LOADS AS ${it.kind === 'fm' ? 'FM SYNTH' : 'SYNTH'}. `, 'd'], ['PLAY LISTENS', '']]);
+    if (s.cat === 'acoustic') info(g, app, [['KEYS ' + rangeLabel(it.make()), 'h'], ['   PLAY LISTENS, EDIT LOADS', 'd']]);
+    else if (classic) info(g, app, [[`LOADS AS ${it.kind === 'fm' ? 'FM SYNTH' : 'SYNTH'}. `, 'd'], ['PLAY LISTENS', '']]);
     else info(g, app, [[`${list.length} PRESETS. `, 'd'], ['PLAY LISTENS, EDIT LOADS', '']]);
     hints(g, [['PLAY', 'LISTEN'], ['A', 'LOAD'], ...(tabs ? [['←→', 'CATEGORY']] : []), ['A+B', 'DEL USER'], ['B', 'BACK']]);
     return g;
@@ -1068,18 +1116,28 @@ export const presets = {
     const { ui, project: p, engine } = app;
     const s = ui.presets;
     const classic = classicTab(s);
-    const list = presetList(s.cat, classic ? 'classic' : null);
+    const list = presetList(s.cat, s.tab);
     const it = list[s.row];
     const kind = it?.kind ?? s.cat; // a CLASSIC preset plays and loads as its own type
-    const tab = (t) => { if (!CLASSIC_CATS.has(s.cat) || (s.tab ?? 'own') === t) return; s.tab = t; s.row = 0; s.top = 0; };
+    const tab = (t) => { if ((!CLASSIC_CATS.has(s.cat) && s.cat !== 'acoustic') || (s.tab ?? 'own') === t) return; s.tab = t; s.row = 0; s.top = 0; };
     switch (ev.type) {
       case 'tapTab': tab(ev.tab); return true;
       case 'move':
-        if (ev.dir === 'left' || ev.dir === 'right') { tab(classic ? 'own' : 'classic'); return true; }
+        if (ev.dir === 'left' || ev.dir === 'right') { tab(s.tab === 'vocal' || classic ? 'own' : s.cat === 'acoustic' ? 'vocal' : 'classic'); return true; }
         s.row = wrap(s.row + (ev.dir === 'up' ? -1 : 1), list.length); return true;
       case 'opt': if (ev.dir === 'up' || ev.dir === 'down') s.row = clamp(s.row + (ev.dir === 'up' ? -16 : 16), 0, list.length - 1); return true;
-      case 'play': case 'preview': if (it.note != null) engine.audition(it.make(), kind, it.note); else engine.audition(it.make(), kind); return true;
-      case 'pianoNote': if (s.cat === 'voice' || s.cat === 'kit') engine.audition(it.make(), s.cat); else engine.audition(it.make(), kind, ev.note); return true;
+      case 'play': case 'preview': {
+        const x = it.make();
+        engine.audition(x, kind, kind === 'acoustic' ? auditionKey(x) : it.note ?? undefined);
+        return true;
+      }
+      case 'pianoNote': {
+        const x = it.make();
+        if (limitKey(x, ev.note) !== ev.note) { app.msg('KEYS ' + rangeLabel(x)); return true; }
+        if (s.cat === 'voice' || s.cat === 'kit') engine.audition(x, s.cat);
+        else engine.audition(x, kind, ev.note);
+        return true;
+      }
       case 'a':
         if (s.cat === 'voice') {
           const kitId = voiceKitId(app);
@@ -1089,10 +1147,11 @@ export const presets = {
         } else {
           p.instruments[ui.instId] = classic || kind === 'acoustic' ? migrateInst(it.make()) : it.make();
           for (const k of ['label', 'tag', 'group', 'note']) delete p.instruments[ui.instId][k];
+          if (kind === 'acoustic') app.focusAcoustic?.(p.instruments[ui.instId]);
           if (classic) { initMacros(p.instruments[ui.instId], it.name); ui.inst.view = 'knobs'; }
           engine.instrumentReplaced(ui.instId);
           if (s.cat === 'sampler') engine.samples.ensure(p.instruments[ui.instId].sample);
-          if (kind === 'synth' || kind === 'macry' || kind === 'fm' || kind === 'acoustic') engine.preview(ui.instId, it.note ?? 45);
+          if (kind === 'synth' || kind === 'macry' || kind === 'fm' || kind === 'acoustic') engine.preview(ui.instId, auditionKey(p.instruments[ui.instId], it.note ?? 45));
         }
         app.msg(classic && kind !== s.cat ? `LOADED ${it.name} AS ${TYPE_NAMES[kind]}` : `LOADED ${it.name}`);
         app.go(s.back ?? 'inst');

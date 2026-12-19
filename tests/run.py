@@ -431,9 +431,22 @@ def app_checks(browser, base):
       a.screenInput({ type: 'a' }); await draw();
       const loaded = a.project.instruments[id].type === 'acoustic' && a.project.instruments[id].p.model === 1;
       const newParams = document.getElementById('screen').innerText.includes('PLUCK POS');
+      u.inst.row = 0; u.inst.tcol = 0; a.screenInput({ type: 'a' }); await draw();
+      const knobPage = u.inst.view === 'acKnobs' && document.getElementById('screen').innerText.includes('PICK');
+      a.screenInput({ type: 'a' }); u.inst.row = 2; u.inst.col = 0; a.screenInput({ type: 'a' });
+      u.presets.row = 4; a.screenInput({ type: 'a' }); await draw();
+      const violin = a.project.instruments[id].p.model === 5 && u.kbdBase === 72;
+      u.inst.row = 4; a.screenInput({type:'edit',dir:'left'});
+      const free = a.project.instruments[id].p.range === 0;
+      u.inst.row = 2; u.inst.col = 0; a.screenInput({type:'a'});
+      a.screenInput({type:'move',dir:'right'}); await draw();
+      const vocalTab = u.presets.tab === 'vocal' && document.getElementById('screen').innerText.includes('SOLO MALE');
+      u.presets.row = 24; a.screenInput({type:'a'}); await draw();
+      const vocalLevel = await level(()=>a.pianoDown(52)); a.pianoUp(52);
+      const vocal = a.project.instruments[id].p.voice === 4 && a.project.instruments[id].p.vowel === 4 && vocalLevel > .001;
       a.project.instruments[id] = keep; e.instrumentReplaced(id); u.instId = keepId; a.go('song');
-      return { shown, pm: !!e.pm, running: e.ctx.state, piano, preview, list, loaded, newParams }; }""")
-    add(res, 'App', 'ACOUSTIC: INST-Seite, Mini-Piano, Vorhören und NYLON-Preset laden', ac['shown'] and ac['pm'] and ac['piano'] > 0.001 and ac['preview'] > 0.001 and ac['list'] and ac['loaded'] and ac['newParams'], str(ac))
+      return { shown, pm: !!e.pm, running: e.ctx.state, piano, preview, list, loaded, newParams, knobPage, violin, free, vocalTab, vocal }; }""")
+    add(res, 'App', 'ACOUSTIC: INST-Seite, Mini-Piano, Vorhören und Presets mit VOCAL laden', ac['shown'] and ac['pm'] and ac['piano'] > 0.001 and ac['preview'] > 0.001 and ac['list'] and ac['loaded'] and ac['newParams'] and ac['knobPage'] and ac['violin'] and ac['free'] and ac['vocalTab'] and ac['vocal'], str(ac))
 
     # the export window (PROJECT > EXPORT): rows for file / whole mix / channels, EXPERT opens and closes, channels
     # toggle (only those with chains), and the exports themselves: names, files, bit depth, rate, loops

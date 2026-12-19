@@ -12,7 +12,7 @@ import { FmVoice } from './fmvoice.js';
 import { PmVoice } from './pmvoice.js';
 import { SampleLibrary } from './samples.js';
 import { createFx, FX_TRIGGERED } from './fx.js';
-import { conv } from '../state/schema.js';
+import { VOCAL_MODEL, conv } from '../state/schema.js';
 import { slotValues, MASTER_CH, INPUT_CH, CHANNELS, FX_DEFS } from '../state/fxdefs.js';
 
 export const PREVIEW_TRACK = 8;
@@ -670,7 +670,8 @@ export class Engine {
     const play = () => {
       const t1 = this.ctx.currentTime + 0.02;
       v.noteOn(note, 0.9, t1, { glide: 0 });
-      v.noteOff(t1 + (kind === 'sampler' ? 1.6 : 0.7));
+      const sung = kind === 'acoustic' && obj.p.model === VOCAL_MODEL;
+      v.noteOff(t1 + (kind === 'sampler' || sung ? 1.6 : 0.7));
     };
     if (kind === 'sampler' && !this.samples.ready(obj.sample)) this.samples.ensure(obj.sample).then(play); else play();
     setTimeout(() => { if (this.auditionVoice === v) { v.dispose(); this.auditionVoice = null; } }, 4000);
@@ -723,7 +724,7 @@ export class Engine {
     }
     const v = this.voice(track, instId);
     v.noteOn(note, vel, t, { glide: 0 });
-    v.noteOff(t + 0.32);
+    v.noteOff(t + (inst.type === 'acoustic' && inst.p.model === VOCAL_MODEL ? 1.2 : 0.32));
     this.hit(track, t, vel);
   }
 

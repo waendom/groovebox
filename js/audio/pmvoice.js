@@ -1,3 +1,5 @@
+import { ARTICULATORS } from './pm/articulators.js';
+import { limitKey } from '../state/acoustic.js';
 // ACOUSTIC voice (physical modelling): the main-thread side of one track × instrument. It owns the
 // AudioWorkletNode 'gb-pm' (js/audio/pm/processor.js), where the model makes the sound, and keeps the
 // same interface as every other voice, so the player, the commands and the MODS need nothing new.
@@ -6,7 +8,7 @@
 // 'vel', and the pitch. The pitch is a cents offset (from C-4) built like the FM SYNTH's: the note, PIT
 // and FIN (bendSrc), the VIB oscillator and the MODS pitch all add into the processor's 'pitch'.
 // After the processor: CUTOFF/RESO low pass (moved by CUT, RES and the MODS), pan, volume.
-import { conv, lowpassHz, lowpassQ, ACOUSTIC_MODEL_IDS, ACOUSTIC_KNOBS } from '../state/schema.js';
+import { VOCAL_MODEL, conv, lowpassHz, lowpassQ, ACOUSTIC_MODEL_IDS, ACOUSTIC_KNOBS } from '../state/schema.js';
 import { ModBank } from './mods.js';
 
 const POOL = 6; // notes that may ring on at once in one voice (measured in the tests; see CODEMAP)
@@ -48,7 +50,7 @@ export class PmVoice {
     if (this.e.pm) {
       try {
         this.node = new AudioWorkletNode(ctx, 'gb-pm', {
-          numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [1],
+          numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [p.model === VOCAL_MODEL ? 2 : 1],
           processorOptions: { model: ACOUSTIC_MODEL_IDS[p.model] ?? 'test', pool: POOL },
         });
       } catch { this.node = null; }
@@ -90,6 +92,15 @@ export class PmVoice {
     this.vol.gain.value = conv.level(p.vol);
     this.filter.frequency.value = Math.min(lowpassHz(p.cutoff ?? 255), this.ctx.sampleRate / 2 - 100);
     this.filter.Q.value = lowpassQ(p.reso ?? 0);
+    if (this.node) {
+      for (const key of ['pedal','voice','vowel','cast']) {
+        const param = this.node.parameters.get(key);
+        if (param) param.value = p[key] ?? 0;
+      }
+    }
+    if (this.node && p.model===VOCAL_MODEL) for (const [key,,def] of ARTICULATORS) {
+      this.node.parameters.get(key).value = (p[key] ?? def) / 255;
+    }
     if (this.node) ACOUSTIC_KNOBS.forEach((k, i) => { this.node.parameters.get(`m${i}`).value = (p[k] ?? 128) / 255; });
   }
 
@@ -98,7 +109,7 @@ export class PmVoice {
   noteOn(n, vel, t, { glide = null } = {}) {
     const p = this.inst.p;
     t = Math.max(this.ctx.currentTime, t);
-    const cents = (n - 60 + (p.tune - 24)) * 100;
+    const cents = (limitKey(this.inst, n) - 60 + (p.tune - 24)) * 100;
     const gl = glide ?? (p.glide * 4) / 1000;
     const pr = this.pitch.offset;
     pr.cancelScheduledValues(t);
@@ -146,6 +157,10 @@ export class PmVoice {
   buildMods() {
     this.modBank?.dispose();
     this.modBank = new ModBank(this.e, this.inst.mods, this, {
+      ...Object.fromEntries(ARTICULATORS.map(([key]) =>
+        [key, this.node && this.model===VOCAL_MODEL ? [this.node.parameters.get(key)] : []])),
+      pressure: this.node ? [this.node.parameters.get('m5')] : [],
+      body: this.node ? [this.node.parameters.get('m4')] : [],
       volume: [this.modVca.gain], pitch: this.node ? [this.node.parameters.get('pitch')] : [],
       cutoff: [this.filter.detune], reso: [this.filter.Q], pan: [this.panner.pan],
     });

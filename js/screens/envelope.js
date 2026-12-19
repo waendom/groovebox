@@ -1,3 +1,4 @@
+import { auditionKey } from '../state/acoustic.js';
 // ENVELOPES: every envelope of the instrument on one page, drawn as a curve, with its values
 // below to edit. Opened from INST with an OPT tap (or the ENV zone at the top right); OPT goes back.
 //
@@ -12,7 +13,7 @@ import { rightPanel, info, hints, title } from '../ui/panel.js';
 import { paramRows, editParam } from '../ui/params.js';
 import { levelGraph } from '../ui/graphs.js';
 import { hex, clamp } from '../state/notes.js';
-import { conv, MODULES, SAMPLER_PARAMS, FM_PARAMS, MACRY_PARAMS, DRUM_PARAMS } from '../state/schema.js';
+import { VOCAL_MODEL, acousticParams, conv, MODULES, SAMPLER_PARAMS, FM_PARAMS, MACRY_PARAMS, DRUM_PARAMS } from '../state/schema.js';
 import { MOD_TYPES, MOD_DEST_NAMES } from '../state/mods.js';
 import { currentInst, portLabel, TYPE_NAMES } from './instrument.js';
 import { wrap, STEP } from './common.js';
@@ -60,6 +61,22 @@ export function envelopesOf(app, obj) {
       name: 'LPG DECAY', sub: 'LOW PASS GATE', defs: pick(MACRY_PARAMS, ['decay']), values: obj.p,
       shape: (v) => (v.decay >= 255 ? { total: 1000, release: null, level: () => 1 } : ahd(1, 0, T(v.decay) * 2, 3)), changed: (e) => e.paramChanged(id),
       about: 'FF = HOLD WHILE THE KEY IS DOWN',
+    });
+  } else if (obj.type === 'acoustic' && obj.p.model) {
+    const defs = acousticParams(obj.p.model);
+    const struck = obj.p.model !== VOCAL_MODEL && defs.some(d => d.k === 'decay');
+    const damped = defs.some(d => d.k === 'damp');
+    list.push({
+      name: struck ? 'RING' : 'EXCITATION', sub: 'APPROXIMATE LEVEL', values: obj.p,
+      defs: pick(defs, [struck ? 'decay' : 'attack', ...(damped ? ['damp'] : [])]),
+      shape(v) {
+        const d = 50 * 160 ** (v.decay / 255), a = 5 * 80 ** (v.attack / 255), r = 20 * 100 ** (v.damp / 255);
+        const off = struck ? Math.min(350, d / 3) : Math.max(400, a * 4);
+        const held = ms => struck ? Math.exp(-6.9 * ms / d) : 1 - Math.exp(-ms / a);
+        if (!damped || (v.pedal && [3,8].includes(v.model))) return {total: d, release: null, level: held};
+        return {total: off + r, release: off, level: ms => ms < off ? held(ms) : held(off) * Math.exp(-6.9 * (ms - off) / r)};
+      },
+      changed: e => e.paramChanged(id), about: 'TIMES VARY WITH REGISTER AND BODY',
     });
   } else if (obj.type === 'kit') {
     // one pad at a time, as on drum machines: amp attack / hold / decay, the filter and the pitch envelope
@@ -152,7 +169,7 @@ export const env = {
     if (!list.length) return false;
     const e = list[clamp(c.k, 0, list.length - 1)];
     const first = e.pad ? 2 : 1, rows = first + e.defs.length;
-    const play = () => { if (obj.type === 'kit') app.hitPad(ui.instId, ui.pad ?? 0); else engine.preview(ui.instId, 48); };
+    const play = () => { if (obj.type === 'kit') app.hitPad(ui.instId, ui.pad ?? 0); else engine.preview(ui.instId, auditionKey(obj)); };
     switch (ev.type) {
       case 'move':
         if (ev.dir === 'up' || ev.dir === 'down') { c.row = wrap(c.row + (ev.dir === 'up' ? -1 : 1), rows); return true; }

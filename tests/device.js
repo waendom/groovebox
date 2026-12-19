@@ -7,13 +7,14 @@ import { Engine, PREVIEW_TRACK as PREVIEW } from '../js/audio/engine.js';
 import { Player } from '../js/sequencer/player.js';
 import { createDemo, emptyChain, emptyPhrase } from '../js/state/demo.js';
 import { migrateProject } from '../js/state/migrate.js';
-import { FM_PRESETS, MACRY_PRESETS } from '../js/state/presets.js';
+import { ACOUSTIC_KNOBS, ACOUSTIC_MODEL_IDS } from '../js/state/schema.js';
+import { VOCAL_PRESETS, ACOUSTIC_PRESETS, FM_PRESETS, MACRY_PRESETS } from '../js/state/presets.js';
 import { renderAudio } from '../js/audio/render.js';
 import { SampleLibrary } from '../js/audio/samples.js';
 
 const G = 'Gerät';
 /** Shown in the results, so a pasted list says which test ran (browsers may keep old files for a while). */
-export const TEST_VERSION = '16.12.2026 e';
+export const TEST_VERSION = '19.12.2026 acoustic 2';
 const auto = typeof navigator !== 'undefined' && navigator.webdriver;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const db = (x) => 20 * Math.log10(Math.max(x, 1e-9));
@@ -381,36 +382,106 @@ export async function stressTest({ ctx }, add) {
   await acousticCost(add, SG);
 }
 
-/**
- * ACOUSTIC engine (physical modelling, phase 1): what its voices cost on this device. Rendered
- * offline at full speed: 8 voices with 6 ringing notes each (48 slots, the most one pool holds), then
- * 32 voices at rest. Above 1× the device keeps up; the margin is what other tracks and effects have left.
- */
+// Offline throughput is headroom, not a guarantee of glitch-free live performance.
 async function acousticCost(add, SG) {
-  const SR = 48000, sec = 5;
+  const SR = 48000, sec = 2;
+  const bank = [VOCAL_PRESETS[20](), ...[4,8,2,6,9,5,7,0,1,3].map(i => ACOUSTIC_PRESETS[i]())];
   const run = async (voices, playing) => {
     const off = new OfflineAudioContext(1, SR * sec, SR);
     await off.audioWorklet.addModule(new URL('../js/audio/pm/processor.js', import.meta.url).href);
     for (let v = 0; v < voices; v++) {
-      const node = new AudioWorkletNode(off, 'gb-pm', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [1], processorOptions: { model: 'test', pool: 6 } });
+      const inst = bank[v % bank.length], model = ACOUSTIC_MODEL_IDS[inst.p.model];
+      const node = new AudioWorkletNode(off, 'gb-pm', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [model === 'vocal' ? 2 : 1], processorOptions: { model, pool: 6 } });
       node.connect(off.destination);
-      node.parameters.get('m1').value = 1;
-      if (playing) for (let k = 0; k < 6; k++) {
-        const t = 0.01 + k * 0.05, P = (x) => node.parameters.get(x);
-        P('pitch').setValueAtTime(v * 100 + k * 200 - 1200, t); P('vel').setValueAtTime(0.7, t); P('trig').setValueAtTime(k + 1, t); P('gate').setValueAtTime(1, t);
+      const P = x => node.parameters.get(x);
+      ACOUSTIC_KNOBS.forEach((key,i) => { P('m'+i).value = inst.p[key] / 255; });
+      P('pedal').value = 1;
+      P('voice').value = inst.p.voice;
+      P('vowel').value = inst.p.vowel;
+      P('cast').value = inst.p.cast ?? 0;
+      if (playing) for (let k = 0; k < 16; k++) {
+        const t = 0.01 + k * 0.12;
+        P('pitch').setValueAtTime((inst.note - 60 + (k*5)%12) * 100, t);
+        P('vel').setValueAtTime(0.7, t);
+        P('trig').setValueAtTime(k + 1, t);
+        P('gate').setValueAtTime(1, t);
       }
     }
     const t0 = performance.now();
-    await off.startRendering();
-    return sec / ((performance.now() - t0) / 1000);
+    const d = (await off.startRendering()).getChannelData(0);
+    const speed = sec * 1000 / (performance.now() - t0);
+    if (!d.every(Number.isFinite) || playing !== d.some(x => Math.abs(x) > 0.001)) throw Error('Signal ungültig');
+    return speed;
   };
   try {
-    const busy = await run(8, true), rest = await run(32, false);
-    add(SG, 'ACOUSTIC-Engine (Phase 1, Testmodell): Rechenzeit', busy > 2 ? 'ok' : 'warn',
-      `48 klingende Noten (8 Stimmen × 6): ${busy.toFixed(1)}× Echtzeit; 32 ruhende Stimmen: ${rest.toFixed(0)}× Echtzeit`);
+    const levels = [];
+    for (const n of [2,4,8,16,32]) {
+      const speed = await run(n,true);
+      levels.push([n,speed]);
+      if (speed < 1) break;
+    }
+    const rest = await run(32,false);
+    add(SG, 'ACOUSTIC Rechenzeit offline', levels.some(([n,x])=>n===8 && x>2) ? 'ok' : 'warn',
+      levels.map(([n,x])=>n+' Stimmen '+x.toFixed(1)+'×').join(', ')+' Echtzeit. 32 ruhende Stimmen '+rest.toFixed(0)+'×');
   } catch (err) {
-    add(SG, 'ACOUSTIC-Engine (Phase 1, Testmodell): Rechenzeit', 'warn', `nicht gemessen: ${err.message}`);
+    add(SG, 'ACOUSTIC Rechenzeit offline', 'warn', 'nicht gemessen: '+err.message);
   }
+}
+
+// Opt in separately. The test owns its demo project, context and wake lock.
+export async function acousticSoak({ctx}, add, status, signal) {
+  const p = createDemo();
+  const sounds = [...ACOUSTIC_PRESETS.slice(0,10), ...VOCAL_PRESETS.filter((_,i)=>i%5===0)].map(f=>f());
+  sounds.forEach((x,i) => { x.p.vol = 125; p.instruments[64+i] = x; });
+  migrateProject(p);
+  const e = new Engine(p,ctx);
+  let lock;
+  try {
+    await e.loadWorklet();
+    if (!e.pm || ctx.state !== 'running') throw Error('AudioWorklet nicht bereit');
+    try { lock = await navigator.wakeLock?.request('screen'); } catch { /* user can keep the screen on */ }
+    const stats = () => ctx.playbackStats ?? ctx.playoutStats;
+    const drops = () => stats()?.underrunEvents ?? stats()?.fallbackFramesEvents;
+    const heap = () => performance.memory?.usedJSHeapSize;
+    const lost0 = drops(), heap0 = heap();
+    const tap = ctx.createAnalyser();
+    tap.fftSize = 512;
+    e.outGate.connect(tap);
+    const data = new Float32Array(tap.fftSize);
+    const start = ctx.currentTime, wall = performance.now();
+    let next = start+.06, hit = 0, late = 0, onset = null, lastSignal = start, gaps = 0;
+    while (!signal.aborted && ctx.currentTime - start < 1800) {
+      if (ctx.state !== 'running' || document.hidden) throw Error('Test unterbrochen. Tab offen und Bildschirm an lassen.');
+      const now = ctx.currentTime;
+      if (next < now) { late++; next = now+.04; }
+      while (next < now+.35 && next < start+1800) {
+        const i = Math.floor(hit/32)%sounds.length;
+        const v = e.voice(i%8,64+i);
+        if (i>=10 && hit%4===0) {
+          sounds[i].p.vowel = Math.floor(hit/4)%5;
+          v.update();
+        }
+        const note = sounds[i].note + [0,4,7,12,9,7,4,2][hit%8];
+        v.noteOn(note,.5+.1*(hit%4),next,{glide:0});
+        v.noteOff(next+.21);
+        next+=.25; hit++;
+      }
+      tap.getFloatTimeDomainData(data);
+      if (data.some(x=>Math.abs(x)>.0005)) {
+        if (onset === null) onset = performance.now() - wall - 60;
+        lastSignal = now;
+      }
+      if (now-lastSignal>2) { gaps++; lastSignal=now; }
+      status('ACOUSTIC läuft · '+Math.floor(now-start)+' / 1800 s · '+sounds[Math.floor((hit-1)/32)%sounds.length].name);
+      await sleep(onset === null ? 8 : 80);
+    }
+    const lost = lost0 == null || drops() == null ? null : drops()-lost0;
+    const mem = heap0 == null ? 'JS-Speicher unbekannt' : 'Änderung JS-Heap '+((heap()-heap0)/1048576).toFixed(1)+' MiB';
+    const result = signal.aborted ? 'warn' : gaps || onset === null ? 'fail' : lost !== 0 || late ? 'warn' : 'ok';
+    add('ACOUSTIC','Dauertest '+(signal.aborted?'abgebrochen':'30 min'),result,
+      hit+' Noten geplant. Stille über 2 s '+gaps+', verspätet '+late+', Audioaussetzer '+(lost ?? 'nicht gemeldet')+
+      '. '+mem+'. Erster Anschlag bis Mix (ca.) '+(onset == null ? 'unbekannt' : Math.round(onset)+' ms'));
+  } finally { retire(e); await lock?.release().catch(()=>{}); }
 }
 
 /**

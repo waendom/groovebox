@@ -1,6 +1,7 @@
 // Factory presets: synth patches, drum kits and single drum voices (taken from the kits).
 // Values are bytes (see schema.js); helpers convert musical units into bytes.
-import { MODULES, DRUM_PARAMS, DRUM_MODELS, SAMPLER_PARAMS, MACRY_PARAMS, FM_PARAMS, FM_ALGOS, FM_RATIOS, ACOUSTIC_PARAMS, defaults } from './schema.js';
+import { MODULES, DRUM_PARAMS, DRUM_MODELS, SAMPLER_PARAMS, MACRY_PARAMS, FM_PARAMS, FM_ALGOS, FM_RATIOS, ACOUSTIC_PARAMS, VOCAL_MODEL, VOICES, VOWELS, defaults } from './schema.js';
+import { VOICE_REGISTERS } from './acoustic.js';
 import { modSlot } from './mods.js';
 
 const b8 = (x) => Math.max(0, Math.min(255, Math.round(x)));
@@ -459,17 +460,56 @@ export const FM_PRESETS = [
   () => fm('GLASS', '1 TO 3', [1, 160, 2, 150, 3, 120, 7, 60], { mdec: 230, msus: 120, a: 150, d: 210, s: 190, r: 170 }),
 ];
 /* ---------------- ACOUSTIC: sample-free physical models ---------------- */
-const ac = (name, model, values, note) => ({ type: 'acoustic', name, note, p: { ...defaults(ACOUSTIC_PARAMS), model, ...values } });
+const ac = (name, model, values, note) => ({ type: 'acoustic', name, note, p: { ...defaults(ACOUSTIC_PARAMS), range: 1, model, ...values } });
 export const ACOUSTIC_PRESETS = [
   () => ac('NYLON', 1, { hard: 90, decay: 190, damp: 125, position: 100, body: 160 }, 52),
   () => ac('STEEL', 2, { hard: 182, decay: 206, damp: 132, position: 65, body: 127 }, 52),
   () => ac('PIANO', 3, { hard: 155, decay: 230, damp: 98, position: 54, body: 145 }, 60),
   () => ac('MARIMBA', 4, { hard: 122, decay: 162, position: 205, body: 135 }, 60),
-  () => ac('VIOLIN', 5, { hard: 154, damp: 150, position: 47, body: 165, pressure: 148, attack: 93 }, 67),
+  () => ac('VIOLIN', 5, { hard: 154, damp: 150, position: 47, body: 165, pressure: 148, attack: 93, air: 68 }, 72),
   () => ac('CLARINET', 6, { hard: 110, damp: 101, body: 75, pressure: 164, attack: 71, air: 35, cutoff: 218 }, 62),
-  () => ac('TRUMPET', 7, { hard: 180, damp: 95, body: 105, pressure: 177, attack: 76, air: 28, cutoff: 212 }, 67),
+  () => ac('TRUMPET', 7, { hard: 180, damp: 95, body: 105, pressure: 177, attack: 76, air: 28, cutoff: 212 }, 72),
+  () => ac('VIBES', 8, { hard: 151, decay: 232, damp: 90, position: 156, body: 190, pressure: 120, attack: 104 }, 65),
+  () => ac('CELLO', 9, { hard: 118, damp: 155, position: 85, body: 180, pressure: 163, attack: 114, air: 56 }, 48),
+  () => ac('FLUTE', 10, { hard: 114, damp: 112, body: 152, pressure: 183, attack: 80, air: 69 }, 72),
 ];
-export function acousticPreset(name) { return clone(ACOUSTIC_PRESETS.map(f => f()).find(x => x.name === name)); }
+// Preserve the original bank order. Variants follow the ten base sounds.
+const variants = [
+  ['NYL SOFT', { hard: 24, position: 190, body: 191, decay: 206 }], ['NYL MUTE', { hard: 128, decay: 128, damp: 50, position: 45 }],
+  ['STEEL BR', { hard: 220, position: 19, body: 65 }], ['FINGER', { hard: 72, position: 160, decay: 221 }],
+  ['FELT', { hard: 40, body: 184, position: 155, cutoff: 215 }], ['GRAND', { hard: 192, decay: 247, pedal: 1, body: 125 }],
+  ['MAR SOFT', { hard: 30, decay: 178, position: 147 }], ['MAR HARD', { hard: 219, decay: 145, position: 70 }],
+  ['VL LEG', { glide: 13, air: 108, attack: 126, position: 124 }], ['VL SHORT', { hard: 183, attack: 44, damp: 85, air: 0 }],
+  ['CL DARK', { hard: 76, body: 135, cutoff: 182, air: 12 }], ['CL AIR', { air: 185, attack: 107, cutoff: 232 }],
+  ['TP SOFT', { hard: 78, pressure: 135, attack: 115, cutoff: 188 }], ['TP LEAD', { hard: 210, pressure: 203, attack: 38, cutoff: 245 }],
+  ['VIB SLOW', { pressure: 224, attack: 41, pedal: 1, decay: 248 }], ['VIB DRY', { pressure: 0, body: 85, hard: 212, decay: 189 }],
+  ['VC LEG', { air: 94, attack: 142, glide: 15, position: 123 }], ['VC SHORT', { hard: 185, attack: 57, damp: 69, air: 0 }],
+  ['FL AIR', { air: 198, attack: 115, body: 94 }], ['FL CLEAR', { hard: 152, pressure: 213, air: 18, attack: 55 }],
+];
+variants.forEach(([name, values], i) => {
+  const base = ACOUSTIC_PRESETS[Math.floor(i / 2)];
+  ACOUSTIC_PRESETS.push(() => {
+    const x = base();
+    return ac(name, x.p.model, { ...x.p, ...values }, x.note);
+  });
+});
+// Short identifiers fit the eight-character name field. LOAD shows full names.
+export const VOCAL_PRESETS = [];
+VOICES.forEach((voiceName, voice) => {
+  const choir = voice >= 2;
+  VOWELS.forEach((letter, vowel) => {
+    const name = ['SOLO M','SOLO F','CHOR M','CHOR F','MIXED'][voice] + ' ' + letter;
+    VOCAL_PRESETS.push(() => ({
+      ...ac(name, VOCAL_MODEL, {
+        voice, vowel, hard: choir ? 124 : 148, decay: choir ? 187 : 198, damp: choir ? 156 : 144,
+        position: choir ? 89 : 112, body: 128, pressure: 179, attack: choir ? 122 : 92,
+        air: choir ? 88 : 142, cutoff: 243,
+      }, VOICE_REGISTERS[voice][2]),
+      label: voiceName + '  ' + letter,
+    }));
+  });
+});
+export function acousticPreset(name) { return clone(ACOUSTIC_PRESETS.concat(VOCAL_PRESETS).map(f => f()).find(x => x.name === name)); }
 
 /* ---------------- CLASSIC: acoustic instruments, each on the engine that suits it ---------------- */
 // Shown in the preset browser's CLASSIC category (synth, FM SYNTH and MACRYSYN instruments); loading one

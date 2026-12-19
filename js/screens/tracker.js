@@ -1,3 +1,4 @@
+import { rangeLabel, limitKey } from '../state/acoustic.js';
 // Tracker views: SONG (8 tracks of chains), CHAIN (16 phrases + transpose), PHRASE (16 steps),
 // FXHELP (command list opened with A+up/down on a command).
 import { Grid } from '../ui/grid.js';
@@ -409,9 +410,13 @@ export const phrase = {
     if (d.k === 'n') {
       const inst = p.instruments[instAt(app, ph, c.row)];
       const n = st.n;
-      let txt = n === null ? `EMPTY. EDIT INSERTS ${noteName(ui.last.note)}` : n === NOTE_OFF ? 'NOTE OFF' : noteName(n);
+      let txt = n === null ? `EMPTY. EDIT INSERTS ${noteName(limitKey(inst, ui.last.note))}` : n === NOTE_OFF ? 'NOTE OFF' : noteName(n);
       if (n !== null && n !== NOTE_OFF && inst?.type === 'kit') txt += `  PAD ${n - 59} ${inst.pads[n - 60]?.name ?? '-'}`;
       if (n !== null && n !== NOTE_OFF && inst?.type === 'sampler' && sliceCountOf(inst)) txt += n - 60 >= 0 && n - 60 < sliceCountOf(inst) ? `  SLICE ${n - 59}` : '  NO SLICE HERE';
+      if (inst?.type === 'acoustic' && inst.p.range) {
+        if (limitKey(inst, n) !== n) txt += ' PLAYS ' + noteName(limitKey(inst, n));
+        txt += '  ' + rangeLabel(inst);
+      }
       info(g, app, [[txt, n === null ? 'd' : 'h']]);
       ph0([['A+←→', 'SEMI'], ['A+↑↓', 'OCT'], ['A+B', n === null ? 'OFF' : 'DEL']]);
     } else if (d.k === 'v') {
@@ -437,6 +442,7 @@ export const phrase = {
     const st = ph[c.row];
     const d = COLS[c.col];
     if (gridEdit(app, ev, phraseSpec(app, ph))) return true;
+    const inRange = n => limitKey(p.instruments[instAt(app, ph, c.row)], n);
     const preview = () => { if (!app.player.playing && st.n !== null && st.n !== NOTE_OFF) app.engine.preview(instAt(app, ph, c.row), st.n); };
 
     switch (ev.type) {
@@ -465,7 +471,7 @@ export const phrase = {
       }
       case 'a':
         if (d.k === 'n') {
-          if (st.n === null) fillNote(ui, st, ui.last.note, ph, c.row);
+          if (st.n === null) fillNote(ui, st, inRange(ui.last.note), ph, c.row);
           else if (st.n !== NOTE_OFF) pickUp(ui, st);
           preview();
         } else if (d.k === 'v') { if (st.v === null) st.v = ui.last.vol; else ui.last.vol = st.v; }
@@ -484,8 +490,8 @@ export const phrase = {
         return true;
       case 'edit':
         if (d.k === 'n') {
-          if (st.n === null || st.n === NOTE_OFF) fillNote(ui, st, ui.last.note, ph, c.row);
-          else st.n = clamp(st.n + { left: -1, right: 1, up: 12, down: -12 }[ev.dir], NOTE_MIN, NOTE_MAX);
+          if (st.n === null || st.n === NOTE_OFF) fillNote(ui, st, inRange(ui.last.note), ph, c.row);
+          else st.n = inRange(clamp(st.n + { left: -1, right: 1, up: 12, down: -12 }[ev.dir], NOTE_MIN, NOTE_MAX));
           ui.last.note = st.n;
           preview();
         } else if (d.k === 'v') { st.v = clamp((st.v ?? ui.last.vol) + STEP[ev.dir], 0, 0x7f); ui.last.vol = st.v; }
