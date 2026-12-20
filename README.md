@@ -20,12 +20,49 @@ EDIT on TYPE switches between six knobs and detailed parameters. Use RANGE FREE
 for unrestricted keys. Existing songs keep their original note numbers and default to FREE.
 The sound models themselves are updated when an older song is played.
 
+### Playing NYLON and STEEL in a phrase
+
+Choose either model in INST → ACOUSTIC. Enter the instrument number of
+your guitar in place of 01. The other numbers in the tracker are hex.
+
+| Row | Note | Vol | Inst | FX 1 | FX 2 | FX 3 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 00 | E-3 | 68 | 01 | CHD50 | STR03 | DEL02 |
+| 03 | --- | -- | -- | DMPD0 | | |
+| 04 | E-3 | 53 | 01 | CHD50 | STR83 | DMP60 |
+| 07 | OFF | | | | | |
+| 08 | A-2 | 71 | 01 | | | |
+| 09 | --- | -- | -- | PUP02 | | |
+| 0A | --- | -- | -- | PDN02 | | |
+| 0B | C-3 | 64 | 01 | GLD18 | | |
+| 0C | --- | -- | -- | PIT02 | FIN19 | |
+| 0E | OFF | | | | | |
+
+* DEL02 delays the whole chord by 2/16 of a step. STR03 spreads its notes
+  low to high by 3/32 of a step each. Add 80 for high to low. STR00 and
+  STR80 play together. The delay shrinks to fit the step and any earlier
+  cut, retrigger or active table tick. STR works on the two to four notes
+  in CHD and keeps your inversion. A sweep picks each string again.
+* Velocity sets both release energy and pick brightness. DMP00 leaves the
+  strings open. DMPFF damps them quickly. DMP works in any FX column, even
+  during a sounding note or in a table. The next phrase note resets DMP.
+  Removing pressure cannot restore energy already lost.
+* PUP and PDN ramp over one step. GLD18 slides into a new fret in about
+  96 ms without another pick if the string still rings. PIT02 plus FIN19
+  shifts the pitch by 225 cents until the next note.
+
+The models are sample-free. The guitars use a finite-width pick, a
+lossy string loop and resonant body. Piano unisons beat and decay at
+different rates. Bar impacts and tube resonances are separate. Bow and
+wind gestures are seeded so live scheduling and export can repeat them.
+These changes affect the sound of existing acoustic parts.
+
 ### Singing
 
-In ACOUSTIC → LOAD, tap VOCAL or move right. Each of five profiles has an A, E,
+In ACOUSTIC → LOAD, tap VOCAL or move right. Each solo voice has an A, E,
 I, O and U preset. Hold a key or use a tracker note followed later by OFF.
 VOWEL moves between sustained German vowels during a note. VOICE selects
-the ensemble for the next note. Male and female choirs use five singers.
+the next solo voice. Select TYPE → CHOIR for ensembles.
 The mixed choir uses four male voices at the played pitch and four female
 voices one octave above. Use CHD or more tracks for harmonies.
 
@@ -177,13 +214,13 @@ tracker playback uses the live pitch, phrasing, gain and vowel controls.
 
 On INST, select TYPE with EDIT + LEFT/RIGHT. CHOIR and VOCODER follow ACOUSTIC.
 Each has its own page, presets, six KNOBS and an envelope. Projects with an
-ACOUSTIC vocal instrument keep their existing controls.
+older ACOUSTIC choir retain their saved voices and settings.
 
 * CHOIR plays in Direct mode. Drag VOICE or tap FEMALE, MIXED or MALE.
   Tap A, E, I, O or U to change the vowel while holding a note.
 * VOCODER stores a line of English per instrument. PRESET → LOAD offers
-  SPEECH (spoken) and CARRIER (16-band vocoder). Tap the mode next to
-  ROOT C-4 to switch between the two while keeping your text.
+  SPEECH (spoken) and CARRIER (16-band vocoder). Tap the TONE value
+  to switch between the two while keeping your text.
   Tap TEXT or confirm it with EDIT to open the device keyboard. Done or
   Enter applies the line. Escape cancels. SPEAK and STOP control the preview.
 * Each tracker note starts the line again. C-4 plays at original speed,
@@ -238,6 +275,7 @@ The JS renderer and prosody rules are written for this project.
 - `node tests/airway-node.mjs` checks resonances, articulation, ranges and gesture automation.
 - `node tests/vocal-node.mjs` checks all 25 voices and vowels. Add `--soak` for
   30 minutes of accelerated continuous singing.
+- `node tests/acoustic-player-node.mjs` checks guitar phrases through the player and processor at both sample rates.
 - `node tests/acoustic-node.mjs` checks the processor, registers, controls, presets and editor.
   Add `--soak` for an accelerated 30 minutes at 48 kHz across ten models.
 - On the phone, PROJECT → SELF TEST → ACOUSTIC 30 min starts an optional live playback test.

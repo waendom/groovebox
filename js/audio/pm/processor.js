@@ -24,7 +24,7 @@ class PmProcessor extends AudioWorkletProcessor {
   static get parameterDescriptors() {
     const a = (name, defaultValue, minValue, maxValue) => ({ name, defaultValue, minValue, maxValue, automationRate: 'a-rate' });
     const knobs = Array.from({ length: KNOBS }, (_, i) => ({ name: `m${i}`, defaultValue: 0.5, minValue: 0, maxValue: 1, automationRate: 'k-rate' }));
-    return [a('trig', 0, -1e9, 1e9), a('vel', 0.8, 0, 1), a('gate', 0, 0, 1), a('pitch', 0, -1e5, 1e5), ...knobs,
+    return [a('trig', 0, -1e9, 1e9), a('vel', 0.8, 0, 1), a('gate', 0, 0, 1), a('pitch', 0, -1e5, 1e5), ...knobs, a('palm', 0, 0, 1),
       {name:'balance',defaultValue:-1,minValue:-1,maxValue:1,automationRate:'k-rate'},
       { name: 'cast', defaultValue: 0, minValue: 0, maxValue: 5, automationRate: 'k-rate' },
       ...['voice', 'vowel'].map(name => ({ name, defaultValue: 0, minValue: 0, maxValue: 4, automationRate: 'k-rate' })),
@@ -38,6 +38,7 @@ class PmProcessor extends AudioWorkletProcessor {
     const o = options?.processorOptions ?? {};
     this.choir = o.choir === true;
     this.model = MODELS[o.model] ?? MODELS.test;
+    this.struck = this.model === MODELS.piano || this.model === MODELS.marimba || this.model === MODELS.vibes;
     this.pool = Math.max(1, Math.min(16, o.pool ?? 6));
     // two slots more than the pool: a stolen note fades out in one of them while the new one starts
     this.slots = Array.from({ length: this.pool + 2 }, () => ({
@@ -136,6 +137,7 @@ class PmProcessor extends AudioWorkletProcessor {
       this.k.voice = Math.round(P.voice?.[0] ?? 0);
       this.k.vowel = Math.round(P.vowel?.[0] ?? 0);
     }
+    this.k.palm = P.palm;
     this.k.pedal = (P.pedal?.[0] ?? 0) >= 0.5;
     this.model.control(this.k, this.ctl);
     const tr = P.trig, ve = P.vel, ga = P.gate, pi = P.pitch;
@@ -149,7 +151,19 @@ class PmProcessor extends AudioWorkletProcessor {
       if (t !== this.lastTrig) {
         if (i > from) { this.mix(out, from, i, stereo); from = i; }
         this.lastTrig = t;
-        this.start(pi.length > 1 ? pi[i] : pi[0], ve.length > 1 ? ve[i] : ve[0]);
+        const velocity = ve.length > 1 ? ve[i] : ve[0];
+        // A zero-length pick (KIL00) must not leave a ringing string.
+        if (this.model.legato && g < .5) {
+          if (this.gate >= .5 && this.cur?.state === ON) this.model.release(this.cur.st, this.k);
+          this.gate = g;
+          continue;
+        }
+        if (t < 0 && this.model.legato && this.gate >= .5 && this.cur?.state === ON) {
+          this.model.legato(this.cur.st, velocity);
+        } else {
+          this.k.at = i;
+          this.start(pi.length > 1 ? pi[i] : pi[0], velocity);
+        }
       }
       if (g < 0.5 && this.gate >= 0.5 && this.cur?.state === ON) {
         if (i > from) { this.mix(out, from, i, stereo); from = i; }
@@ -158,6 +172,12 @@ class PmProcessor extends AudioWorkletProcessor {
       this.gate = g;
     }
     if (n > from) this.mix(out, from, n, stereo);
+    // Fast retriggers and a held pedal can add several full strikes.
+    // Unity below the knee, continuous slope at the join, no lookahead.
+    if (this.struck) for (let i = 0; i < n; i++) {
+      const excess = Math.abs(out[i]) - .78;
+      if (excess > 0) out[i] = Math.sign(out[i]) * (.78 + .2 * Math.tanh(5 * excess));
+    }
     if (stereo) {
       // The centre matches Web Audio's equal-power mono pan. Summing
       // left and right cancels the side signal without phase effects.

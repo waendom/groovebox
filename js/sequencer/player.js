@@ -370,11 +370,13 @@ export class Player {
       if (f.c === 'RND') rnd = f.a;
       if (f.c === 'ARP') arp = f.a;
     }
-    let delay = 0, retrig = 1, glide = null, offset = 0, chord = null, vol = null;
+    let delay = 0, strum = 0, kill = 1, retrig = 1, glide = null, offset = 0, chord = null, vol = null;
     for (const f of st.fx) {
       if (!f) continue;
       const a = f.a;
       switch (f.c) {
+        case 'STR': strum = a; break;
+        case 'KIL': kill = Math.min(kill, (a & 15) / 16); break;
         case 'DEL': delay = ((a & 15) / 16) * sd; break;
         case 'RET': retrig = Math.max(1, a & 15); break;
         case 'GLD': glide = (a * 4) / 1000; break;
@@ -431,15 +433,28 @@ export class Player {
     // CHD: a chord. The track's own voice plays the lowest note, up to 3 more voices the others;
     // the chord of the step before lets go (its release rings on). Without CHD only one voice plays.
     const notes = chord !== null ? this.chordNotes(n, chord) : [n];
-    for (const x of this.chordV[tr] ?? []) x.noteOff(time);
     const extra = notes.slice(1).map((_, k) => this.e.voice(tr, instId, k + 1));
+    const guitar = inst.type === 'acoustic' && (inst.p.model === 1 || inst.p.model === 2);
+    const sweep = guitar && extra.length && (strum & 127);
+    const legato = guitar && !sweep && glide > 0;
+    for (const x of this.chordV[tr] ?? []) if (!legato || !extra.includes(x)) x.noteOff(time);
     this.chordV[tr] = extra.length ? extra : null;
     const all = [v, ...extra];
+    // DEL shifts the hand. STR delays each successive string within the
+    // remaining step. Leave space before KIL, RET and the next attack.
+    const span = sweep ? Math.max(0, Math.min(sd - delay, sd * kill)) / retrig : sd / retrig;
+    const tick = sd / TICKS;
+    const untilTick = tick * (Math.floor(delay / tick + 1e-8) + 1) - delay;
+    const window = inst.table || (arp & 15) ? Math.min(span, untilTick) : span;
+    const gap = sweep ? Math.min(sweep * sd / 32, window * .85 / extra.length) : 0;
     all.forEach((x, k) => {
+      const order = strum & 128 ? extra.length - k : k;
+      const strength = gap ? vel * (1 - .18 * order / extra.length) : vel;
+      if (guitar) x.setDamping?.(0, time);
       for (let r = 0; r < retrig; r++) {
-        const rt = time + (r * sd) / retrig;
-        if (r) x.noteOff(rt - 0.004);
-        x.noteOn(notes[k], vel, rt, { glide: r || k ? 0 : glide, offset });
+        const rt = gap ? time + r * span + order * gap : time + (r * sd) / retrig;
+        if (r) x.noteOff(rt - (gap ? Math.min(.004, span * .4) : .004));
+        x.noteOn(notes[k], strength, rt, { glide: r || gap || (k && !legato) ? 0 : glide, offset });
       }
     });
     n = notes[0];
@@ -468,6 +483,7 @@ export class Player {
       if (!f) continue;
       const a = f.a;
       switch (f.c) {
+        case 'DMP': for (const x of voices) x.setDamping?.(a, time); break;
         case 'CUT': for (const x of voices) x.setCutoff?.(a, time); break;
         case 'RES': for (const x of voices) x.setReso?.(a, time); break;
         case 'PAN': for (const x of voices) x.pan?.(a, time); break;

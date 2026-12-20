@@ -38,7 +38,15 @@ export const TYPES = ['synth', 'kit', 'sampler', 'macry', 'fm', 'acoustic', 'cho
 export const TYPE_NAMES = { synth: 'SYNTH', kit: 'DRUMS', sampler: 'SAMPLER', macry: 'MACRYSYN', fm: 'FM SYNTH', acoustic: 'ACOUSTIC', choir: 'CHOIR', vocoder: 'VOCODER' };
 // types that are one list of parameters (no modules, pads or sample)
 const PARAM_TYPES = { macry: MACRY_PARAMS, fm: FM_PARAMS };
-const paramsOf = (obj) => obj.type === 'acoustic' ? acousticParams(obj.p.model) : PARAM_TYPES[obj.type];
+// VOICES and the original factory bank also describe older songs. Limit
+// new selections in the editor only, leaving their stored IDs intact.
+const SOLO_PRESETS = VOCAL_PRESETS.slice(0, 2 * VOWELS.length);
+function paramsOf(obj) {
+  if (obj.type !== 'acoustic') return PARAM_TYPES[obj.type];
+  const defs = acousticParams(obj.p.model);
+  if (obj.p.model !== VOCAL_MODEL || obj.p.voice >= 2) return defs;
+  return defs.map(d => d.k === 'voice' ? { ...d, max: 1 } : d);
+}
 const VISIBLE = 14;
 const SMP_VISIBLE = 10;
 
@@ -66,6 +74,7 @@ export function defaultOf(type) {
   if (isVocalPage(type)) {
     const x = (type === 'choir' ? choirPresets : speechPresets)[0]();
     delete x.label; delete x.note;
+    x.name = 'INIT';
     return x;
   }
   if (type === 'macry') return macryPreset('INIT');
@@ -162,7 +171,7 @@ function presetList(cat, tab = null) {
     return CLASSIC_PRESETS.map((f) => { const x = f(); return { src: 'F', name: x.name, kind: x.type, note: x.note, group: x.group, make: () => clone(x) }; });
   }
   const vocal = cat === 'acoustic' && tab === 'vocal';
-  const bank = vocal ? VOCAL_PRESETS : FACTORY[cat] ?? [];
+  const bank = vocal ? SOLO_PRESETS : FACTORY[cat] ?? [];
   const users = storage.presets(cat).filter(x => cat !== 'acoustic' || (x.data?.p?.model === VOCAL_MODEL) === vocal);
   return [
     ...bank.map((f) => { const x = f(); return { src: 'F', name: x.label ?? x.name, note: x.note, make: () => clone(x) }; }),
@@ -172,14 +181,14 @@ function presetList(cat, tab = null) {
 export function previewInstrument(s) {
   if (isVocalPage(s.cat)) return presetList(s.cat)[s.row]?.make();
   if (s.cat !== 'acoustic') return null;
-  const make = (s.tab === 'vocal' ? VOCAL_PRESETS : ACOUSTIC_PRESETS)[s.row];
+  const make = (s.tab === 'vocal' ? SOLO_PRESETS : ACOUSTIC_PRESETS)[s.row];
   return make ? make() : presetList(s.cat,s.tab)[s.row]?.make();
 }
 function migrateVoice(v) { return migratePad(v); }
 function openPresets(app, cat) {
   const p = currentInst(app)?.p;
   const vocal = cat === 'acoustic' && p?.model === VOCAL_MODEL;
-  app.ui.presets = { cat, tab: vocal ? 'vocal' : 'own', row: vocal ? p.voice * 5 + p.vowel : 0, top: 0, back: app.ui.screen };
+  app.ui.presets = { cat, tab: vocal ? 'vocal' : 'own', row: vocal && p.voice < 2 ? p.voice * VOWELS.length + p.vowel : 0, top: 0, back: app.ui.screen };
   app.go('presets');
 }
 function savePreset(app, cat, obj) {
@@ -219,8 +228,8 @@ export const inst = {
       c.row = 0;
       title(g, 'INST', `${hex(ui.instId)} EMPTY`);
       typeRow(g, 1, null, true);
-      g.put(0, 3, 'EMPTY SLOT. EDIT+←→ PICKS A TYPE:', 'd');
-      g.put(0, 4, 'SYNTH, DRUMS, SAMPLER, MACRYSYN,', 'd').put(0, 5, 'FM SYNTH, ACOUSTIC, CHOIR,', 'd').put(0, 6, 'VOCODER.', 'd');
+      g.put(0, 3, 'EMPTY SLOT. EDIT+←→ FOR TYPE', 'd');
+      g.put(0, 4, 'SYNTH, DRUMS, SAMPLER,', 'd').put(0, 5, 'MACRYSYN, FM SYNTH, ACOUSTIC,', 'd').put(0, 6, 'CHOIR, VOCODER.', 'd');
       rightPanel(g, app, 'inst');
       info(g, app, [['EDIT+←→ OR EDIT CREATES ONE HERE', 'd']]);
       hints(g, [['A+←→', 'TYPE'], ['A', 'SYNTH'], ['B+←→', 'INST']]);
