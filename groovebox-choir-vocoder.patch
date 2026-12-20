@@ -1,0 +1,1465 @@
+diff --git a/README.md b/README.md
+index 8a2f236..23aab9c 100644
+--- a/README.md
++++ b/README.md
+@@ -173,6 +173,26 @@ Both passes use the same source as the target. This checks reconstruction,
+ not generalisation to unseen notes. The score is test data only. Ordinary
+ tracker playback uses the live pitch, phrasing, gain and vowel controls.
+ 
++## Choir and vocoder instruments
++
++On INST, select TYPE with EDIT + LEFT/RIGHT. CHOIR and VOCODER follow ACOUSTIC.
++Each has its own page, presets, six KNOBS and an envelope. Projects with an
++ACOUSTIC vocal instrument keep their existing controls.
++
++* CHOIR plays in Direct mode. Drag VOICE or tap FEMALE, MIXED or MALE.
++  Tap A, E, I, O or U to change the vowel while holding a note.
++* VOCODER stores a line of English per instrument. PRESET → LOAD offers
++  SPEECH (spoken) and CARRIER (16-band vocoder). Tap the mode next to
++  ROOT C-4 to switch between the two while keeping your text.
++  Tap TEXT or confirm it with EDIT to open the device keyboard. Done or
++  Enter applies the line. Escape cancels. SPEAK and STOP control the preview.
++* Each tracker note starts the line again. C-4 plays at original speed,
++  C-3 at half speed and C-5 at double speed. OFF releases the voice.
++  Separate slots can play different lines or individual words.
++  The text is synthesized locally and cached in memory. It travels with
++  the preset and song. WAV export prepares the lines before rendering.
++  Run `node tests/vocal-pages-node.mjs` to check the integration.
++
+ ## English speech samples
+ 
+ Open INST → SAMPLER → SAMPLE. Tap SPEECH beside IMPORT FILE, or move to
+diff --git a/js/audio/engine.js b/js/audio/engine.js
+index 15cd245..1afb405 100644
+--- a/js/audio/engine.js
++++ b/js/audio/engine.js
+@@ -1,3 +1,4 @@
++import { VocoderVoice, prepareSpeech } from './vocoder.js';
+ // Audio graph:
+ //   voices -> track (FX in | DRY in) -> slot A -> slot B -> track volume -> master
+ //   master -> master slot A -> slot B -> compressor -> (+ reverb send) -> output
+@@ -37,7 +38,7 @@ function softClipCurve() {
+ export const SKIP_SECONDS = 20;
+ 
+ // the voice class of each instrument type (anything else is the modular SYNTH)
+-const VOICE_OF = { sampler: SamplerVoice, kit: KitVoice, macry: MacryVoice, fm: FmVoice, acoustic: PmVoice };
++const VOICE_OF = { sampler: SamplerVoice, kit: KitVoice, macry: MacryVoice, fm: FmVoice, acoustic: PmVoice, choir: PmVoice, vocoder: VocoderVoice };
+ // stop: effects fade with this time constant (-40 dB after about 1.2 s), then start clean
+ const FX_FADE_TAU = 0.25, FX_FADE_MS = 1400;
+ // master limiter: peaks stay at or under -1 dBFS; the output comes 3 ms later
+@@ -314,6 +315,7 @@ export class Engine {
+   }
+ 
+   reload() {
++    this.stopSpeech();
+     for (const v of this.voices.values()) v.dispose();
+     this.voices.clear();
+     this.cmdUse = null;
+@@ -647,11 +649,24 @@ export class Engine {
+ 
+   /** Voices of a replaced instrument are dropped; new ones are built on the next note. */
+   instrumentReplaced(instId) {
++    const obj = this.p.instruments[instId];
++    if (obj?.type === 'vocoder') prepareSpeech(obj).catch(e => this.onSpeechError?.(e));
++    if (this.auditionVoice instanceof VocoderVoice && !Object.values(this.p.instruments).includes(this.auditionVoice.inst)) this.stopSpeech();
+     for (const [k, v] of this.voices) if (v.instId === instId) { v.dispose(); this.voices.delete(k); }
+   }
+ 
++  stopSpeech() {
++    this.speechVersion = (this.speechVersion ?? 0) + 1;
++    if (this.auditionVoice instanceof VocoderVoice) {
++      this.auditionVoice.noteOff(this.now);
++      const old = this.auditionVoice;
++      this.auditionVoice = null;
++      setTimeout(() => old.dispose(), 45);
++    }
++  }
++
+   /** Listen to a preset without loading it: a synth patch, a sampler, a kit or one drum voice. */
+-  audition(obj, kind, note = kind === 'sampler' ? 60 : 45) {
++  audition(obj, kind, note = kind === 'sampler' || kind === 'vocoder' ? 60 : 45) {
+     this.unlock();
+     this.wakeFx();
+     const t = this.ctx.currentTime + 0.02;
+@@ -667,10 +682,21 @@ export class Engine {
+     this.auditionVoice?.dispose();
+     const v = new (VOICE_OF[kind] ?? SynthVoice)(this, obj, out);
+     this.auditionVoice = v;
++    if (kind === 'vocoder') {
++      prepareSpeech(obj).then(clip => {
++        if (this.auditionVoice !== v) return;
++        const t0 = this.now + .01;
++        const length = clip.samples.length / clip.sr * 2 ** ((60 - note - obj.p.tune + 24) / 12);
++        v.noteOn(note, .9, t0);
++        v.noteOff(t0 + length);
++        setTimeout(() => { if (this.auditionVoice === v) this.stopSpeech(); }, 1000 * length + 150);
++      }).catch(e => { if (this.auditionVoice === v) this.stopSpeech(); this.onSpeechError?.(e); });
++      return;
++    }
+     const play = () => {
+       const t1 = this.ctx.currentTime + 0.02;
+       v.noteOn(note, 0.9, t1, { glide: 0 });
+-      const sung = kind === 'acoustic' && obj.p.model === VOCAL_MODEL;
++      const sung = (kind === 'acoustic' || kind === 'choir') && obj.p.model === VOCAL_MODEL;
+       v.noteOff(t1 + (kind === 'sampler' || sung ? 1.6 : 0.7));
+     };
+     if (kind === 'sampler' && !this.samples.ready(obj.sample)) this.samples.ensure(obj.sample).then(play); else play();
+@@ -724,7 +750,7 @@ export class Engine {
+     }
+     const v = this.voice(track, instId);
+     v.noteOn(note, vel, t, { glide: 0 });
+-    v.noteOff(t + (inst.type === 'acoustic' && inst.p.model === VOCAL_MODEL ? 1.2 : 0.32));
++    v.noteOff(t + (inst.type === 'vocoder' ? 1.6 : (inst.type === 'acoustic' || inst.type === 'choir') && inst.p.model === VOCAL_MODEL ? 1.2 : 0.32));
+     this.hit(track, t, vel);
+   }
+ 
+diff --git a/js/audio/pm/processor.js b/js/audio/pm/processor.js
+index 0b45f59..ee178a0 100644
+--- a/js/audio/pm/processor.js
++++ b/js/audio/pm/processor.js
+@@ -25,6 +25,7 @@ class PmProcessor extends AudioWorkletProcessor {
+     const a = (name, defaultValue, minValue, maxValue) => ({ name, defaultValue, minValue, maxValue, automationRate: 'a-rate' });
+     const knobs = Array.from({ length: KNOBS }, (_, i) => ({ name: `m${i}`, defaultValue: 0.5, minValue: 0, maxValue: 1, automationRate: 'k-rate' }));
+     return [a('trig', 0, -1e9, 1e9), a('vel', 0.8, 0, 1), a('gate', 0, 0, 1), a('pitch', 0, -1e5, 1e5), ...knobs,
++      {name:'balance',defaultValue:-1,minValue:-1,maxValue:1,automationRate:'k-rate'},
+       { name: 'cast', defaultValue: 0, minValue: 0, maxValue: 5, automationRate: 'k-rate' },
+       ...['voice', 'vowel'].map(name => ({ name, defaultValue: 0, minValue: 0, maxValue: 4, automationRate: 'k-rate' })),
+       ...ARTICULATORS.map(([name,,def]) =>
+@@ -35,11 +36,12 @@ class PmProcessor extends AudioWorkletProcessor {
+   constructor(options) {
+     super();
+     const o = options?.processorOptions ?? {};
++    this.choir = o.choir === true;
+     this.model = MODELS[o.model] ?? MODELS.test;
+     this.pool = Math.max(1, Math.min(16, o.pool ?? 6));
+     // two slots more than the pool: a stolen note fades out in one of them while the new one starts
+     this.slots = Array.from({ length: this.pool + 2 }, () => ({
+-      st: this.model.alloc(sampleRate), state: IDLE, age: 0, fade: 0, peak: 0, rng: new Uint32Array(1),
++      st: this.model.alloc(sampleRate, o.choir === true), state: IDLE, age: 0, fade: 0, peak: 0, rng: new Uint32Array(1),
+     }));
+     this.fadeLen = Math.max(1, Math.round(sampleRate * FADE_S));
+     this.scratch = new Float32Array(128);
+@@ -129,6 +131,7 @@ class PmProcessor extends AudioWorkletProcessor {
+         const d=ARTICULATORS[j];
+         this.k[d[0]]=P[d[0]]?.[0] ?? d[2]/255;
+       }
++      this.k.balance=this.choir ? P.balance?.[0] ?? .5 : -1;
+       this.k.cast = Math.round(P.cast?.[0] ?? 0);
+       this.k.voice = Math.round(P.voice?.[0] ?? 0);
+       this.k.vowel = Math.round(P.vowel?.[0] ?? 0);
+diff --git a/js/audio/pm/vocal.js b/js/audio/pm/vocal.js
+index 7733d8f..ff2f152 100644
+--- a/js/audio/pm/vocal.js
++++ b/js/audio/pm/vocal.js
+@@ -468,7 +468,8 @@ function sing(v, s, out, side, from, to) {
+   // Let the last voiced pulses give way to a soft air tail.
+   const drop=s.held ? 6.91 : 4.1+4.0*clamp(v.off/(k.release*.30),0,1);
+   const down = 1 - Math.exp(-drop / (sr * k.release * v.release));
+-  const gain=v.level*s.gain*v.vel*Math.exp(.37*logLevel)*(1+.079*v.sway+.114*life*v.motion);
++  const section = s.choir ? (v.female ? s.femaleGain : s.maleGain) : 1;
++  const gain=section*v.level*s.gain*v.vel*Math.exp(.37*logLevel)*(1+.079*v.sway+.114*life*v.motion);
+   // Interpolate across the actual span (including split render blocks).
+   // Keep the old endpoint through legato, clear on a new attack.
+   const targetStep=N*f/sr;
+@@ -641,8 +642,8 @@ function expand(buf, out, from, to, history, odd) {
+ }
+ 
+ export const vocal = {
+-  alloc(sr) {
+-    return {sr, singers:Array.from({length:8},singer), mid:new Float32Array(128),
++  alloc(sr, choir = false) {
++    return {sr, singers:Array.from({length:choir ? 12 : 8},singer), mid:new Float32Array(128),
+       side:new Float32Array(128), midHistory:new Float64Array(4), sideHistory:new Float64Array(4)};
+   },
+   control(k, c) {
+@@ -654,9 +655,11 @@ export const vocal = {
+     s.k = k; s.hz = hz; s.held = true; s.voice = k.voice;
+     const group = k.voice >= 2, mixed = k.voice === 4;
+     s.cast=ROLES[k.cast] ? k.cast : 0;
+-    const role=ROLES[s.cast];
+-    s.count = mixed ? 8 : group ? 5 : 1;
+-    s.gain = .19 / Math.sqrt(s.count);
++    // A negative balance selects the existing ACOUSTIC voice and its original cast.
++    s.choir = mixed && k.balance >= 0;
++    s.balance = k.balance;
++    s.count = s.choir ? 12 : mixed ? 8 : group ? 5 : 1;
++    s.gain = .19 / Math.sqrt(s.choir ? 6 : s.count);
+     s.half = group && s.sr >= 40000;
+     s.rate = s.half ? s.sr/2 : s.sr;
+     s.r1=Math.exp(-Math.PI*96/s.rate);
+@@ -667,7 +670,8 @@ export const vocal = {
+     s.n3=Math.sqrt(1-s.r3*s.r3);
+     s.odd = false; s.midHistory.fill(0); s.sideHistory.fill(0);
+     for (let i=0; i<s.count; i++) {
+-      const v = s.singers[i], person = CAST[i];
++      const v = s.singers[i], person = CAST[i % CAST.length];
++      const role = ROLES[s.choir ? i % 6 : s.cast];
+       v.person = person; v.role=role;
+       v.emotion=k.expression;
+       v.colour=v.pulse=v.arc=v.noteAge=v.noteStart=v.origin=v.overshoot=0;
+@@ -679,7 +683,7 @@ export const vocal = {
+       v.crest=role.rise*(1+.13*k.life*noise(v.rng)+.093*person[4]);
+       v.height+=.075*k.life*noise(v.rng);
+       v.accent=.26*(vel-.8)+.051*k.life*noise(v.rng);
+-      v.female = k.voice === 1 || k.voice === 3 || (mixed && i >= 4);
++      v.female = s.choir ? i >= 6 : k.voice === 1 || k.voice === 3 || (mixed && i >= 4);
+       v.octave = mixed && v.female ? 2 : 1;
+       v.vowel = k.vowel;
+       v.offset = person[2]; v.pan = group ? person[6] * .86 : 0;
+@@ -693,7 +697,7 @@ export const vocal = {
+       v.release = 1 + .21 * person[4] + .08 * k.life * noise(v.rng);
+       v.vel = v.targetVel = vel; v.motion = v.wander = v.pressure = 0; v.first = true;
+       v.delay = i ? Math.round((1 + noise(v.rng)) * .032 * k.life * s.rate) : 0;
+-      const seat=mixed ? i%4 : i;
++      const seat=s.choir ? 0 : mixed ? i%4 : i;
+       v.id=(v.female ? role.women : role.men)[seat];
+       if(group && !seat) v.level*=1.14;
+       v.live.take=v.prior.take=null;
+@@ -731,6 +735,7 @@ export const vocal = {
+     const fresh=s.singers, vel=fresh[0].vel;
+     s.singers=previous.singers; previous.singers=fresh;
+     s.odd=previous.odd;
++    s.balance=previous.balance;
+     s.midHistory.set(previous.midHistory); s.sideHistory.set(previous.sideHistory);
+     // A silent, released slot must not replay old interpolation samples.
+     previous.midHistory.fill(0); previous.sideHistory.fill(0);
+@@ -752,6 +757,13 @@ export const vocal = {
+     const n = to-from, count = s.half ? (n + (s.odd ? 0 : 1)) >> 1 : n;
+     const mid = s.half ? s.mid : out, stereo = side && (s.half ? s.side : side);
+     const start = s.half ? 0 : from;
++    if (s.choir) {
++      // Keep both sections in time during a sweep. Smooth for 18 ms.
++      s.balance += (1 - Math.exp(-count / (.018 * s.rate))) * (s.k.balance - s.balance);
++      const angle = Math.PI * .5 * s.balance;
++      s.femaleGain = s.balance === 1 ? 0 : Math.cos(angle);
++      s.maleGain = Math.sin(angle);
++    }
+     mid.fill(0,start,start+count);
+     if (stereo) stereo.fill(0,start,start+count);
+     for (let i=0; i<s.count; i++) {
+diff --git a/js/audio/pmvoice.js b/js/audio/pmvoice.js
+index d4bfe24..ef8b8b2 100644
+--- a/js/audio/pmvoice.js
++++ b/js/audio/pmvoice.js
+@@ -51,7 +51,7 @@ export class PmVoice {
+       try {
+         this.node = new AudioWorkletNode(ctx, 'gb-pm', {
+           numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [p.model === VOCAL_MODEL ? 2 : 1],
+-          processorOptions: { model: ACOUSTIC_MODEL_IDS[p.model] ?? 'test', pool: POOL },
++          processorOptions: { choir: this.inst.type === 'choir', model: ACOUSTIC_MODEL_IDS[p.model] ?? 'test', pool: POOL },
+         });
+       } catch { this.node = null; }
+     } else {
+@@ -98,8 +98,12 @@ export class PmVoice {
+         if (param) param.value = p[key] ?? 0;
+       }
+     }
++    if (this.node && this.inst.type === 'choir') {
++      const balance = this.node.parameters.get('balance');
++      if (balance) balance.value = p.balance === 128 ? .5 : p.balance / 255;
++    }
+     if (this.node && p.model===VOCAL_MODEL) for (const [key,,def] of ARTICULATORS) {
+-      this.node.parameters.get(key).value = (p[key] ?? def) / 255;
++      this.node.parameters.get(key).value=this.inst.type==='choir' && key==='direct' ? 1 : (p[key] ?? def) / 255;
+     }
+     if (this.node) ACOUSTIC_KNOBS.forEach((k, i) => { this.node.parameters.get(`m${i}`).value = (p[k] ?? 128) / 255; });
+   }
+@@ -158,7 +162,7 @@ export class PmVoice {
+     this.modBank?.dispose();
+     this.modBank = new ModBank(this.e, this.inst.mods, this, {
+       ...Object.fromEntries(ARTICULATORS.map(([key]) =>
+-        [key, this.node && this.model===VOCAL_MODEL ? [this.node.parameters.get(key)] : []])),
++        [key, this.node && this.model===VOCAL_MODEL && !(this.inst.type==='choir' && key==='direct') ? [this.node.parameters.get(key)] : []])),
+       pressure: this.node ? [this.node.parameters.get('m5')] : [],
+       body: this.node ? [this.node.parameters.get('m4')] : [],
+       volume: [this.modVca.gain], pitch: this.node ? [this.node.parameters.get('pitch')] : [],
+diff --git a/js/audio/render.js b/js/audio/render.js
+index f9f9e36..2e0982f 100644
+--- a/js/audio/render.js
++++ b/js/audio/render.js
+@@ -1,3 +1,4 @@
++import { prepareProject } from './vocoder.js';
+ // Offline rendering for WAV export: a copy of the project plays through its own Engine and Player
+ // on an OfflineAudioContext, faster than real time and without touching what you hear.
+ //
+@@ -116,7 +117,7 @@ export async function renderAudio(project, { loops = 1, end = 'ring', stem = nul
+     e.samples = samples;
+   }
+   e.unlock = () => {}; // no skip back memory, no audio session here
+-  await e.loadWorklet();
++  await Promise.all([e.loadWorklet(), prepareProject(p)]);
+   e.insertLimiter();
+   // the effects' own timers (stutter) run with the render, not with the wall clock
+   const timers = new Set();
+diff --git a/js/audio/sampler.js b/js/audio/sampler.js
+index 804c6ed..558a661 100644
+--- a/js/audio/sampler.js
++++ b/js/audio/sampler.js
+@@ -98,12 +98,14 @@ export class SamplerVoice {
+     return { start: s0, len, rate: 2 ** ((n - (info?.root ?? 60) + tune) / 12) };
+   }
+ 
++  buffer(rev) { return this.e.samples.buffer(this.ctx, this.inst.sample, rev); }
++
+   /** offset (O command): start this far into the sample's region, 0..1. */
+   noteOn(n, vel, t, { offset = 0 } = {}) {
+     const p = this.inst.p;
+     const rev = p.play === 1 || p.play === 3;
+     const loop = p.play >= 2;
+-    const buf = this.e.samples.buffer(this.ctx, this.inst.sample, rev);
++    const buf = this.buffer(rev);
+     if (!buf) return;
+     const r = this.region(buf, n);
+     if (!r) return;
+diff --git a/js/audio/speech-render.js b/js/audio/speech-render.js
+new file mode 100644
+index 0000000..2b65668
+--- /dev/null
++++ b/js/audio/speech-render.js
+@@ -0,0 +1,42 @@
++// The speech source and carrier are prepared once, outside the audio callback.
++import { speakEnglish } from './english.js';
++
++// A harmonic carrier at C4. Each analysis band controls the corresponding
++// group of harmonics. Leave some original frication for consonants.
++function channelVocoder(x,sr) {
++  const hz=261.625565, bands=16, y=new Float32Array(x.length);
++  const a=Math.exp(-1/(sr*.003)), r=Math.exp(-1/(sr*.023));
++  for(let b=0;b<bands;b++){
++    const lo=100*70**(b/bands), hi=100*70**((b+1)/bands);
++    const mid=Math.sqrt(lo*hi), w=2*Math.PI*mid/sr;
++    const alpha=Math.sin(w)*(hi-lo)/(2*mid);
++    const c=alpha/(1+alpha), k=2*Math.cos(w)/(1+alpha), q=(1-alpha)/(1+alpha);
++    const first=Math.max(1,Math.round(lo/hz)),last=Math.max(first,Math.round(hi/hz)-1);
++    const table=new Float32Array(1024);
++    for(let n=first;n<=last;n++)for(let j=0;j<1024;j++)
++      table[j]+=Math.sin(n*(2*Math.PI*j/1024)+.43*n*n)/Math.sqrt(last-first+1);
++    let z=0,z2=0,env=0,phase=0;
++    for(let i=0;i<x.length;i++){
++      const v=c*(x[i]-(x[i-2]||0))+k*z-q*z2;
++      z2=z;z=v;
++      const amp=Math.abs(v), smooth=amp>env?a:r;
++      env=amp+smooth*(env-amp);
++      y[i]+=env*table[phase|0]*(mid<hz?mid/hz:1)+(mid>3400?.53*v:0);
++      phase+=1024*hz/sr;if(phase>=1024)phase-=1024;
++    }
++  }
++  let peak=0;
++  for(let i=0;i<y.length;i++)peak=Math.max(peak,Math.abs(y[i]));
++  const gain=.76/Math.max(.001,peak);
++  for(let i=0;i<y.length;i++)y[i]=.87*gain*y[i]+.13*x[i];
++  return y;
++}
++
++export function renderSpeech(text,tone) {
++  const phones=text.startsWith('/');
++  const {samples,sr,events,unknown}=speakEnglish(phones?text.slice(1):text,{phones});
++  // Remove the sentence reader's leading pause so hits sit on the grid.
++  const start=Math.max(0,Math.floor(sr*(events[1].start-3)/1000));
++  const dry=samples.slice(start);
++  return {samples:tone?channelVocoder(dry,sr):dry,sr,unknown};
++}
+diff --git a/js/audio/speech-worker.js b/js/audio/speech-worker.js
+new file mode 100644
+index 0000000..2be8d6e
+--- /dev/null
++++ b/js/audio/speech-worker.js
+@@ -0,0 +1,7 @@
++import {renderSpeech} from './speech-render.js';
++self.onmessage=({data:{id,text,tone}})=>{
++  try {
++    const result=renderSpeech(text,tone);
++    self.postMessage({id,result},[result.samples.buffer]);
++  } catch(e) { self.postMessage({id,error:e.message}); }
++};
+diff --git a/js/audio/vocoder.js b/js/audio/vocoder.js
+new file mode 100644
+index 0000000..6d7e985
+--- /dev/null
++++ b/js/audio/vocoder.js
+@@ -0,0 +1,123 @@
++import { SamplerVoice } from './sampler.js';
++
++// Keep raw PCM and AudioBuffers outside projects, presets and undo snapshots.
++// One worker shares the dictionary across slots. No synthesis on a tracker tick.
++let worker, seq=0, fallback=false;
++const jobs=new Map(), ready=new WeakMap(), pending=new Map(), recent=new Map();
++const keyOf=o=>JSON.stringify([o.text,o.tone]);
++async function local(text,tone) {
++  return (await import('./speech-render.js')).renderSpeech(text,tone);
++}
++function request(text,tone) {
++  if(fallback || typeof Worker==='undefined')return local(text,tone);
++  if(!worker){
++    try {worker=new Worker(new URL('./speech-worker.js',import.meta.url),{type:'module'});}
++    catch {fallback=true;return local(text,tone);}
++    worker.onmessage=({data:{id,error,result}})=>{
++      const job=jobs.get(id);
++      jobs.delete(id);
++      if(error)job.reject(Error(error));else job.resolve(result);
++    };
++    worker.onerror=()=>{
++      fallback=true;
++      worker.terminate();worker=null;
++      for(const j of jobs.values())j.resolve(local(j.text,j.tone));
++      jobs.clear();
++    };
++  }
++  return new Promise((resolve,reject)=>{
++    const id=++seq;jobs.set(id,{text,tone,resolve,reject});
++    worker.postMessage({id,text,tone});
++  });
++}
++export function prepared(o){
++  const entry=ready.get(o);
++  return entry?.key===keyOf(o)?entry:null;
++}
++export async function prepareSpeech(o){
++  const key=keyOf(o);
++  let clip=prepared(o) || recent.get(key);
++  if(!clip){
++    if(!pending.has(key))pending.set(key,request(o.text,o.tone).then(result=>{
++      const entry={...result,key,buffers:new WeakMap()};
++      recent.set(key,entry);
++      if(recent.size>8)recent.delete(recent.keys().next().value);
++      return entry;
++    }).finally(()=>pending.delete(key)));
++    clip=await pending.get(key);
++  }
++  if(key===keyOf(o))ready.set(o,clip);
++  return clip;
++}
++export function prepareProject(project){
++  return Promise.all(Object.values(project.instruments).filter(o=>o?.type==='vocoder').map(prepareSpeech));
++}
++
++export class VocoderVoice extends SamplerVoice {
++  buffer(){
++    const clip=prepared(this.inst);
++    if(!clip)return null;
++    let buf=clip.buffers.get(this.ctx);
++    if(!buf){
++      buf=this.ctx.createBuffer(1,clip.samples.length,clip.sr);
++      buf.getChannelData(0).set(clip.samples);
++      clip.buffers.set(this.ctx,buf);
++    }
++    return buf;
++  }
++  region(buf,n){
++    return {start:0,len:buf.duration,rate:2**((n-60+this.inst.p.tune-24)/12)};
++  }
++  // The standard sample player handles PIT, FIN, slides and pan. VIB also
++  // needs a detune source, created only when the phrase actually uses it.
++  vibrato(depth,t) {
++    if (!depth && !this.vib) return;
++    if (!this.vib) {
++      this.vib = this.ctx.createOscillator();
++      this.vib.frequency.value = 5.5;
++      this.vibGain = this.ctx.createGain();
++      this.vibGain.gain.value = 0;
++      this.vib.connect(this.vibGain);
++      this.vib.start(t);
++      this.attachVib();
++    }
++    this.vibGain.gain.setValueAtTime(depth * 2,t);
++  }
++  attachVib() {
++    const src = this.cur?.src, gain = this.vibGain;
++    if (!gain || !src?.detune) return;
++    gain.connect(src.detune);
++    const ended = src.onended;
++    src.onended = () => {
++      try { gain.disconnect(src.detune); } catch { /* disposed */ }
++      ended?.();
++    };
++  }
++  playBuffer(n,vel,t,opts) {
++    super.noteOn(n,vel,t,opts);
++    this.attachVib();
++  }
++  noteOn(n,vel,t,opts){
++    const ticket=this.ticket={};
++    if(prepared(this.inst))return this.playBuffer(n,vel,t,opts);
++    prepareSpeech(this.inst).then(()=>{
++      if(ticket!==this.ticket||!prepared(this.inst))return;
++      const start=Math.max(t,this.ctx.currentTime);
++      if(ticket.off<=start)return;
++      this.playBuffer(n,vel,start,opts);
++      if(ticket.off!=null)super.noteOff(ticket.off);
++    }).catch(e=>this.e.onSpeechError?.(e));
++  }
++  noteOff(t){
++    if(this.ticket)this.ticket.off=t;
++    super.noteOff(t);
++  }
++  dispose(){
++    this.ticket=null;
++    this.vib?.stop();
++    this.vib?.disconnect();
++    this.vibGain?.disconnect();
++    this.vib=this.vibGain=null;
++    super.dispose();
++  }
++}
+diff --git a/js/main.js b/js/main.js
+index b1b6c34..c4176c9 100644
+--- a/js/main.js
++++ b/js/main.js
+@@ -1,3 +1,5 @@
++import { syncSpeechEditor, vocalTap } from './screens/vocal-pages.js';
++import { prepareProject } from './audio/vocoder.js';
+ import { auditionKey, pianoBase, limitKey, rangeLabel } from './state/acoustic.js';
+ // Boot: project state, audio, sequencer, buttons, piano and live recording, menu, autosave,
+ // touch on the screen and the redraw loop.
+@@ -210,6 +212,7 @@ const app = {
+     redrawDeck();
+   },
+   project, ui, engine, player,
++  saveSpeechEdit() { needsDraw = true; scheduleAutosave(); },
+   dirty() { needsDraw = true; },
+   go(id) { ui.screen = id; ui.sel = null; ui.place = null; needsDraw = true; },
+   msg(text) { ui.msg = { text, until: performance.now() + 1900 }; needsDraw = true; },
+@@ -653,7 +656,9 @@ engine.samples.onChange = () => { needsDraw = true; };
+ engine.onFxChange = () => { needsDraw = true; scheduleAutosave(); };
+ player.clickOn = () => project.rec.click === 2 || (project.rec.click === 1 && ui.rec);
+ 
++engine.onSpeechError = e => app.msg(String(e.message || e).toUpperCase().slice(0,41));
+ function preloadSamples() {
++  prepareProject(project).catch(engine.onSpeechError);
+   for (const inst of Object.values(project.instruments)) if (inst.type === 'sampler') engine.samples.ensure(inst.sample);
+ }
+ 
+@@ -861,6 +866,7 @@ function syncKeyRange() {
+   }
+ }
+ function draw() {
++  syncSpeechEditor(app);
+   syncKeyRange();
+   engine.setPreviewTarget(ui.track);
+   const screen = SCREENS[ui.screen];
+@@ -1171,7 +1177,8 @@ window.addEventListener('blur', () => { for (const [code, n] of kbdHeld) { setNo
+ let lastTouchEnd = 0;
+ document.addEventListener('touchend', (e) => {
+   const now = performance.now();
+-  if (now - lastTouchEnd < 350) e.preventDefault();
++  // Keep the activation click and native text selection on quick taps.
++  if (now - lastTouchEnd < 350 && !e.target.closest?.('[data-vkey="text"], [data-vocoder-text]')) e.preventDefault();
+   lastTouchEnd = now;
+ }, { passive: false });
+ document.addEventListener('touchmove', (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+@@ -1402,13 +1409,14 @@ function turn(e) {
+   const enc = d.enc;
+   const delta = (d.y - e.clientY) + (e.clientX - d.x) * 0.6;
+   const v = enc.max >= 16 ? d.start + (delta * enc.max) / 170 : d.start + delta / 22;
+-  enc.set(clamp(Math.round(v), 0, enc.max));
++  enc.set(clamp(Math.round(enc.absolute ? (e.clientX-d.rect.left)*enc.max/d.rect.width : v), 0, enc.max));
+   needsDraw = true;
+ }
+ screenEl.addEventListener('pointerdown', (e) => {
+   const z = e.target.closest('.zone');
+   if (!z) return;
+   const d = z.dataset;
++  if (d.vkey === 'text') return; // native focus belongs to the activation click
+   if (d.import) return; // handled on click, which counts as a user activation for the file picker
+   e.preventDefault();
+   engine.unlock();
+@@ -1421,6 +1429,9 @@ screenEl.addEventListener('pointerdown', (e) => {
+     dragging = true;
+     if (enc.touch && enc.touch.c < 8) touch = { ...enc.touch, until: Infinity };
+     drag = { id: e.pointerId, enc, x: e.clientX, y: e.clientY, start: enc.get() };
++    if (enc.absolute) { drag.rect = z.getBoundingClientRect(); turn(e); }
++  } else if (d.vkey !== undefined) {
++    vocalTap(app, d.vkey);
+   } else if (d.tmlock !== undefined) { ui.turing.row = 0; app.msg(toggleLock(app));
+   } else if (d.nkey !== undefined || d.nrand !== undefined || d.nname !== undefined) {
+     // the name window of PROJECT: a key, RANDOM or the name itself
+@@ -1487,6 +1498,10 @@ screenEl.addEventListener('pointerdown', (e) => {
+   scheduleAutosave();
+ });
+ screenEl.addEventListener('click', (e) => {
++  if (e.target.closest('.zone[data-vkey="text"]')) {
++    vocalTap(app,'text');
++    return;
++  }
+   if (e.target.closest('.zone[data-speech]')) {
+     ui.samples.row = 0;
+     ui.samples.speech = true;
+diff --git a/js/screens/envelope.js b/js/screens/envelope.js
+index 0b3a081..458297b 100644
+--- a/js/screens/envelope.js
++++ b/js/screens/envelope.js
+@@ -49,7 +49,7 @@ export function envelopesOf(app, obj) {
+         shape: (v) => adsr(T(v.a), T(v.d), v.s / 255, T(v.r)), changed: (e) => e.paramChanged(id, m.id), about: 'AN ENV MODULE OF THE PATCH',
+       });
+     });
+-  } else if (obj.type === 'sampler') amp(obj.p, ['a', 'd', 's', 'r'], 'FADES EACH NOTE IN AND OUT');
++  } else if (obj.type === 'sampler' || obj.type === 'vocoder') amp(obj.p, ['a', 'd', 's', 'r'], 'FADES EACH NOTE IN AND OUT');
+   else if (obj.type === 'fm') {
+     amp(obj.p, ['a', 'd', 's', 'r'], 'LEVEL OF THE CARRIERS');
+     list.push({
+@@ -62,7 +62,7 @@ export function envelopesOf(app, obj) {
+       shape: (v) => (v.decay >= 255 ? { total: 1000, release: null, level: () => 1 } : ahd(1, 0, T(v.decay) * 2, 3)), changed: (e) => e.paramChanged(id),
+       about: 'FF = HOLD WHILE THE KEY IS DOWN',
+     });
+-  } else if (obj.type === 'acoustic' && obj.p.model) {
++  } else if ((obj.type === 'acoustic' || obj.type === 'choir') && obj.p.model) {
+     const defs = acousticParams(obj.p.model);
+     const struck = obj.p.model !== VOCAL_MODEL && defs.some(d => d.k === 'decay');
+     const damped = defs.some(d => d.k === 'damp');
+diff --git a/js/screens/instrument.js b/js/screens/instrument.js
+index 0660883..137666e 100644
+--- a/js/screens/instrument.js
++++ b/js/screens/instrument.js
+@@ -1,3 +1,5 @@
++import { isVocalPage, choirPresets, speechPresets } from '../state/spoken.js';
++import { renderChoir, renderSpeechPage, pageInput } from './vocal-pages.js';
+ import { ARTICULATORS } from '../audio/pm/articulators.js';
+ import { auditionKey, rangeLabel, limitKey } from '../state/acoustic.js';
+ // Instrument views, reached from PHRASE with SELECT+RIGHT (like the M8). The first row is the
+@@ -32,8 +34,8 @@ import { wrap, STEP } from './common.js';
+ const TYPE_CLS = { audio: '', mod: 'a', gate: 'r' };
+ const CHARS = ' ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.#';
+ const ROUTE_SHORT = ['FX', 'DR'];
+-export const TYPES = ['synth', 'kit', 'sampler', 'macry', 'fm', 'acoustic'];
+-export const TYPE_NAMES = { synth: 'SYNTH', kit: 'DRUMS', sampler: 'SAMPLER', macry: 'MACRYSYN', fm: 'FM SYNTH', acoustic: 'ACOUSTIC' };
++export const TYPES = ['synth', 'kit', 'sampler', 'macry', 'fm', 'acoustic', 'choir', 'vocoder'];
++export const TYPE_NAMES = { synth: 'SYNTH', kit: 'DRUMS', sampler: 'SAMPLER', macry: 'MACRYSYN', fm: 'FM SYNTH', acoustic: 'ACOUSTIC', choir: 'CHOIR', vocoder: 'VOCODER' };
+ // types that are one list of parameters (no modules, pads or sample)
+ const PARAM_TYPES = { macry: MACRY_PARAMS, fm: FM_PARAMS };
+ const paramsOf = (obj) => obj.type === 'acoustic' ? acousticParams(obj.p.model) : PARAM_TYPES[obj.type];
+@@ -49,6 +51,11 @@ export function cycleInst(app, d) {
+   const i = ids.indexOf(app.ui.instId);
+   app.ui.instId = ids[wrap((i < 0 ? 0 : i) + d, ids.length)];
+   app.ui.last.inst = app.ui.instId;
++  const next = app.project.instruments[app.ui.instId];
++  if (isVocalPage(next?.type)) {
++    app.focusAcoustic?.(next);
++    Object.assign(app.ui.inst, {view:'params', col:0, row:0, tcol:0});
++  }
+ }
+ 
+ /* ---------- type switching keeps what you had, so cycling through types loses nothing ---------- */
+@@ -56,6 +63,11 @@ const typeCache = new Map(); // instId -> { synth, kit, sampler }
+ /** A loaded project starts without the previous project's cached types. */
+ export function clearTypeCache() { typeCache.clear(); }
+ export function defaultOf(type) {
++  if (isVocalPage(type)) {
++    const x = (type === 'choir' ? choirPresets : speechPresets)[0]();
++    delete x.label; delete x.note;
++    return x;
++  }
+   if (type === 'macry') return macryPreset('INIT');
+   if (type === 'fm') return fmPreset('INIT');
+   if (type === 'acoustic') { const x = acousticPreset('NYLON'); delete x.note; return x; }
+@@ -71,7 +83,10 @@ export function setInstType(app, id, type) {
+   // the table and TABLE TIC belong to the instrument slot: they come along to the new type
+   const now = p.instruments[id];
+   if (old) { now.tic = old.tic ?? 1; if (old.table) now.table = old.table; else delete now.table; }
+-  if (type === 'acoustic') app.focusAcoustic?.(now);
++  if (isVocalPage(type) || isVocalPage(old?.type)) {
++    app.ui.inst.view='params'; app.ui.inst.col=0;
++  }
++  if (type === 'acoustic' || isVocalPage(type)) app.focusAcoustic?.(now);
+   app.engine.instrumentReplaced(id);
+   if (type === 'sampler') app.engine.samples.ensure(p.instruments[id].sample);
+ }
+@@ -137,7 +152,7 @@ function presetRow(g, y, active, col, label = 'PRESET', cables = false) {
+ }
+ 
+ /* ---------- preset browser ---------- */
+-const FACTORY = { synth: SYNTH_PRESETS, kit: KIT_PRESETS, voice: VOICE_PRESETS, sampler: SAMPLER_PRESETS, macry: MACRY_PRESETS, fm: FM_PRESETS, acoustic: ACOUSTIC_PRESETS };
++const FACTORY = { synth: SYNTH_PRESETS, kit: KIT_PRESETS, voice: VOICE_PRESETS, sampler: SAMPLER_PRESETS, macry: MACRY_PRESETS, fm: FM_PRESETS, acoustic: ACOUSTIC_PRESETS, choir: choirPresets, vocoder: speechPresets };
+ // the CLASSIC category (guitars, strings, basses, winds, brass; presets.js CLASSIC_PRESETS) is a second tab in
+ // the preset list of every synth type: its presets are FM SYNTH or SYNTH patches, and loading one sets the type
+ const CLASSIC_CATS = new Set(['synth', 'fm', 'macry']);
+@@ -155,6 +170,7 @@ function presetList(cat, tab = null) {
+   ];
+ }
+ export function previewInstrument(s) {
++  if (isVocalPage(s.cat)) return presetList(s.cat)[s.row]?.make();
+   if (s.cat !== 'acoustic') return null;
+   const make = (s.tab === 'vocal' ? VOCAL_PRESETS : ACOUSTIC_PRESETS)[s.row];
+   return make ? make() : presetList(s.cat,s.tab)[s.row]?.make();
+@@ -204,7 +220,7 @@ export const inst = {
+       title(g, 'INST', `${hex(ui.instId)} EMPTY`);
+       typeRow(g, 1, null, true);
+       g.put(0, 3, 'EMPTY SLOT. EDIT+←→ PICKS A TYPE:', 'd');
+-      g.put(0, 4, 'SYNTH, DRUMS, SAMPLER, MACRYSYN,', 'd').put(0, 5, 'FM SYNTH, ACOUSTIC.', 'd');
++      g.put(0, 4, 'SYNTH, DRUMS, SAMPLER, MACRYSYN,', 'd').put(0, 5, 'FM SYNTH, ACOUSTIC, CHOIR,', 'd').put(0, 6, 'VOCODER.', 'd');
+       rightPanel(g, app, 'inst');
+       info(g, app, [['EDIT+←→ OR EDIT CREATES ONE HERE', 'd']]);
+       hints(g, [['A+←→', 'TYPE'], ['A', 'SYNTH'], ['B+←→', 'INST']]);
+@@ -217,6 +233,7 @@ export const inst = {
+     g.put(25, 0, 'ENV', 'a').zone(24, 0, 5, 1, 'Envelopes', 'data-go="env"');
+     // a CLASSIC instrument: its own knobs or the engine's parameters (A on TYPE, or a tap here)
+     const knobs = knobView(app, obj);
++    if (!knobs && isVocalPage(obj.type)) c.col = clamp(c.col ?? 0, 0, 1);
+     if (macrosOf(obj)) g.put(18, 0, knobs ? 'PARAMS' : 'KNOBS', 'a').zone(17, 0, 7, 1, knobs ? 'Show the parameters' : 'Show the knobs', 'data-instview="1"');
+     typeRow(g, 1, obj, c.row === 0, c.tcol ?? 0);
+     nameRow(g, 2, obj.name, c.char, c.row === 1);
+@@ -226,6 +243,15 @@ export const inst = {
+       g.put(15, 4, VOICES[obj.p.voice] + ' ' + VOWELS[obj.p.vowel], 'a');
+     }
+     if (knobs) return renderKnobs(app, g, obj);
++    if (isVocalPage(obj.type)) {
++      if (obj.type === 'choir') {
++        g.put(0,4,'KEYS ' + rangeLabel(obj),'d');
++        renderChoir(g,app,obj);
++      } else renderSpeechPage(g,app,obj);
++      rightPanel(g,app,'inst');
++      if(c.row<3)headerInfo(app,g,obj);
++      return g;
++    }
+     if (obj.type === 'sampler') return renderSampler(app, g, obj);
+     if (paramsOf(obj)) return renderParamInst(app, g, obj, paramsOf(obj));
+     const isKit = obj.type === 'kit';
+@@ -329,6 +355,10 @@ export const inst = {
+       return ev.type === 'move' || ev.type === 'edit' || ev.type === 'a';
+     }
+     if (knobView(app, obj)) return knobInput(app, ev, obj);
++    if (isVocalPage(obj.type)) {
++      if (c.row < 3) return paramInstInput(app, ev, obj, [null,null]);
++      return pageInput(app,ev,obj);
++    }
+     if (obj.type === 'sampler') return samplerInput(app, ev, obj);
+     if (paramsOf(obj)) return paramInstInput(app, ev, obj, paramsOf(obj));
+     const isKit = obj.type === 'kit';
+@@ -396,6 +426,7 @@ export const inst = {
+ };
+ 
+ function rowCount(obj) {
++  if (isVocalPage(obj.type)) return 5;
+   if (obj.type === 'sampler') return 4 + SAMPLER_PARAMS.length;
+   if (paramsOf(obj)) return 3 + paramsOf(obj).length;
+   return obj.type === 'kit' ? 4 + 16 : 3 + obj.modules.length;
+@@ -426,10 +457,10 @@ function headerInfo(app, g, obj) {
+ 
+ /* ---------- KNOBS of a CLASSIC instrument (macros.js): type, name, preset, then six knobs ----------
+    Rows: 0 TYPE, 1 NAME, 2 PRESET, 3 and 4 the two rows of knobs (ui.inst.kcol picks one of three). */
+-const knobView = (app, obj) => !!macrosOf(obj) && (obj.type === 'acoustic' ? app.ui.inst.view === 'acKnobs' : app.ui.inst.view !== 'params');
++const knobView = (app, obj) => !!macrosOf(obj) && (isVocalPage(obj.type) ? app.ui.inst.view === 'vocalKnobs' : obj.type === 'acoustic' ? app.ui.inst.view === 'acKnobs' : app.ui.inst.view !== 'params');
+ function toggleView(app, obj) {
+   const c = app.ui.inst;
+-  c.view = knobView(app, obj) ? 'params' : obj.type === 'acoustic' ? 'acKnobs' : 'knobs';
++  c.view = knobView(app, obj) ? 'params' : isVocalPage(obj.type) ? 'vocalKnobs' : obj.type === 'acoustic' ? 'acKnobs' : 'knobs';
+   c.row = Math.min(c.row, 2);
+   app.msg(c.view !== 'params' ? `${obj.macros?.set ?? obj.name} KNOBS` : `${TYPE_NAMES[obj.type]} PARAMETERS`);
+ }
+@@ -501,6 +532,11 @@ function knobInput(app, ev, obj) {
+       }
+       return true;
+     case 'del':
++      if (c.row >= 3 && isVocalPage(obj.type)) {
++        const m = macrosOf(obj)[k], value = defaultOf(obj.type).p[m.path.slice(2)];
++        turnKnob(app,obj,k,Math.round((value-m.lo)*255/(m.hi-m.lo)));
++        return true;
++      }
+       if (c.row >= 3 && obj.type === 'acoustic') {
+         const m = macrosOf(obj)[k];
+         const factory = obj.p.model === VOCAL_MODEL ? VOCAL_PRESETS[obj.p.voice * 5] : ACOUSTIC_PRESETS[obj.p.model - 1];
+@@ -516,7 +552,7 @@ function knobInput(app, ev, obj) {
+ }
+ /** The note a CLASSIC instrument is heard at in the preset list (its range), else C-3. */
+ function classicNote(obj) {
+-  if (obj.type === 'acoustic') return auditionKey(obj);
++  if (obj.type === 'acoustic' || isVocalPage(obj.type)) return auditionKey(obj);
+   return CLASSIC_PRESETS.map((f) => f()).find((x) => x.name === obj.macros?.set)?.note ?? 48;
+ }
+ 
+@@ -1083,7 +1119,7 @@ export const presets = {
+     if (s.row < s.top) s.top = s.row;
+     if (s.row > s.top + 15) s.top = s.row - 15;
+     const g = new Grid();
+-    title(g, `${s.back === 'voice' ? 'DRUM SYNTH' : 'INST'}/PRESETS`, { synth: 'SYNTH', kit: 'DRUM KIT', voice: 'DRUM VOICE', sampler: 'SAMPLER', macry: 'MACRYSYN', fm: 'FM SYNTH', acoustic: 'ACOUSTIC' }[s.cat]);
++    title(g, `${s.back === 'voice' ? 'DRUM SYNTH' : 'INST'}/PRESETS`, { synth: 'SYNTH', kit: 'DRUM KIT', voice: 'DRUM VOICE', sampler: 'SAMPLER', macry: 'MACRYSYN', fm: 'FM SYNTH', acoustic: 'ACOUSTIC', choir: 'CHOIR', vocoder: 'VOCODER' }[s.cat]);
+     g.put(0, 1, s.cat === 'voice' ? `INTO PAD ${app.ui.pad + 1} OF KIT ${hex(voiceKitId(app))}` : `INTO INST ${hex(app.ui.instId)}`, 'd');
+     if (tabs) {
+       const selected = s.tab === alt;
+@@ -1128,7 +1164,7 @@ export const presets = {
+       case 'opt': if (ev.dir === 'up' || ev.dir === 'down') s.row = clamp(s.row + (ev.dir === 'up' ? -16 : 16), 0, list.length - 1); return true;
+       case 'play': case 'preview': {
+         const x = it.make();
+-        engine.audition(x, kind, kind === 'acoustic' ? auditionKey(x) : it.note ?? undefined);
++        engine.audition(x, kind, kind === 'acoustic' || isVocalPage(kind) ? auditionKey(x) : it.note ?? undefined);
+         return true;
+       }
+       case 'pianoNote': {
+@@ -1145,13 +1181,13 @@ export const presets = {
+           p.instruments[kitId].pads[ui.pad] = { name: v.name.slice(0, 6), model: v.model, route: v.route ?? 0, choke: v.choke ?? 0, p: v.p };
+           app.hitPad(kitId, ui.pad);
+         } else {
+-          p.instruments[ui.instId] = classic || kind === 'acoustic' ? migrateInst(it.make()) : it.make();
++          p.instruments[ui.instId] = classic || kind === 'acoustic' || isVocalPage(kind) ? migrateInst(it.make()) : it.make();
+           for (const k of ['label', 'tag', 'group', 'note']) delete p.instruments[ui.instId][k];
+-          if (kind === 'acoustic') app.focusAcoustic?.(p.instruments[ui.instId]);
++          if (kind === 'acoustic' || isVocalPage(kind)) app.focusAcoustic?.(p.instruments[ui.instId]);
+           if (classic) { initMacros(p.instruments[ui.instId], it.name); ui.inst.view = 'knobs'; }
+           engine.instrumentReplaced(ui.instId);
+           if (s.cat === 'sampler') engine.samples.ensure(p.instruments[ui.instId].sample);
+-          if (kind === 'synth' || kind === 'macry' || kind === 'fm' || kind === 'acoustic') engine.preview(ui.instId, auditionKey(p.instruments[ui.instId], it.note ?? 45));
++          if (isVocalPage(kind) || kind === 'synth' || kind === 'macry' || kind === 'fm' || kind === 'acoustic') engine.preview(ui.instId, auditionKey(p.instruments[ui.instId], it.note ?? 45));
+         }
+         app.msg(classic && kind !== s.cat ? `LOADED ${it.name} AS ${TYPE_NAMES[kind]}` : `LOADED ${it.name}`);
+         app.go(s.back ?? 'inst');
+diff --git a/js/screens/manual.js b/js/screens/manual.js
+index 21abdb3..6902afc 100644
+--- a/js/screens/manual.js
++++ b/js/screens/manual.js
+@@ -100,6 +100,12 @@ A MACRO OSCILLATOR AFTER PLAITS: MODEL, HARMONIC, TIMBRE, MORPH. COLOR 0 IS A PL
+ NYLON, STEEL, PIANO, MARIMBA, VIOLIN, CLARINET, TRUMPET, VIBES, CELLO AND FLUTE USE NO SAMPLES. LOAD HAS THREE SOUNDS EACH. EDIT ON TYPE SWITCHES BETWEEN SIX KNOBS AND ALL PARAMETERS. EDIT+OPT ON A KNOB RESTORES THE MODEL DEFAULT.
+ RANGE NATURAL DIMS KEYS OUTSIDE THE INSTRUMENT. PHRASE EDITS STOP AT THE LIMITS. STORED NOTES OUTSIDE PLAY AT THE NEAREST LIMIT WITHOUT REWRITING THE SONG. FREE REMOVES THE LIMITS. OLDER SONGS START FREE.
+ PIANO AND VIBES HAVE A PEDAL. DOWN LETS NOTES RING AFTER KEY UP. UP DAMPENS THEM. VIBES MOTOR SETS SPEED AND TREMOLO SETS DEPTH. MODS CAN MOVE BODY AND, WHERE AVAILABLE, PRESSURE.
++# CHOIR AND VOCODER
++IN INST, EDIT+RIGHT AFTER ACOUSTIC PICKS CHOIR, THEN VOCODER. TAP KNOBS OR PRESS EDIT ON TYPE. OPT OPENS ENV.
++CHOIR: DRAG VOICE LEFT FOR WOMEN, RIGHT FOR MEN. TAP MIXED FOR BOTH. TAP A E I O U OR EDIT THE VOWEL WHILE HOLDING A KEY.
++VOCODER: TAP TEXT OR EDIT ON TEXT. USE THE DEVICE KEYBOARD. DONE OR ENTER SAVES, ESC CANCELS. SPEAK PREVIEWS. STOP ENDS THE PREVIEW. USE ENGLISH OR START WITH / FOR ARPABET.
++TAP SPEECH TO SWITCH TO THE 16 BAND CARRIER AND BACK WITH THE SAME TEXT. THE TEXT IS SAVED PER INSTRUMENT. A NEW NOTE STARTS THE LINE. C-4 IS NORMAL, C-3 HALF SPEED, C-5 DOUBLE. OFF RELEASES. USE SEPARATE SLOTS FOR DIFFERENT LINES.
++
+ # VOCAL
+ INST → ACOUSTIC → LOAD → RIGHT TO VOCAL. PICK SOLO MALE OR FEMALE, CHOIR MALE, FEMALE OR MIXED. THE MIXED CHOIR SINGS THE PLAYED NOTE AND THE OCTAVE ABOVE.
+ HOLD A PIANO KEY OR ENTER A NOTE AND A LATER OFF. CHANGE VOWEL WHILE IT SOUNDS FOR A SMOOTH A E I O U. VOICE AND CAST CHANGE ON THE NEXT NOTE.
+diff --git a/js/screens/mods.js b/js/screens/mods.js
+index 04a9d42..052f03b 100644
+--- a/js/screens/mods.js
++++ b/js/screens/mods.js
+@@ -24,9 +24,9 @@ const ABOUT = {
+   track: 'FOLLOWS THE NOTE OR ITS VOLUME',
+ };
+ function destinations(inst) {
+-  if (inst?.type !== 'acoustic') return MOD_DESTS;
++  if (inst?.type !== 'acoustic' && inst?.type !== 'choir') return MOD_DESTS;
+   const defs = acousticParams(inst.p.model);
+-  return MOD_DESTS.concat(['body', 'pressure', ...ARTICULATORS.map(([k])=>k)].filter(k => defs.some(d => d.k === k)));
++  return MOD_DESTS.concat(['body', 'pressure', ...ARTICULATORS.map(([k])=>k)].filter(k => !(inst.type === 'choir' && k === 'direct') && defs.some(d => d.k === k)));
+ }
+ const DEST_ABOUT = {
+   ...Object.fromEntries(ARTICULATORS.map(([k,,,tip])=>[k,tip])),
+diff --git a/js/screens/tracker.js b/js/screens/tracker.js
+index 21ade16..bbae4eb 100644
+--- a/js/screens/tracker.js
++++ b/js/screens/tracker.js
+@@ -413,7 +413,11 @@ export const phrase = {
+       let txt = n === null ? `EMPTY. EDIT INSERTS ${noteName(limitKey(inst, ui.last.note))}` : n === NOTE_OFF ? 'NOTE OFF' : noteName(n);
+       if (n !== null && n !== NOTE_OFF && inst?.type === 'kit') txt += `  PAD ${n - 59} ${inst.pads[n - 60]?.name ?? '-'}`;
+       if (n !== null && n !== NOTE_OFF && inst?.type === 'sampler' && sliceCountOf(inst)) txt += n - 60 >= 0 && n - 60 < sliceCountOf(inst) ? `  SLICE ${n - 59}` : '  NO SLICE HERE';
+-      if (inst?.type === 'acoustic' && inst.p.range) {
++      if (inst?.type === 'vocoder' && n != null && n >= 0) {
++        const rate = 2 ** ((n - 60 + inst.p.tune - 24) / 12);
++        txt += '  ' + rate.toFixed(2) + 'X  ' + inst.text.slice(0, 22);
++      }
++      if ((inst?.type === 'acoustic' || inst?.type === 'choir') && inst.p.range) {
+         if (limitKey(inst, n) !== n) txt += ' PLAYS ' + noteName(limitKey(inst, n));
+         txt += '  ' + rangeLabel(inst);
+       }
+diff --git a/js/screens/vocal-pages.js b/js/screens/vocal-pages.js
+new file mode 100644
+index 0000000..eafe19d
+--- /dev/null
++++ b/js/screens/vocal-pages.js
+@@ -0,0 +1,211 @@
++import { VOWELS } from '../state/schema.js';
++import { clamp } from '../state/notes.js';
++import { auditionKey } from '../state/acoustic.js';
++import { prepareSpeech, prepared } from '../audio/vocoder.js';
++import { info, hints } from '../ui/panel.js';
++import { STEP, wrap } from './common.js';
++
++// The right panel starts in column 30. Text stays in Grid.put (escaped),
++// while SVG frames and touch zones contain only fixed labels and numbers.
++const actions=['SPEAK','STOP'];
++function key(g,x,y,w,label,on,data,height=1.6){
++  g.gfx(x,y,w,height,'<rect x="2" y="1" width="'+(8*w-4)+'" height="'+(17*height-2)+'" fill="none" stroke="currentColor" stroke-width="1"/>');
++  g.put(Math.round(x+(w-label.length)/2),Math.floor(y+height/2),label,on?'i c':'h');
++  g.zone(x,y,w,height,label,'data-vkey="'+data+'"');
++}
++function blend(app,o,n){
++  app.ui.inst.row=3;
++  o.p.balance=clamp(Math.round(n),0,255);
++  app.engine.paramChanged(app.ui.instId);
++}
++function vowel(app,o,n){
++  app.ui.inst.row=4;
++  o.p.vowel=n;
++  app.engine.paramChanged(app.ui.instId);
++}
++export function renderChoir(g,app,o){
++  const c=app.ui.inst, n=o.p.balance;
++  g.put(0,6,'VOICE',c.row===3?'h':'d');
++  for(const [x,label,v] of [[7,'FEMALE',0],[15,'MIXED',128],[24,'MALE',255]]){
++    g.put(x,5,label,n===v?'i':'').zone(x-.5,4.9,label.length+1,1.3,label,'data-vkey="mix'+v+'"');
++  }
++  const pos=6+Math.round(148*n/255);
++  g.gfx(7.5,6.3,20,1.6,'<path stroke="currentColor" stroke-width="2" d="M6 13H154 M6 7V19 M80 6V20 M154 7V19"/><rect x="'+(pos-5)+'" y="5" width="10" height="16" fill="currentColor"/>');
++  g.enc(7.5,6.2,20,1.9,{label:'Choir mix',max:255,get:()=>o.p.balance,fmt:v=>Math.round(v*100/255)+'% male',
++    absolute:true,focus:()=>{c.row=3;},set:v=>blend(app,o,Math.abs(v-128)<=4?128:v)});
++  g.put(0,9,'VOWEL',c.row===4?'h':'d');
++  VOWELS.forEach((v,i)=>key(g,7+i*4.4,8.5,4.4,v,o.p.vowel===i,'v'+i,2));
++  if(c.row>=3){
++    info(g,app,[[c.row===3?'VOICE '+Math.round(100*(255-n)/255)+'% F / '+Math.round(100*n/255)+'% M':'VOWEL '+VOWELS[o.p.vowel]+'  CHANGE WHILE HOLDING A KEY','h']]);
++    hints(g,[['A+←→',c.row===3?'MIX':'VOWEL'],['A','HEAR'],['A+B','RESET']]);
++  }
++}
++
++// One native field sits above the grid. Transport and meter repaints replace
++// the SVG layer, never the focused field or an IME composition in progress.
++const edits = new WeakMap();
++const submissions = new WeakMap();
++
++export function editingSpeech(app) {
++  return edits.has(app);
++}
++
++function submit(app, o, line, tone = o.tone, hear = false) {
++  const { engine, ui } = app, id = ui.instId;
++  const text = line.replace(/\s+/g, ' ').trim();
++  if (!text) { app.msg('ENTER ENGLISH TEXT'); return; }
++  const ticket = { text, tone };
++  submissions.set(o, ticket);
++  const current = () => app.project.instruments[id] === o && submissions.get(o) === ticket;
++  if (hear) engine.stopSpeech();
++  const version = engine.speechVersion;
++  if (!prepared(o) || text !== o.text || tone !== o.tone) app.msg('PREPARING SPEECH...');
++  return prepareSpeech(ticket).then(async clip => {
++    if (!current()) return;
++    if (o.text !== text || o.tone !== tone) {
++      app.snapshot();
++      if (o.name === (o.tone ? 'CARRIER' : 'SPEECH')) o.name = tone ? 'CARRIER' : 'SPEECH';
++      o.text = text;
++      o.tone = tone;
++      app.saveSpeechEdit();
++    }
++    await prepareSpeech(o);
++    if (!current()) return;
++    submissions.delete(o);
++    if (ui.instId !== id || ui.screen !== 'inst') return;
++    if (clip.unknown.length) app.msg('SPELLED OUT ' + clip.unknown[0].toUpperCase().slice(0,19));
++    else if (!hear) app.msg('TEXT READY / C-4 ORIGINAL SPEED');
++    if (hear && engine.speechVersion === version) engine.audition(o, 'vocoder', 60);
++  }).catch(e => {
++    if (!current()) return;
++    submissions.delete(o);
++    app.msg(String(e.message || e).toUpperCase().slice(0,41));
++  });
++}
++
++function beginText(app, o) {
++  const { ui } = app;
++  if (ui.screen !== 'inst' || o.type !== 'vocoder' || ui.menu?.open || ui.inst.view === 'vocalKnobs' || edits.has(app)) return;
++  const id = ui.instId, screen = document.getElementById('screen');
++  const field = document.createElement('textarea');
++  field.value = submissions.get(o)?.text ?? o.text;
++  field.maxLength = 220;
++  field.inputMode = 'text';
++  field.enterKeyHint = 'done';
++  field.autocomplete = 'off';
++  field.lang = 'en';
++  field.setAttribute('data-vocoder-text', '');
++  field.setAttribute('aria-label', 'Vocoder text');
++  field.style.cssText = 'position:absolute;z-index:4;left:calc(5 * var(--cw));top:calc(5 * var(--lh));' +
++    'width:calc(24 * var(--cw));height:calc(6 * var(--lh));resize:none;overflow:auto;touch-action:pan-y;' +
++    'font:inherit;color:var(--hi);background:var(--bg);caret-color:currentColor;outline:none;' +
++    'border:1px solid var(--fg);border-radius:0;padding:4px;user-select:text;-webkit-user-select:text;';
++  ui.inst.row = 3;
++  const finish = (save = true) => {
++    if (edits.get(app)?.field !== field) return;
++    edits.delete(app);
++    document.removeEventListener('pointerdown', outside, true);
++    field.remove();
++    app.dirty();
++    if (save && app.project.instruments[id] === o && ui.instId === id &&
++        field.value !== (submissions.get(o)?.text ?? o.text)) {
++      return submit(app, o, field.value, submissions.get(o)?.tone ?? o.tone);
++    }
++  };
++  // The deck prevents default pointer events, so it needn't cause native blur.
++  const outside = e => {
++    if (e.target !== field) finish(!e.target.closest?.('[data-key="b"]'));
++  };
++  edits.set(app, { field, finish, owner:o });
++  field.addEventListener('blur', () => finish());
++  field.addEventListener('keydown', e => {
++    e.stopPropagation();
++    if (e.isComposing || e.keyCode === 229) return;
++    if (e.key === 'Enter' || e.key === 'Escape') {
++      e.preventDefault();
++      finish(e.key === 'Enter');
++    }
++  });
++  field.addEventListener('beforeinput', e => {
++    if (!e.isComposing && (e.inputType === 'insertLineBreak' || e.inputType === 'insertParagraph')) {
++      e.preventDefault();
++      finish();
++    }
++  });
++  document.addEventListener('pointerdown', outside, true);
++  screen.appendChild(field);
++  // Stay inside the tap / EDIT release so mobile browsers allow keyboard focus.
++  field.focus();
++  field.setSelectionRange(field.value.length, field.value.length);
++  app.dirty();
++}
++
++export function syncSpeechEditor(app) {
++  const edit = edits.get(app);
++  if (!edit) return;
++  const {ui} = app;
++  if (ui.screen !== 'inst' || ui.menu.open || ui.inst.view === 'vocalKnobs' ||
++      app.project.instruments[ui.instId] !== edit.owner) edit.finish(false);
++}
++
++export function renderSpeechPage(g,app,o) {
++  const c = app.ui.inst, pending = submissions.get(o), active = c.row === 3;
++  g.put(0,4,'ROOT C-4','d').put(12,4,(pending?.tone ?? o.tone) ? 'CARRIER ◀▶' : 'SPEECH  ◀▶','a');
++  g.zone(11,4,12,1,'Switch speech or carrier','data-vkey="tone"');
++  g.put(0,6,'TEXT',active ? 'i c' : 'd');
++  g.gfx(5,5,24,6,'<rect x="1" y="1" width="190" height="100" fill="none" stroke="currentColor"/>');
++  let line = pending?.text ?? o.text;
++  for (let y=0; y<5 && line.length; y++) {
++    let len = line.length > 22 ? line.lastIndexOf(' ',22) : line.length;
++    if (len <= 0) len = 22;
++    const more = y === 4 && line.length > len;
++    g.put(6,6+y,more ? line.slice(0,19)+'...' : line.slice(0,len),'h');
++    line = line.slice(len).trimStart();
++  }
++  g.zone(5,5,24,6,'Edit English text','data-vkey="text"');
++  actions.forEach((s,i)=>key(g,5+i*12,12,11,s,c.row===4&&i===(c.col||0),s,2));
++  if (c.row >= 3) {
++    info(g,app,[[editingSpeech(app) ? 'DONE SAVES / ESC CANCELS' : 'C-4 ORIGINAL / C-5 2X / C-3 HALF SPEED','h']]);
++    hints(g,[['A',active?'TEXT':actions[c.col||0]],['B','ENV'],active?['A+←→','TONE']:['SHIFT+←','PHRASE']]);
++  }
++}
++export function vocalTap(app,k){
++  const c=app.ui.inst,o=app.project.instruments[app.ui.instId];
++  if(o?.type==='choir'){
++    app.snapshot({type:'edit'});
++    if(k.startsWith('mix'))blend(app,o,+k.slice(3));else vowel(app,o,+k.slice(1));
++  }else if(o?.type==='vocoder'){
++
++    if (k === 'text') return beginText(app,o);
++    const pending = submissions.get(o), line = pending?.text ?? o.text, tone = pending?.tone ?? o.tone;
++    if (k === 'tone') { c.row=3; return submit(app,o,line,1-tone); }
++    c.row=4; c.col=+(k === 'STOP');
++    if (k === 'STOP') app.engine.stopSpeech();
++    if (k === 'SPEAK') return submit(app,o,line,tone,true);
++  }
++}
++export function pageInput(app,ev,o) {
++  const c = app.ui.inst;
++  if(c.row<3)return false;
++  if(ev.type==='move' && (ev.dir==='up'||ev.dir==='down')){
++    c.row=wrap(c.row+(ev.dir==='down'?1:-1),5);c.col=0;return true;
++  }
++  if(o.type==='choir'){
++    if(ev.type==='edit'||ev.type==='del'||ev.type==='move'){
++      if(ev.type==='move')app.snapshot({type:'edit'});
++      if(c.row===3)blend(app,o,ev.type==='del'?128:o.p.balance+STEP[ev.dir]*(ev.type==='move'?16:1));
++      else vowel(app,o,ev.type==='del'?0:wrap(o.p.vowel+Math.sign(STEP[ev.dir]),5));
++      return true;
++    }
++    if(ev.type==='a'){app.engine.preview(app.ui.instId,auditionKey(o));return true;}
++  }else{
++    if(c.row===3 && ev.type==='edit' && ['left','right'].includes(ev.dir)){vocalTap(app,'tone');return true;}
++    if(ev.type==='move'){c.col=ev.dir==='left'?0:1;return true;}
++    if (c.row === 3 && ev.type === 'aUp' && ev.tap) { beginText(app,o); return true; }
++    if (ev.type === 'a') {
++      if (c.row === 4) vocalTap(app,actions[c.col||0]);
++      return true;
++    }
++  }
++  return false;
++}
+diff --git a/js/state/acoustic.js b/js/state/acoustic.js
+index d9e1959..86447cd 100644
+--- a/js/state/acoustic.js
++++ b/js/state/acoustic.js
+@@ -14,7 +14,7 @@ export function registerOf(inst) {
+   return inst.p.model === VOCAL_MODEL ? VOICE_REGISTERS[inst.p.voice] ?? VOICE_REGISTERS[0] : REGISTERS[inst.p.model];
+ }
+ export function keyRange(inst) {
+-  if (inst?.type !== 'acoustic' || !inst.p.range) return null;
++  if (!['acoustic','choir'].includes(inst?.type) || !inst.p.range) return null;
+   const r = registerOf(inst);
+   if (!r) return null;
+   const shift = (inst.p.tune ?? 24) - 24;
+@@ -29,7 +29,8 @@ export function limitKey(inst, n) {
+   return r && n != null && n >= 0 ? clamp(n, r[0], r[1]) : n;
+ }
+ export function auditionKey(inst, fallback = 48) {
+-  const r = inst?.type === 'acoustic' && registerOf(inst);
++  if (inst?.type === 'vocoder') return 60;
++  const r = ['acoustic','choir'].includes(inst?.type) && registerOf(inst);
+   return r ? limitKey(inst, r[2] - ((inst.p.tune ?? 24) - 24)) : fallback;
+ }
+ export function pianoBase(inst, base) {
+diff --git a/js/state/macros.js b/js/state/macros.js
+index 534adcd..500abd0 100644
+--- a/js/state/macros.js
++++ b/js/state/macros.js
+@@ -11,7 +11,7 @@
+ //   vib  vibrato depth in cents, over an ADSR slot (to MOD AMT) and the LFO slot (to PITCH) after it
+ // Moves of bi/uni knobs on one parameter add up. A parameter edited by hand on the parameter list becomes the
+ // new starting point of the knobs that move it (base = value - what the knobs add), so nothing jumps back.
+-import { VOCAL_MODEL, acousticParams, FM_PARAMS, MACRY_PARAMS, MODULES } from './schema.js';
++import { VOCAL_MODEL, acousticParams, SAMPLER_PARAMS, FM_PARAMS, MACRY_PARAMS, MODULES } from './schema.js';
+ import { MOD_TYPES, amtFmt } from './mods.js';
+ import { units } from './presets.js';
+ 
+@@ -41,8 +41,10 @@ const hex = (n) => n.toString(16).toUpperCase().padStart(2, '0');
+ function ref(inst, path) {
+   const [head, ...rest] = path.split('.');
+   if (head === 'p') {
+-    const defs = inst.type === 'acoustic' ? acousticParams(inst.p.model) : inst.type === 'fm' ? FM_PARAMS : inst.type === 'macry' ? MACRY_PARAMS : null;
+-    const def = defs?.find((d) => d.k === rest[0]);
++    const defs = inst.type === 'vocoder' ? SAMPLER_PARAMS : (inst.type === 'acoustic' || inst.type === 'choir') ? acousticParams(inst.p.model) : inst.type === 'fm' ? FM_PARAMS : inst.type === 'macry' ? MACRY_PARAMS : null;
++    const def = inst.type === 'choir' && rest[0] === 'balance'
++      ? { label: 'VOICE', max: 255, fmt: v => v === 128 ? 'MIXED' : v === 0 ? 'FEMALE' : v === 255 ? 'MALE' : Math.round(v * 100 / 255) + '% M' }
++      : defs?.find((d) => d.k === rest[0]);
+     return def && inst.p ? { obj: inst.p, key: rest[0], def, name: def.label } : null;
+   }
+   if (head === 'mods') {
+@@ -96,8 +98,26 @@ function acousticPanel(model) {
+   quickPanels.set(model, panel);
+   return panel;
+ }
+-export const macrosOf = (inst) => inst?.type === 'acoustic' && inst.p?.model ? acousticPanel(inst.p.model)
+-  : (inst?.macros && inst.macros.type === inst.type ? MACRO_SETS[inst.macros.set] ?? null : null);
++const vocalPanels = {
++  choir: [
++    val('VOICE','FEMALE / MIXED / MALE','p.balance',0,255),
++    val('VOWEL','A E I O U','p.vowel',0,4),
++    val('VIBRATO','PITCH MOVEMENT','p.air',0,255),
++    val('EXPR','PHRASING AND EMPHASIS','p.expression',0,255),
++    val('VOLUME','OUTPUT LEVEL','p.vol',0,255),
++    val('PAN','STEREO POSITION','p.pan',0,255),
++  ],
++  vocoder: [
++    val('TUNE','PITCH AND READING SPEED','p.tune',0,48),
++    val('CUTOFF','LOW PASS FILTER','p.cutoff',0,255),
++    val('RESO','FILTER RESONANCE','p.reso',0,255),
++    val('DRIVE','SATURATION','p.drive',0,255),
++    val('VOLUME','OUTPUT LEVEL','p.vol',0,255),
++    val('PAN','STEREO POSITION','p.pan',0,255),
++  ],
++};
++export const macrosOf = (inst) => vocalPanels[inst?.type] ?? (inst?.type === 'acoustic' && inst.p?.model ? acousticPanel(inst.p.model)
++  : (inst?.macros && inst.macros.type === inst.type ? MACRO_SETS[inst.macros.set] ?? null : null));
+ 
+ /** What the bi/uni knobs add to one parameter at knob values v. */
+ function offsetOf(defs, v, path) {
+@@ -185,7 +205,7 @@ export function setMacro(inst, i, v) {
+     else out.cables = true;
+   };
+   // val and vib knobs back where they were loaded: the loaded values exactly (256 knob steps would round them)
+-  const back = inst.type !== 'acoustic' && v === st.v0[i] ? ownPaths(m).every((path) => st.base[path] !== undefined) : false;
++  const back = !!st && inst.type !== 'acoustic' && v === st.v0[i] ? ownPaths(m).every((path) => st.base[path] !== undefined) : false;
+   if (m.kind === 'val') {
+     const r = ref(inst, m.path);
+     put(r, back ? st.base[m.path] : m.lo + ((m.hi - m.lo) * v) / 255);
+diff --git a/js/state/migrate.js b/js/state/migrate.js
+index 8609702..614cd2b 100644
+--- a/js/state/migrate.js
++++ b/js/state/migrate.js
+@@ -1,3 +1,4 @@
++import {restoreVocalPage} from './spoken.js';
+ import { ARTICULATORS } from '../audio/pm/articulators.js';
+ import { defaultTuring } from './turing.js';
+ // Bring stored data up to date. v3: per-track effect slots replace the two global buses,
+@@ -41,7 +42,8 @@ export function migrateInst(inst) {
+   if (inst.type === 'kit') { for (const pad of inst.pads ?? []) migratePad(pad); inst.p = { cutoff: 255, reso: 0, ...(inst.p ?? {}) }; }
+   if (inst.type === 'macry') inst.p = { ...defaults(MACRY_PARAMS), ...(inst.p ?? {}) };
+   if (inst.type === 'fm') inst.p = { ...defaults(FM_PARAMS), ...(inst.p ?? {}) };
+-  if (inst.type === 'acoustic') {
++  restoreVocalPage(inst);
++  if (inst.type === 'acoustic' || inst.type === 'choir') {
+     inst.p = { ...defaults(ACOUSTIC_PARAMS), ...(inst.p ?? {}) };
+     if (![0,1,2,3,4,5].includes(inst.p.cast)) inst.p.cast = 0;
+     for (const key of ['voice', 'vowel']) {
+diff --git a/js/state/spoken.js b/js/state/spoken.js
+new file mode 100644
+index 0000000..0766301
+--- /dev/null
++++ b/js/state/spoken.js
+@@ -0,0 +1,29 @@
++import {VOCAL_PRESETS} from './presets.js';
++import {defaults,SAMPLER_PARAMS,VOWELS} from './schema.js';
++export const isVocalPage=type=>type==='choir'||type==='vocoder';
++export const choirPresets=VOWELS.map((v,i)=>()=>{
++  const o=VOCAL_PRESETS[20+i]();
++  o.type='choir';o.name='CHOIR '+v;o.label=o.name;
++  o.p.direct=255;o.p.balance=128;
++  return o;
++});
++export const speechPresets=[
++  ['SPEECH','I owe you.',0],['CARRIER','I owe you.',1],
++  ['RHYTHM','One, two, three, four.',1],['LISTEN','Listen to the sound of the rain.',0],
++].map(([name,text,tone])=>()=>({type:'vocoder',name,text,tone,note:60,
++  p:{...defaults(SAMPLER_PARAMS),d:255,r:34}}));
++
++export function restoreVocalPage(o){
++  if(o.type==='choir'){
++    const base=choirPresets[0]();
++    o.p={...base.p,...o.p,model:base.p.model,voice:4,direct:255,cast:0};
++    o.p.balance=Number.isFinite(o.p.balance)?Math.min(255,Math.max(0,Math.round(o.p.balance))):128;
++    o.p.vowel=Number.isInteger(o.p.vowel)&&o.p.vowel>=0&&o.p.vowel<5?o.p.vowel:0;
++    o.mods.forEach(m=>{if(m.dest==='direct')m.type='off';});
++  }else if(o.type==='vocoder'){
++    o.text=typeof o.text==='string'&&o.text.trim()?o.text.trim().slice(0,220):'I owe you.';
++    o.tone=+(o.tone===1);
++    o.p={...speechPresets[0]().p,...o.p,play:0,slice:0};
++    for(const d of SAMPLER_PARAMS)if(!Number.isInteger(o.p[d.k])||o.p[d.k]<0||o.p[d.k]>d.max)o.p[d.k]=d.def;
++  }
++}
+diff --git a/tests/vocal-pages-node.mjs b/tests/vocal-pages-node.mjs
+new file mode 100644
+index 0000000..9013c95
+--- /dev/null
++++ b/tests/vocal-pages-node.mjs
+@@ -0,0 +1,124 @@
++import assert from 'node:assert/strict';
++import {Player} from '../js/sequencer/player.js';
++import {inst, TYPES, defaultOf, setInstType} from '../js/screens/instrument.js';
++import {vocalTap,syncSpeechEditor,editingSpeech} from '../js/screens/vocal-pages.js';
++import {makeProjectFile,readProjectFile} from '../js/state/transfer.js';
++import {emptyProject} from '../js/state/demo.js';
++import {migrateProject,migrateInst} from '../js/state/migrate.js';
++import {macrosOf,macroText,setMacro} from '../js/state/macros.js';
++import {prepareSpeech,prepared,VocoderVoice} from '../js/audio/vocoder.js';
++import {speechPresets} from '../js/state/spoken.js';
++import {render} from './vocal-render.mjs';
++
++const project=migrateProject(emptyProject());
++const ui={instId:1,track:0,screen:'inst',menu:{open:false},inst:{row:0,col:0,top:0,char:0},mon:[],last:{}};
++const app={project,ui,player:{},engine:{hits:project.tracks.map(()=>({time:-1})),instrumentReplaced(){},paramChanged(){},unlock(){},preview(){},samples:{ensure(){}}},
++ dirty(){},snapshot(){},saveSpeechEdit(){},msg(){},go(id){ui.screen=id;}};
++const obj=()=>project.instruments[1],page=()=>inst.render(app),lines=()=>page().rows.map(row=>row.map(cell=>cell[0]).join(''));
++const original=obj();
++setInstType(app,1,'acoustic');
++const panel=lines().slice(0,19).map(x=>x.slice(30));
++const event=(type,dir)=>inst.input(app,{type,dir});
++for(const type of TYPES){
++  setInstType(app,1,type);
++  assert.equal(obj().type,type);
++  if(!['choir','vocoder'].includes(type))continue;
++  assert.deepEqual(lines().slice(0,19).map(x=>x.slice(30)),panel);
++  assert.equal(macrosOf(obj()).length,6);
++  assert.ok(!page().html().includes('DIRECT'));
++  for(let i=0;i<6;i++)assert.notEqual(macroText(obj(),i),'---');
++  event('instView');assert.equal(page().encs.length,6);
++  event('instView');
++  if(type==='choir'){
++    assert.equal(obj().p.direct,255);
++    assert.ok(lines()[5].includes('MIXED'));
++    for(const n of [0,128,255]){vocalTap(app,'mix'+n);assert.equal(obj().p.balance,n);}
++    for(let i=0;i<5;i++){vocalTap(app,'v'+i);assert.equal(obj().p.vowel,i);}
++    const {out}=render(obj(),{note:52});
++    assert.ok(out.every(v=>Number.isFinite(v)&&Math.abs(v)<1)&&out.some(v=>Math.abs(v)>.01));
++    ui.inst.row=0;
++  }
++}
++event('edit','right');assert.equal(obj().type,'synth');
++setInstType(app,1,'kit');assert.equal(obj(),original);
++setInstType(app,1,'vocoder');
++// Emulate the native field to verify when focus is requested. Real device
++// keyboard visibility is decided by the browser and the user's OS.
++let field,focuses=0;
++globalThis.document=Object.assign(new EventTarget(),{
++  createElement(tag){
++    assert.equal(tag,'textarea');
++    field=Object.assign(new EventTarget(),{style:{},setAttribute(){},focus(){focuses++;},
++      setSelectionRange(){},remove(){this.removed=true;}});
++    return field;
++  },
++  getElementById(id){assert.equal(id,'screen');return {appendChild(){}};}
++});
++const key=k=>field.dispatchEvent(Object.assign(new Event('keydown',{cancelable:true}),{key:k}));
++ui.inst.row=3;
++assert.ok(!page().html().includes('QWERTY'));
++assert.ok(!page().html().includes('data-vkey="0-0"'));
++assert.equal(focuses,0);
++event('a');inst.input(app,{type:'aUp',tap:false});assert.equal(focuses,0);
++vocalTap(app,'text');assert.ok(editingSpeech(app));assert.equal(focuses,1);
++field.value='Say hello.';page();syncSpeechEditor(app);assert.equal(focuses,1);
++assert.equal(obj().text,'I owe you.');
++key('Escape');assert.equal(obj().text,'I owe you.');assert.ok(field.removed);
++inst.input(app,{type:'aUp',tap:true});assert.equal(focuses,2);
++field.value='Every little sound feels different.';
++key('Enter');
++await prepareSpeech({text:field.value,tone:0});
++await new Promise(r=>setImmediate(r));
++assert.equal(obj().text,field.value);
++assert.ok(!editingSpeech(app));
++for(const tone of [1,0]){
++  await vocalTap(app,'tone');
++  assert.equal(obj().tone,tone);
++  assert.equal(obj().text,'Every little sound feels different.');
++}
++assert.equal(focuses,2);
++delete globalThis.document;
++const copy=migrateProject(readProjectFile(makeProjectFile(project,[])).project).instruments[1];
++assert.equal(copy.text,obj().text);
++assert.equal(prepared(copy),null);
++const dry=await prepareSpeech(copy), wet=await prepareSpeech({...copy,tone:1});
++assert.ok(dry.samples.length===wet.samples.length&&dry.samples.some((x,i)=>Math.abs(x-wet.samples[i])>.05));
++assert.ok(wet.samples.every(v=>Number.isFinite(v)&&Math.abs(v)<1));
++const voice=Object.create(VocoderVoice.prototype);voice.inst=copy;
++for(const [midi,rate] of [[48,.5],[60,1],[72,2]])assert.equal(voice.region({duration:2},midi).rate,rate);
++const x=migrateInst(defaultOf('choir'));
++const section = [0,128,255].map(balance=>{
++  x.p.balance=balance;
++  const {out}=render(x,{note:52,duration:.6});
++  assert.ok(out.every(a=>Number.isFinite(a)&&Math.abs(a)<1)&&out.some(a=>Math.abs(a)>.01));
++  return out;
++});
++assert.ok(section[0].some((a,i)=>Math.abs(a-section[2][i])>.03));
++setMacro(x,0,42);assert.equal(x.p.balance,42);assert.equal(x.p.direct,255);
++for(const make of speechPresets)assert.ok((await prepareSpeech(make())).samples.length>1000);
++console.log('Types, original panel, knobs, choir, speech, cancel, storage and C3/C4/C5 passed');
++
++// Exercise the actual sampler trigger, including delayed OFF and buffer reuse.
++const hits=[],stops=[],releases=[];
++const param={value:0,setValueAtTime(v){this.value=v;}};
++const mockNode=()=>({connect(to){return to;},gain:{...param}});
++Object.assign(voice,{
++  ctx:{createBuffer(c,n,sr){return {duration:n/sr,getChannelData:()=>new Float32Array(n)};},
++    createBufferSource(){return {...mockNode(),playbackRate:{...param},
++      start(t,start,length){hits.push([this.playbackRate.value,t,start,length]);},
++      stop(t){stops.push(t);}};},createGain:mockNode},
++  rate:1,envP:{at:()=>0,attack(){},release(t){releases.push(t);}},velP:{set(){}}
++});
++assert.equal(voice.buffer(),voice.buffer());
++const player=new Player({instruments:{1:copy}},{voice:()=>voice,hit(){}});
++for (const n of [48,60,72]) {
++  voice.cur=null;
++  const step={n:60,v:100,i:1,fx:[{c:'OFS',a:64},null,null]};
++  assert.equal(player.trigger(0,step,n-60,1,.125).n,n);
++  player.trigger(0,{n:-1,i:null,v:null,fx:[null,null,null]},0,2,.125);
++}
++assert.deepEqual(hits.map(h=>h[0]),[.5,1,2]);
++assert.ok(hits.every(h=>h[1]===1&&h[2]===voice.buffer().duration/4));
++assert.deepEqual(releases,[2,2,2]);
++assert.ok(stops.length===3&&stops.every(t=>t>2));
++console.log('Real sampler trigger, buffer reuse, offset and OFF passed');
+diff --git a/tests/vocal-render.mjs b/tests/vocal-render.mjs
+index f43d676..38c2983 100644
+--- a/tests/vocal-render.mjs
++++ b/tests/vocal-render.mjs
+@@ -9,10 +9,10 @@ await import('../js/audio/pm/processor.js');
+ export function render(inst, { sr = 48000, note = inst.note, duration = 2, velocity = .82,
+   gate = 1.53, stereo = false, seed = 22222, change = null, repeat = 0 } = {}) {
+   globalThis.sampleRate = sr;
+-  const processor = new Processor({processorOptions: {model: 'vocal', pool: 6, seed}});
++  const processor = new Processor({processorOptions: {choir:inst.type==='choir', model: 'vocal', pool: 6, seed}});
+   const out = new Float32Array(Math.round(duration * sr));
+   const right = stereo ? new Float32Array(out.length) : null;
+-  const params = { cast:[inst.p.cast ?? 0], voice: [inst.p.voice], vowel: [inst.p.vowel], vel: [velocity],
++  const params = { balance:[inst.type==='choir' ? (inst.p.balance===128 ? .5 : inst.p.balance/255) : -1], cast:[inst.p.cast ?? 0], voice: [inst.p.voice], vowel: [inst.p.vowel], vel: [velocity],
+     gate: [1], trig: [1], pitch: [(note - 60) * 100] };
+   for (const [key,,def] of ARTICULATORS) params[key]=[(inst.p[key] ?? def)/255];
+   ACOUSTIC_KNOBS.forEach((name, i) => { params['m' + i] = [inst.p[name] / 255]; });
+diff --git a/tests/vocal-routing-node.mjs b/tests/vocal-routing-node.mjs
+new file mode 100644
+index 0000000..f638071
+--- /dev/null
++++ b/tests/vocal-routing-node.mjs
+@@ -0,0 +1,101 @@
++// Use the production sequencer, voices, effect builders and worklet. The
++// Web Audio stand-ins record connections and scheduled values, not DSP.
++import assert from 'node:assert/strict';
++import {Engine} from '../js/audio/engine.js';
++import {Player} from '../js/sequencer/player.js';
++import {emptyProject,chain,ph} from '../js/state/demo.js';
++import {fxSlot} from '../js/state/fxdefs.js';
++import {migrateProject} from '../js/state/migrate.js';
++import {choirPresets,speechPresets} from '../js/state/spoken.js';
++import {prepareProject} from '../js/audio/vocoder.js';
++
++function param(value=0) {
++  return {value, cancelScheduledValues(){}, setValueAtTime(v){this.value=v;},
++    linearRampToValueAtTime(v){this.value=v;}, setTargetAtTime(v){this.value=v;}};
++}
++function node(){
++  const n={out:new Set(), connect(to){assert.ok(to);this.out.add(to);return to;},
++    disconnect(to){if(to)this.out.delete(to);else this.out.clear();},
++    start(t){this.started=t;},stop(t){this.stopped=t;}};
++  for (const k of 'gain frequency pan detune offset playbackRate threshold knee ratio attack release Q delayTime'.split(' ')) n[k]=param();
++  return n;
++}
++const ctx={
++  sampleRate:48000,currentTime:0,destination:node(),
++  createBuffer(c,n,sr){const ch=Array.from({length:c},()=>new Float32Array(n));return {duration:n/sr,getChannelData:i=>ch[i]};}
++};
++for(const name of ['Gain','BiquadFilter','Oscillator','StereoPanner','ConstantSource','BufferSource','Convolver','DynamicsCompressor','WaveShaper','Analyser','Delay'])
++  ctx['create'+name]=node;
++let PM;
++globalThis.sampleRate=48000;
++globalThis.AudioWorkletProcessor=class{ constructor(){this.port={};} };
++globalThis.registerProcessor=(_,Class)=>{PM=Class;};
++await import('../js/audio/pm/processor.js');
++globalThis.AudioWorkletNode=class{
++  constructor(context,id,opts){
++    assert.equal(id,'gb-pm');
++    const n=node();
++    n.processor=new PM(opts);
++    n.parameters=new Map(PM.parameterDescriptors.map(d=>[d.name,param(d.defaultValue)]));
++    return n;
++  }
++};
++const p=emptyProject();
++p.instruments={1:choirPresets[0](),2:speechPresets[0](),3:speechPresets[1]()};
++for(let i=0;i<8;i++){
++  p.song[0][i]=i;
++  p.chains[i]=chain(i);
++  p.phrases[i]=ph({0:'C-4 60 02 CUTB8 PAN60 VIB04',2:'OFF',4:'D-3 50 01 PIT01 RES40 PAN90',6:'OFF',8:'C-5 5F 03',12:'OFF'});
++  p.fx[i].slots=[fxSlot('filterdrive',true),fxSlot('syncdelay',true)];
++}
++migrateProject(p);
++const before=JSON.stringify(p);
++await prepareProject(p);
++const e=new Engine(p,ctx);
++await e.loadWorklet();
++e.pm=true;
++e.unlock=()=>{};
++const player=new Player(p,e);
++player.startClock=player.schedule=()=>{};
++function row(i){player.pos.step=i;player.playStep(.1+i*.125,.125);}
++function route(tr,id) {
++  const ch=e.ch[tr], v=e.voice(tr,id), [a,b]=ch.slots;
++  assert.equal(v.track,tr);
++  assert.deepEqual([...v.modVca.out],[ch.fxIn]);
++  assert.ok(ch.fxIn.out.has(a.in)&&a.out.out.has(b.in)&&b.out.out.has(ch.vol)&&ch.vol.out.has(e.masterIn));
++  for (const slot of [a,b]) {
++    assert.ok(slot.on && slot.in.out.has(slot.fx.input) && slot.fx.output.out.has(slot.wet));
++    assert.equal(slot.wet.gain.value,1);
++    assert.equal(slot.bypass.gain.value,0);
++  }
++  return v;
++}
++assert.ok(player.start({mode:'phrase',track:1,phraseId:1}));
++row(0);
++assert.deepEqual([...e.voices.keys()],['1:2']);
++assert.ok(player.events[0].notes[1].n===60 && !player.events[0].notes[0]);
++row(2);
++assert.ok(player.start({mode:'song',row:0}));
++row(0);
++for(let tr=0;tr<8;tr++){
++  const v=route(tr,2);
++  assert.equal(v.cur.src.started,.1);
++  assert.equal(v.vibGain.gain.value,8);
++  assert.ok(v.vibGain.out.has(v.cur.src.detune));
++  assert.equal(v.panner.pan.value,-.25);
++  assert.ok(v.cur.src.buffer.getChannelData(0).some(x=>Math.abs(x)>.01));
++}
++row(2);row(4);
++for(let tr=0;tr<8;tr++){
++  const v=route(tr,1);
++  assert.equal(v.bendSrc.offset.value,100);
++  assert.equal(v.panner.pan.value,.125);
++  assert.equal(v.node.parameters.get('direct').value,1);
++  assert.equal(v.node.parameters.get('balance').value,.5);
++  assert.equal(v.trig.value,1);
++}
++row(6);row(8);
++for(let tr=0;tr<8;tr++)assert.equal(route(tr,3).cur.src.playbackRate.value,2);
++row(12);
++assert.equal(JSON.stringify(p),before);
++console.log('Track 2 alone, 8 simultaneous tracks, 2 inserts per track, choir, speech, carrier, PAN, PIT, VIB and OFF passed');
