@@ -11,7 +11,7 @@
 //   vib  vibrato depth in cents, over an ADSR slot (to MOD AMT) and the LFO slot (to PITCH) after it
 // Moves of bi/uni knobs on one parameter add up. A parameter edited by hand on the parameter list becomes the
 // new starting point of the knobs that move it (base = value - what the knobs add), so nothing jumps back.
-import { VOCAL_MODEL, acousticParams, FM_PARAMS, MACRY_PARAMS, MODULES } from './schema.js';
+import { VOCAL_MODEL, acousticParams, SAMPLER_PARAMS, FM_PARAMS, MACRY_PARAMS, MODULES } from './schema.js';
 import { MOD_TYPES, amtFmt } from './mods.js';
 import { units } from './presets.js';
 
@@ -41,8 +41,10 @@ const hex = (n) => n.toString(16).toUpperCase().padStart(2, '0');
 function ref(inst, path) {
   const [head, ...rest] = path.split('.');
   if (head === 'p') {
-    const defs = inst.type === 'acoustic' ? acousticParams(inst.p.model) : inst.type === 'fm' ? FM_PARAMS : inst.type === 'macry' ? MACRY_PARAMS : null;
-    const def = defs?.find((d) => d.k === rest[0]);
+    const defs = inst.type === 'vocoder' ? SAMPLER_PARAMS : (inst.type === 'acoustic' || inst.type === 'choir') ? acousticParams(inst.p.model) : inst.type === 'fm' ? FM_PARAMS : inst.type === 'macry' ? MACRY_PARAMS : null;
+    const def = inst.type === 'choir' && rest[0] === 'balance'
+      ? { label: 'VOICE', max: 255, fmt: v => v === 128 ? 'MIXED' : v === 0 ? 'FEMALE' : v === 255 ? 'MALE' : Math.round(v * 100 / 255) + '% M' }
+      : defs?.find((d) => d.k === rest[0]);
     return def && inst.p ? { obj: inst.p, key: rest[0], def, name: def.label } : null;
   }
   if (head === 'mods') {
@@ -96,8 +98,26 @@ function acousticPanel(model) {
   quickPanels.set(model, panel);
   return panel;
 }
-export const macrosOf = (inst) => inst?.type === 'acoustic' && inst.p?.model ? acousticPanel(inst.p.model)
-  : (inst?.macros && inst.macros.type === inst.type ? MACRO_SETS[inst.macros.set] ?? null : null);
+const vocalPanels = {
+  choir: [
+    val('VOICE','FEMALE / MIXED / MALE','p.balance',0,255),
+    val('VOWEL','A E I O U','p.vowel',0,4),
+    val('VIBRATO','PITCH MOVEMENT','p.air',0,255),
+    val('EXPR','PHRASING AND EMPHASIS','p.expression',0,255),
+    val('VOLUME','OUTPUT LEVEL','p.vol',0,255),
+    val('PAN','STEREO POSITION','p.pan',0,255),
+  ],
+  vocoder: [
+    val('TUNE','PITCH AND READING SPEED','p.tune',0,48),
+    val('CUTOFF','LOW PASS FILTER','p.cutoff',0,255),
+    val('RESO','FILTER RESONANCE','p.reso',0,255),
+    val('DRIVE','SATURATION','p.drive',0,255),
+    val('VOLUME','OUTPUT LEVEL','p.vol',0,255),
+    val('PAN','STEREO POSITION','p.pan',0,255),
+  ],
+};
+export const macrosOf = (inst) => vocalPanels[inst?.type] ?? (inst?.type === 'acoustic' && inst.p?.model ? acousticPanel(inst.p.model)
+  : (inst?.macros && inst.macros.type === inst.type ? MACRO_SETS[inst.macros.set] ?? null : null));
 
 /** What the bi/uni knobs add to one parameter at knob values v. */
 function offsetOf(defs, v, path) {
@@ -185,7 +205,7 @@ export function setMacro(inst, i, v) {
     else out.cables = true;
   };
   // val and vib knobs back where they were loaded: the loaded values exactly (256 knob steps would round them)
-  const back = inst.type !== 'acoustic' && v === st.v0[i] ? ownPaths(m).every((path) => st.base[path] !== undefined) : false;
+  const back = !!st && inst.type !== 'acoustic' && v === st.v0[i] ? ownPaths(m).every((path) => st.base[path] !== undefined) : false;
   if (m.kind === 'val') {
     const r = ref(inst, m.path);
     put(r, back ? st.base[m.path] : m.lo + ((m.hi - m.lo) * v) / 255);

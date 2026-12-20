@@ -173,6 +173,26 @@ Both passes use the same source as the target. This checks reconstruction,
 not generalisation to unseen notes. The score is test data only. Ordinary
 tracker playback uses the live pitch, phrasing, gain and vowel controls.
 
+## Choir and vocoder instruments
+
+On INST, select TYPE with EDIT + LEFT/RIGHT. CHOIR and VOCODER follow ACOUSTIC.
+Each has its own page, presets, six KNOBS and an envelope. Projects with an
+ACOUSTIC vocal instrument keep their existing controls.
+
+* CHOIR plays in Direct mode. Drag VOICE or tap FEMALE, MIXED or MALE.
+  Tap A, E, I, O or U to change the vowel while holding a note.
+* VOCODER stores a line of English per instrument. PRESET → LOAD offers
+  SPEECH (spoken) and CARRIER (16-band vocoder). Tap the mode next to
+  ROOT C-4 to switch between the two while keeping your text.
+  Tap TEXT or confirm it with EDIT to open the device keyboard. Done or
+  Enter applies the line. Escape cancels. SPEAK and STOP control the preview.
+* Each tracker note starts the line again. C-4 plays at original speed,
+  C-3 at half speed and C-5 at double speed. OFF releases the voice.
+  Separate slots can play different lines or individual words.
+  The text is synthesized locally and cached in memory. It travels with
+  the preset and song. WAV export prepares the lines before rendering.
+  Run `node tests/vocal-pages-node.mjs` to check the integration.
+
 ## English speech samples
 
 Open INST → SAMPLER → SAMPLE. Tap SPEECH beside IMPORT FILE, or move to

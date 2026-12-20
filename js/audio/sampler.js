@@ -98,12 +98,14 @@ export class SamplerVoice {
     return { start: s0, len, rate: 2 ** ((n - (info?.root ?? 60) + tune) / 12) };
   }
 
+  buffer(rev) { return this.e.samples.buffer(this.ctx, this.inst.sample, rev); }
+
   /** offset (O command): start this far into the sample's region, 0..1. */
   noteOn(n, vel, t, { offset = 0 } = {}) {
     const p = this.inst.p;
     const rev = p.play === 1 || p.play === 3;
     const loop = p.play >= 2;
-    const buf = this.e.samples.buffer(this.ctx, this.inst.sample, rev);
+    const buf = this.buffer(rev);
     if (!buf) return;
     const r = this.region(buf, n);
     if (!r) return;

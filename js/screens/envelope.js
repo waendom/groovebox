@@ -49,7 +49,7 @@ export function envelopesOf(app, obj) {
         shape: (v) => adsr(T(v.a), T(v.d), v.s / 255, T(v.r)), changed: (e) => e.paramChanged(id, m.id), about: 'AN ENV MODULE OF THE PATCH',
       });
     });
-  } else if (obj.type === 'sampler') amp(obj.p, ['a', 'd', 's', 'r'], 'FADES EACH NOTE IN AND OUT');
+  } else if (obj.type === 'sampler' || obj.type === 'vocoder') amp(obj.p, ['a', 'd', 's', 'r'], 'FADES EACH NOTE IN AND OUT');
   else if (obj.type === 'fm') {
     amp(obj.p, ['a', 'd', 's', 'r'], 'LEVEL OF THE CARRIERS');
     list.push({
@@ -62,7 +62,7 @@ export function envelopesOf(app, obj) {
       shape: (v) => (v.decay >= 255 ? { total: 1000, release: null, level: () => 1 } : ahd(1, 0, T(v.decay) * 2, 3)), changed: (e) => e.paramChanged(id),
       about: 'FF = HOLD WHILE THE KEY IS DOWN',
     });
-  } else if (obj.type === 'acoustic' && obj.p.model) {
+  } else if ((obj.type === 'acoustic' || obj.type === 'choir') && obj.p.model) {
     const defs = acousticParams(obj.p.model);
     const struck = obj.p.model !== VOCAL_MODEL && defs.some(d => d.k === 'decay');
     const damped = defs.some(d => d.k === 'damp');

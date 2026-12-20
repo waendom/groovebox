@@ -468,7 +468,8 @@ function sing(v, s, out, side, from, to) {
   // Let the last voiced pulses give way to a soft air tail.
   const drop=s.held ? 6.91 : 4.1+4.0*clamp(v.off/(k.release*.30),0,1);
   const down = 1 - Math.exp(-drop / (sr * k.release * v.release));
-  const gain=v.level*s.gain*v.vel*Math.exp(.37*logLevel)*(1+.079*v.sway+.114*life*v.motion);
+  const section = s.choir ? (v.female ? s.femaleGain : s.maleGain) : 1;
+  const gain=section*v.level*s.gain*v.vel*Math.exp(.37*logLevel)*(1+.079*v.sway+.114*life*v.motion);
   // Interpolate across the actual span (including split render blocks).
   // Keep the old endpoint through legato, clear on a new attack.
   const targetStep=N*f/sr;
@@ -641,8 +642,8 @@ function expand(buf, out, from, to, history, odd) {
 }
 
 export const vocal = {
-  alloc(sr) {
-    return {sr, singers:Array.from({length:8},singer), mid:new Float32Array(128),
+  alloc(sr, choir = false) {
+    return {sr, singers:Array.from({length:choir ? 12 : 8},singer), mid:new Float32Array(128),
       side:new Float32Array(128), midHistory:new Float64Array(4), sideHistory:new Float64Array(4)};
   },
   control(k, c) {
@@ -654,9 +655,11 @@ export const vocal = {
     s.k = k; s.hz = hz; s.held = true; s.voice = k.voice;
     const group = k.voice >= 2, mixed = k.voice === 4;
     s.cast=ROLES[k.cast] ? k.cast : 0;
-    const role=ROLES[s.cast];
-    s.count = mixed ? 8 : group ? 5 : 1;
-    s.gain = .19 / Math.sqrt(s.count);
+    // A negative balance selects the existing ACOUSTIC voice and its original cast.
+    s.choir = mixed && k.balance >= 0;
+    s.balance = k.balance;
+    s.count = s.choir ? 12 : mixed ? 8 : group ? 5 : 1;
+    s.gain = .19 / Math.sqrt(s.choir ? 6 : s.count);
     s.half = group && s.sr >= 40000;
     s.rate = s.half ? s.sr/2 : s.sr;
     s.r1=Math.exp(-Math.PI*96/s.rate);
@@ -667,7 +670,8 @@ export const vocal = {
     s.n3=Math.sqrt(1-s.r3*s.r3);
     s.odd = false; s.midHistory.fill(0); s.sideHistory.fill(0);
     for (let i=0; i<s.count; i++) {
-      const v = s.singers[i], person = CAST[i];
+      const v = s.singers[i], person = CAST[i % CAST.length];
+      const role = ROLES[s.choir ? i % 6 : s.cast];
       v.person = person; v.role=role;
       v.emotion=k.expression;
       v.colour=v.pulse=v.arc=v.noteAge=v.noteStart=v.origin=v.overshoot=0;
@@ -679,7 +683,7 @@ export const vocal = {
       v.crest=role.rise*(1+.13*k.life*noise(v.rng)+.093*person[4]);
       v.height+=.075*k.life*noise(v.rng);
       v.accent=.26*(vel-.8)+.051*k.life*noise(v.rng);
-      v.female = k.voice === 1 || k.voice === 3 || (mixed && i >= 4);
+      v.female = s.choir ? i >= 6 : k.voice === 1 || k.voice === 3 || (mixed && i >= 4);
       v.octave = mixed && v.female ? 2 : 1;
       v.vowel = k.vowel;
       v.offset = person[2]; v.pan = group ? person[6] * .86 : 0;
@@ -693,7 +697,7 @@ export const vocal = {
       v.release = 1 + .21 * person[4] + .08 * k.life * noise(v.rng);
       v.vel = v.targetVel = vel; v.motion = v.wander = v.pressure = 0; v.first = true;
       v.delay = i ? Math.round((1 + noise(v.rng)) * .032 * k.life * s.rate) : 0;
-      const seat=mixed ? i%4 : i;
+      const seat=s.choir ? 0 : mixed ? i%4 : i;
       v.id=(v.female ? role.women : role.men)[seat];
       if(group && !seat) v.level*=1.14;
       v.live.take=v.prior.take=null;
@@ -731,6 +735,7 @@ export const vocal = {
     const fresh=s.singers, vel=fresh[0].vel;
     s.singers=previous.singers; previous.singers=fresh;
     s.odd=previous.odd;
+    s.balance=previous.balance;
     s.midHistory.set(previous.midHistory); s.sideHistory.set(previous.sideHistory);
     // A silent, released slot must not replay old interpolation samples.
     previous.midHistory.fill(0); previous.sideHistory.fill(0);
@@ -752,6 +757,13 @@ export const vocal = {
     const n = to-from, count = s.half ? (n + (s.odd ? 0 : 1)) >> 1 : n;
     const mid = s.half ? s.mid : out, stereo = side && (s.half ? s.side : side);
     const start = s.half ? 0 : from;
+    if (s.choir) {
+      // Keep both sections in time during a sweep. Smooth for 18 ms.
+      s.balance += (1 - Math.exp(-count / (.018 * s.rate))) * (s.k.balance - s.balance);
+      const angle = Math.PI * .5 * s.balance;
+      s.femaleGain = s.balance === 1 ? 0 : Math.cos(angle);
+      s.maleGain = Math.sin(angle);
+    }
     mid.fill(0,start,start+count);
     if (stereo) stereo.fill(0,start,start+count);
     for (let i=0; i<s.count; i++) {

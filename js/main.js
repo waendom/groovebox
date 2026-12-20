@@ -1,3 +1,5 @@
+import { syncSpeechEditor, vocalTap } from './screens/vocal-pages.js';
+import { prepareProject } from './audio/vocoder.js';
 import { auditionKey, pianoBase, limitKey, rangeLabel } from './state/acoustic.js';
 // Boot: project state, audio, sequencer, buttons, piano and live recording, menu, autosave,
 // touch on the screen and the redraw loop.
@@ -210,6 +212,7 @@ const app = {
     redrawDeck();
   },
   project, ui, engine, player,
+  saveSpeechEdit() { needsDraw = true; scheduleAutosave(); },
   dirty() { needsDraw = true; },
   go(id) { ui.screen = id; ui.sel = null; ui.place = null; needsDraw = true; },
   msg(text) { ui.msg = { text, until: performance.now() + 1900 }; needsDraw = true; },
@@ -653,7 +656,9 @@ engine.samples.onChange = () => { needsDraw = true; };
 engine.onFxChange = () => { needsDraw = true; scheduleAutosave(); };
 player.clickOn = () => project.rec.click === 2 || (project.rec.click === 1 && ui.rec);
 
+engine.onSpeechError = e => app.msg(String(e.message || e).toUpperCase().slice(0,41));
 function preloadSamples() {
+  prepareProject(project).catch(engine.onSpeechError);
   for (const inst of Object.values(project.instruments)) if (inst.type === 'sampler') engine.samples.ensure(inst.sample);
 }
 
@@ -861,6 +866,7 @@ function syncKeyRange() {
   }
 }
 function draw() {
+  syncSpeechEditor(app);
   syncKeyRange();
   engine.setPreviewTarget(ui.track);
   const screen = SCREENS[ui.screen];
@@ -1171,7 +1177,8 @@ window.addEventListener('blur', () => { for (const [code, n] of kbdHeld) { setNo
 let lastTouchEnd = 0;
 document.addEventListener('touchend', (e) => {
   const now = performance.now();
-  if (now - lastTouchEnd < 350) e.preventDefault();
+  // Keep the activation click and native text selection on quick taps.
+  if (now - lastTouchEnd < 350 && !e.target.closest?.('[data-vkey="text"], [data-vocoder-text]')) e.preventDefault();
   lastTouchEnd = now;
 }, { passive: false });
 document.addEventListener('touchmove', (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
@@ -1402,13 +1409,14 @@ function turn(e) {
   const enc = d.enc;
   const delta = (d.y - e.clientY) + (e.clientX - d.x) * 0.6;
   const v = enc.max >= 16 ? d.start + (delta * enc.max) / 170 : d.start + delta / 22;
-  enc.set(clamp(Math.round(v), 0, enc.max));
+  enc.set(clamp(Math.round(enc.absolute ? (e.clientX-d.rect.left)*enc.max/d.rect.width : v), 0, enc.max));
   needsDraw = true;
 }
 screenEl.addEventListener('pointerdown', (e) => {
   const z = e.target.closest('.zone');
   if (!z) return;
   const d = z.dataset;
+  if (d.vkey === 'text') return; // native focus belongs to the activation click
   if (d.import) return; // handled on click, which counts as a user activation for the file picker
   e.preventDefault();
   engine.unlock();
@@ -1421,6 +1429,9 @@ screenEl.addEventListener('pointerdown', (e) => {
     dragging = true;
     if (enc.touch && enc.touch.c < 8) touch = { ...enc.touch, until: Infinity };
     drag = { id: e.pointerId, enc, x: e.clientX, y: e.clientY, start: enc.get() };
+    if (enc.absolute) { drag.rect = z.getBoundingClientRect(); turn(e); }
+  } else if (d.vkey !== undefined) {
+    vocalTap(app, d.vkey);
   } else if (d.tmlock !== undefined) { ui.turing.row = 0; app.msg(toggleLock(app));
   } else if (d.nkey !== undefined || d.nrand !== undefined || d.nname !== undefined) {
     // the name window of PROJECT: a key, RANDOM or the name itself
@@ -1487,6 +1498,10 @@ screenEl.addEventListener('pointerdown', (e) => {
   scheduleAutosave();
 });
 screenEl.addEventListener('click', (e) => {
+  if (e.target.closest('.zone[data-vkey="text"]')) {
+    vocalTap(app,'text');
+    return;
+  }
   if (e.target.closest('.zone[data-speech]')) {
     ui.samples.row = 0;
     ui.samples.speech = true;
