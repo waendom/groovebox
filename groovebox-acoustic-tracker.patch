@@ -1,0 +1,2317 @@
+diff --git a/CODEMAP.md b/CODEMAP.md
+index 82f0d40a0742e227e55104f24e5f2cc9ef60c0a7..bd7e6b10ccfe843d9d148961e51290f391607609 100644
+--- a/CODEMAP.md
++++ b/CODEMAP.md
+@@ -142,11 +142,11 @@ mini map: letters at `mx(c)` with class `m` = half a cell left, centred under HE
+ | Sampler / sample library / skip back slot | `sampler.js` (SLICES FREE: `SLICE_FREE`, `sliceCountOf`, region from `cutsOf`), `samples.js` (`SKIP_ID`, `setSkip`) |
+ | MacrySyn (Plaits-like models) | `macry.js` (`buildModel`, `update`) ; params `MACRY_PARAMS` |
+ | FM SYNTH (4 ops, key sync, block-aligned note start) | `fmvoice.js` (`makeOps`; op 4 FEEDBACK via cached PeriodicWave `feedbackWave`, `fbBeta`) ; params `FM_PARAMS`, `FM_WIRING`, `FM_RATIOS` |
+-| ACOUSTIC engine (physical modelling; ACOUSTIC type with ten instrumental models and VOCAL; retains phase-1 TEST for compatibility) | `pmvoice.js` (`PmVoice`: notes as AudioParams `trig` counter / `vel` / `gate`, pitch in cents from C-4 into `pitch`; PIT/VIB/MODS add into it; CUTOFF/RESO, pan, volume after it; `POOL` 6) → AudioWorklet `pm/processor.js` (`gb-pm`: slot pool + 2 spare, steal fades 5 ms, quiet slots sleep at -110 dB, knobs `m0..m7` and `pedal` k-rate), `pm/models.js` (`MODELS`, model interface alloc/control/start/pitch/release/render/busy; `test`; `pm/instruments.js`: nylon/steel plucked waveguides, piano/marimba/vibraphone modal banks, bowed violin/cello, closed-bore reed clarinet, lip-driven trumpet, jet flute), `pm/dsp.js` (`setMode`, `modal`, `noise`, `hzOf`); loaded in `engine.loadWorklet` (`engine.pm`); params `ACOUSTIC_PARAMS`, `ACOUSTIC_KNOBS`, model-specific `acousticParams` in schema.js; `ACOUSTIC_PRESETS` in presets.js (30 factory sounds). |
++| ACOUSTIC engine (physical modelling; ACOUSTIC type with twenty instrumental models and VOCAL; retains phase-1 TEST for compatibility) | `pmvoice.js` (`PmVoice`: notes as AudioParams `trig` counter / `vel` / `gate`, pitch in cents from C-4 into `pitch`; PIT/VIB/MODS add into it; CUTOFF/RESO, pan, volume after it; `POOL` 6) → AudioWorklet `pm/processor.js` (`gb-pm`: slot pool + 2 spare, steal fades 5 ms, quiet slots sleep at -110 dB, knobs `m0..m7` and `pedal` k-rate), `pm/models.js` (`MODELS`, model interface alloc/control/start/pitch/release/render/busy; `test`; `pm/instruments.js`: nylon/steel plucked waveguides, piano/marimba/vibraphone modal banks, bowed violin/cello, closed-bore reed clarinet, lip-driven trumpet, jet flute, kalimba and gong. `pm/resonant.js` covers double bass, handpan, harp, saxophone, harmonica, celesta, sitar and duduk), `pm/dsp.js` (`setMode`, `modal`, `noise`, `hzOf`); loaded in `engine.loadWorklet` (`engine.pm`); params `ACOUSTIC_PARAMS`, `ACOUSTIC_KNOBS`, model-specific `acousticParams` in schema.js; `ACOUSTIC_PRESETS` in presets.js (60 factory sounds). |
+ | Acoustic input and editor | `js/state/acoustic.js` holds sounding ranges, TUNE compensation and preview notes. New presets use NATURAL. Old saves migrate to FREE. `js/main.js` shades unavailable keys. `tracker.js` bounds edits and `pmvoice.js` bounds note starts before bend. `macros.js` builds six direct controls per model. `envelope.js` plots approximate ringing or excitation. MODS adds body and pressure. |
+ | English speech | SPEECH on the sample list calls requestSpeech in `js/main.js`, which imports `js/audio/english.js` and its data only when requested. See `tests/english-node.mjs`. |
+ | VOCAL singing | `js/audio/pm/vocal.js` synthesizes changing cycles from the spectral profiles and pitch/level contours in `vocal-data.js` (derived VocalSet measurements, CC BY 4.0, credits in README). Air pressure, turbulence, pulse variation and vowel transitions run live. `pm/airway.js` solves the periodic fold source, oral tract and nasal side branch. Its first three oral modes shape the harmonic envelope and colour the breath noise. Check vowel contrast with `node tests/diction-node.mjs --full`. Controls in `pm/articulators.js` are shared by the worklet, parameter editor and MODS. Test with `node tests/airway-node.mjs`. DIRECT blends the recorded audio bank in `pm/vocal-grains.js` with the model using phase-aligned pulses. Run `node tests/grains-node.mjs`. CAST selects one of six lead pairs and section orders. EXPR shapes the line. Legato transfers the active singer and interpolator state to the new slot. See `tests/phrasing-node.mjs`. Ensembles stagger breaths and interpolate the mid/side bus at common output rates. In `processor.js`, voice is latched at note start and vowel is live. `pmvoice.js` requests stereo for VOCAL. `VOCAL_MODEL` is appended at 11. `VOICE_REGISTERS` in acoustic.js handles each range. `VOCAL_PRESETS` is the second tab of ACOUSTIC. User presets stay in the acoustic storage category. Run `node tests/vocal-node.mjs [--soak]`. |
+-| Acoustic tests | `node tests/acoustic-node.mjs [--soak]`, `acousticTest` and `acousticModelsTest` in suite.js, `acousticCost` and opt-in `acousticSoak` in device.js, editor checks in run.py. |
++| Acoustic tests | `node tests/acoustic-node.mjs [--soak]`, `acousticTest` and `acousticModelsTest` in suite.js, `acousticCost` and opt-in `acousticSoak` in device.js, editor checks in run.py. Check strums, damping and breath in `tests/acoustic-player-node.mjs`. |
+ | Modulators (env, LFO, trig) | `mods.js` (`ModBank`: `make(` wires a slot, VOLUME: `u.bias` (+ shapes, − ducks) and `volumeChain()` (volume modulators multiply); others add to the param; a slot at 0 % (amt 128) builds no nodes, so the MODS page rebuilds when an amount leaves or reaches 0 %) ; definitions, ranges `MOD_SCALE` in `js/state/mods.js` ; page `js/screens/mods.js` |
+ | Click-free envelopes | `smooth.js` (`EnvParam`, `LineParam`) |
+ | Worklets (crusher, tap, skip back ring buffer, master limiter `gb-limit`) | `worklet.js` |
+@@ -167,3 +167,8 @@ Migration `migrate.js` (`VERSION` 6: `migrateFx` letters → 3-letter codes, ste
+ - UI text and manual: English, upper case. Replies to the user: German.
+ - Every new project field → `migrate.js`; every new view → `index.js`, `map.js` `VIEWS`, `menu.js` `LABEL`, manual `PAGES AND MENU`.
+ - Tests that change project state must restore it (later checks share the page).
++
++## Tracker editing and playback checks
++
++- `js/screens/common.js` plans matching-reference copies before placement. Check the three views with `node tests/duplicate-node.mjs`.
++- `js/sequencer/player.js` marks a wrap in advance() and retires the previous pass at the next playStep(). The worklet uses the flush counter so a simultaneous downbeat can open a new note. Check with `node tests/song-pass-node.mjs`.
+diff --git a/README.md b/README.md
+index a5b48e5f7d8c6fbf4adaa6b55b519701c368c019..c80ab8d48d9965af0b6fd4a3db1c337d37b4ab00 100644
+--- a/README.md
++++ b/README.md
+@@ -15,7 +15,7 @@ of whoever uses it (localStorage and IndexedDB of this site's origin).
+ 
+ ## Acoustic instruments
+ 
+-Choose ACOUSTIC on INST, then LOAD. Ten sample-free models have three sounds each.
++Choose ACOUSTIC on INST, then LOAD. Twenty sample-free models have three sounds each.
+ EDIT on TYPE switches between six knobs and detailed parameters. Use RANGE FREE
+ for unrestricted keys. Existing songs keep their original note numbers and default to FREE.
+ The sound models themselves are updated when an older song is played.
+@@ -57,6 +57,40 @@ different rates. Bar impacts and tube resonances are separate. Bow and
+ wind gestures are seeded so live scheduling and export can repeat them.
+ These changes affect the sound of existing acoustic parts.
+ 
++### Other acoustic instruments
++
++- UPRIGHT, HARP and SITAR support STR with CHD, DMP on held notes and
++  GLD between notes. Try CHD40 STR04 on harp, DMP90 after a bass pluck
++  or a glide on sitar. JAWARI controls contact with the curved bridge.
++- On SAX, HARMONICA and DUDUK try D-4 with BRH40 on row 00, then BRHCF
++  on an empty row 02. BRH00 closes the air. A new phrase note restores
++  the instrument's BREATH value. Tables also accept BRH.
++- HANDPAN uses paired resonances of the steel shell. CELESTA responds to
++  the pedal. Lift it to damp bars left ringing after OFF.
++- On a held acoustic note VOL and VSL set or slide the level relative to
++  the original strike. The next note uses its own velocity.
++
++### Duplicate a reference
++
++Use SHIFT+OPTION to select, then OPTION to copy. Press SHIFT+EDIT on
++the same number. The red preview shows the next available ID, starting
++above the original and wrapping after FF. Confirm with EDIT or cancel
++with OPTION. Pasting over an empty cell or another number keeps the ID.
++
++| Where | What the copy contains |
++| --- | --- |
++| SONG | A new chain with its own transposes and links to the original phrases |
++| CHAIN | A new phrase including its notes, FX and motion lanes |
++| PHRASE, column I | A new instrument including its modulators and table |
++
++For independent phrases within a chain, use the existing deep clone.
++Matching cells with the same ID in a block share a single duplicate.
++If space runs out, the entire paste waits. Cut and move keep the IDs.
++
++At a song wrap, old sources fade over 5 ms. The track effects keep their
++tails. Consecutive song rows, live launches and chain or phrase playback
++can still sustain notes. NTH keeps counting passes.
++
+ ### Singing
+ 
+ In ACOUSTIC → LOAD, tap VOCAL or move right. Each solo voice has an A, E,
+@@ -275,9 +309,11 @@ The JS renderer and prosody rules are written for this project.
+ - `node tests/airway-node.mjs` checks resonances, articulation, ranges and gesture automation.
+ - `node tests/vocal-node.mjs` checks all 25 voices and vowels. Add `--soak` for
+   30 minutes of accelerated continuous singing.
+-- `node tests/acoustic-player-node.mjs` checks guitar phrases through the player and processor at both sample rates.
++- `node tests/acoustic-player-node.mjs` checks plucked strings, reed pressure and levels at both sample rates.
++- `node tests/duplicate-node.mjs` checks the preview, copies, cancellation and full banks.
++- `node tests/song-pass-node.mjs` checks loop timing, held notes and downbeat retriggers.
+ - `node tests/acoustic-node.mjs` checks the processor, registers, controls, presets and editor.
+-  Add `--soak` for an accelerated 30 minutes at 48 kHz across ten models.
++  Add `--soak` for an accelerated 60 minutes at 48 kHz across twenty models.
+ - On the phone, PROJECT → SELF TEST → ACOUSTIC 30 min starts an optional live playback test.
+   Keep the tab visible. The device may omit output dropout counts or JS heap readings.
+ - In the browser: PROJECT → SELF TEST, or open `tests/index.html`
+@@ -293,3 +329,16 @@ The JS renderer and prosody rules are written for this project.
+ - `js/state/`: project data, demo song, presets, migration of old saves
+ - `js/ui/`, `js/input/`: screen grid, controls, keys
+ - `assets/fonts/`: GNU Unifont subset, see `UNIFONT-NOTICE.txt`
++
++### Acoustic playing help and reference check
++
++Choose ? → THIS PAGE on INST or on a plucked string or reed row in PHRASE. MORE shows the remaining shortcuts. See MANUAL → COMMANDS for the strum and damping values and MANUAL → INSTRUMENTS for the playing controls. Run `node tests/acoustic-help-node.mjs` to check the rendered help.
++
++KALIMBA and GONG use synthetic inharmonic modes. The former models a tine and wooden box. The latter uses split modes and an attack-dependent pitch glide. Neither is included in the recording comparison.
++
++The ten original acoustic models were tuned using six recorded notes per instrument from nbrosowsky/tonejs-instruments, sfzinstruments/Terkelsen.Marimba and peastman/sso. The comparison used onset-aligned spectral centroids, partial levels and decay. The recordings are external references only. The measurements describe the calibration notes.
++
++For the additional instruments, six notes each from peastman/sso (pizzicato bass section),
++nbrosowsky/tonejs-instruments (harp and saxophone) and michael02022/basic-harmonica
++(free reeds) informed attack, sustain and partial balance. The handpan, celesta, sitar
++and duduk use model-based voicing. No instrument recordings are bundled.
+diff --git a/js/audio/kitvoice.js b/js/audio/kitvoice.js
+index cc0ea6e36b47f6d5025da3e8551492b7a4855d4e..d92598a241097aff7e9b76aad213e145aeb3d63c 100644
+--- a/js/audio/kitvoice.js
++++ b/js/audio/kitvoice.js
+@@ -71,7 +71,21 @@ export class KitVoice {
+     // PIT and FIN tune this hit's oscillators (or its sample); pitch modulation adds to that
+     const bend = this.bendC ?? 0;
+     const onOsc = bend || bank.hasPitch ? (param, end) => { if (bend) param.value += bend; if (bank.hasPitch) bank.connectPitch(param, end); } : null;
+-    playDrum(this.ctx, this.chains[pad.route ?? 0].input, pad, t, vel, chokes, onOsc, this.e.samples);
++    const chain = this.chains[pad.route ?? 0];
++    if (!chain.hits) {
++      chain.hits = this.ctx.createGain();
++      chain.hits.connect(chain.input);
++    }
++    playDrum(this.ctx, chain.hits, pad, t, vel, chokes, onOsc, this.e.samples);
++  }
++
++  endPass(t) {
++    for (const chain of this.chains) if (chain.hits) {
++      chain.hits.gain.setValueAtTime(1, t);
++      chain.hits.gain.linearRampToValueAtTime(0, t + SMOOTH.xfade);
++      // New hits use a fresh input. Old sources stop themselves.
++      chain.hits = null;
++    }
+   }
+ 
+   noteOn() {}
+diff --git a/js/audio/pm/instruments.js b/js/audio/pm/instruments.js
+index afe7f82c0c7f6fdd2c9f6a56ad73b9e3eb16a688..481873fc5903625c02aeec733954ee134efc873b 100644
+--- a/js/audio/pm/instruments.js
++++ b/js/audio/pm/instruments.js
+@@ -1,6 +1,7 @@
+ // Sample-free acoustic approximations for gb-pm. The state belongs to one note slot.
+ // Digital waveguides model travelling string/air pressure; modal banks model the
+ // natural vibration modes of a struck object. All buffers are allocated in alloc().
++import { resonant, wind } from './resonant.js';
+ import { noise, modal, clearModal, setMode, decayPerSample } from './dsp.js';
+ 
+ const TAU = 2 * Math.PI;
+@@ -60,7 +61,7 @@ function plucked(nylon) {
+     control: controls,
+     start(s, hz, vel, k, rng) {
+       clear(s.d); clearModal(s.body); clearModal(s.box);
+-      s.loss = s.dc = s.grain = s.slide = s.top = 0;
++      s.loss = s.dc = s.grain = s.slide = s.top = s.back = 0;
+       s.released = false; s.k = k; s.rng[0] = rng[0];
+       s.mute = k.palm?.[k.at] ?? k.palm?.[0] ?? 0;
+       const treble = clamp(Math.log2(hz / 110) / 3, 0, 1);
+@@ -68,7 +69,9 @@ function plucked(nylon) {
+       s.radiation = 1 - Math.exp(-TAU * (nylon ? 880 : 1250) / s.sr);
+       s.level = vel ** 1.16 * (nylon ? .63 : .58);
+       s.relax = (nylon ? .0024 : .0046) * vel * vel;
+-      s.attack = 1 - Math.exp(-1 / (.00048 * s.sr));
++      // The displaced string and soundboard build up over several ms.
++      s.attack = envelope((nylon ? .0029 : .0041) * (1.25 - .45 * vel), s.sr);
++      s.backPole = 1 - Math.exp(-TAU * (nylon ? 660 : 620 + 240 * treble) / s.sr);
+       s.contact = Math.exp(-1 / ((nylon ? .004 : .0065) * s.sr));
+       s.pick = s.level * (.015 + .14 * s.edge ** 2) * (nylon ? .65 : 1);
+       s.slideDecay = Math.exp(-1 / (.012 * s.sr));
+@@ -77,9 +80,9 @@ function plucked(nylon) {
+       this.pitch(s, hz, k);
+       s.delay = s.target * (1 - s.relax);
+       const n = Math.ceil(s.delay) + 1, data = s.d.data, first = data.length - n;
+-      const pos = clamp(.077 + .39 * k.position + .012 * noise(rng), .06, .48);
+-      const width = Math.max(1, s.sr * (.000045 + (1-s.edge) ** 2 * (nylon ? .00095 : .00051)));
+-      const bright = (.09 + .65 * s.edge) * (nylon ? .8 : 1) * (1 - .24 * treble);
++      const pos = clamp((nylon ? .058 : .113) + (nylon ? .32 : .41) * k.position + .018 * noise(rng), .06, .48);
++      const width = Math.max(1, s.sr * (.000045 + (1-s.edge) ** 2 * (nylon ? .00071 : .00051)));
++      const bright = (.11 + .66 * s.edge) * (nylon ? 1.21 : .76) * (1 - .24 * treble);
+       let mean = 0;
+       for (let i = 0; i < n; i++) {
+         const phase = i / n;
+@@ -98,7 +101,7 @@ function plucked(nylon) {
+       const brightness = .55 * s.edge + .45 * k.hard;
+       s.lossMix = clamp((nylon ? .51 : .32) - .28 * brightness, .045, .6);
+       s.target = Math.max(2, s.sr / s.hz - s.lossMix);
+-      const ring = k.decay * clamp((180 / s.hz) ** .18, .64, 1.24);
++      const ring = k.decay * (nylon ? 1.26 : .88) * clamp((180 / s.hz) ** .18, .64, 1.24);
+       s.gain = Math.min(.99997, Math.exp(-6.907755 / (s.hz * (s.released ? Math.min(k.damp, ring) : ring))));
+       s.contactLoss = 1 - Math.exp(-6.907755 / (s.hz * .092));
+     },
+@@ -133,8 +136,13 @@ function plucked(nylon) {
+         // The soundboard radiates short waves more efficiently. The
+         // bridge carries more of that edge on a forceful release.
+         s.top += s.radiation * (y - s.top);
+-        const top = radiate(s.body, y + (y - s.top) * s.edge ** 2 * 1.55, k.body * .85);
+-        buf[i] = radiate(s.box, top, .68 * k.body) * .88 * s.fadeIn;
++        // The finger release carries more upper partials than a broad
++        // flat pick. Keep these radiation filters outside the tuning loop.
++        s.back += s.backPole * (y - s.back);
++        const wood = nylon ? .41 * y + (y - s.back) * (.34 + 1.64 * s.edge)
++          : s.back + (.11 + .36 * s.edge ** 2) * (y - s.back);
++        const top = radiate(s.body, wood + (y - s.top) * s.edge ** 2 * (nylon ? .85 : .11), k.body * .85);
++        buf[i] = radiate(s.box, top, .68 * k.body) * (nylon ? .94 : .92) * s.fadeIn;
+       }
+     },
+     busy() { return false; },
+@@ -159,12 +167,13 @@ function struck(piano, vibes = false) {
+       s.strike = .06 + .34 * k.position;
+       // A brief, broad impact excites local modes at the contact point.
+       // Its decay is independent of the pitch and sustain of the bar.
+-      s.mallet = s.knock = 0;
++      s.mallet = s.knock = s.attack = 0;
++      s.rise = envelope(piano ? .0039 : vibes ? .0058 : .0075, s.sr);
+       const contactHz = (piano ? 910 : vibes ? 1760 : 970) + hardness * (piano ? 1310 : 2240);
+       const r = decayPerSample(piano ? .022 : .014, s.sr);
+       s.strikeA = 2 * r * Math.cos(TAU * contactHz / s.sr);
+       s.strikeB = r * r;
+-      s.contact = vel ** 1.45 * hardness * hardness * (piano ? .014 : vibes ? .023 : .053) *
++      s.contact = vel ** 1.45 * hardness * hardness * (piano ? .022 : vibes ? .164 : .147) *
+         Math.sin(TAU * contactHz / s.sr);
+       clearModal(s.tube); s.pedalled = false; s.phase = 0;
+       s.strings = hz < 65 ? 1 : hz < 175 ? 2 : 3;
+@@ -186,7 +195,16 @@ function struck(piano, vibes = false) {
+         s.gain[m] = m === 0 ? 1 : (piano ? .42 / h ** .65 : (vibes ? .69 : .95) / (m + 1)) * weight;
+         if (pair) s.gain[m] *= s.strings > (m < 12 ? 1 : 2) ? .44 : 0;
+         if (h > 1) s.gain[m] *= .22 + 1.2 * hardness;
+-        const tail = piano ? (pair ? 1.28 : .84) : 1;
++        if (piano) {
++          // A soundboard projects the upper partials of bass strings;
++          // the treble's shorter speaking length favours the fundamental.
++          const bass = clamp((260 - hz) / 170, 0, 1);
++          const treble = clamp((hz - 290) / 330, 0, 1);
++          s.gain[m] *= h === 1 ? 1 - .52 * bass : (1 + .38 * bass) * (1 - .56 * treble);
++        } else if (vibes && m > 0) {
++          s.gain[m] *= .64 + .71 * clamp((hz - 420) / 155, 0, 1);
++        }
++        const tail = piano ? (pair ? 1.42 : .93) : vibes ? 1.3 : 1 + .48 * clamp((790 - hz) / 520,0,1);
+         s.t60[m] = tail * k.decay * s.register / (1 + (h - 1) * (piano ? .16 : vibes ? .12 : .27));
+       }
+       this.pitch(s, hz);
+@@ -223,6 +241,8 @@ function struck(piano, vibes = false) {
+           const z = a1[m] * y1[m] - a2[m] * y2[m] + b[m] * x;
+           y2[m] = y1[m]; y1[m] = z; y += z * g[m];
+         }
++        s.attack += s.rise * (1 - s.attack);
++        y *= s.attack;
+         const tap = s.strikeA * s.knock - s.strikeB * s.mallet + (s.pos === 1 ? s.contact : 0);
+         s.mallet = s.knock; s.knock = tap;
+         if (!piano) {
+@@ -265,12 +285,20 @@ function movement(s, depth, rate, scoop) {
+ 
+ // A bowed string: scattering at a moving bow, two travelling-wave sections, and
+ // reflections at the bridge/nut. Friction decreases with relative slip speed.
++// Broad plate response for the lower strings. A unity-peak bandpass
++// keeps the extra body mode independent of the sampling rate.
++function plate(sr) {
++  const w = TAU * 188 / sr, alpha = Math.sin(w) / (2 * 3.2);
++  return { b: alpha / (1 + alpha), a1: 2 * Math.cos(w) / (1 + alpha),
++    a2: (1 - alpha) / (1 + alpha), z1: 0, z2: 0 };
++}
+ function bowed(cello) { return {
+-  alloc(sr) { return { sr, bridge: line(sr), nut: line(sr), body: body(sr, cello ? 104 : 278, cello ? 228 : 468), wood: body(sr, cello ? 490 : 735, cello ? 1030 : 1550), rng: new Uint32Array(1), loss: 0, dc: 0 }; },
++  alloc(sr) { return { sr, plate: cello ? plate(sr) : null, bridge: line(sr), nut: line(sr), body: body(sr, cello ? 104 : 278, cello ? 228 : 468), wood: body(sr, cello ? 490 : 735, cello ? 1030 : 1550), rng: new Uint32Array(1), loss: 0, dc: 0 }; },
+   control: controls,
+   start(s, hz, vel, k, rng) {
+     clearModal(s.wood); gesture(s, vel, rng);
+-    s.smooth = s.rosin = s.phase = s.hair = s.low = 0;
++    if (cello) s.plate.z1 = s.plate.z2 = 0;
++    s.smooth = s.rosin = s.phase = s.hair = s.low = s.chest = 0;
+     clear(s.bridge); clear(s.nut); clearModal(s.body);
+     s.loss = s.dc = s.env = 0; s.held = true; s.k = k;
+     this.pitch(s, hz, k);
+@@ -281,21 +309,27 @@ function bowed(cello) { return {
+     // Ease back towards the original bridge sound near C5. Lower strings
+     // need more support from the fundamental to avoid locking to overtones.
+     const blend = cello ? 0 : clamp((f - 350) / 175, 0, 1);
+-    s.upper = blend * blend * (3 - 2 * blend);
++    s.upper = .42 * blend * blend * (3 - 2 * blend);
++    // Air and plate resonances reduce the deep cello fundamental.
++    s.bass = cello ? clamp((105 - f) / 42, 0, 1) : 0;
++    s.bowRise = cello ? 1 + .68 * clamp((240 - f) / 128, 0, 1) : 1;
++    s.highBow = cello ? 0 : clamp((f - 435) / 93, 0, 1);
++    s.heel = cello ? 0 : clamp((270 - f) / 70, 0, 1);
++    s.bassPole = 1 - Math.exp(-TAU * 303 / s.sr);
+     const period = s.sr / f - 0.31 - 0.04 * s.upper;
+     s.step = f / s.sr;
+     s.bridgePole = 1 - Math.exp(-TAU * (cello ? 1150 : 1620) / s.sr);
+     s.warmth = 1 - Math.exp(-TAU * ((cello ? 1120 : 1630) + f + 1850 * k.hard * s.vel + 520 * s.vel) / s.sr);
+     const pos = 0.105 + 0.16 * k.position + s.upper * (0.14 * k.position - 0.025);
+     s.bd = Math.max(1, period * pos); s.nd = Math.max(1, period * (1 - pos));
+-    s.up = envelope(k.attack * (1.33 - .53 * s.vel), s.sr); s.down = envelope(k.damp / 6.9, s.sr);
++    s.up = envelope(k.attack * s.bowRise * (1.33 - .53 * s.vel), s.sr); s.down = envelope(k.damp / 6.9, s.sr);
+   },
+   release(s) { s.held = false; },
+   render(s, buf, from, to) {
+     const k = s.k, slope = 3.35 + 2.0 * (1 - k.pressure) + s.upper * (1.65 - 3 * k.pressure);
+     const speed = (.21 + .12 * k.hard + s.upper * (.18 * k.hard - .09)) * (.87 + .16 * s.vel) * s.drive;
+-    const bridgeGain = 0.34 + 0.48 * s.upper;
+-    const support = (0.17 + 0.14 * k.pressure) * (1 - 0.76 * s.upper);
++    const bridgeGain = (.34 + .14 * s.upper) * (1 - .67 * s.highBow);
++    const support = (.17 + .14 * k.pressure) * (1 + .26 * s.highBow);
+     for (let i = from; i < to; i++) {
+       s.env += ((s.held ? 0.75 + 0.25 * s.vel : 0) - s.env) * (s.held ? s.up : s.down);
+       const bridge = read(s.bridge, s.bd), nut = read(s.nut, s.nd);
+@@ -325,9 +359,17 @@ function bowed(cello) { return {
+       // Broad bridge response. Preserve the low string's fundamental
+       // while allowing higher partials to project with bow force.
+       s.low += s.bridgePole * (s.smooth - s.low);
+-      const edgeGain = (.3 + s.vel * k.pressure) * (cello ? .8 : 1.6);
+-      const wood = radiate(s.body, s.smooth + edgeGain * (s.smooth - s.low), k.body);
+-      buf[i] = radiate(s.wood, wood, .5 * k.body) * s.vel * (cello ? 1 : .86);
++      const edgeGain = (.3 + s.vel * k.pressure) * (cello ? .8 : 1.72 + 1.41 * s.heel - 1.5 * s.highBow);
++      s.chest += s.bassPole * (s.smooth - s.chest);
++      const bow = s.smooth + s.bass * (.28 * s.smooth - .98 * s.chest);
++      const wood = radiate(s.body, bow + edgeGain * (s.smooth - s.low), k.body);
++      const y = radiate(s.wood, wood, .5 * k.body) * s.vel;
++      if (cello) {
++        const p = s.plate, band = p.b*y + p.z1;
++        p.z1 = p.a1*band + p.z2;
++        p.z2 = -p.b*y - p.a2*band;
++        buf[i] = (y + 1.3*k.body*band) / (1 + .26*k.body);
++      } else buf[i] = y * .86;
+     }
+   },
+   busy(s) { return s.held || s.env > 1e-4; },
+@@ -345,14 +387,19 @@ const reed = {
+   alloc(sr) { return { sr, bore: line(sr), body: body(sr, 610, 1450), loss: 0, dc: 0, rng: new Uint32Array(1) }; },
+   control: controls,
+   start(s, hz, vel, k, rng) {
+-    clear(s.bore); clearModal(s.body); s.loss = s.dc = s.env = s.radiation = 0;
++    clear(s.bore); clearModal(s.body); s.loss = s.dc = s.env = s.radiation = s.boreLow = s.reedDc = s.hiss = 0;
+     s.held = true; gesture(s, vel, rng);
+     this.pitch(s, hz, k);
+   },
+   pitch(s, hz, k) {
+     const f = frequency(hz * movement(s, 1.7 * k.air, 4.8, 6), s.sr);
+     s.k = k; s.delay = Math.max(1, s.sr / (2 * f) - .45);
+-    s.cut = 1 - Math.exp(-TAU * (1100 + 1.75 * f + 3300 * s.vel * k.hard) / s.sr);
++    // Smooth radiation at the tone holes. Opening the register hole
++    // increases the even partials of an otherwise nearly closed pipe.
++    const low = clamp((268 - f) / 85, 0, 1);
++    s.vent = .022 + .3 * clamp((f - 405) / 190, 0, 1);
++    s.tongue = 1 - Math.exp(-TAU * (1300 + f) / s.sr);
++    s.cut = 1 - Math.exp(-TAU * (310 + .74 * f + 780 * s.vel * k.hard + 1740 * low) / s.sr);
+     s.up = envelope(k.attack * (1.33 - .53 * s.vel), s.sr); s.down = envelope(k.damp / 6.9, s.sr);
+   },
+   release(s) { s.held = false; },
+@@ -364,14 +411,20 @@ const reed = {
+       s.env += ((s.held ? 1 : 0) - s.env) * (s.held ? s.up : s.down);
+       const x = read(s.bore, s.delay), reflected = -reflection * (0.55 * x + 0.45 * s.loss);
+       s.loss = x;
+-      const breath = s.env * pressure * (1 + (0.008 + 0.07 * k.air) * noise(s.rng));
++      const air = noise(s.rng);
++      const breath = s.env * pressure * (1 + (.008 + .07 * k.air) * air);
++      s.hiss += s.tongue * (air - s.hiss);
+       const diff = reflected - breath;
+       const opening = clamp(0.38 - (0.48 + k.hard * 0.12) * diff, 0, 1);
+       const wave = clamp(breath + diff * opening, -1, 1);
+       write(s.bore, wave);
+       s.dc += (x - s.dc) * 0.002;
+       s.radiation += s.cut * (x - s.dc - s.radiation);
+-      buf[i] = radiate(s.body, s.radiation, k.body) * s.vel * .39;
++      s.boreLow += s.cut * (s.radiation - s.boreLow);
++      s.reedDc += .003 * (s.boreLow * s.boreLow - s.reedDc);
++      const vented = s.boreLow + s.vent * (s.boreLow * s.boreLow - s.reedDc);
++      const onset = Math.max(0, 1 - s.age / (.083 * s.sr));
++      buf[i] = (radiate(s.body, vented, k.body) + .17 * onset * breath * k.air * s.hiss) * s.vel * .44;
+     }
+   },
+   busy(s) { return s.held || s.env > 1e-4; },
+@@ -389,6 +442,10 @@ const flute = {
+   },
+   pitch(s, hz, k) {
+     s.k = k; s.step = frequency(hz * movement(s, 3 + 6 * k.air, 5.1, 16), s.sr) / s.sr;
++    // The jet crosses two sides of the lip asymmetrically. Ease off
++    // upper partials well below Nyquist in the free register.
++    const upper = clamp((hz - 495) / 235, 0, 1);
++    s.jetEdge = (1 - .69 * upper * upper * (3 - 2 * upper)) * clamp((.425 - 4 * s.step) * 10, 0, 1);
+     s.delay = 1 / s.step - 0.30; s.travel = (0.18 + 0.10 * k.hard) / s.step;
+     s.up = envelope(k.attack * (1.33 - .53 * s.vel), s.sr); s.down = envelope(k.damp / 6.9, s.sr);
+   },
+@@ -406,10 +463,12 @@ const flute = {
+       const noiseSample = noise(s.rng);
+       s.air += 0.33 * (noiseSample - s.air);
+       const lip = Math.sin(TAU * s.phase);
+-      const mouth = lip + k.hard * (.07 + .24 * breath) * Math.sin(2 * TAU * s.phase) +
+-        .08 * breath * (3 - 4 * lip * lip) * lip;
++      const second = Math.sin(2 * TAU * s.phase);
++      const edgeMix = s.jetEdge * (.24 + .86 * breath) * (.71 + .64 * k.hard);
++      const mouth = lip + edgeMix * (1.05 * second + .8 * (3 - 4 * lip * lip) * lip +
++        .4 * second * (1 - 2 * lip * lip));
+       const jet = read(s.jet, s.travel);
+-      write(s.jet, breath * (mouth + s.air * k.air * (.36 + .92 * Math.max(0, 1 - s.age / (.09 * s.sr)))) - 0.15 * reflection);
++      write(s.jet, breath * (mouth + s.air * k.air * (.48 + 1.42 * Math.max(0, 1 - s.age / (.09 * s.sr)))) - 0.15 * reflection);
+       const edge = Math.tanh((1 + k.hard) * jet);
+       const wave = reflection * (0.70 + 0.19 * k.body) + edge * 0.14;
+       write(s.pipe, wave);
+@@ -434,6 +493,10 @@ const brass = {
+     s.k = k; s.hz = frequency(hz * movement(s, 4, 5.35, 18 - 8*s.vel), s.sr); s.up = envelope(k.attack * (1.33 - .53 * s.vel), s.sr); s.down = envelope(k.damp / 6.9, s.sr);
+     if (s.cacheHz === s.hz && s.cacheHard === k.hard) return;
+     s.cacheHz = s.hz; s.cacheHard = k.hard;
++    // Lip pulses are shorter in the low register. Weight the bore
++    // modes by absolute frequency as well as by partial number.
++    s.low = clamp((430 - s.hz) / 204, 0, 1);
++    s.high = clamp((s.hz - 305) / 265, 0, 1);
+     s.bellMix = 1 - Math.exp(-TAU * (780 + .62 * s.hz) / s.sr);
+     const b = s.bank;
+     for (let m = 0; m < b.n; m++) {
+@@ -442,8 +505,10 @@ const brass = {
+       // Bell radiation and pressure-dependent high harmonics. Roll
+       // off modes close to Nyquist instead of switching them abruptly.
+       const band = clamp((.45 - f / s.sr) * 12, 0, 1);
+-      const lip = 1 + k.hard * m * (.065 + .59 * s.vel * s.vel);
+-      b.g[m] = band * (1-r) * lip * (m ? 1.05 : .89);
++      const lip = 1 + k.hard * m * (.065 + (.59 + .16 * s.low) * s.vel * s.vel);
++      const flare = 1 + 6.7 * s.low / (1 + ((f - 1350) / 386) ** 2);
++      const roll = 1 / (1 + s.high * m * m * .66);
++      b.g[m] = band * (1-r) * lip * flare * roll * (m ? 1 : .9 + .55 * s.high);
+     }
+   },
+   release(s) { s.held = false; },
+@@ -455,7 +520,7 @@ const brass = {
+       const breath = s.env * (.27 + .73 * k.pressure) * s.drive;
+       s.age++;
+       const lips = Math.sin(TAU * s.phase) + (.065 + .43 * breath) * k.hard * Math.sin(2 * TAU * s.phase);
+-      const aperture = Math.max(0, lips - 0.20 + 0.30 * breath - 0.12 * s.returned);
++      const aperture = Math.max(0, lips - .2 + .3 * breath - .11 * s.returned - .27 * s.low);
+       const flow = breath * (aperture * aperture * (.88 + .22 * breath * aperture) +
+         (.06 + .18 * Math.max(0, 1 - s.age / (.05 * s.sr))) * k.air * noise(s.rng));
+       s.dc += (flow - s.dc) * 0.003;
+@@ -467,15 +532,103 @@ const brass = {
+       }
+       s.returned = Math.tanh(y);
+       s.bell += s.bellMix * (y - s.bell);
+-      buf[i] = radiate(s.body, y + (.37 + 1.32 * breath) * (y - s.bell), k.body) * .66;
++      buf[i] = radiate(s.body, y + (.37 + 1.32 * breath) * (y - s.bell), k.body) * (.62 + .06 * s.low) / (1 + .55 * breath * breath);
+     }
+   },
+   busy(s) { return s.held || s.env > 1e-4; },
+ };
+ 
++// A plucked tine and a tuned gong. Split mode pairs beat against one
++// another on the gong. The tine's flexural modes vary with its length.
++// These are synthetic ratios, not a reconstruction of a specific specimen.
++function metal(gong) {
++  const ratios = gong ? [1,1.003,1.49,1.506,1.91,2.32,2.92,3.54,4.14,4.89,5.63,6.12,7.63,8.5,10.8,12.9]
++    : [1,4.83,6.43,11.64,16.3,22.7];
++  const weights = gong ? [1,.38,.66,.29,.47,.42,.49,.35,.32,.26,.23,.27,.25,.19,.16,.09]
++    : [1,.46,.24,.21,.115,.066];
++  const n = ratios.length;
++  return {
++    alloc(sr) {
++      const vec = () => new Float64Array(n);
++      return { sr, re: vec(), im: vec(), a: vec(), b: vec(), gain: vec(), ratio: vec(),
++        life: vec(), box: body(sr, gong ? 110 : 294, gong ? 350 : 670) };
++    },
++    control: controls,
++    start(s, hz, vel, k, rng) {
++      clearModal(s.box);
++      s.rng = rng; s.age = 0; s.vel = vel; s.lp = 0; s.released = false;
++      s.tap = vel * (.012 + .06*k.hard);
++      s.tapDecay = decayPerSample(gong ? .068 : .023, s.sr);
++      s.attack = 0; s.swell = 0;
++      s.rise = envelope(gong ? .013 - .01*k.hard : .0008, s.sr);
++      s.open = envelope(.055 + .14*k.body, s.sr);
++      const h = .48*k.hard + .52*vel;
++      const length = clamp(Math.log2(hz / 330), -2, 2);
++      for (let m=0; m<n; m++) {
++        const r = ratios[m];
++        const node = Math.abs(Math.cos((.08 + k.position*.41) * Math.PI * Math.sqrt(r)));
++        s.ratio[m] = gong || !m ? r : r * (1 + .037*length);
++        const colour = gong ? (.38 + .93*k.position) * (.26 + h*h) : (.15 + 1.24*h*h);
++        const drive = m ? (.18 + .82*node) * colour : 1 - .28*k.position;
++        s.re[m] = vel * weights[m] * drive * (gong ? .236 : .39);
++        s.im[m] = 0;
++        s.life[m] = gong ? (1 + .07*node) / (1 + .18*(r-1))
++          : (m ? .25 / Math.sqrt(r/4.83) : 1) * 2**(-.24*length);
++      }
++      this.pitch(s, hz, k);
++    },
++    pitch(s, hz, k) {
++      s.hz = frequency(hz, s.sr);
++      s.body = k.body;
++      // The initial tension increase relaxes as the plate loses energy.
++      const bend = gong ? .025*s.vel*s.vel*Math.exp(-s.age/(.052*s.sr)) : 0;
++      for (let m=0; m<n; m++) {
++        const f = s.hz * s.ratio[m] * (1 + bend / Math.sqrt(s.ratio[m]));
++        const phase = TAU*f/s.sr;
++        const t = k.decay*s.life[m];
++        const d = decayPerSample(s.released ? Math.min(t, k.damp) : t, s.sr);
++        s.a[m] = d*Math.cos(phase);
++        s.b[m] = d*Math.sin(phase);
++        s.gain[m] = clamp((.46 - f/s.sr)*14, 0, 1);
++      }
++    },
++    release(s, k) { s.released = true; this.pitch(s, s.hz, k); },
++    render(s, buf, from, to) {
++      const { re, im, a, b, gain } = s;
++      for (let i=from; i<to; i++) {
++        s.attack += (1-s.attack)*s.rise;
++        if (gong) s.swell += (1-s.swell)*s.open;
++        let low = 0, high = 0;
++        for (let m=0; m<n; m++) {
++          // A damped rotation preserves phase through a bend.
++          const x = re[m];
++          re[m] = a[m]*x - b[m]*im[m];
++          im[m] = b[m]*x + a[m]*im[m];
++          if (m < 4) low += gain[m]*im[m];
++          else high += gain[m]*im[m];
++        }
++        let y = low + high * (gong ? .12 + s.body*s.swell*1.65 : 1);
++        if (s.tap > 1e-6) {
++          s.lp += (gong ? .096 : .48)*(noise(s.rng) - s.lp);
++          y += s.lp*s.tap;
++          s.tap *= s.tapDecay;
++        }
++        buf[i] = gong ? y*s.attack : radiate(s.box, y*s.attack, s.body);
++      }
++      s.age += to-from;
++    },
++    busy(s) { return s.age < .03*s.sr || s.re[0]*s.re[0]+s.im[0]*s.im[0] > 1e-10; },
++  };
++}
++
+ export const acousticModels = {
+   nylon: plucked(true), steel: plucked(false),
+   piano: struck(true), marimba: struck(false),
+   violin: bowed(false), clarinet: reed, trumpet: brass,
+   vibes: struck(false, true), cello: bowed(true), flute,
++  kalimba: metal(false), gong: metal(true),
++  bass: resonant('bass',controls), handpan: resonant('handpan',controls),
++  harp: resonant('harp',controls), sax: wind('sax',controls),
++  harmonica: wind('harmonica',controls), celesta: resonant('celesta',controls),
++  sitar: resonant('sitar',controls), duduk: wind('duduk',controls),
+ };
+diff --git a/js/audio/pm/models.js b/js/audio/pm/models.js
+index 339435f12edb848e20a694ecdd6d025a1b53742d..021266d93b557a8179ee938dc1ddf547995b6c1a 100644
+--- a/js/audio/pm/models.js
++++ b/js/audio/pm/models.js
+@@ -76,5 +76,5 @@ export const test = {
+   busy(s) { return s.pos < s.plen; },
+ };
+ 
+-/** The models by name (processorOptions.model) and the order of the MODEL parameter. */
++/** The models by processor name, independent of stored model numbers. */
+ export const MODELS = { test, ...acousticModels, vocal };
+diff --git a/js/audio/pm/processor.js b/js/audio/pm/processor.js
+index 71177b88b7567e09ed434c24a78a3d2043dae145..2dbb8b69e5caa5440fe86a3aca2aef6232eed169 100644
+--- a/js/audio/pm/processor.js
++++ b/js/audio/pm/processor.js
+@@ -24,7 +24,7 @@ class PmProcessor extends AudioWorkletProcessor {
+   static get parameterDescriptors() {
+     const a = (name, defaultValue, minValue, maxValue) => ({ name, defaultValue, minValue, maxValue, automationRate: 'a-rate' });
+     const knobs = Array.from({ length: KNOBS }, (_, i) => ({ name: `m${i}`, defaultValue: 0.5, minValue: 0, maxValue: 1, automationRate: 'k-rate' }));
+-    return [a('trig', 0, -1e9, 1e9), a('vel', 0.8, 0, 1), a('gate', 0, 0, 1), a('pitch', 0, -1e5, 1e5), ...knobs, a('palm', 0, 0, 1),
++    return [a('trig', 0, -1e9, 1e9), a('vel', 0.8, 0, 1), a('gate', 0, 0, 1), a('flush', 0, 0, 1<<20), a('pitch', 0, -1e5, 1e5), ...knobs, a('palm', 0, 0, 1), a('breath', -1, -1, 1),
+       {name:'balance',defaultValue:-1,minValue:-1,maxValue:1,automationRate:'k-rate'},
+       { name: 'cast', defaultValue: 0, minValue: 0, maxValue: 5, automationRate: 'k-rate' },
+       ...['voice', 'vowel'].map(name => ({ name, defaultValue: 0, minValue: 0, maxValue: 4, automationRate: 'k-rate' })),
+@@ -38,7 +38,9 @@ class PmProcessor extends AudioWorkletProcessor {
+     const o = options?.processorOptions ?? {};
+     this.choir = o.choir === true;
+     this.model = MODELS[o.model] ?? MODELS.test;
+-    this.struck = this.model === MODELS.piano || this.model === MODELS.marimba || this.model === MODELS.vibes;
++    this.protectPeaks = this.model === MODELS.trumpet || this.model === MODELS.piano || this.model === MODELS.marimba || this.model === MODELS.vibes ||
++      this.model === MODELS.kalimba || this.model === MODELS.gong ||
++      ['bass','harp','handpan','celesta','sitar','sax','harmonica','duduk'].includes(o.model);
+     this.pool = Math.max(1, Math.min(16, o.pool ?? 6));
+     // two slots more than the pool: a stolen note fades out in one of them while the new one starts
+     this.slots = Array.from({ length: this.pool + 2 }, () => ({
+@@ -53,6 +55,7 @@ class PmProcessor extends AudioWorkletProcessor {
+     this.seed = (o.seed ?? 22222) >>> 0;
+     this.notes = 0;
+     this.lastTrig = 0;
++    this.flush = 0;
+     this.gate = 0;
+     this.cur = null; // the slot the pitch moves (the newest note)
+     this.ended = false;
+@@ -138,14 +141,26 @@ class PmProcessor extends AudioWorkletProcessor {
+       this.k.vowel = Math.round(P.vowel?.[0] ?? 0);
+     }
+     this.k.palm = P.palm;
++    this.k.breathLane = P.breath;
+     this.k.pedal = (P.pedal?.[0] ?? 0) >= 0.5;
+     this.model.control(this.k, this.ctl);
++    const flush = P.flush;
+     const tr = P.trig, ve = P.vel, ga = P.gate, pi = P.pitch;
+     // the newest note follows the pitch (glide, PIT, vibrato, MODS), once per block
+     if (tr[0] === this.lastTrig && this.cur && this.cur.state === ON && this.gate >= 0.5) this.model.pitch(this.cur.st, hzOf(pi[0]), this.k);
+     for (const s of this.slots) s.peak = 0;
+     let from = 0;
+     for (let i = 0; i < n; i++) {
++      if (flush && (flush.length > 1 ? flush[i] : flush[0]) !== this.flush) {
++        if (i > from) { this.mix(out, from, i, stereo); from = i; }
++        this.flush = flush.length > 1 ? flush[i] : flush[0];
++        for (const s of this.slots) if (s.state === ON) {
++          s.state = FADING;
++          s.fade = this.fadeLen;
++        }
++        this.cur = null;
++        this.gate = 0;
++      }
+       const t = tr.length > 1 ? tr[i] : tr[0];
+       const g = ga.length > 1 ? ga[i] : ga[0];
+       if (t !== this.lastTrig) {
+@@ -172,9 +187,9 @@ class PmProcessor extends AudioWorkletProcessor {
+       this.gate = g;
+     }
+     if (n > from) this.mix(out, from, n, stereo);
+-    // Fast retriggers and a held pedal can add several full strikes.
++    // Fast retriggers, overlapping strikes and loud brass attacks.
+     // Unity below the knee, continuous slope at the join, no lookahead.
+-    if (this.struck) for (let i = 0; i < n; i++) {
++    if (this.protectPeaks) for (let i = 0; i < n; i++) {
+       const excess = Math.abs(out[i]) - .78;
+       if (excess > 0) out[i] = Math.sign(out[i]) * (.78 + .2 * Math.tanh(5 * excess));
+     }
+diff --git a/js/audio/pm/resonant.js b/js/audio/pm/resonant.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..63fdcb73e2ad2376563587d331533b23fb1a5e03
+--- /dev/null
++++ b/js/audio/pm/resonant.js
+@@ -0,0 +1,289 @@
++// Modal instruments and pressure-driven reeds. Frequencies are in Hz.
++// All voice storage is allocated up front. Controls arrive once per block,
++// while the phrase's damping and breath lanes run on the audio clock.
++import { noise, decayPerSample } from './dsp.js';
++
++const TAU = 2 * Math.PI;
++const clip = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
++const rate = (s, sr) => 1 - Math.exp(-1 / (s * sr));
++const bell = (f, centre, width) => 1 / (1 + ((f - centre) / width) ** 2);
++const lane = (p, i, def) => p ? p[p.length === 1 ? 0 : i] : def;
++
++// The rim of a tuned steel field carries a near octave and twelfth.
++// Slightly split modes make the field beat against the rest of the shell.
++// A celesta's struck steel bar radiates through a tuned wooden resonator.
++const panModes = [1, 2.003, 2.996, 4.12, 5.34, 6.79, 8.86, 1.004, 1.996, 3.009];
++const panAmp = [1, .53, .42, .084, .072, .043, .022, .14, .18, .16];
++const barModes = [1, 3.986, 9.16, 15.94, 24.9, 1.0018, 4.012];
++const barAmp = [1, .39, .14, .065, .027, .23, .115];
++
++// The string bank follows displacement and velocity in quadrature. This
++// keeps energy bounded during glides. The final three modes are sympathetic
++// strings with a slower onset, tuned at the attack, independent of bends.
++export function resonant(kind, control) {
++  const bass = kind === 'bass', harp = kind === 'harp', sitar = kind === 'sitar';
++  const pan = kind === 'handpan', bar = kind === 'celesta';
++  const ratios = pan ? panModes : bar ? barModes : null;
++  const primary = ratios ? ratios.length - (pan ? 3 : 2) : bass ? 11 : harp ? 14 : 20;
++  const n = ratios ? ratios.length : primary + (bass ? 0 : 3);
++  const sympathetic = [1.0018, 1.9986, 3.004];
++  const level = bass ? .47 : harp ? .36 : sitar ? .24 : bar ? .39 : .355;
++  return {
++    control,
++    alloc(sr) {
++      const vec = () => new Float64Array(n);
++      const w = TAU * (bass ? 97 : harp ? 375 : sitar ? 430 : pan ? 124 : 860) / sr;
++      const r = decayPerSample(bass ? .21 : .112, sr);
++      return { sr, x:vec(), y:vec(), a:vec(), b:vec(), weight:vec(), life:vec(), ratio:vec(),
++        chamber1:2*r*Math.cos(w), chamber2:r*r, drive:Math.sin(w)*(1-r),
++        slew:rate(.003,sr), rng:new Uint32Array(1) };
++    },
++    start(s, hz, vel, k, rng) {
++      s.rng[0] = rng[0];
++      s.k = k;
++      s.base = clip(hz,16,s.sr*.19);
++      s.released = s.pedalled = false;
++      s.age = s.attack = s.bloom = s.z1 = s.z2 = s.pick = s.pulse = 0;
++      s.damp = lane(k.palm,k.at,0);
++      s.mute = 1;
++      const edge = .58*k.hard + .42*vel;
++      const pos = (bass ? .042 + .234*k.position : harp ? .15 + .47*k.position :
++        .072 + .37*k.position) + .007*noise(rng);
++      const t = clip(Math.log2(s.base/110), -2, 4);
++      s.rise = rate((bass ? .032 : harp ? .0085 : sitar ? .002 : pan ? .007 : .0032) *
++        (1.4 - .83*edge) * 2**(-.23*t), s.sr);
++      s.open = rate(bar ? .013 : pan ? .042 : .102, s.sr);
++      s.contact = level * vel * (.012 + .16*edge*edge) * (bass ? 1.05 : 1);
++      s.contactDecay = decayPerSample(bass ? .113 : pan ? .091 : .048, s.sr);
++      s.contactPole = 1 - Math.exp(-TAU * (bass ? 490 : pan ? 730 : 1400 + 4200*edge) / s.sr);
++      s.pull = vel*vel*(bass ? .008 : sitar ? .006 : pan ? .003 : .001);
++      const bend = bass ? .000093 : harp ? .000043 : .000018;
++      for (let m=0;m<n;m++) {
++        const h=m+1, secondary=m>=primary;
++        let amp, duration;
++        if (ratios) {
++          const r = ratios[m];
++          s.ratio[m] = r;
++          const drive = .27 + .86*Math.abs(Math.cos((.04 + .45*k.position)*Math.PI*Math.sqrt(r)));
++          amp = (pan ? panAmp : barAmp)[m] * (m ? drive*(.18 + 1.3*edge**2) : 1 - .25*k.position);
++          duration = (pan ? 1.12 : 1.25) / (1 + (r-1)*(pan ? .31 : .38));
++          if (secondary) duration *= 1.31;
++        } else if (secondary) {
++          s.ratio[m]=sympathetic[m-primary];
++          amp = (sitar ? .31 : .16)/(1+.46*(m-primary));
++          duration = 1.37;
++        } else {
++          const f = s.base*h;
++          s.ratio[m] = h * Math.sqrt(1 + bend * (h*h-1));
++          const shape = Math.sin(Math.PI*h*pos) / (h*Math.sin(Math.PI*pos));
++          if (bass) {
++            // The body radiates the low string's second and third modes
++            // more efficiently than its fundamental below the air resonance.
++            const wood = .22 + 1.17*bell(f,105,43) + .58*bell(f,166,45);
++            amp = shape * (.38 + wood) / h**(.98-.73*edge);
++            if (m) amp *= 1 + .83*clip((78-s.base)/28,0,1);
++            if (!m) amp *= .28+.8*clip((s.base-47)/18,0,1);
++            duration = .74 / (1 + .14*m);
++          } else if (harp) {
++            const board = .66 + 1.35*bell(f,390,52) + .33*bell(f,825,112) +
++              .6*bell(f,1330,180);
++            amp = shape * board / h**(.57-.64*edge);
++            if (m===2) amp *= 2.45 - 1.1*clip((s.base-420)/140,0,1);
++            if (m===4) amp *= 1+.97*clip((200-s.base)/75,0,1);
++            if (m>=3) amp *= 1 - .5*clip((s.base-300)/150,0,1);
++            if (m===1) amp *= .43 + 2.9*clip((s.base-535)/240,0,1) + .89*clip((140-s.base)/30,0,1);
++            duration = 1.14 / ((1 + .15*m)*(1+.4*clip((s.base-505)/245,0,1)));
++          } else {
++            // Jawari: contact excites modes above the pluck-position
++            // nulls. The upper buzz recedes as the string loses excursion.
++            amp = .83*shape/h**.22 + (m ? .25 : 0)*edge*bell(f,1780,1260);
++            duration = 1.13 / (1 + .072*m);
++          }
++        }
++        s.life[m] = duration * 2**(-t*(harp ? .29 : bass ? .19 : .115));
++        s.x[m] = amp * level * vel**1.14;
++        s.y[m] = 0;
++      }
++      this.pitch(s, hz, k);
++    },
++    pitch(s, hz, k) {
++      s.hz=clip(hz,16,s.sr*.19);
++      s.body=k.body;
++      s.bridge=k.pressure;
++      const pull = s.pull*Math.exp(-s.age/(s.sr*.031));
++      for (let m=0;m<n;m++) {
++        const fixed = !ratios && m>=primary;
++        const f = (fixed ? s.base : s.hz*(1+pull))*s.ratio[m];
++        const w = TAU*f/s.sr;
++        const sustain = s.life[m]*k.decay;
++        const d = decayPerSample(s.released ? Math.min(k.damp,sustain) : sustain,s.sr);
++        s.a[m]=d*Math.cos(w);
++        s.b[m]=d*Math.sin(w);
++        s.weight[m]=clip((.46-f/s.sr)*16,0,1);
++      }
++    },
++    legato(s,vel) {
++      s.contact = .01*vel;
++    },
++    release(s,k) {
++      s.pedalled = bar && k.pedal;
++      if (s.pedalled) return;
++      s.released=true;
++      this.pitch(s,s.hz,k);
++    },
++    render(s,buf,from,to) {
++      const {x,y,a,b,weight}=s;
++      for(let i=from;i<to;i++) {
++        s.attack += s.rise*(1-s.attack);
++        s.bloom += s.open*(1-s.bloom);
++        if (!ratios && !s.released) s.damp += s.slew*(lane(s.k.palm,i,0)-s.damp);
++        s.mute *= 1 - s.damp*s.damp*72/s.sr;
++        let direct=0,ring=0;
++        for(let m=0;m<n;m++){
++          const old=x[m];
++          x[m]=a[m]*old-b[m]*y[m];
++          y[m]=b[m]*old+a[m]*y[m];
++          if (m<primary) direct+=y[m]*weight[m];
++          else ring+=y[m]*weight[m];
++        }
++        // Soft one-sided bridge contact. The high-pass difference
++        // removes DC and keeps the short buzz out of the feedback loop.
++        if (sitar) {
++          const hit = Math.max(0, direct - .018);
++          s.pulse += .33*(hit-s.pulse);
++          direct += (hit-s.pulse)*s.bridge*4.8*clip(2.1-s.hz/540,0,1);
++        }
++        let v = direct + ring*s.bloom*s.body*1.62;
++        if (s.contact>1e-7) {
++          s.pick+=s.contactPole*(noise(s.rng)-s.pick);
++          v+=s.contact*s.pick;
++          s.contact*=s.contactDecay;
++        }
++        const z=s.chamber1*s.z1 - s.chamber2*s.z2 + s.drive*v;
++        s.z2=s.z1; s.z1=z;
++        buf[i]=(v*(1-.18*s.body)+z*s.body*(bass?1.32:1.04))*s.attack*s.mute;
++      }
++      s.age+=to-from;
++    },
++    busy(s) { return s.age < .035*s.sr; },
++  };
++}
++
++// Pressure-controlled reed source with a short acoustic return path.
++// The periodic reed flow is expanded into a limited set of partials.
++// Fixed resonances colour them by frequency, while the pressure envelope
++// changes the balance between the first and higher modes during the note.
++export function wind(kind, control) {
++  const sax = kind==='sax', harmonica = kind==='harmonica', duduk = kind==='duduk';
++  const n = sax ? 16 : harmonica ? 19 : 9;
++  return {
++    control,
++    alloc(sr) {
++      return { sr, rng:new Uint32Array(1), g:new Float64Array(n), target:new Float64Array(n),
++        smooth:rate(.004,sr), windRate:rate(.009,sr), rough:rate(.006,sr),
++        airPole:1-Math.exp(-TAU*(harmonica ? 4100 : duduk ? 1700 : 2950)/sr) };
++    },
++    start(s,hz,vel,k,rng) {
++      s.rng[0]=rng[0];
++      s.k=k;
++      s.held=true;
++      s.vel=vel;
++      s.age=s.env=s.air=s.roughness=s.low=s.returned=s.phase=s.partner=0;
++      s.rate=(duduk ? 4.65 : harmonica ? 5.85 : 5.1) * (1+.075*noise(s.rng));
++      s.origin=Math.PI*noise(s.rng);
++      const initial=lane(k.breathLane,k.at,-1);
++      s.wind=initial < 0 ? k.pressure : initial;
++      this.pitch(s,hz,k);
++      s.g.set(s.target);
++    },
++    pitch(s,hz,k) {
++      const t=s.age/s.sr, a=TAU*t*s.rate+s.origin;
++      const swell=clip((t-.1)*3.1,0,1);
++      const scoop=(harmonica ? 20 : duduk ? 13 : 10)*(1.12-.73*s.vel)*Math.exp(-t/.031);
++      const wobble=swell*(duduk ? 7.3 : harmonica ? 4.4 : 3.2)*Math.sin(a+.14*Math.sin(.63*a));
++      const f=clip(hz*2**((wobble-scoop)/1200),16,.19*s.sr);
++      s.step=f/s.sr;
++      s.inhale=1 + .014*Math.sin(a*.41)+swell*(harmonica ? .06 : .021)*Math.sin(a);
++      s.up=rate(k.attack*(1.55-.66*s.vel)*(harmonica ? .72 : 1),s.sr);
++      s.down=rate(k.damp/6.91,s.sr);
++      s.hiss=k.air*(duduk ? .155 : harmonica ? .106 : .117);
++      const bite=k.hard, pos=k.position;
++      const vent=clip((f-155)/188,0,1);
++      const shape=.7+.59*pos;
++      let energy=0;
++      for(let m=0;m<n;m++) {
++        const h=m+1, fq=h*f;
++        let g;
++        if(sax) {
++          // Single reed, nearly conical bore. The wide bell damps the
++          // very low fundamental and radiates two broad upper bands.
++          const bore=.48+1.23*bell(fq,407*shape,183)+.8*bell(fq,1030*shape,260)+
++            (1.22+1.45*bite)*bell(fq,2210*shape,490);
++          g=(1+k.body*(bore-1))*(m ? 1 : .35+.97*vent)/h**(1.11-.34*bite);
++          g*=1+.34*bell(fq,2*f,65)*vent;
++          if (m>3) g*=.82+.41*clip((f-205)/195,0,1);
++        } else if(harmonica) {
++          // A free reed passes its slot twice per cycle. The nearby reed
++          // adds a small, slowly moving second component.
++          const mouth=.58 + 1.24*bell(fq,960*shape,390)+1.42*bell(fq,2670*shape,525);
++          const upper=clip((f-335)/140,0,1);
++          const edge=clip((f-335)/75,0,1);
++          g=(1+k.body*(mouth-1))*(h%2 ? 1 : .31+.43*pos)/h**(1.13-.32*bite-.35*edge);
++          if (m===0) g*=1-.56*upper;
++          if (m===1) g*=1+3.1*clip((f-490)/165,0,1);
++          if (m===2) g*=1.24;
++          if (m>4) g*=(.47+1.35*edge)*(1+.53*bell(f,414,71)+.38*clip((f-830)/205,0,1));
++        } else {
++          // The broad double reed and short cylindrical bore favour
++          // odd modes. Lip pressure adjusts leakage into even modes.
++          const tract=.62+1.86*bell(fq,824*shape,215)+.53*bell(fq,1530*shape,302);
++          g=(1+k.body*(tract-1))*(h%2 ? 1 : .16+.25*bite)/h**(1.35-.31*bite);
++        }
++        g*=clip((.46-fq/s.sr)*16,0,1);
++        s.target[m]=g;
++        energy+=g*g;
++      }
++      const scale=(sax ? .276 : harmonica ? .25 : .29)/Math.sqrt(Math.max(.12,energy));
++      for(let m=0;m<n;m++)s.target[m]*=scale;
++    },
++    release(s) { s.held=false; },
++    render(s,buf,from,to) {
++      const {g,target,k}=s;
++      for(let i=from;i<to;i++){
++        const ctl=lane(k.breathLane,i,-1);
++        if (s.held) s.wind+=s.windRate*((ctl<0 ? k.pressure : ctl)-s.wind);
++        s.env+=((s.held ? 1 : 0)-s.env)*(s.held ? s.up : s.down);
++        const dust=noise(s.rng);
++        s.roughness+=s.rough*(dust-s.roughness);
++        s.air+=s.airPole*(dust-s.air);
++        s.low+=.045*(s.air-s.low);
++        const drive=s.wind*s.env*s.inhale*(.56+.56*s.vel)*(1+.33*s.roughness);
++        const flow=clip(drive*(1+.14*s.returned),0,1.3);
++        s.phase+=s.step*(1+.008*s.roughness);
++        if(s.phase>=1)s.phase--;
++        const w=TAU*s.phase;
++        // Chebyshev recurrence reuses one sine and cosine per sample.
++        const sn=Math.sin(w), twice=2*Math.cos(w);
++        let u=sn,v=0,over=0;
++        for(let m=0;m<n;m++) {
++          g[m]+=s.smooth*(target[m]-g[m]);
++          if (m) over+=g[m]*u;
++          const next=twice*u-v;
++          v=u; u=next;
++        }
++        let base=sn*g[0];
++        if(harmonica) {
++          s.partner+=s.step*(1.0011+.003*(1-s.wind));
++          if(s.partner>=1)s.partner--;
++          base+=.028*Math.sin(TAU*s.partner)*k.body;
++        }
++        const reed = base + over*(.17+1.18*flow);
++        s.returned+=.27*(reed-s.returned);
++        const air=s.hiss*(s.air-s.low)*(1+2.6*Math.max(0,1-s.age/(.068*s.sr)));
++        buf[i]=(reed+air)*flow*(.46+.76*s.vel);
++        s.age++;
++      }
++    },
++    busy(s) { return s.held || s.env>1e-4; },
++  };
++}
+diff --git a/js/audio/pmvoice.js b/js/audio/pmvoice.js
+index 642689f29897dd87039bdfba35d57d9f500594e5..7bfe9dd8107ab15725ca807861da3edbc6169a93 100644
+--- a/js/audio/pmvoice.js
++++ b/js/audio/pmvoice.js
+@@ -1,5 +1,5 @@
+ import { ARTICULATORS } from './pm/articulators.js';
+-import { limitKey } from '../state/acoustic.js';
++import { limitKey, pluckedStrings, expressiveReed } from '../state/acoustic.js';
+ // ACOUSTIC voice (physical modelling): the main-thread side of one track × instrument. It owns the
+ // AudioWorkletNode 'gb-pm' (js/audio/pm/processor.js), where the model makes the sound, and keeps the
+ // same interface as every other voice, so the player, the commands and the MODS need nothing new.
+@@ -10,6 +10,7 @@ import { limitKey } from '../state/acoustic.js';
+ // After the processor: CUTOFF/RESO low pass (moved by CUT, RES and the MODS), pan, volume.
+ import { VOCAL_MODEL, conv, lowpassHz, lowpassQ, ACOUSTIC_MODEL_IDS, ACOUSTIC_KNOBS } from '../state/schema.js';
+ import { ModBank } from './mods.js';
++import { LineParam, SMOOTH } from './smooth.js';
+ 
+ const POOL = 6; // notes that may ring on at once in one voice (measured in the tests; see CODEMAP)
+ const TRIG_WRAP = 1 << 20; // AudioParams are 32-bit floats: keep the note counter exact
+@@ -21,6 +22,7 @@ export class PmVoice {
+     this.inst = inst;
+     this.sends = sends;
+     this.count = 0;
++    this.flush = 0;
+     this.gateOn = false;
+     this.alive = true;
+     this.build();
+@@ -35,7 +37,8 @@ export class PmVoice {
+     const ctx = this.ctx;
+     const p = this.inst.p;
+     this.model = p.model;
+-    this.guitar = p.model === 1 || p.model === 2;
++    this.strings = pluckedStrings(p.model);
++    this.reed = expressiveReed(p.model);
+     const g = (v = 1) => { const x = ctx.createGain(); x.gain.value = v; this.all.push(x); return x; };
+     const src = (x) => { this.all.push(x); this.sources.push(x); x.start(); return x; };
+     this.pitch = src(ctx.createConstantSource()); this.pitch.offset.value = 0;
+@@ -45,7 +48,12 @@ export class PmVoice {
+     this.filter = ctx.createBiquadFilter(); this.all.push(this.filter); this.filter.type = 'lowpass';
+     this.panner = ctx.createStereoPanner(); this.all.push(this.panner);
+     this.vol = g(); this.modVca = g(1);
+-    this.filter.connect(this.panner).connect(this.vol).connect(this.modVca);
++    // Velocity excites the physical model. VOL on a held note, VSL and
++    // table levels change only the output, independently of the MODS.
++    this.velocityInModel = true;
++    const level = g(1);
++    this.velP = new LineParam(level.gain, 1);
++    this.filter.connect(this.panner).connect(this.vol).connect(level).connect(this.modVca);
+     this.modVca.connect(this.sends[p.route ?? 0] ?? this.sends[0]);
+     this.node = null;
+     if (this.e.pm) {
+@@ -68,7 +76,7 @@ export class PmVoice {
+         let first = events.findIndex(ev => ev.t >= now);
+         if (first < 0) first = events.length;
+         let held = first - 1;
+-        while (held >= 0 && events[held].damping !== undefined) held--;
++        while (held >= 0 && (events[held].damping !== undefined || events[held].breath !== undefined)) held--;
+         if (held >= 0 && events[held].n !== undefined) first = held;
+         // Restore the last control scheduled before the first retained note.
+         for (let j = first - 1; j >= 0; j--) if (events[j].damping !== undefined) {
+@@ -76,7 +84,9 @@ export class PmVoice {
+           break;
+         }
+         for (const ev of events.slice(first)) {
+-          if (ev.damping !== undefined) this.setDamping(ev.damping, Math.max(now, ev.t));
++          if (ev.breath !== undefined) this.setBreath(ev.breath, Math.max(now, ev.t));
++          else if (ev.flush) this.endPass(Math.max(now, ev.t));
++          else if (ev.damping !== undefined) this.setDamping(ev.damping, Math.max(now, ev.t));
+           else if (ev.n === undefined) this.noteOff(Math.max(now, ev.t));
+           else this.noteOn(ev.n, ev.vel, Math.max(now, ev.t), ev.opts);
+         }
+@@ -84,7 +94,7 @@ export class PmVoice {
+     }
+     if (this.node) {
+       const prm = (k) => this.node.parameters.get(k);
+-      this.palm = this.guitar ? prm('palm') : null;
++      this.palm = this.strings ? prm('palm') : null;
+       this.trig = prm('trig'); this.velPrm = prm('vel'); this.gate = prm('gate');
+       this.pitch.connect(prm('pitch'));
+       this.vibGain.connect(prm('pitch'));
+@@ -123,12 +133,13 @@ export class PmVoice {
+   noteOn(n, vel, t, { glide = null } = {}) {
+     const p = this.inst.p;
+     t = Math.max(this.ctx.currentTime, t);
++    if (this.velP.at(t) !== 1 || this.velP.t1 > t) this.velP.rampTo(1, t, SMOOTH.vel);
+     const cents = (limitKey(this.inst, n) - 60 + (p.tune - 24)) * 100;
+     const gl = glide ?? (p.glide * 4) / 1000;
+     const pr = this.pitch.offset;
+     // Keep an incoming pitch ramp audible up to this attack, including
+     // a PUP/PDN ending on exactly the same grid line.
+-    if (this.guitar && pr.cancelAndHoldAtTime) pr.cancelAndHoldAtTime(t);
++    if ((this.strings || this.reed) && pr.cancelAndHoldAtTime) pr.cancelAndHoldAtTime(t);
+     else pr.cancelScheduledValues(t);
+     this.modBank?.noteOn(t, n, vel);
+     if (!this.node) {
+@@ -140,7 +151,7 @@ export class PmVoice {
+     // with glide a sounding note slides on; otherwise a new note is struck
+     if (gl > 0.001 && this.gateOn) {
+       pr.setTargetAtTime(cents, t, gl / 3);
+-      if (this.guitar) {
++      if (this.strings) {
+         // Negative IDs continue a vibrating string. A silent string still
+         // needs a new excitation, which only the processor can detect.
+         this.count = (this.count + 1) % TRIG_WRAP;
+@@ -170,8 +181,29 @@ export class PmVoice {
+     this.gate?.setValueAtTime(0, t);
+   }
+ 
++  endPass(t) {
++    if (!this.node) {
++      if (this.pending.length >= 32) this.pending.shift();
++      this.pending.push({ flush:true, t });
++      return;
++    }
++    // A gate alone cannot stop a pedalled chord. Use a separate edge
++    // because a new TRIG/GATE can arrive on this very same sample.
++    this.flush = (this.flush + 1) % TRIG_WRAP;
++    this.node.parameters.get('flush')?.setValueAtTime(this.flush, Math.max(this.ctx.currentTime, t));
++  }
++
++  setBreath(byte, t) {
++    if (!this.reed) return;
++    if (this.node) this.node.parameters.get('breath').setValueAtTime(byte == null ? -1 : byte/255, Math.max(this.ctx.currentTime,t));
++    else {
++      if (this.pending.length >= 32) this.pending.shift();
++      this.pending.push({ breath: byte, t });
++    }
++  }
++
+   setDamping(byte, t) {
+-    if (!this.guitar) return;
++    if (!this.strings) return;
+     if (this.palm) this.palm.setValueAtTime(byte / 255, Math.max(this.ctx.currentTime, t));
+     else if (!this.node) {
+       if (this.pending.length >= 32) this.pending.shift();
+@@ -188,7 +220,7 @@ export class PmVoice {
+     const pr = this.pitch.offset;
+     pr.setValueAtTime(this.cents ?? 0, t);
+     this.cents = (this.cents ?? 0) + semis * 100;
+-    pr.linearRampToValueAtTime(this.cents, t + dur - (this.guitar ? Math.min(dur * .01, 1 / this.ctx.sampleRate) : 0));
++    pr.linearRampToValueAtTime(this.cents, t + dur - (this.strings || this.reed ? Math.min(dur * .01, 1 / this.ctx.sampleRate) : 0));
+   }
+ 
+   buildMods() {
+diff --git a/js/screens/common.js b/js/screens/common.js
+index a270b9979813a2cf302209081cbbd32eb1eaaba7..96a299b86ebc74fd9b00f35c75ab17d6999e0acd 100644
+--- a/js/screens/common.js
++++ b/js/screens/common.js
+@@ -1,5 +1,6 @@
+ // Shared editing helpers: unused numbers, cloning, selection and clipboard.
+ import { emptyChain, emptyPhrase } from '../state/demo.js';
++import { hex } from '../state/notes.js';
+ import { clone } from '../state/presets.js';
+ 
+ export const wrap = (v, n) => ((v % n) + n) % n;
+@@ -98,6 +99,65 @@ function fitField(spec, kinds, want) {
+   }
+   return null;
+ }
++// A copied reference dropped on the same number is a request for a
++// separate object. Plan the whole block first, without reserving project
++// slots during drawing. A repeated ID stays linked inside the copied block.
++const references = {
++  song:   { kind: 'chain',  key: 'chains',      label: 'CHAIN' },
++  chain:  { kind: 'phrase', key: 'phrases',     label: 'PHRASE' },
++  phrase: { kind: 'i',      key: 'instruments', label: 'INST' },
++};
++function planPaste(p, spec, P) {
++  P.preview = P.cells;
++  P.copies = null;
++  P.error = null;
++  const ref = references[spec.view];
++  if (!ref || P.from || P.cut) return;
++  if (!P.kinds.includes(ref.kind)) return;
++  const objects = p[ref.key];
++  const matches = [];
++  P.cells.forEach((row, i) => row.forEach((id, j) => {
++    if (P.kinds[j] === ref.kind && id != null && id === spec.get(P.r + i, P.f + j))
++      matches.push({ i, j, id });
++  }));
++  if (!matches.length) return;
++  let taken;
++  if (ref.kind === 'chain') taken = usedChains(p);
++  else if (ref.kind === 'phrase') taken = usedPhrases(p);
++  else {
++    taken = new Set([0]);
++    for (const ph of Object.values(p.phrases)) for (const step of ph) if (step.i != null) taken.add(step.i);
++    for (const tm of Object.values(p.turing ?? {})) if (tm?.recv != null) taken.add(tm.recv);
++  }
++  for (const row of P.cells) row.forEach((v,j) => { if (P.kinds[j] === ref.kind) taken.add(v); });
++  const free = n => !taken.has(n) && (ref.kind === 'chain'
++    ? chainEmpty(objects[n]) && !objects[n]?.some(r => r.t)
++    : ref.kind === 'phrase' ? phraseEmpty(objects[n]) && !p.motion?.[n] : !objects[n]);
++  const ids = new Map(), preview = P.cells.map(row => row.slice());
++  for (const { i, j, id } of matches) {
++    if (!objects[id]) { P.error = 'MISSING ' + ref.label + ' ' + hex(id); return; }
++    if (!ids.has(id)) {
++      let n = (id + 1) & 255;
++      while (n !== id && !free(n)) n = (n + 1) & 255;
++      if (n === id) { P.error = 'NO FREE ' + ref.label + 'S'; return; }
++      taken.add(n);
++      ids.set(id, n);
++    }
++    preview[i][j] = ids.get(id);
++  }
++  P.preview = preview;
++  P.copies = ids;
++  const [a,b] = ids.entries().next().value;
++  P.message = ids.size === 1 ? ref.label + ' ' + hex(a) + ' TO ' + hex(b) : ids.size + ' NEW ' + ref.label + 'S';
++}
++function duplicateReferences(app, P) {
++  const ref = references[P.view], p = app.project;
++  for (const [source, id] of P.copies) {
++    p[ref.key][id] = clone(p[ref.key][source]);
++    if (ref.kind === 'phrase' && p.motion?.[source]) p.motion[id] = clone(p.motion[source]);
++    app.ui.last[ref.kind === 'i' ? 'inst' : ref.kind] = id;
++  }
++}
+ /** The waiting block one step on: rows stay inside the view, fields go to the next place they fit. */
+ function shiftPlace(spec, P, dir) {
+   const h = P.cells.length;
+@@ -129,6 +189,8 @@ export function selectionOf(app, spec) {
+ /** Info and hints while selecting or placing, else null (the view shows its own). */
+ export function selLines(app, spec) {
+   const P = placing(app, spec);
++  if (P?.error || P?.copies) return { info: [[P.error ?? 'DUPLICATE ' + P.message, 'h']],
++    hints: P.error ? [['ARROWS', 'MOVE'], ['B', 'CANCEL']] : [['A', 'PLACE'], ['ARROWS', 'MOVE'], ['B', 'CANCEL']] };
+   if (P) return { info: [[`${P.from ? 'MOVE' : 'PASTE'} ${P.cells.length}x${P.kinds.length}: `, 'h'], ['RED CELLS GET OVERWRITTEN', '']], hints: [['A', 'PLACE'], ['ARROWS', 'MOVE'], ['B', 'CANCEL']] };
+   const R = selectionOf(app, spec);
+   if (R) return { info: [[`${R.r1 - R.r0 + 1} ROWS x ${R.f1 - R.f0 + 1} COLUMNS SELECTED`, 'h']], hints: [['B', 'COPY'], ['A+B', 'CUT'], ['B+ARROWS', 'MOVE']] };
+@@ -143,7 +205,7 @@ export function withPlacing(app, spec, draw) {
+   const keep = [];
+   const put = (r, f, v) => { if (r < 0 || r >= spec.rows || f < 0 || f >= spec.fields) return; keep.push([r, f, clone(spec.get(r, f) ?? null)]); spec.set(r, f, v); };
+   if (P.from) for (let r = P.from.r0; r <= P.from.r1; r++) for (let f = P.from.f0; f <= P.from.f1; f++) put(r, f, null);
+-  P.cells.forEach((row, i) => row.forEach((v, j) => put(P.r + i, P.f + j, clone(v))));
++  (P.preview ?? P.cells).forEach((row, i) => row.forEach((v, j) => put(P.r + i, P.f + j, clone(v))));
+   try { return draw(); } finally { for (const [r, f, v] of keep.reverse()) spec.set(r, f, v); }
+ }
+ 
+@@ -155,12 +217,15 @@ export function gridEdit(app, ev, spec) {
+   const cur = spec.cur();
+   const P = placing(app, spec);
+   if (P) {
+-    if (ev.type === 'move' || ev.type === 'opt') { shiftPlace(spec, P, ev.dir); return true; }
++    if (ev.type === 'move' || ev.type === 'opt') { shiftPlace(spec, P, ev.dir); planPaste(app.project, spec, P); return true; }
+     if (ev.type === 'a' || ev.type === 'aDouble' || ev.type === 'paste') {
++      planPaste(app.project, spec, P);
++      if (P.error) { app.msg(P.error); return true; }
++      if (P.copies) duplicateReferences(app, P);
+       if (P.from) for (let r = P.from.r0; r <= P.from.r1; r++) for (let f = P.from.f0; f <= P.from.f1; f++) spec.set(r, f, null);
+-      P.cells.forEach((row, i) => row.forEach((v, j) => spec.set(P.r + i, P.f + j, clone(v))));
++      P.preview.forEach((row, i) => row.forEach((v, j) => spec.set(P.r + i, P.f + j, clone(v))));
+       ui.place = null; ui.placedAt = performance.now();
+-      app.msg(P.from ? 'MOVED' : 'PASTED');
++      app.msg(P.from ? 'MOVED' : P.copies ? P.message : 'PASTED');
+       return true;
+     }
+     if (ev.type === 'b' || ev.type === 'selToggle') { ui.place = null; app.msg('CANCELLED'); return true; }
+@@ -177,9 +242,10 @@ export function gridEdit(app, ev, spec) {
+     const f = fitField(spec, cl.kinds, spec.field(cur.c));
+     if (f === null) { app.msg('DOES NOT FIT IN THESE COLUMNS'); return true; }
+     ui.sel = null;
+-    ui.place = { view: spec.view, cells: cl.cells, kinds: cl.kinds, r: Math.max(0, Math.min(spec.rows - cl.cells.length, cur.r)), f, from: null };
++    ui.place = { view: spec.view, cells: cl.cells, kinds: cl.kinds, r: Math.max(0, Math.min(spec.rows - cl.cells.length, cur.r)), f, from: null, cut: cl.cut };
++    planPaste(app.project, spec, ui.place);
+     spec.goto(ui.place.r, spec.colOf(f));
+-    app.msg('RED SHOWS WHERE IT GOES. EDIT PLACES IT');
++    app.msg(ui.place.error ?? (ui.place.copies ? ui.place.message + '. EDIT PLACES IT' : 'RED SHOWS WHERE IT GOES. EDIT PLACES IT'));
+     return true;
+   }
+   if (ui.sel?.view !== spec.view) return false;
+@@ -187,7 +253,7 @@ export function gridEdit(app, ev, spec) {
+   const size = `${R.r1 - R.r0 + 1}x${R.f1 - R.f0 + 1}`;
+   if (ev.type === 'b') { ui.clip = { view: spec.view, cells: cellsOf(spec, R), kinds: kindsOf(spec, R) }; ui.sel = null; app.msg(`COPIED ${size}. SHIFT+EDIT PASTES`); return true; }
+   if (ev.type === 'del') {
+-    ui.clip = { view: spec.view, cells: cellsOf(spec, R), kinds: kindsOf(spec, R) };
++    ui.clip = { view: spec.view, cells: cellsOf(spec, R), kinds: kindsOf(spec, R), cut: true };
+     for (let r = R.r0; r <= R.r1; r++) for (let f = R.f0; f <= R.f1; f++) spec.set(r, f, null);
+     ui.sel = null; app.msg(`CUT ${size}. SHIFT+EDIT PASTES`); return true;
+   }
+diff --git a/js/screens/envelope.js b/js/screens/envelope.js
+index 458297be56c46b99b24d63f44126d4b2542295a5..d37de66a721a343b8fb02a07389e5d4f152f0cc9 100644
+--- a/js/screens/envelope.js
++++ b/js/screens/envelope.js
+@@ -73,7 +73,7 @@ export function envelopesOf(app, obj) {
+         const d = 50 * 160 ** (v.decay / 255), a = 5 * 80 ** (v.attack / 255), r = 20 * 100 ** (v.damp / 255);
+         const off = struck ? Math.min(350, d / 3) : Math.max(400, a * 4);
+         const held = ms => struck ? Math.exp(-6.9 * ms / d) : 1 - Math.exp(-ms / a);
+-        if (!damped || (v.pedal && [3,8].includes(v.model))) return {total: d, release: null, level: held};
++        if (!damped || (v.pedal && [3,8,19].includes(v.model))) return {total: d, release: null, level: held};
+         return {total: off + r, release: off, level: ms => ms < off ? held(ms) : held(off) * Math.exp(-6.9 * (ms - off) / r)};
+       },
+       changed: e => e.paramChanged(id), about: 'TIMES VARY WITH REGISTER AND BODY',
+diff --git a/js/screens/instrument.js b/js/screens/instrument.js
+index 94d7104fc4e2255890e100de32a9a82d61c16047..ef026579a136d39851c52d9713d3179de5d52060 100644
+--- a/js/screens/instrument.js
++++ b/js/screens/instrument.js
+@@ -1,7 +1,7 @@
+ import { isVocalPage, choirPresets, speechPresets } from '../state/spoken.js';
+ import { renderChoir, renderSpeechPage, pageInput } from './vocal-pages.js';
+ import { ARTICULATORS } from '../audio/pm/articulators.js';
+-import { auditionKey, rangeLabel, limitKey } from '../state/acoustic.js';
++import { auditionKey, rangeLabel, limitKey, pluckedStrings, expressiveReed } from '../state/acoustic.js';
+ // Instrument views, reached from PHRASE with SELECT+RIGHT (like the M8). The first row is the
+ // TYPE (synth, drums, sampler), changed with A+LEFT/RIGHT.
+ //   inst     - type, name, presets, then the synth's modules, the kit's 16 voices or the sampler
+@@ -23,7 +23,7 @@ import {
+ } from '../state/schema.js';
+ import { encoder } from '../ui/knob.js';
+ import {
+-  SYNTH_PRESETS, KIT_PRESETS, VOICE_PRESETS, SAMPLER_PRESETS, MACRY_PRESETS, FM_PRESETS, VOCAL_PRESETS, ACOUSTIC_PRESETS, CLASSIC_PRESETS, clone, synthPreset, kitPreset,
++  SYNTH_PRESETS, KIT_PRESETS, VOICE_PRESETS, SAMPLER_PRESETS, MACRY_PRESETS, FM_PRESETS, VOCAL_PRESETS, ACOUSTIC_PRESETS, acousticDefault, CLASSIC_PRESETS, clone, synthPreset, kitPreset,
+   samplerPreset, macryPreset, fmPreset, acousticPreset,
+ } from '../state/presets.js';
+ import { migrateInst, migratePad } from '../state/migrate.js';
+@@ -219,6 +219,38 @@ export const inst = {
+       ['A ON MODULE/PAD', 'ITS KNOBS / PARAMETERS'], ['A ON PATCH', 'SYNTH CABLES'], ['B+LEFT/RIGHT', 'PREV/NEXT INSTRUMENT'],
+       ['OPT', 'ENVELOPES, DRAWN'], ['A ON TYPE', 'KNOBS / PARAMETERS'], ['SHIFT+UP', 'MODS (LFOS, ENVELOPES)'], ['SHIFT+DOWN', 'LIVE PADS'], ['SHIFT+B / SHIFT+A', 'COPY/PASTE INST']],
+   },
++  helpFor(app) {
++    const obj = currentInst(app);
++    if (!obj || (obj.type !== 'acoustic' && !isVocalPage(obj.type))) return inst.help;
++    let about, keys;
++    if (obj.type === 'choir') {
++      about = 'CHOIR SINGS THE PLAYED NOTE. DRAG VOICE OR TAP A MIX. CHANGE VOWELS WHILE HOLDING A KEY.';
++      keys = [['VOICE', 'FEMALE / MIXED / MALE'], ['VOWELS', 'TAP A E I O U'], ['A+LEFT/RIGHT', 'MIX OR VOWEL'], ['A+B', 'RESET SELECTED CONTROL']];
++    } else if (obj.type === 'vocoder') {
++      about = 'TAP TEXT OR PRESS EDIT ON TEXT FOR THE DEVICE KEYBOARD. DONE SAVES. EACH NOTE RESTARTS THE LINE.';
++      keys = [['TONE', 'SPEECH / CARRIER'], ['SPEAK / STOP', 'PREVIEW / END PREVIEW'], ['C-4 / C-5', 'NORMAL / DOUBLE SPEED'], ['C-3 / OFF', 'HALF SPEED / RELEASE']];
++    } else if (expressiveReed(obj.p.model)) {
++      about = 'BREATH SETS AIR PRESSURE. USE BRH ON A PHRASE OR TABLE ROW TO SHAPE A HELD NOTE. A NEW NOTE RESTORES THE KNOB.';
++      keys = [['BRH00 / BRHFF', 'NO AIR / FULL PRESSURE'], ['REED', 'HARDNESS OF THE REED'],
++        ['AIR', 'BREATH NOISE'], ['GLD18', 'LEGATO SLIDE IN 96 MS']];
++    } else if (pluckedStrings(obj.p.model)) {
++      about = obj.p.model === 20 ? 'JAWARI SETS BRIDGE BUZZ. STRINGS ADDS SYMPATHETIC RING. GLD SLIDES BETWEEN NOTES.' :
++        'TRY CHD50 STR03 ON ONE NOTE. PUT DMPD0 TWO STEPS LATER TO DAMP ALL STRINGS.';
++      keys = [['STR03 / STR83', 'STRUM DOWN / UP WITH CHD'], ['DMP00 / DMPFF', 'OPEN / MUTE IN FX OR TABLE'], ['PUP02 / PDN02', 'BEND UP / DOWN 2 SEMITONES'], ['GLD18', 'SLIDE INTO NOTE IN 96 MS'],
++        ['DEL02', 'DELAY CHORD BY 2/16 STEP'], ['PIT / FIN', 'SEMITONES / CENTS'], ['VELOCITY', 'ATTACK AND BRIGHTNESS']];
++    } else {
++      about = 'ACOUSTIC. PICK A MODEL OR LOAD A PRESET. VELOCITY SHAPES EACH ATTACK.';
++      keys = [['PLAY IN LOAD', 'AUDITION PRESET'], ['RANGE', 'NATURAL OR FREE'], ['A ON PARAM', 'HEAR THIS INSTRUMENT'], ['A+B ON KNOB', 'RESTORE MODEL DEFAULT']];
++      if (obj.p.model === VOCAL_MODEL) keys[0] = ['VOICE / CAST', 'SOLO PROFILE / PERFORMER'];
++      if (obj.p.model === 12) keys[0] = ['THUMB / BOX', 'ATTACK / WOOD RESONANCE'];
++      if (obj.p.model === 13) keys[0] = ['STRIKE / BLOOM', 'POSITION / METAL SWELL'];
++      if (obj.p.model === 15) keys[0] = ['TOUCH / STRIKE', 'FORCE / CONTACT POINT'];
++      if ([3,8,19].includes(obj.p.model)) keys[0] = ['PEDAL DOWN', 'LET NOTES RING AFTER OFF'];
++    }
++    return { about, keys: [...keys, ['A ON TYPE', 'KNOBS / PARAMETERS'], ['A+LEFT/RIGHT ON TYPE', 'CHANGE TYPE'],
++      ['OPT', 'ENVELOPES'], ['SHIFT+UP', 'MODS'], ['A ON TIC', 'INSTRUMENT TABLE'], ['B+LEFT/RIGHT', 'PREV/NEXT INSTRUMENT'],
++      ['A ON LOAD/SAVE', 'PRESETS'], ['SHIFT+B / SHIFT+A', 'COPY/PASTE INST']] };
++  },
+   render(app) {
+     const { ui } = app;
+     const obj = currentInst(app);
+@@ -548,7 +580,7 @@ function knobInput(app, ev, obj) {
+       }
+       if (c.row >= 3 && obj.type === 'acoustic') {
+         const m = macrosOf(obj)[k];
+-        const factory = obj.p.model === VOCAL_MODEL ? VOCAL_PRESETS[obj.p.voice * 5] : ACOUSTIC_PRESETS[obj.p.model - 1];
++        const factory = obj.p.model === VOCAL_MODEL ? VOCAL_PRESETS[obj.p.voice * 5] : acousticDefault(obj.p.model);
+         turnKnob(app, obj, k, factory().p[m.path.slice(2)]);
+         app.msg(m.label + ' MODEL DEFAULT');
+         return true;
+diff --git a/js/screens/manual.js b/js/screens/manual.js
+index 6f744ed98392de94d4aba3b2ff032724c01d1f3a..93c0e299a46c9e538f4ed83cd230024960a84b9d 100644
+--- a/js/screens/manual.js
++++ b/js/screens/manual.js
+@@ -24,7 +24,11 @@ OPT+PLAY SOLOS, OPT+SHIFT MUTES, OPT+SHIFT+PLAY CLEARS BOTH.
+ # SELECT, COPY, MOVE
+ SHIFT+OPT SELECTS (GREEN), ARROWS GROW IT. OPT COPIES, EDIT+OPT CUTS, OPT+ARROWS MOVES.
+ SHIFT+EDIT SHOWS IN RED WHERE THE COPY GOES AND WHAT IT OVERWRITES: ARROWS MOVE IT, EDIT PLACES IT, OPT CANCELS. A MOVE WAITS THE SAME WAY.
+-NOTES ONLY LAND IN NOTE COLUMNS, COMMANDS IN COMMAND COLUMNS.` },
++NOTES ONLY LAND IN NOTE COLUMNS, COMMANDS IN COMMAND COLUMNS.
++# DUPLICATE
++COPY WITH SHIFT+OPT THEN OPT. PRESS SHIFT+EDIT OVER THE SAME NUMBER. RED SHOWS THE NEXT FREE NUMBER. EDIT MAKES THE COPY. OPT CANCELS.
++SONG COPIES A CHAIN AND KEEPS ITS PHRASE LINKS. CHAIN COPIES A PHRASE WITH ITS FX AND MOTION. THE I COLUMN OF PHRASE COPIES AN INSTRUMENT WITH ITS MODS AND TABLE.
++PASTE OVER A DIFFERENT NUMBER OR AN EMPTY CELL TO REUSE THE ORIGINAL. CUT AND MOVE KEEP THE ORIGINAL NUMBER.` },
+   { title: 'PAGES AND MENU', text: `# THE MAP
+ BOTTOM RIGHT: TAP A LETTER TO GO THERE. SHIFT+ARROWS MOVE ONE STEP.
+ MIDDLE: S SONG, C CHAIN, P PHRASE, I INSTRUMENT, B TABLE.
+@@ -32,7 +36,7 @@ ABOVE: P PROJECT, G GROOVE (WHILE ON C), M MODS.
+ BELOW S: V MIXER, E FX. BELOW P: T TURING. BELOW I: S SKIP BACK, L PADS, D DRUM SYNTH (KITS).
+ # MENU, HELP, UNDO
+ MENU AND ? OPEN BY TOUCH; OPT CLOSES. UNDO: TAP TWICE QUICKLY WITH TWO FINGERS, REDO WITH THREE (NOT ON PADS). THE MENU HAS BOTH.` },
+-  { title: 'SONG', text: `8 TRACKS, 64 ROWS; EACH CELL HOLDS A CHAIN. AT AN EMPTY ROW, PLAYBACK LOOPS TO THE START OF THE BLOCK.
++  { title: 'SONG', text: `8 TRACKS, 64 ROWS; EACH CELL HOLDS A CHAIN. AT AN EMPTY ROW, PLAYBACK LOOPS TO THE START OF THE BLOCK. HELD SONG NOTES, CHORDS, TABLES AND ARPS END THERE. TRACK EFFECTS CAN RING ON.
+ # EDIT
+ TAP OR MOVE TO ANY CELL. EDIT DROPS IN YOUR LAST CHAIN, EDIT TWICE MAKES A NEW ONE, EDIT+ARROWS CHANGE IT. SHIFT+→ OPENS IT.
+ # PLAY
+@@ -70,7 +74,7 @@ NOTES FROM THE PIANO OR PADS RUN IT TOO, IN SONG TIME WHILE IT PLAYS.` },
+ # SEQUENCER
+ ARP: HIGH DIGIT SHAPE (0 OCT, 1 MAJ, 2 MIN, 3 SUS4, 4 MAJ7, 5 MIN7, 6 DOM7, 7 KEY; 8-F UP+DOWN), LOW SPEED IN 1/6 STEP. RUNS TILL THE NEXT NOTE.
+ CHD CHORD: SHAPE AS ARP, LOW DIGIT INVERSION. 4 VOICES, NOT ON KITS.
+-STR ON NYLON OR STEEL DELAYS EACH STRING OF A CHD. STR03 DOWN, STR83 UP, 3/32 STEP APART. DEL MOVES THE WHOLE CHORD.
++STR WITH CHD ON NYLON, STEEL, UPRIGHT, HARP OR SITAR. STR01 TO STR7F DOWN, ADD 80 FOR UP. STR03 AND STR83 SPACE STRINGS BY 3/32 STEP. STR00 AND STR80 PLAY TOGETHER. DEL MOVES THE WHOLE CHORD.
+ CHA: PLAYS XX OF FF TIMES (80 HALF). NTH21: ON THE 1ST OF EVERY 2 PASSES, NTH32 THE 2ND OF 3.
+ DEL, KIL: DELAY, CUT AFTER X/16 STEP. RET: RETRIGGER X TIMES.
+ HOP: GO ON AT STEP X; HIGH DIGIT TIMES PER PHRASE (0 ALWAYS). HOP03 ON STEP 3 LOOPS 0-3.
+@@ -81,7 +85,8 @@ VOL 00-7F, ALONE FOR THE RINGING NOTE; VSL SLIDES THERE.
+ PIT SEMITONES (0C UP, F4 DOWN), FIN CENTS (19 +25, E7 -25), TILL THE NEXT NOTE.
+ CUT, RES FILTER, PAN (80 MIDDLE): ON KITS FOR ALL PADS.
+ GLD GLIDE, VIB VIBRATO, PUP/PDN PITCH SLIDES OVER THE STEP.
+-DMP ON GUITAR ADDS PALM PRESSURE FROM 00 OPEN TO FF TIGHT. USE IT ON THE NOTE, AN EMPTY STEP OR IN A TABLE. A NEW PHRASE NOTE RESETS IT.
++DMP ADDS DAMPING ON THESE PLUCKED STRINGS FROM 00 OPEN TO FF TIGHT. USE IT ON THE NOTE, AN EMPTY STEP OR IN A TABLE. A NEW PHRASE NOTE RESETS IT.
++BRH CONTROLS SAX, HARMONICA AND DUDUK BREATH. TRY BRH40 ON THE NOTE, THEN BRHCF ON AN EMPTY ROW. BRH00 CLOSES THE AIR. A NEW NOTE RESTORES THE KNOB. ALSO WORKS IN TABLES.
+ OFS: A SAMPLER STARTS XX/100 IN (80 HALF WAY).
+ # INSTRUMENT MODS
+ MA1-MA4: MOD AMOUNT TILL THE NEXT NOTE (80 0%, FF +100%, 00 -100%). MR1-MR4 RESTART A MOD.
+@@ -89,7 +94,7 @@ MA1-MA4: MOD AMOUNT TILL THE NEXT NOTE (80 0%, FF +100%, 00 -100%). MR1-MR4 REST
+ FXO: HIGH DIGIT 0 FX A, 1 FX B; LOW 0 OFF, 1 ON, 2 RESTART. FXA, FXB TURN THEIR FIRST KNOB.
+ # GOOD TO KNOW
+ RANDOM IS THE SAME ON EVERY PLAY. OLD SONGS: F BECOMES CUT, R RET.` },
+-  { title: 'INSTRUMENTS', text: `SIX TYPES: EDIT+←→ ON TYPE. TABLE TIC (TOP ROW): TABLE SPEED.
++  { title: 'INSTRUMENTS', text: `EIGHT TYPES. EDIT+←→ ON TYPE. TABLE TIC (TOP ROW): TABLE SPEED.
+ # SYNTH
+ MODULES PATCHED WITH CABLES. SHIFT+↑ OPENS ITS MODS.
+ # DRUMS
+@@ -99,15 +104,25 @@ A MACRO OSCILLATOR AFTER PLAITS: MODEL, HARMONIC, TIMBRE, MORPH. COLOR 0 IS A PL
+ # FM SYNTH
+ 4 SINE OPERATORS WITH RATIO AND LEVEL. ALGO: WHO MODULATES WHOM. MOD DEC/SUST SHAPE THE MODULATION. FEEDBACK: OPERATOR 4, SINE TO SAW. CUTOFF, RESO: LOW PASS.
+ # ACOUSTIC
+-NYLON, STEEL, PIANO, MARIMBA, VIOLIN, CLARINET, TRUMPET, VIBES, CELLO AND FLUTE USE NO SAMPLES. LOAD HAS THREE SOUNDS EACH. EDIT ON TYPE SWITCHES BETWEEN SIX KNOBS AND ALL PARAMETERS. EDIT+OPT ON A KNOB RESTORES THE MODEL DEFAULT.
++NYLON, STEEL, PIANO, MARIMBA, VIOLIN, CLARINET, TRUMPET, VIBES, CELLO, FLUTE, KALIMBA, GONG, UPRIGHT, HANDPAN, HARP, SAX, HARMONICA, CELESTA, SITAR AND DUDUK USE NO SAMPLES. LOAD HAS THREE SOUNDS EACH. EDIT ON TYPE SWITCHES BETWEEN SIX KNOBS AND ALL PARAMETERS. EDIT+OPT ON A KNOB RESTORES THE MODEL DEFAULT.
+ RANGE NATURAL DIMS KEYS OUTSIDE THE INSTRUMENT. PHRASE EDITS STOP AT THE LIMITS. STORED NOTES OUTSIDE PLAY AT THE NEAREST LIMIT WITHOUT REWRITING THE SONG. FREE REMOVES THE LIMITS. OLDER SONGS START FREE.
+ ON NYLON AND STEEL, VELOCITY CHANGES PICK ATTACK AND BRIGHTNESS. TRY E-3 68 WITH CHD50 STR03. PUT DMPD0 TWO STEPS LATER TO STOP THE RING. GLD18 ON THE NEXT NOTE SLIDES FOR ABOUT 96 MS. PUP02 AND PDN02 ON EMPTY STEPS BEND UP TWO SEMITONES AND BACK.
+-PIANO AND VIBES HAVE A PEDAL. DOWN LETS NOTES RING AFTER KEY UP. UP DAMPENS THEM. VIBES MOTOR SETS SPEED AND TREMOLO SETS DEPTH. MODS CAN MOVE BODY AND, WHERE AVAILABLE, PRESSURE.
++PIANO, VIBES AND CELESTA HAVE A PEDAL. DOWN LETS NOTES RING AFTER KEY UP. UP DAMPENS THEM. VIBES MOTOR SETS SPEED AND TREMOLO SETS DEPTH. MODS CAN MOVE BODY AND, WHERE AVAILABLE, PRESSURE.
++KALIMBA - THUMB SETS THE ATTACK. PLUCK POS CHANGES THE OVERTONES. BOX ADDS WOOD RESONANCE.
++GONG - STRIKE MOVES FROM CENTER TO RIM. BLOOM BRINGS IN THE HIGHER MODES. LEAVE ROWS EMPTY FOR A LONG RING. OFF DAMPENS IT.
++# STRINGS AND METAL
++UPRIGHT PLAYS PIZZICATO DOUBLE BASS. FINGER SETS THE ATTACK. TRY DMP90 FOR SHORT WALKING NOTES.
++HARP - CHD40 STR04 SPREADS THE CHORD FROM LOW TO HIGH. STR84 REVERSES IT.
++SITAR - JAWARI SETS BRIDGE BUZZ. STRINGS ADDS SYMPATHETIC RING. USE GLD18 ON THE NEXT NOTE FOR A SLIDE.
++HANDPAN - STRIKE MOVES THE FINGER ACROSS THE STEEL FIELD. SHELL ADDS RING.
++CELESTA - HAMMER SETS THE ATTACK OF THE BAR. BOX ADDS RESONANCE.
++# REEDS
++SAX USES A SINGLE REED, HARMONICA USES FREE REEDS AND DUDUK USES A DOUBLE REED. AIR SETS NOISE. LIPS OR MOUTH MOVE THE RESONANCE. USE BRH IN FX TO SWELL, VIB FOR VIBRATO AND PDN01 TO BEND DOWN.
+ # CHOIR AND VOCODER
+ IN INST, EDIT+RIGHT AFTER ACOUSTIC PICKS CHOIR, THEN VOCODER. TAP KNOBS OR PRESS EDIT ON TYPE. OPT OPENS ENV.
+ CHOIR: DRAG VOICE LEFT FOR WOMEN, RIGHT FOR MEN. TAP MIXED FOR BOTH. TAP A E I O U OR EDIT THE VOWEL WHILE HOLDING A KEY.
+ VOCODER: TAP TEXT OR EDIT ON TEXT. USE THE DEVICE KEYBOARD. DONE OR ENTER SAVES, ESC CANCELS. SPEAK PREVIEWS. STOP ENDS THE PREVIEW. USE ENGLISH OR START WITH / FOR ARPABET.
+-TAP THE TONE VALUE TO SWITCH TO THE 16 BAND CARRIER AND BACK WITH THE SAME TEXT. THE TEXT IS SAVED PER INSTRUMENT. A NEW NOTE STARTS THE LINE. C-4 IS NORMAL, C-3 HALF SPEED, C-5 DOUBLE. OFF RELEASES. USE SEPARATE SLOTS FOR DIFFERENT LINES.
++TAP TONE OR HOLD EDIT+LEFT/RIGHT ON TEXT TO SWITCH TO THE 16 BAND CARRIER AND BACK WITH THE SAME TEXT. THE TEXT IS SAVED PER INSTRUMENT. A NEW NOTE STARTS THE LINE. C-4 IS NORMAL, C-3 HALF SPEED, C-5 DOUBLE. OFF RELEASES. USE SEPARATE SLOTS FOR DIFFERENT LINES.
+ 
+ # VOCAL
+ INST → ACOUSTIC → LOAD → RIGHT TO VOCAL. PICK SOLO MALE OR SOLO FEMALE. FOR ENSEMBLES SET TYPE TO CHOIR.
+diff --git a/js/screens/tracker.js b/js/screens/tracker.js
+index bbae4ebf8b11d50838cd88b779ca1c060794b307..0dabe50d3d92df85e0fceb823953464c2b26bd6f 100644
+--- a/js/screens/tracker.js
++++ b/js/screens/tracker.js
+@@ -1,4 +1,4 @@
+-import { rangeLabel, limitKey } from '../state/acoustic.js';
++import { rangeLabel, limitKey, pluckedStrings, expressiveReed } from '../state/acoustic.js';
+ // Tracker views: SONG (8 tracks of chains), CHAIN (16 phrases + transpose), PHRASE (16 steps),
+ // FXHELP (command list opened with A+up/down on a command).
+ import { Grid } from '../ui/grid.js';
+@@ -61,7 +61,7 @@ export const song = {
+     about: 'ARRANGEMENT: 8 TRACKS, ONE CHAIN PER TRACK AND ROW. AN EMPTY ROW LOOPS BACK.',
+     keys: [['A', 'INSERT LAST CHAIN'], ['A A', 'NEW UNUSED CHAIN'], ['A+ARROWS', 'CHANGE CHAIN NUMBER'],
+       ['A+B', 'DELETE'], ['B+UP/DOWN', 'JUMP 16 ROWS'], ['B+LEFT/RIGHT', 'SOLO TRACKS TO ONE SIDE'],
+-      ['PLAY / LEFT+PLAY', 'PLAY / QUEUE ROW'], ['SHIFT+B', 'SELECT (GREEN), B COPY'], ['B+ARROWS', 'MOVE THE SELECTION'], ['SHIFT+A', 'PASTE: RED, A PLACES IT'],
++      ['PLAY / LEFT+PLAY', 'PLAY / QUEUE ROW'], ['SHIFT+B', 'SELECT (GREEN), B COPY'], ['B+ARROWS', 'MOVE THE SELECTION'], ['SHIFT+A', 'PASTE, EDIT PLACES IT'], ['SAME CHAIN', 'PASTE TO DUPLICATE'],
+       ['SHIFT+B, THEN A', 'CLONE (EDIT×2: DEEP)'], ['SHIFT+LEFT', 'PERFORM MODE (F)'], ['TAP A CELL', 'CURSOR THERE']],
+   },
+   render(app) { const spec = songSpec(app); return withPlacing(app, spec, () => song.draw(app, spec)); },
+@@ -200,7 +200,7 @@ export const chain = {
+     about: 'A CHAIN LISTS PHRASES PLAYED ONE AFTER ANOTHER, EACH WITH A TRANSPOSE.',
+     keys: [['A', 'INSERT LAST PHRASE'], ['A A', 'NEW UNUSED PHRASE'], ['A+ARROWS', 'CHANGE PHRASE / TRANSPOSE'],
+       ['A+B', 'DELETE'], ['B+UP/DOWN', 'PREV/NEXT CHAIN IN SONG'], ['B+LEFT/RIGHT', 'PREV/NEXT TRACK'],
+-      ['PLAY', 'LOOP THIS CHAIN'], ['SHIFT+B', 'SELECT (GREEN), B COPY'], ['B+ARROWS', 'MOVE THE SELECTION'], ['SHIFT+A', 'PASTE: RED, A PLACES IT'], ['SHIFT+B, THEN A', 'CLONE PHRASE']],
++      ['PLAY', 'LOOP THIS CHAIN'], ['SHIFT+B', 'SELECT (GREEN), B COPY'], ['B+ARROWS', 'MOVE THE SELECTION'], ['SHIFT+A', 'PASTE, EDIT PLACES IT'], ['SAME PHRASE', 'PASTE TO DUPLICATE'], ['SHIFT+B, THEN A', 'CLONE PHRASE']],
+   },
+   render(app) {
+     const id = app.ui.chainId;
+@@ -365,7 +365,24 @@ export const phrase = {
+     keys: [['A', 'INSERT LAST VALUE'], ['A A', 'NEW INSTRUMENT (I COLUMN)'], ['A+LEFT/RIGHT', 'NOTE ±1, VALUE ±1'],
+       ['A+UP/DOWN', 'OCTAVE, VALUE ±10, FX LIST'], ['A+B', 'DELETE (ON EMPTY NOTE: OFF)'], ['B+UP/DOWN', 'PREV/NEXT PHRASE IN CHAIN'],
+       ['B+LEFT/RIGHT', 'PREV/NEXT TRACK'], ['PIANO / PLAY', 'WRITE NOTE / LOOP PHRASE'], ['B (TAP)', 'PHRASE TOOLS'],
+-      ['SHIFT+B', 'SELECT (GREEN), B COPY'], ['B+ARROWS', 'MOVE THE SELECTION'], ['SHIFT+A', 'PASTE: RED, A PLACES IT']],
++      ['SHIFT+B', 'SELECT (GREEN), B COPY'], ['B+ARROWS', 'MOVE THE SELECTION'], ['SHIFT+A', 'PASTE, EDIT PLACES IT'], ['SAME INST', 'PASTE TO DUPLICATE']],
++  },
++  helpFor(app) {
++    const {ui, project} = app;
++    const steps = project.phrases[ui.phraseId];
++    const obj = steps && project.instruments[instAt(app, steps, ui.phrase.row)];
++    if (obj?.type !== 'acoustic') return phrase.help;
++    if (expressiveReed(obj.p.model)) return {
++      about: 'BRH CHANGES BREATH PRESSURE. PUT BRH40 ON THE NOTE AND BRHCF TWO ROWS LATER FOR A SWELL.',
++      keys: [['BRH00 / BRHFF', 'NO AIR / FULL PRESSURE'], ['GLD18', 'SLIDE INTO THE NEXT NOTE'],
++        ['PUP / PDN', 'BEND UP / DOWN'], ['VIB', 'ADD VIBRATO'], ...phrase.help.keys],
++    };
++    if (!pluckedStrings(obj.p.model)) return phrase.help;
++    return {
++      about: 'PLUCKED STRINGS. ENTER CHD50 AND STR03 IN TWO FX COLUMNS ON ONE NOTE. DMP ALSO WORKS ON EMPTY STEPS.',
++      keys: [['A+UP/DOWN', 'FX LIST ON COMMAND'], ['STR03 / STR83', 'STRUM DOWN / UP'], ['DMP00 / DMPFF', 'OPEN / DAMPED'],
++        ['PUP / PDN', 'BEND UP / DOWN'], ['GLD18', 'SLIDE ON THE NEXT NOTE'], ['PIT / FIN', 'SEMITONES / CENTS'], ...phrase.help.keys],
++    };
+   },
+   render(app) {
+     app.ensurePhrase(app.ui.phraseId);
+diff --git a/js/sequencer/commands.js b/js/sequencer/commands.js
+index e8b6464e603cd84986eba93555d2871bd3f69b20..5af69d4f1429e9723cf8239e043805412e0f2094 100644
+--- a/js/sequencer/commands.js
++++ b/js/sequencer/commands.js
+@@ -28,7 +28,7 @@ export const COMMANDS = {
+   CHA: { g: 'seq', name: 'CHANCE', help: (a) => `PLAY THIS STEP WITH ${Math.round((a / 255) * 100)}% CHANCE` },
+   CHD: { g: 'seq', name: 'CHORD', help: (a) => `PLAY ${ARP_NAMES[(a >> 4) & 7]} CHORD${a & 3 ? `, INVERSION ${a & 3}` : ''}` },
+   DEL: { g: 'seq', name: 'DELAY', help: (a) => `DELAY NOTE ${a & 15}/16 STEP` },
+-  STR: { g: 'seq', name: 'GUITAR STRUM', help: a => (a & 127) ? `CHD ${a & 128 ? 'UP' : 'DOWN'} ${a & 127}/32 STEP PER STRING` : 'STRUM OFF' },
++  STR: { g: 'seq', name: 'STRING STRUM', help: a => (a & 127) ? `CHD ${a & 128 ? 'UP' : 'DOWN'} ${a & 127}/32 STEP PER STRING` : 'STRUM OFF' },
+   HOP: { g: 'seq', name: 'HOP', help: (a) => `GO ON AT STEP ${hx(a & 15)}${a >> 4 ? `, ${a >> 4} TIME${a >> 4 > 1 ? 'S' : ''}` : ''}` },
+   KIL: { g: 'seq', name: 'KILL', help: (a) => `CUT NOTE AFTER ${a & 15}/16 STEP` },
+   NTH: { g: 'seq', name: 'NTH PASS', help: (a) => (a >> 4 && a & 15 ? `PLAY ON PASS ${a & 15} OF EVERY ${a >> 4}` : 'HIGH DIGIT: EVERY N, LOW: WHICH PASS') },
+@@ -40,7 +40,8 @@ export const COMMANDS = {
+   VOL: { g: 'inst', name: 'VOLUME', help: (a) => `NOTE VOLUME ${hx(Math.min(a, 0x7f))}` },
+   PIT: { g: 'inst', name: 'PITCH', help: (a) => `PITCH ${sgn(Math.max(-48, Math.min(48, signed(a))))} ST UNTIL THE NEXT NOTE` },
+   FIN: { g: 'inst', name: 'FINE TUNE', help: (a) => `FINE ${sgn(signed(a))} CENTS UNTIL THE NEXT NOTE` },
+-  DMP: { g: 'inst', name: 'GUITAR PALM MUTE', help: a => `PALM MUTE ${Math.round(100*a/255)}% UNTIL NEXT NOTE` },
++  DMP: { g: 'inst', name: 'STRING DAMPING', help: a => `DAMPING ${Math.round(100*a/255)}% UNTIL NEXT NOTE` },
++  BRH: { g: 'inst', name: 'REED BREATH', help: a => `WIND PRESSURE ${Math.round(100*a/255)}% UNTIL NEXT NOTE` },
+   CUT: { g: 'inst', name: 'CUTOFF', help: (a) => `FILTER CUTOFF ${hz(conv.cutoff(a))}` },
+   RES: { g: 'inst', name: 'RESONANCE', help: (a) => `FILTER RESONANCE ${Math.round((a / 255) * 100)}%` },
+   PAN: { g: 'inst', name: 'PAN', help: (a) => (a === 0x80 ? 'PAN CENTRE' : `PAN ${a < 0x80 ? 'LEFT' : 'RIGHT'} ${Math.abs(a - 0x80)}`) },
+@@ -67,6 +68,6 @@ export const LEGACY = {
+ };
+ 
+ /** Commands that act on the sounding voice (on a note, on a step without one, in a table row). */
+-export const VOICE_COMMANDS = new Set(['DMP', 'VOL', 'PIT', 'FIN', 'CUT', 'RES', 'PAN', 'VIB', 'PUP', 'PDN', 'VSL', 'KIL', ...Object.keys(modCmds)]);
++export const VOICE_COMMANDS = new Set(['DMP', 'BRH', 'VOL', 'PIT', 'FIN', 'CUT', 'RES', 'PAN', 'VIB', 'PUP', 'PDN', 'VSL', 'KIL', ...Object.keys(modCmds)]);
+ /** Commands that do nothing in a table row (they are about notes of the phrase). */
+ export const PHRASE_ONLY = new Set(['STR', 'ARP', 'CHD', 'NTH', 'RND', 'GLD', 'OFS']);
+diff --git a/js/sequencer/player.js b/js/sequencer/player.js
+index fd21ab7921fcb0610e6e329bf3af98a230052b8f..52460c88cc769d40ebe005ae64b6ab7ace531023 100644
+--- a/js/sequencer/player.js
++++ b/js/sequencer/player.js
+@@ -6,6 +6,7 @@
+ // Performance (a mode of the song view): each track can leave the lockstep and loop a chain of
+ // its own, or stop, and join the song again. Every such change waits for the next bar (the start
+ // of the next phrase), or for the end of the track's chain, and lands on the same clock as notes.
++import { pluckedStrings } from '../state/acoustic.js';
+ import { NOTE_OFF } from '../state/notes.js';
+ import { shiftDegrees, rng } from '../state/scale.js';
+ import { clockTuring, turingNote, turingGate, turingVel, phraseInst, phraseInsts } from '../state/turing.js';
+@@ -42,6 +43,9 @@ export class Player {
+     this.events = [];
+     this.cue = null;
+     // index 8 (LIVE) is the mini piano and the live pads: their notes run instrument tables too
++    this.passVoices = Array.from({length: 8}, () => new Set());
++    this.passEnd = Array(9).fill(Infinity);
++    this.wrapPending = false;
+     this.lastInst = Array(9).fill(null);
+     this.curVoice = Array(9).fill(null);
+     this.chordV = Array(9).fill(null); // the extra voices of a chord that sounds on each track (CHD)
+@@ -126,6 +130,9 @@ export class Player {
+     this.liveCue.fill(null);
+     this.jump = null;
+     this.outAt = null;
++    this.wrapPending = false;
++    this.passEnd.fill(Infinity);
++    for (const voices of this.passVoices) voices.clear();
+     this.lastInst.fill(null);
+     this.arp.fill(null);
+     this.passes.forEach((m) => m.clear());
+@@ -205,11 +212,16 @@ export class Player {
+     if (m.mode === 'phrase') return;
+     pos.crow++;
+     if (m.mode === 'chain') { if (pos.crow >= chainLength(this.p.chains[m.chainId])) pos.crow = 0; return; }
++    const oldRow = pos.row;
++    const atEnd = pos.crow >= this.rowLength(oldRow);
+     this.advanceRow();
+     if (this.jump !== null) {
+       if (this.rowHasChains(this.jump)) { pos.row = this.jump; pos.crow = 0; }
+       this.jump = null;
+     }
++    // Also covers the backwards cue used for successive WAV passes.
++    // Wait for the next real step so a final RING export keeps its release.
++    this.wrapPending = atEnd && pos.row <= oldRow;
+     this.advanceLive(tNext);
+   }
+ 
+@@ -221,6 +233,27 @@ export class Player {
+     pos.row = this.rowHasChains(pos.row + 1) ? pos.row + 1 : this.blockStart(pos.row);
+   }
+ 
++  // End the old sources on the audio clock, before the next downbeat is
++  // scheduled. FX returns, the mini piano and independent launches live on.
++  endPass(tr, time) {
++    for (const v of this.passVoices[tr]) {
++      if (v.asleep || v.alive === false) continue;
++      // The player can still know a slot that the user has replaced.
++      if (this.e.voices instanceof Map && v.track != null) {
++        const key = v.chordSlot ? `${tr}:${v.instId}:${v.chordSlot}` : `${tr}:${v.instId}`;
++        if (this.e.voices.get(key) !== v) continue;
++      }
++      v.noteOff(time);
++      if (v.endPass) v.endPass(time);
++      else if (v.stopCurrent) v.stopCurrent(time); // sampler and speech
++      else (v.velGainP ?? v.velP)?.rampTo(0, time, SMOOTH.xfade);
++      if (v.started) v.started = false;
++    }
++    this.passVoices[tr].clear();
++    this.curVoice[tr] = this.chordV[tr] = this.tbl[tr] = this.arp[tr] = this.lastInst[tr] = null;
++    Object.assign(this.bend[tr], { pit: 0, fin: 0, tbl: 0 });
++  }
++
+   /** New bar in song mode: tracks with their own chain move on, waiting changes take effect. */
+   advanceLive(tBar) {
+     for (let tr = 0; tr < 8; tr++) {
+@@ -231,7 +264,7 @@ export class Player {
+       if (!cue || ((cue.out || this.p.rec?.launch === 1) && !this.atChainStart(tr))) continue;
+       this.liveCue[tr] = null;
+       if (cue.song) this.live[tr] = null;
+-      else if (cue.stop) { this.live[tr] = { stop: true }; this.curVoice[tr]?.noteOff(tBar); }
++      else if (cue.stop) { this.live[tr] = { stop: true }; this.endPass(tr, tBar); }
+       else this.live[tr] = { cid: cue.cid, row: cue.row, crow: 0 };
+     }
+     // nothing left in the rotation: playback ends at this bar
+@@ -315,6 +348,8 @@ export class Player {
+   playStep(t0, sd, odd = false) {
+     this.tmClaim.clear();
+     const { row, crow, step } = this.pos;
++    const ending = this.mode.mode === 'song' && crow + 1 >= this.rowLength(row) &&
++      (this.cue !== null && this.rowHasChains(this.cue) ? this.cue <= row : !this.rowHasChains(row + 1));
+     const swingAt = (tr) => (odd ? sd * (2 * (this.p.tracks[tr]?.swing ?? this.p.swing) / 100 - 1) : 0);
+     const ev = { time: t0 + (odd ? sd * (2 * this.p.swing / 100 - 1) : 0), dur: sd, mode: this.mode.mode, row, crow, step, steps: [], notes: [], phrases: [], chains: [], crows: [] };
+     if (step % 4 === 0 && this.clickOn?.()) this.e.click(t0, step === 0);
+@@ -324,7 +359,10 @@ export class Player {
+       const g = trackGroove(this.p, tr);
+       const gp = g ? groovePos(this.p.grooves[g].t) : null;
+       const t = gp ? t0 + (gp[step] - step) * sd : t0 + swingAt(tr);
+-      const sdT = gp ? (gp[step + 1] - gp[step]) * sd : sd;
++      if (this.wrapPending && !this.live[tr]) this.endPass(tr, t0);
++      // A late swung step has less time left for DEL, RET and table rows.
++      this.passEnd[tr] = ending && !this.live[tr] ? t0 + (16 - step) * sd : Infinity;
++      const sdT = Math.min(gp ? (gp[step + 1] - gp[step]) * sd : sd, this.passEnd[tr] - t);
+       const at = this.phraseAt(tr);
+       if (!at) { this.arp[tr] = null; this.tbl[tr] = null; continue; }
+       if (step === 0) { this.passes[tr].set(at.p, (this.passes[tr].get(at.p) ?? 0) + 1); this.hopOff[tr] = 0; this.hopDone[tr] = 0; }
+@@ -353,6 +391,7 @@ export class Player {
+     }
+     // a table started on the mini piano or the pads runs on the song's grid while the song plays
+     if (this.tbl[LIVE]) this.runTable(LIVE, t0, sd, 0);
++    this.wrapPending = false;
+     this.events.push(ev);
+   }
+ 
+@@ -417,11 +456,12 @@ export class Player {
+       if (padIdx < 0 || padIdx > 15) return undefined;
+       // instrument and mod commands reach the kit's bus and the tuning of this hit
+       const kv = this.e.voice(tr, instId);
++      this.passVoices[tr].add(kv);
+       Object.assign(this.bend[tr], { pit: 0, fin: 0, tbl: 0 });
+       // the step's commands tune this hit; then the hit; then the kit's table starts with it: its rows
+       // retrigger (RET), shape the kit's level (V) and tune the next hits (N)
+       this.voiceCommands(tr, [kv], st.fx, time, sd, true);
+-      for (let r = 0; r < retrig; r++) this.e.drum(tr, instId, padIdx, time + (r * sd) / retrig, vel * (r ? 0.85 : 1));
++      for (let r = 0; r < retrig; r++) this.e.drum(tr, instId, padIdx, time + r * Math.min(sd, this.passEnd[tr] - time) / retrig, vel * (r ? 0.85 : 1));
+       this.startTable(tr, inst, instId, [n], vel, [kv], time, sd, 0, padIdx);
+       this.ticCommand(tr, st.fx);
+       return { n, vel };
+@@ -434,26 +474,28 @@ export class Player {
+     // the chord of the step before lets go (its release rings on). Without CHD only one voice plays.
+     const notes = chord !== null ? this.chordNotes(n, chord) : [n];
+     const extra = notes.slice(1).map((_, k) => this.e.voice(tr, instId, k + 1));
+-    const guitar = inst.type === 'acoustic' && (inst.p.model === 1 || inst.p.model === 2);
+-    const sweep = guitar && extra.length && (strum & 127);
+-    const legato = guitar && !sweep && glide > 0;
++    const strings = inst.type === 'acoustic' && pluckedStrings(inst.p.model);
++    const sweep = strings && extra.length && (strum & 127);
++    const legato = strings && !sweep && glide > 0;
+     for (const x of this.chordV[tr] ?? []) if (!legato || !extra.includes(x)) x.noteOff(time);
+     this.chordV[tr] = extra.length ? extra : null;
+     const all = [v, ...extra];
+     // DEL shifts the hand. STR delays each successive string within the
+     // remaining step. Leave space before KIL, RET and the next attack.
+-    const span = sweep ? Math.max(0, Math.min(sd - delay, sd * kill)) / retrig : sd / retrig;
++    const span = Math.min(this.passEnd[tr] - time, sweep ? Math.min(sd - delay, sd * kill) : sd) / retrig;
+     const tick = sd / TICKS;
+     const untilTick = tick * (Math.floor(delay / tick + 1e-8) + 1) - delay;
+     const window = inst.table || (arp & 15) ? Math.min(span, untilTick) : span;
+     const gap = sweep ? Math.min(sweep * sd / 32, window * .85 / extra.length) : 0;
+     all.forEach((x, k) => {
++      this.passVoices[tr].add(x);
+       const order = strum & 128 ? extra.length - k : k;
+       const strength = gap ? vel * (1 - .18 * order / extra.length) : vel;
+-      if (guitar) x.setDamping?.(0, time);
++      if (strings) x.setDamping?.(0, time);
++      x.setBreath?.(null, time);
+       for (let r = 0; r < retrig; r++) {
+-        const rt = gap ? time + r * span + order * gap : time + (r * sd) / retrig;
+-        if (r) x.noteOff(rt - (gap ? Math.min(.004, span * .4) : .004));
++        const rt = time + r * span + order * gap;
++        if (r) x.noteOff(rt - Math.min(.004, span * .4));
+         x.noteOn(notes[k], strength, rt, { glide: r || gap || (k && !legato) ? 0 : glide, offset });
+       }
+     });
+@@ -477,12 +519,14 @@ export class Player {
+    * volume then). The pitch offset (PIT + FIN + table N) is set again on a note or when bend is true.
+    */
+   voiceCommands(tr, voices, fx, time, sd, onNote, bend = false) {
++    sd = Math.min(sd, this.passEnd[tr] - time);
+     const B = this.bend[tr];
+     let bent = onNote || bend, vib = null;
+     for (const f of fx) {
+       if (!f) continue;
+       const a = f.a;
+       switch (f.c) {
++        case 'BRH': for (const x of voices) x.setBreath?.(a, time); break;
+         case 'DMP': for (const x of voices) x.setDamping?.(a, time); break;
+         case 'CUT': for (const x of voices) x.setCutoff?.(a, time); break;
+         case 'RES': for (const x of voices) x.setReso?.(a, time); break;
+@@ -628,6 +672,8 @@ export class Player {
+     const r = T.tb.rows[T.row];
+     if (!r) return;
+     if (r.fx.some((f) => f?.c === 'CHA' && this.rand() * 255 >= f.a)) return;
++    dur = Math.min(dur, this.passEnd[tr] - time);
++    if (dur <= 0) return;
+     let at = time, retrig = 0;
+     for (const f of r.fx) {
+       if (!f) continue;
+@@ -640,13 +686,13 @@ export class Player {
+     // RET: the note starts again inside the row (on the first row of a note it already did once)
+     if (retrig) {
+       for (let k = onNote ? 1 : 0; k < retrig; k++) {
+-        const rt = at + (k * dur) / retrig;
++        const rt = at + k * Math.min(dur, this.passEnd[tr] - at) / retrig;
+         if (T.kit) this.e.drum(tr, T.instId, T.pad, rt, T.vel * 0.85);
+         else voices.forEach((x, i) => { x.noteOff(rt - 0.004); x.noteOn(T.notes[i] ?? T.base, T.vel, rt, { glide: 0, offset: T.offset }); });
+       }
+     }
+-    // V: a share of the note's volume (on a kit: of the kit's level, the hits keep their own velocity)
+-    if (r.v !== null) for (const x of voices) (x.velGainP ?? x.velP)?.rampTo((T.kit ? 1 : T.vel) * (Math.min(r.v, 0x7f) / 0x7f), at, onNote ? SMOOTH.vel : 0.004);
++    // A hit or a physical excitation already includes the note velocity.
++    if (r.v !== null) for (const x of voices) (x.velGainP ?? x.velP)?.rampTo((T.kit || x.velocityInModel ? 1 : T.vel) * (Math.min(r.v, 0x7f) / 0x7f), at, onNote ? SMOOTH.vel : 0.004);
+     const B = this.bend[tr];
+     const n = sbyte(r.n ?? 0);
+     const moved = n !== B.tbl;
+diff --git a/js/state/acoustic.js b/js/state/acoustic.js
+index 86447cd88787b28d9f363864e957a8b6b12c9002..508de7f2eaae09caac188420ec317a48b0b44200 100644
+--- a/js/state/acoustic.js
++++ b/js/state/acoustic.js
+@@ -7,9 +7,14 @@ import { noteName, clamp, NOTE_MIN, NOTE_MAX } from './notes.js';
+ export const REGISTERS = [
+   null, [40, 83, 52], [40, 88, 52], [21, 108, 60], [36, 96, 60],
+   [55, 96, 72], [50, 89, 62], [54, 84, 72], [53, 89, 65], [36, 79, 48], [60, 96, 72],
++  null, [48, 88, 64], [34, 70, 48],
++  [28, 67, 43], [48, 79, 62], [24, 103, 60], [44, 80, 60],
++  [60, 96, 67], [60, 108, 76], [43, 88, 55], [54, 74, 62],
+ ];
+ // In the mixed choir the played key is the men's note. Women sing one octave above it.
+ export const VOICE_REGISTERS = [[40, 67, 52], [55, 81, 64], [40, 67, 52], [55, 81, 64], [43, 67, 52]];
++export const pluckedStrings = model => [1, 2, 14, 16, 20].includes(model);
++export const expressiveReed = model => [17, 18, 21].includes(model);
+ export function registerOf(inst) {
+   return inst.p.model === VOCAL_MODEL ? VOICE_REGISTERS[inst.p.voice] ?? VOICE_REGISTERS[0] : REGISTERS[inst.p.model];
+ }
+diff --git a/js/state/macros.js b/js/state/macros.js
+index 500abd018243dfd2d0c5acb9511f7401be54208f..1e743cc07e0b02e93bc9f8313dfa2ab2b45f101e 100644
+--- a/js/state/macros.js
++++ b/js/state/macros.js
+@@ -86,6 +86,8 @@ function acousticPanel(model) {
+     air: model === 5 || model === 9 ? 'PITCH MOVEMENT ON LONG NOTES' : 'BREATH NOISE',
+     decay: 'HOW LONG A HELD NOTE RINGS', cutoff: 'LOW PASS FILTER', vol: 'OUTPUT LEVEL',
+   };
++  if ([17,18,21].includes(model)) tips.position = 'SHIFT MOUTH RESONANCE';
++  if (model === 20) Object.assign(tips, {pressure:'BRIDGE BUZZ', body:'SYMPATHETIC RING'});
+   if (model === VOCAL_MODEL) Object.assign(tips, {
+     vowel: 'LONG GERMAN A E I O U', pressure: 'AIR SUPPORT AND VOCAL EFFORT',
+     direct: 'RECORDED PULSES / MAX FOR DIRECT', lips: 'SPREAD OR ROUND THE LIPS',
+diff --git a/js/state/presets.js b/js/state/presets.js
+index 6a5c34da6a2ef6c8e506ca9c2a793eb19cdb359d..3b058f3d9c0693708f42b7d957436d27e1bd5e2e 100644
+--- a/js/state/presets.js
++++ b/js/state/presets.js
+@@ -493,6 +493,54 @@ variants.forEach(([name, values], i) => {
+     return ac(name, x.p.model, { ...x.p, ...values }, x.note);
+   });
+ });
++// Append to preserve the factory slots of the existing variations.
++ACOUSTIC_PRESETS.push(
++  () => ac('KALIMBA', 12, { hard: 153, decay: 204, damp: 156, position: 87, body: 162 }, 64),
++  () => ac('GONG',    13, { hard: 137, decay: 249, damp: 211, position: 95, body: 184 }, 48),
++  () => ac('THUMB',   12, { hard:  64, decay: 188, damp: 119, position: 50, body: 214 }, 64),
++  () => ac('TINES',   12, { hard: 217, decay: 215, damp: 190, position: 174, body: 83 }, 64),
++  () => ac('TEMPLE',  13, { hard:  67, decay: 254, damp: 237, position: 38, body: 112 }, 48),
++  () => ac('RIM GONG',13, { hard: 207, decay: 235, damp: 166, position: 213, body: 225 }, 48),
++);
++// Three variations per new model. The first is also its knob reset point.
++const strings = (name, model, note, hard, decay, damp, position, body, pressure=170) =>
++  () => ac(name, model, { hard, decay, damp, position, body, pressure }, note);
++const reed = (name, model, note, hard, damp, position, body, pressure, attack, air) =>
++  () => ac(name, model, { hard, damp, position, body, pressure, attack, air }, note);
++ACOUSTIC_PRESETS.push(
++  strings('UPRIGHT',  14, 43, 116, 204, 129, 126, 181),
++  strings('WALKING',  14, 43, 163, 187, 105,  86, 148),
++  strings('BASS RUB', 14, 43,  72, 216, 162, 163, 206),
++  strings('HANDPAN',  15, 62, 153, 225, 184, 104, 173),
++  strings('DING',     15, 62,  82, 233, 202,  44, 197),
++  strings('SLAP PAN', 15, 62, 231, 206, 145, 216, 146),
++  strings('HARP',     16, 60, 125, 225, 212, 151, 158),
++  strings('HARP AIR', 16, 60,  86, 239, 230, 120, 214),
++  strings('HARPNAIL', 16, 60, 197, 213, 147,  74, 128),
++  reed('SAX',         17, 60, 159, 131, 118, 175, 186,  93,  47),
++  reed('SUBTONE',     17, 60,  82, 148,  71, 194, 167, 127, 105),
++  reed('SAX LEAD',    17, 60, 204, 116, 179, 197, 207,  70,  23),
++  reed('BLUES HP',    18, 67, 166, 112, 121, 186, 177,  82,  50),
++  reed('CUPPED',      18, 67, 111, 130,  40, 211, 160, 113,  67),
++  reed('OPEN HP',     18, 67, 188, 130, 207, 193, 205,  73,  40),
++  strings('CELESTA',  19, 76, 146, 225, 124, 101, 175),
++  strings('CEL FELT', 19, 76,  64, 210, 115,  58, 187),
++  strings('STAR BOX', 19, 76, 219, 232, 153, 182, 152),
++  strings('SITAR',    20, 55, 169, 225, 176,  82, 182, 165),
++  strings('TARAF',    20, 55, 115, 242, 219, 132, 237,  74),
++  strings('JAWARI',   20, 55, 208, 222, 181,  69, 144, 231),
++  reed('DUDUK',       21, 62, 121, 155, 110, 178, 181, 128,  73),
++  reed('DUD SOFT',    21, 62,  79, 163,  74, 145, 152, 148, 106),
++  reed('DUD CALL',    21, 62, 201, 140, 157, 211, 205,  85,  42),
++);
++const modelDefaults = new Map();
++for (const make of ACOUSTIC_PRESETS) {
++  const id = make().p.model;
++  if (!modelDefaults.has(id)) modelDefaults.set(id, make);
++}
++export const ACOUSTIC_DEFAULTS = [...modelDefaults.values()];
++export const acousticDefault = model => modelDefaults.get(model);
++
+ // Short identifiers fit the eight-character name field. LOAD shows full names.
+ export const VOCAL_PRESETS = [];
+ VOICES.forEach((voiceName, voice) => {
+diff --git a/js/state/schema.js b/js/state/schema.js
+index 919730adb4b65b1b5c06762a101c04e8e63d22ca..be6514ae517e5a02f1bdb481bfd5d7230a01a354 100644
+--- a/js/state/schema.js
++++ b/js/state/schema.js
+@@ -209,8 +209,10 @@ export const FM_PARAMS = [
+ /* ---------------- ACOUSTIC (physical modelling, js/audio/pm/) ----------------
+    Model 0 remains the original TEST resonator for saved projects and regression tests.
+    Models are appended only: saved MODEL indices must never be reordered. */
+-export const ACOUSTIC_MODELS = ['TEST', 'NYLON', 'STEEL', 'PIANO', 'MARIMBA', 'VIOLIN', 'CLARINET', 'TRUMPET', 'VIBES', 'CELLO', 'FLUTE', 'VOCAL'];
+-export const ACOUSTIC_MODEL_IDS = ['test', 'nylon', 'steel', 'piano', 'marimba', 'violin', 'clarinet', 'trumpet', 'vibes', 'cello', 'flute', 'vocal'];
++export const ACOUSTIC_MODELS = ['TEST', 'NYLON', 'STEEL', 'PIANO', 'MARIMBA', 'VIOLIN', 'CLARINET', 'TRUMPET', 'VIBES', 'CELLO', 'FLUTE', 'VOCAL', 'KALIMBA', 'GONG',
++  'UPRIGHT', 'HANDPAN', 'HARP', 'SAX', 'HARMONICA', 'CELESTA', 'SITAR', 'DUDUK'];
++export const ACOUSTIC_MODEL_IDS = ['test', 'nylon', 'steel', 'piano', 'marimba', 'violin', 'clarinet', 'trumpet', 'vibes', 'cello', 'flute', 'vocal', 'kalimba', 'gong',
++  'bass', 'handpan', 'harp', 'sax', 'harmonica', 'celesta', 'sitar', 'duduk'];
+ export const VOCAL_MODEL = ACOUSTIC_MODEL_IDS.indexOf('vocal');
+ export const VOICES = ['SOLO MALE', 'SOLO FEMALE', 'CHOIR MALE', 'CHOIR FEMALE', 'CHOIR MIXED'];
+ export const VOWELS = ['A', 'E', 'I', 'O', 'U'];
+@@ -249,10 +251,28 @@ const acousticControls = [
+   ['hard', 'decay', 'damp', 'position', 'body', 'pressure', 'attack', 'pedal'],
+   ['hard', 'damp', 'position', 'body', 'pressure', 'attack', 'air'],
+   ['hard', 'damp', 'body', 'pressure', 'attack', 'air'],
++  null, // VOCAL has its own controls
++  ['hard', 'decay', 'damp', 'position', 'body'],
++  ['hard', 'decay', 'damp', 'position', 'body'],
++  ['hard', 'decay', 'damp', 'position', 'body'],
++  ['hard', 'decay', 'damp', 'position', 'body'],
++  ['hard', 'decay', 'damp', 'position', 'body'],
++  ['hard', 'damp', 'position', 'body', 'pressure', 'attack', 'air'],
++  ['hard', 'damp', 'position', 'body', 'pressure', 'attack', 'air'],
++  ['hard', 'decay', 'damp', 'position', 'body', 'pedal'],
++  ['hard', 'decay', 'damp', 'position', 'body', 'pressure'],
++  ['hard', 'damp', 'position', 'body', 'pressure', 'attack', 'air'],
+ ];
+ export function acousticParams(model) {
+   const keys = model === VOCAL_MODEL ? ACOUSTIC_KNOBS : acousticControls[model] ?? acousticControls[0];
+   const labels = model === VOCAL_MODEL ? { hard: 'TONE', decay: 'HUMANIZE', damp: 'RELEASE', position: 'BREATH', body: 'TRACT', pressure: 'POWER', air: 'VIBRATO' }
++    : model === 14 || model === 16 ? { hard: 'FINGER', position: 'PLUCK POS' }
++    : model === 15 ? { hard: 'TOUCH', position: 'STRIKE', body: 'SHELL' }
++    : model === 17 || model === 18 || model === 21 ? { hard: 'REED', position: model === 18 ? 'MOUTH' : 'LIPS', pressure: 'BREATH', damp: 'RELEASE' }
++    : model === 19 ? { hard: 'HAMMER', position: 'STRIKE', body: 'BOX' }
++    : model === 20 ? { hard: 'PICK', position: 'PLUCK POS', body: 'STRINGS', pressure: 'JAWARI' }
++    : model === 12 ? { hard: 'THUMB', position: 'PLUCK POS', body: 'BOX' }
++    : model === 13 ? { hard: 'MALLET', position: 'STRIKE', body: 'BLOOM' }
+     : model === 8 ? { hard: 'MALLET', body: 'TUBES', pressure: 'TREMOLO', attack: 'MOTOR' }
+     : model === 10 ? { hard: 'JET EDGE', pressure: 'BREATH', damp: 'RELEASE' }
+     : model === 5 || model === 9 ? { hard: 'BOW SPD', position: 'BOW POS', pressure: 'PRESSURE', damp: 'RELEASE', air: 'VIBRATO' }
+@@ -277,6 +297,12 @@ export const ACOUSTIC_ABOUT = [
+   'BOW / STICK-SLIP STRING', 'SINGLE REED / CLOSED AIR COLUMN', 'LIP VALVE / BORE AND BELL',
+   'METAL BARS / TUBES AND MOTOR', 'BOW / CELLO BRIDGE AND BODY', 'AIR JET / OPEN TUBE',
+   'SUSTAINED GERMAN VOWELS / SOLO VOICE',
++  'PLUCKED METAL TINES ON A HOLLOW BOX',
++  'TUNED GONG WITH A SWELLING METAL RING',
++  'PIZZICATO DOUBLE BASS', 'TUNED STEEL FIELDS / SHELL RESONANCE',
++  'PLUCKED STRINGS AND SOUNDBOARD', 'SINGLE REED / CONICAL BORE',
++  'FREE REEDS AND MOUTH RESONANCE', 'FELT HAMMER / STEEL BAR AND BOX',
++  'CURVED BRIDGE AND SYMPATHETIC STRINGS', 'DOUBLE REED / WARM WOODEN BORE',
+ ];
+ 
+ /** Base cutoff and resonance of the FM SYNTH and the drum kit bus (18 kHz at FF: the old open filter). */
+diff --git a/tests/acoustic-help-node.mjs b/tests/acoustic-help-node.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..2a5ea45c50e7d52eef28804a90827bd0ba500d31
+--- /dev/null
++++ b/tests/acoustic-help-node.mjs
+@@ -0,0 +1,59 @@
++import assert from 'node:assert/strict';
++import { inst, defaultOf } from '../js/screens/instrument.js';
++import { phrase } from '../js/screens/tracker.js';
++import { helpState, renderMenu, menuTap, manualPages } from '../js/screens/menu.js';
++import { MANUAL } from '../js/screens/manual.js';
++import { ACOUSTIC_PRESETS } from '../js/state/presets.js';
++import { ph } from '../js/state/demo.js';
++import { keyText } from '../js/ui/panel.js';
++
++const ui = { instId: 1, last:{inst:2}, phraseId:0, phrase:{row:3} };
++const project = { instruments:{2:defaultOf('fm')}, phrases:{0:ph({0:'E-3 68 01 CHD50 STR03',5:'C-4 60 02'})} };
++const app = { project, ui };
++const grid = (screen, id) => renderMenu(app,screen,id).rows.map(r=>r.map(c=>c[0]).join('').trimEnd()).join('\n');
++function check(screen,id) {
++  ui.menu = helpState(id);
++  const first = grid(screen,id);
++  const help = screen.helpFor(app);
++  menuTap(app,'more');
++  const more = grid(screen,id);
++  for (const [i,[key,description]] of help.keys.entries()) {
++    const page = i<4 ? first : more;
++    assert.ok(page.includes(keyText(key)) && page.includes(description), key+' / '+description);
++  }
++  return first;
++}
++for (const make of ACOUSTIC_PRESETS) {
++  const x = project.instruments[1] = make();
++  const first = check(inst,'inst');
++  if ([17,18,21].includes(x.p.model)) assert.match(check(phrase,'phrase'),/BRH/);
++  if ([14,16,20].includes(x.p.model)) assert.match(check(phrase,'phrase'),/STR03/);
++  if (x.p.model <= 2) {
++    for (const page of [first,check(phrase,'phrase')]) {
++      assert.match(page,/STR03/);
++      assert.match(page,/DMPFF/);
++    }
++    ui.phrase.row = 5;
++    assert.equal(phrase.helpFor(app),phrase.help);
++    ui.phrase.row = 3;
++  }
++}
++project.instruments[1] = defaultOf('choir');
++assert.match(check(inst,'inst'),/MIXED/);
++project.instruments[1] = defaultOf('vocoder');
++assert.match(check(inst,'inst'),/KEYBOARD/);
++ui.menu = helpState('inst');
++menuTap(app,'tabman');
++for (const title of ['COMMANDS','INSTRUMENTS']) {
++  const index = MANUAL.findIndex(m=>m.title===title);
++  menuTap(app,'man'+index);
++  const pages = manualPages(index);
++  let all = '';
++  for (const page of pages) {
++    assert.ok(page.length<=16 && page.every(line=>line.t.length<=42));
++    all += grid(inst,'inst');
++    menuTap(app,'mnext');
++  }
++  for(const term of ['STR03','DMP','BRH',...(title==='COMMANDS'?['PUP','PDN']:['CHOIR','VOCODER','EIGHT TYPES','KALIMBA','GONG','UPRIGHT','HANDPAN','HARP','SAX','HARMONICA','CELESTA','SITAR','DUDUK'])]) assert.ok(all.includes(term),term);
++}
++console.log('INST, PHRASE, inherited guitar, other track instruments, MORE and MANUAL passed');
+diff --git a/tests/acoustic-node.mjs b/tests/acoustic-node.mjs
+index 7ee263bd811ce034fdd2547ef52019a244adf6ff..3ce3304be749a46df6176afe6978a476809aedb4 100644
+--- a/tests/acoustic-node.mjs
++++ b/tests/acoustic-node.mjs
+@@ -6,7 +6,7 @@ import { REGISTERS } from '../js/state/acoustic.js';
+ import { envelopesOf } from '../js/screens/envelope.js';
+ import { emptyPhrase } from '../js/state/demo.js';
+ import { phrase } from '../js/screens/tracker.js';
+-import { ACOUSTIC_PRESETS } from '../js/state/presets.js';
++import { ACOUSTIC_PRESETS, ACOUSTIC_DEFAULTS } from '../js/state/presets.js';
+ import { ACOUSTIC_MODEL_IDS, ACOUSTIC_KNOBS, acousticParams } from '../js/state/schema.js';
+ let Processor;
+ globalThis.sampleRate=44100;
+@@ -41,7 +41,7 @@ for(const make of ACOUSTIC_PRESETS){
+  const [lo,hi,mid]=REGISTERS[inst.p.model];
+  const measure=sr=>[lo,mid,hi].map(n=>cents(render(inst,n,.8,1,.7,sr),440*2**((n-69)/12),sr));
+  let pitch=measure(SR), pitch48=measure(48000);
+- let vel=rms(quiet,.15,.5)<rms(d,.15,.5)*.85, deterministic=d.every((x,i)=>x===d2[i]),sustained=[5,6,7,9,10].includes(inst.p.model);
++ let vel=rms(quiet,.15,.5)<rms(d,.15,.5)*.85, deterministic=d.every((x,i)=>x===d2[i]),sustained=[5,6,7,9,10,17,18,21].includes(inst.p.model);
+  let pass=d.every(Number.isFinite)&&peak>.015&&peak<1&&held>.0005&&(!sustained||tail<held*.12)&&vel&&deterministic&&[...pitch,...pitch48].every(x=>Math.abs(x)<15);
+  console.log(JSON.stringify({model:inst.name,pass,peak,held,tail,pitch,pitch48,vel,deterministic,rows:acousticParams(inst.p.model).map(d=>d.label)}));all&&=pass;
+ }
+@@ -70,7 +70,7 @@ for (const make of ACOUSTIC_PRESETS) {
+     peak = out.reduce((p, v) => Math.max(p, Math.abs(v)), peak);
+   }
+   const bounded = processor.slots.length === 8 && processor.slots.filter(s => s.state === 1).length <= 6;
+-  const struck = [3,4,8].includes(inst.p.model);
++  const struck = [3,4,8,12,13,14,15,16,17,18,19,20,21].includes(inst.p.model);
+   const pass = finite && bounded && peak > 0.01 && peak < (struck ? .981 : 6);
+   console.log(JSON.stringify({ model: inst.name, stress: pass, peak, slots: processor.slots.length }));
+   all &&= pass;
+@@ -101,10 +101,10 @@ console.log(JSON.stringify({ presetSelectionAndMigration: uiPass }));
+ all &&= uiPass;
+ process.exitCode = all ? 0 : 1;
+ 
+-assert.equal(ACOUSTIC_PRESETS.length, 30);
+-assert.equal(new Set(ACOUSTIC_PRESETS.map(make=>make().name)).size,30);
++assert.equal(ACOUSTIC_PRESETS.length, 60);
++assert.equal(new Set(ACOUSTIC_PRESETS.map(make=>make().name)).size,60);
+ assert.equal(keyRange(migrateInst({type:'acoustic',p:{model:5}})), null);
+-for (let row=0; row<30; row++) {
++for (let row=0; row<60; row++) {
+   app.ui.presets.row = row;
+   presets.input(app, {type:'a'});
+   const x = app.project.instruments[1], [lo, hi, mid] = REGISTERS[x.p.model];
+@@ -152,11 +152,11 @@ for (let row=0; row<30; row++) {
+   editor.input(app,{type:'a'});
+   x.p.hard=254;
+   const users=JSON.parse(memory.get('groovebox.presets.v1')).acoustic;
+-  app.ui.presets.row=30+users.findIndex(y=>y.name===x.name);
++  app.ui.presets.row=60+users.findIndex(y=>y.name===x.name);
+   presets.input(app,{type:'a'});
+   assert.equal(JSON.stringify(app.project.instruments[1]),saved);
+ }
+-console.log('30 panels, range, user preset round trips, migration OK');
++console.log('60 panels, range, user preset round trips, migration OK');
+ const ph=emptyPhrase();
+ app.project.phrases={0:ph};
+ app.project.instruments[1]=migrateInst(ACOUSTIC_PRESETS[4]());
+@@ -168,7 +168,7 @@ assert.equal(ph[0].n,55);
+ for(let i=0;i<5;i++) phrase.input(app,{type:'edit',dir:'up'});
+ assert.equal(ph[0].n,96);
+ console.log('Phrase insertion and octave limits OK');
+-for (const make of ACOUSTIC_PRESETS.slice(0,10)) {
++for (const make of ACOUSTIC_DEFAULTS) {
+   const x = make(), n = auditionKey(x);
+   for (const {k} of acousticParams(x.p.model).filter(d => ACOUSTIC_KNOBS.includes(d.k))) {
+     const lo=make(), hi=make();
+@@ -176,7 +176,7 @@ for (const make of ACOUSTIC_PRESETS.slice(0,10)) {
+     const a=render(lo,n), b=render(hi,n);
+     assert.ok(a.every(Number.isFinite) && b.every(Number.isFinite) && a.some((v,i)=>Math.abs(v-b[i])>1e-5), x.name+' '+k);
+   }
+-  if ([3,8].includes(x.p.model)) {
++  if ([3,8,19].includes(x.p.model)) {
+     const dry=render(x,n,.8,.25);
+     x.p.pedal=1;
+     const wet=render(x,n,.8,.25,1.3,SR,.68);
+@@ -252,7 +252,7 @@ console.log('Reed spectrum, breath, velocity brightness, register decay and pian
+ // each worklet alive through 1200 consecutive attacks, overlapping tails and bends.
+ if (process.argv.includes('--soak')) {
+   globalThis.sampleRate=48000;
+-  for (const make of ACOUSTIC_PRESETS.slice(0,10)) {
++  for (const make of ACOUSTIC_DEFAULTS) {
+     const x=make(), model=ACOUSTIC_MODEL_IDS[x.p.model];
+     const p=new Processor({processorOptions:{model,pool:6}});
+     const params={trig:[0],vel:[0],gate:[1],pitch:[0],pedal:[0]};
+diff --git a/tests/acoustic-player-node.mjs b/tests/acoustic-player-node.mjs
+index d5a0f08102d6b205445f38f5d33a5eef1a9aaa10..9bd02414ae9efa3345d6fbab875a4ce2650fabc4 100644
+--- a/tests/acoustic-player-node.mjs
++++ b/tests/acoustic-player-node.mjs
+@@ -25,7 +25,7 @@ function param(value = 0) {
+   };
+ }
+ 
+-function node() {
++export function node() {
+   const x = { start(){}, stop(){}, connect(dst){return dst;}, disconnect(){} };
+   for (const k of ['offset','gain','frequency','pan','detune','Q']) x[k] = param();
+   return x;
+@@ -76,7 +76,10 @@ export function play(index, steps, sd=.125, sr=48000, table=null) {
+     if (table) player.runTable(1,t,sd,player.tblFrom);
+   }
+   ph(steps).forEach(step);
+-  const out = new Float32Array(128*Math.ceil(16*sd*sr/128));
++  return {voices, out:renderVoices(voices,16*sd,sr)};
++}
++export function renderVoices(voices, seconds, sr) {
++  const out = new Float32Array(128*Math.ceil(seconds*sr/128));
+   const buf = new Float32Array(128);
+   for (const x of voices) {
+     const m = x.node.parameters;
+@@ -86,6 +89,7 @@ export function play(index, steps, sd=.125, sr=48000, table=null) {
+     const vib = timeline(x.vibGain.gain,out.length,sr);
+     for(let i=0;i<out.length;i++) pitch[i] += bend[i]+vib[i]*Math.sin(2*Math.PI*5.5*i/sr);
+     const signals = {pitch, trig:series('trig'), gate:series('gate'), vel:series('vel'), palm:series('palm')};
++    for (const name of ['flush','breath']) if (m.has(name)) signals[name]=series(name);
+     const params = Object.fromEntries([...m].map(([key,p])=>[key,[p.value]]));
+     for (let i=0;i<out.length;i+=128) {
+       for (const key in signals) params[key] = signals[key].subarray(i,i+128);
+@@ -94,7 +98,7 @@ export function play(index, steps, sd=.125, sr=48000, table=null) {
+     }
+   }
+   assert.ok(out.every(Number.isFinite));
+-  return {voices, out};
++  return out;
+ }
+ 
+ // Estimate the strongest low partial in a Hann window. This catches
+@@ -167,9 +171,36 @@ function test() {
+     assert.equal(newPick.voices[0].node.processor.notes,2);
+     assert.ok(energy(newPick.out,1.04,1.1,sr)>.01);
+   }
++  assert.ok(VOICE_COMMANDS.has('BRH') && COMMAND_ORDER.includes('BRH'));
++  for (const sr of [44100,48000]) {
++    for (const k of [45,48,57]) {
++      const {voices,out}=play(k,{0:'D-4 60 01 BRH40',2:'--- -- -- BRHFF',
++        5:'--- -- -- BRH00',8:'D-4 60 01',14:'OFF'},.125,sr);
++      assert.ok(energy(out,.4,.55,sr)>4*energy(out,.08,.23,sr));
++      assert.ok(energy(out,.85,.96,sr)<1e-8);
++      assert.ok(energy(out,1.14,1.3,sr)>.01);
++      assert.deepEqual(events(voices[0],'breath').map(e=>e.v),[-1,64/255,1,0,-1]);
++      const rows=Array.from({length:16},emptyTableRow);
++      rows[3].fx[1]={c:'BRH',a:208};
++      rows[3].v=64;
++      const table=play(k,{0:'D-4 60 01'},.125,sr,{rows});
++      close(events(table.voices[0],'breath')[1].t,.0625);
++      close(table.voices[0].velP.at(.07),64/127);
++    }
++    for (const k of [36,42,54]) {
++      const {voices,out}=play(k,{0:'G-3 68 01 CHD40 STR03',2:'--- -- -- DMPFF'},.125,sr);
++      assert.equal(voices.length,4);
++      times(voices).forEach((t,i)=>close(t,.125*3*i/32));
++      assert.ok(energy(out,.06,.24,sr)>1);
++      assert.ok(energy(out,.4,.58,sr)<1e-5);
++    }
++    const gain=play(39,{0:'D-4 62 01',2:'--- -- -- VOL20',4:'--- -- -- VSL00',6:'D-4 62 01'},.125,sr);
++    const levels=gain.voices[0].velP.p.events.filter(e=>e.ramp);
++    assert.deepEqual(levels.map(e=>e.v),[32/127,0,1]);
++  }
+   const plain = play(2,{0:'C-4 60 01 CHD10 DEL04'});
+   const spare = play(2,{0:'C-4 60 01 CHD10 DEL04 STR03',1:'--- -- -- DMPFF'});
+   assert.deepEqual(plain.out,spare.out);
+-  console.log('Both guitars, two sample rates, strums, delay, palm mute, table, glide, bends and piano isolation passed');
++  console.log('Plucked strings, reeds, two sample rates, breath and levels, strums, delay, palm mute, table, glide, bends and piano isolation passed');
+ }
+ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) test();
+diff --git a/tests/device.js b/tests/device.js
+index b3648e6a7ceef493c15c41ff4ab51e3ccc49ebab..81054e7287b8d450d1202b9641878721b8a136ed 100644
+--- a/tests/device.js
++++ b/tests/device.js
+@@ -8,7 +8,7 @@ import { Player } from '../js/sequencer/player.js';
+ import { createDemo, emptyChain, emptyPhrase } from '../js/state/demo.js';
+ import { migrateProject } from '../js/state/migrate.js';
+ import { ACOUSTIC_KNOBS, ACOUSTIC_MODEL_IDS } from '../js/state/schema.js';
+-import { VOCAL_PRESETS, ACOUSTIC_PRESETS, FM_PRESETS, MACRY_PRESETS } from '../js/state/presets.js';
++import { VOCAL_PRESETS, ACOUSTIC_PRESETS, ACOUSTIC_DEFAULTS, FM_PRESETS, MACRY_PRESETS } from '../js/state/presets.js';
+ import { renderAudio } from '../js/audio/render.js';
+ import { SampleLibrary } from '../js/audio/samples.js';
+ 
+@@ -431,7 +431,7 @@ async function acousticCost(add, SG) {
+ // Opt in separately. The test owns its demo project, context and wake lock.
+ export async function acousticSoak({ctx}, add, status, signal) {
+   const p = createDemo();
+-  const sounds = [...ACOUSTIC_PRESETS.slice(0,10), ...VOCAL_PRESETS.filter((_,i)=>i%5===0)].map(f=>f());
++  const sounds = [...ACOUSTIC_DEFAULTS, ...VOCAL_PRESETS.filter((_,i)=>i%5===0)].map(f=>f());
+   sounds.forEach((x,i) => { x.p.vol = 125; p.instruments[64+i] = x; });
+   migrateProject(p);
+   const e = new Engine(p,ctx);
+@@ -457,7 +457,7 @@ export async function acousticSoak({ctx}, add, status, signal) {
+       while (next < now+.35 && next < start+1800) {
+         const i = Math.floor(hit/32)%sounds.length;
+         const v = e.voice(i%8,64+i);
+-        if (i>=10 && hit%4===0) {
++        if (ACOUSTIC_MODEL_IDS[sounds[i].p.model] === 'vocal' && hit%4===0) {
+           sounds[i].p.vowel = Math.floor(hit/4)%5;
+           v.update();
+         }
+diff --git a/tests/duplicate-node.mjs b/tests/duplicate-node.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..9d91d5978ef34ad5165c8109bb2a840e1eb7bcb6
+--- /dev/null
++++ b/tests/duplicate-node.mjs
+@@ -0,0 +1,85 @@
++import assert from 'node:assert/strict';
++import {song,chain,phrase} from '../js/screens/tracker.js';
++import {emptyProject,chain as makeChain,ph} from '../js/state/demo.js';
++import {migrateProject} from '../js/state/migrate.js';
++import {ACOUSTIC_PRESETS} from '../js/state/presets.js';
++
++const p=emptyProject();
++p.song[0][0]=p.song[1][0]=0x20;
++p.chains[0x20]=makeChain(0x20,0x20);
++p.chains[0x20][0].t=7;
++p.phrases[0x20]=ph({0:'C-4 60 20 CHD40 STR03',1:'D-4 70 20'});
++p.instruments[0x20]=ACOUSTIC_PRESETS[42]();
++migrateProject(p);
++p.motion[0x20]={test:[7,6]};
++p.instruments[0x20].table={rows:[{n:2}]};
++const cursor=()=>({row:0,col:0,top:0});
++const ui={track:0,chainId:0x20,phraseId:0x20,instId:0x20,mon:[],last:{},song:cursor(),chain:cursor(),phrase:cursor()};
++const app={project:p,ui,ensurePhrase(){},msg(s){this.message=s},player:{playing:false},
++  engine:{running:false,hits:Array(8).fill({time:-1}),now:0}};
++function send(view,...events) {
++  for(const type of events) view.input(app, typeof type==='string'?{type}:type);
++}
++const preview=view=>view.render(app).rows.flat().filter(c=>c[1]==='i r').map(c=>c[0]).join('');
++const snapshot=()=>JSON.stringify(p);
++const original=snapshot();
++send(song,'selToggle','b','paste');
++assert.equal(preview(song),'21');
++assert.equal(snapshot(),original);
++send(song,{type:'move',dir:'right'});
++assert.equal(preview(song),'20');
++send(song,{type:'move',dir:'left'},'b');
++assert.equal(snapshot(),original);
++send(song,'paste','a');
++assert.equal(p.song[0][0],0x21);
++assert.equal(p.song[1][0],0x20);
++assert.deepEqual(p.chains[0x21],p.chains[0x20]);
++p.chains[0x21][0].t=0;
++assert.equal(p.chains[0x20][0].t,7);
++assert.equal(ui.clip.cells[0][0],0x20);
++send(song,'paste','a'); // different number reuses 20
++assert.equal(p.song[0][0],0x20);
++send(song,'paste','a'); // skip the detached chain still holding data
++assert.equal(p.song[0][0],0x22);
++p.motion[0x21]={test:[2]};
++send(chain,'selToggle','b','paste');
++assert.equal(preview(chain),'22');
++send(chain,'a');
++assert.equal(p.chains[0x20][0].p,0x22);
++assert.equal(p.chains[0x20][0].t,7);
++p.motion[0x22].test[0]=99;
++p.phrases[0x22][0].fx[0].a=1;
++assert.equal(p.motion[0x20].test[0],7);
++assert.equal(p.phrases[0x20][0].fx[0].a,0x40);
++ui.phrase.col=2;
++send(phrase,'selToggle',{type:'move',dir:'down'},'b');
++ui.phrase.row=0;
++send(phrase,'paste');
++assert.equal(preview(phrase),'2121');
++send(phrase,'a');
++assert.deepEqual(p.phrases[0x20].slice(0,2).map(s=>s.i),[0x21,0x21]);
++assert.deepEqual(p.instruments[0x21],p.instruments[0x20]);
++p.instruments[0x21].table.rows[0].n=7;
++assert.equal(p.instruments[0x20].table.rows[0].n,2);
++assert.notEqual(p.instruments[0x21].mods,p.instruments[0x20].mods);
++// Cutting a reference keeps the original object. Moving it should too.
++send(phrase,'selToggle','del',{type:'move',dir:'down'},'paste','a');
++assert.equal(p.phrases[0x20][1].i,0x21);
++send(phrase,'selToggle',{type:'opt',dir:'up'},'a');
++assert.equal(p.phrases[0x20][0].i,0x21);
++assert.equal(p.phrases[0x20][1].i,null);
++p.song[0][0]=255;
++p.chains[255]=makeChain(1);
++send(song,'selToggle','b','paste','a');
++assert.equal(p.song[0][0],0);
++for(let i=0;i<256;i++)p.chains[i]=makeChain(i);
++p.song[0][1]=1;
++delete p.chains[3]; // not enough space for both clones
++send(song,'selToggle',{type:'move',dir:'right'},'b');
++ui.song.col=0;
++const full=snapshot();
++send(song,'paste','a');
++assert.equal(snapshot(),full);
++assert.match(app.message,/NO FREE/);
++send(song,'b');
++console.log('Duplicate preview, references, moves, motion, table, identity, FF wrap and full bank passed');
+diff --git a/tests/song-pass-node.mjs b/tests/song-pass-node.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..a4b6845854d1ede9013a82bfe470d117d94c329e
+--- /dev/null
++++ b/tests/song-pass-node.mjs
+@@ -0,0 +1,93 @@
++// Plan two complete passes, including the scheduled boundary and all
++// chord slots. Feed their automation to the actual processor in 128s.
++import assert from 'node:assert/strict';
++import {node,renderVoices} from './acoustic-player-node.mjs';
++import {Player} from '../js/sequencer/player.js';
++import {PmVoice} from '../js/audio/pmvoice.js';
++import {ACOUSTIC_PRESETS} from '../js/state/presets.js';
++import {ph,chain,emptyProject} from '../js/state/demo.js';
++import {migrateProject,emptyTableRow} from '../js/state/migrate.js';
++
++function twoPasses(idx,line,table=false,sw=50,sr=48000,mode="song") {
++  const p=emptyProject();
++  p.swing=sw;
++  p.instruments[3]=ACOUSTIC_PRESETS[idx]();
++  p.instruments[3].p.pedal=1;
++  p.song[0][0]=1;
++  p.chains[1]=chain(1);
++  p.phrases[1]=ph(line);
++  if(table){
++    p.instruments[3].table={rows:Array.from({length:16},emptyTableRow)};
++    p.instruments[3].tic=8;
++    for (const row of p.instruments[3].table.rows) row.fx=[{c:'RET',a:4},{c:'DEL',a:7},null];
++  }
++  migrateProject(p);
++  globalThis.sampleRate=sr;
++  const ctx={sampleRate:sr,currentTime:0};
++  for (const k of ['Gain','BiquadFilter','StereoPanner','ConstantSource','Oscillator']) ctx['create'+k]=node;
++  const voices=[];
++  const engine={ctx,pm:true,hit(){},voice(tr,id,k=0){
++    return voices[k] ??= Object.assign(new PmVoice(engine,p.instruments[id],[node()]),{instId:id});
++  }};
++  const pl=new Player(p,engine);
++  pl.mode={mode:mode==='live'?'song':mode,track:0,row:0,chainId:1,phraseId:1};
++  if (mode==='live') pl.live[0]={cid:1,row:0,crow:0};
++  pl.pos={row:0,crow:0,step:0};
++  for (let i=0;i<32;i++) {
++    pl.playStep(i/8,1/8,i%2);
++    pl.advance((i+1)/8);
++  }
++  const out=renderVoices(voices,4,sr);
++  const rms=(a,b)=>Math.sqrt(out.slice(a*sr,b*sr).reduce((s,v)=>s+v*v,0)/((b-a)*sr));
++  return {levels:[rms(1.25,2),rms(2.025,3.2),rms(3.25,4)],rms,voices};
++}
++let failures=0;
++for(const [name,idx,line,tbl,sw] of [
++  ['held',4,{10:'G-4 60 03'}],['chord',5,{10:'C-4 42 03 CHD50'}],
++  ['arpeggio',6,{10:'C-4 51 03 ARP02'}],['late',4,{15:'C-4 60 03 DEL0F RET04'}],
++  ['pedal',2,{10:'C-4 60 03 CHD40',13:'OFF'}],['table',4,{12:'C-4 55 03'},true],
++  ['swing',5,{15:'G-4 6F 03 DEL09 RET04'},false,72],
++  ['nth',4,{0:'C-4 7F 03 NTH21',10:'G-4 60 03'}],
++]) {
++  const {levels}=twoPasses(idx,line,tbl,sw);
++  console.log(name,levels.map(x=>+x.toFixed(7)));
++  if (!(levels[0]>1e-6 && levels[1]<1e-6 && levels[2]>1e-6)) failures++;
++}
++assert.equal(failures,0,'unexpected notes or missing second pass');
++
++// A first-step retrigger must survive a simultaneous flush, while an
++// ordinary transition between song rows must leave legato intact.
++for (const sr of [44100,48000]) {
++  const {rms,voices}=twoPasses(45,{0:'D-4 60 03',4:'OFF',13:'G-3 72 03'},false,50,sr);
++  assert.ok(rms(2.09,2.4)>.01 && rms(2.95,3.16)<1e-6);
++  assert.deepEqual(voices[0].node.parameters.get('flush').events,[{t:2,v:1}]);
++  assert.equal(voices[0].node.processor.notes,4);
++  for (const mode of ['chain','phrase','live']) {
++    const held=twoPasses(57,{10:'G-4 60 03'},false,50,sr,mode);
++    assert.ok(held.rms(2.08,2.7)>.01,mode);
++    assert.equal(held.voices[0].node.parameters.get('flush').events.length,0);
++  }
++}
++{
++  const p=emptyProject();
++  p.song[0][0]=p.song[1][0]=1;
++  p.chains[1]=chain(1);
++  p.phrases[1]=ph({});
++  migrateProject(p);
++  const pl=new Player(p,{});
++  pl.mode={mode:'song',row:0};
++  pl.pos={row:0,crow:0,step:15};
++  const calls=[];
++  const old={noteOff:t=>calls.push(['off',t]),stopCurrent:t=>calls.push(['sample',t])};
++  const synth={noteOff(){},started:true,velP:{rampTo:(v,t,d)=>calls.push(['synth',v,t,d])}};
++  const kit={noteOff(){},endPass:t=>calls.push(['kit',t])};
++  pl.passVoices[0]=new Set([old,synth,kit,{asleep:true},{alive:false}]);
++  for(let i=15;i<=32;i++) {
++    pl.playStep(i/8,1/8,i%2);
++    if(i<32) assert.deepEqual(calls,[]);
++    pl.advance((i+1)/8);
++  }
++  assert.deepEqual(calls,[['off',4],['sample',4],['synth',0,4,.005],['kit',4]]);
++  assert.equal(synth.started,false);
++}
++console.log('Downbeat, two song rows, phrase, chain, live, sample stop and source fades passed');
+diff --git a/tests/suite.js b/tests/suite.js
+index 784c5861707ecca0b75d46e1760429d33d320087..915995aaa888753cd87727e537fba5fcc2a525e8 100644
+--- a/tests/suite.js
++++ b/tests/suite.js
+@@ -25,7 +25,7 @@ import { COMMANDS } from '../js/sequencer/commands.js';
+ import { FX_DEFS } from '../js/state/fxdefs.js';
+ import { MOD_TYPE_ORDER, MOD_DESTS } from '../js/state/mods.js';
+ import { modSlot } from '../js/state/mods.js';
+-import { FM_PRESETS, VOCAL_PRESETS, ACOUSTIC_PRESETS, CLASSIC_PRESETS, CLASSIC_GROUPS, macryPreset, fmPreset, synthPreset, kitPreset } from '../js/state/presets.js';
++import { FM_PRESETS, VOCAL_PRESETS, ACOUSTIC_PRESETS, ACOUSTIC_DEFAULTS, CLASSIC_PRESETS, CLASSIC_GROUPS, macryPreset, fmPreset, synthPreset, kitPreset } from '../js/state/presets.js';
+ import { MACRO_SETS, initMacros, setMacro, macroValue, macroText, macroUsable, macrosOf } from '../js/state/macros.js';
+ import { feedbackShape } from '../js/audio/fmvoice.js';
+ import { detectHits } from '../js/audio/onsets.js';
+@@ -1005,10 +1005,10 @@ async function acousticModelsTest() {
+   const { ACOUSTIC_MODEL_IDS, ACOUSTIC_KNOBS } = await import('../js/state/schema.js');
+   const { REGISTERS } = await import('../js/state/acoustic.js');
+   const sounds = [];
+-  for (const make of ACOUSTIC_PRESETS.slice(0,10)) {
++  for (const make of ACOUSTIC_DEFAULTS) {
+     const inst = make(), model = ACOUSTIC_MODEL_IDS[inst.p.model];
+     const knobs = ACOUSTIC_KNOBS.map(k => inst.p[k] / 255);
+-    const sustained = ['violin', 'clarinet', 'trumpet', 'cello', 'flute'].includes(model);
++    const sustained = ['violin', 'clarinet', 'trumpet', 'cello', 'flute', 'sax', 'harmonica', 'duduk'].includes(model);
+     const cfg = { model, knobs, pedal: inst.p.pedal, gates: [0.6] };
+     const d = await pmRender(1.3, [[0.02, 0, 0.8]], cfg);
+     const d2 = await pmRender(1.3, [[0.02, 0, 0.8]], cfg);
+@@ -1031,6 +1031,27 @@ async function acousticModelsTest() {
+     add(G, inst.name + ': plays through Engine and mixer', fromEngine.every(Number.isFinite) && rmsOf(fromEngine, 0.15, 0.55) > 0.0005 ? 'ok' : 'fail', `RMS ${rmsOf(fromEngine, 0.15, 0.55).toFixed(4)}`);
+     sounds.push(d);
+   }
++  // Two song passes through a real OfflineAudioContext with dry inserts.
++  // Leave the opening silent, including after a pedal or a late retrigger.
++  const { emptyProject, chain, ph } = await import('../js/state/demo.js');
++  for (const [label, model, line, swing] of [
++    ['pedal chord',3,{10:'C-4 68 03 CHD40',13:'OFF'},50],
++    ['delayed reed',17,{15:'D-4 72 03 DEL09 RET04 BRHFE'},72],
++  ]) {
++    const p = emptyProject();
++    p.song[0][0] = 1;
++    p.chains[1] = chain(1);
++    p.phrases[1] = ph(line);
++    p.instruments[3] = ACOUSTIC_DEFAULTS.find(make => make().p.model === model)();
++    p.instruments[3].p.pedal = 1;
++    p.swing = swing;
++    migrateProject(p);
++    const mix = await renderAudio(p,{stem:0,loops:2,sampleRate:SR});
++    const y = mix.channels?.[0];
++    const peak = y && rmsOf(y,1.25,2), rest = y && rmsOf(y,2.04,3.2);
++    const valid = y && peak > 1e-6 && rest < 1e-6 && rmsOf(y,3.25,4) > 1e-6;
++    add(G, 'Second pass rest after ' + label, valid ? 'ok' : 'fail', mix.error ?? 'RMS ' + rest);
++  }
+   // All five profiles must survive the real Web Audio graph, including
+   // the discrete selectors passed through the AudioWorklet parameters.
+   for (const [i,make] of VOCAL_PRESETS.entries()) {
+@@ -1040,7 +1061,7 @@ async function acousticModelsTest() {
+     add(G, x.label+' through engine', d.every(Number.isFinite) && held>.001 && tail<held*.12 ? 'ok':'fail',
+       'RMS '+held.toFixed(4)+' / tail '+tail.toFixed(5));
+   }
+-  add(G, 'Ten distinct sample-free sounds', sounds.length === 10 && sounds.every((d,i) => sounds.slice(0,i).every(other => d.some((v,j) => Math.abs(v-other[j]) > 0.01))) ? 'ok' : 'fail', sounds.length + ' models');
++  add(G, 'Twenty distinct sample-free sounds', sounds.length === 20 && sounds.every((d,i) => sounds.slice(0,i).every(other => d.some((v,j) => Math.abs(v-other[j]) > 0.01))) ? 'ok' : 'fail', sounds.length + ' models');
+ }
+ 
+ async function newInstTest() {
