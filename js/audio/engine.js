@@ -1,3 +1,4 @@
+import { VocoderVoice, prepareSpeech } from './vocoder.js';
 // Audio graph:
 //   voices -> track (FX in | DRY in) -> slot A -> slot B -> track volume -> master
 //   master -> master slot A -> slot B -> compressor -> (+ reverb send) -> output
@@ -37,7 +38,7 @@ function softClipCurve() {
 export const SKIP_SECONDS = 20;
 
 // the voice class of each instrument type (anything else is the modular SYNTH)
-const VOICE_OF = { sampler: SamplerVoice, kit: KitVoice, macry: MacryVoice, fm: FmVoice, acoustic: PmVoice };
+const VOICE_OF = { sampler: SamplerVoice, kit: KitVoice, macry: MacryVoice, fm: FmVoice, acoustic: PmVoice, choir: PmVoice, vocoder: VocoderVoice };
 // stop: effects fade with this time constant (-40 dB after about 1.2 s), then start clean
 const FX_FADE_TAU = 0.25, FX_FADE_MS = 1400;
 // master limiter: peaks stay at or under -1 dBFS; the output comes 3 ms later
@@ -314,6 +315,7 @@ export class Engine {
   }
 
   reload() {
+    this.stopSpeech();
     for (const v of this.voices.values()) v.dispose();
     this.voices.clear();
     this.cmdUse = null;
@@ -647,11 +649,24 @@ export class Engine {
 
   /** Voices of a replaced instrument are dropped; new ones are built on the next note. */
   instrumentReplaced(instId) {
+    const obj = this.p.instruments[instId];
+    if (obj?.type === 'vocoder') prepareSpeech(obj).catch(e => this.onSpeechError?.(e));
+    if (this.auditionVoice instanceof VocoderVoice && !Object.values(this.p.instruments).includes(this.auditionVoice.inst)) this.stopSpeech();
     for (const [k, v] of this.voices) if (v.instId === instId) { v.dispose(); this.voices.delete(k); }
   }
 
+  stopSpeech() {
+    this.speechVersion = (this.speechVersion ?? 0) + 1;
+    if (this.auditionVoice instanceof VocoderVoice) {
+      this.auditionVoice.noteOff(this.now);
+      const old = this.auditionVoice;
+      this.auditionVoice = null;
+      setTimeout(() => old.dispose(), 45);
+    }
+  }
+
   /** Listen to a preset without loading it: a synth patch, a sampler, a kit or one drum voice. */
-  audition(obj, kind, note = kind === 'sampler' ? 60 : 45) {
+  audition(obj, kind, note = kind === 'sampler' || kind === 'vocoder' ? 60 : 45) {
     this.unlock();
     this.wakeFx();
     const t = this.ctx.currentTime + 0.02;
@@ -667,10 +682,21 @@ export class Engine {
     this.auditionVoice?.dispose();
     const v = new (VOICE_OF[kind] ?? SynthVoice)(this, obj, out);
     this.auditionVoice = v;
+    if (kind === 'vocoder') {
+      prepareSpeech(obj).then(clip => {
+        if (this.auditionVoice !== v) return;
+        const t0 = this.now + .01;
+        const length = clip.samples.length / clip.sr * 2 ** ((60 - note - obj.p.tune + 24) / 12);
+        v.noteOn(note, .9, t0);
+        v.noteOff(t0 + length);
+        setTimeout(() => { if (this.auditionVoice === v) this.stopSpeech(); }, 1000 * length + 150);
+      }).catch(e => { if (this.auditionVoice === v) this.stopSpeech(); this.onSpeechError?.(e); });
+      return;
+    }
     const play = () => {
       const t1 = this.ctx.currentTime + 0.02;
       v.noteOn(note, 0.9, t1, { glide: 0 });
-      const sung = kind === 'acoustic' && obj.p.model === VOCAL_MODEL;
+      const sung = (kind === 'acoustic' || kind === 'choir') && obj.p.model === VOCAL_MODEL;
       v.noteOff(t1 + (kind === 'sampler' || sung ? 1.6 : 0.7));
     };
     if (kind === 'sampler' && !this.samples.ready(obj.sample)) this.samples.ensure(obj.sample).then(play); else play();
@@ -724,7 +750,7 @@ export class Engine {
     }
     const v = this.voice(track, instId);
     v.noteOn(note, vel, t, { glide: 0 });
-    v.noteOff(t + (inst.type === 'acoustic' && inst.p.model === VOCAL_MODEL ? 1.2 : 0.32));
+    v.noteOff(t + (inst.type === 'vocoder' ? 1.6 : (inst.type === 'acoustic' || inst.type === 'choir') && inst.p.model === VOCAL_MODEL ? 1.2 : 0.32));
     this.hit(track, t, vel);
   }
 

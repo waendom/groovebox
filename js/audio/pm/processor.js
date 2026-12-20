@@ -25,6 +25,7 @@ class PmProcessor extends AudioWorkletProcessor {
     const a = (name, defaultValue, minValue, maxValue) => ({ name, defaultValue, minValue, maxValue, automationRate: 'a-rate' });
     const knobs = Array.from({ length: KNOBS }, (_, i) => ({ name: `m${i}`, defaultValue: 0.5, minValue: 0, maxValue: 1, automationRate: 'k-rate' }));
     return [a('trig', 0, -1e9, 1e9), a('vel', 0.8, 0, 1), a('gate', 0, 0, 1), a('pitch', 0, -1e5, 1e5), ...knobs,
+      {name:'balance',defaultValue:-1,minValue:-1,maxValue:1,automationRate:'k-rate'},
       { name: 'cast', defaultValue: 0, minValue: 0, maxValue: 5, automationRate: 'k-rate' },
       ...['voice', 'vowel'].map(name => ({ name, defaultValue: 0, minValue: 0, maxValue: 4, automationRate: 'k-rate' })),
       ...ARTICULATORS.map(([name,,def]) =>
@@ -35,11 +36,12 @@ class PmProcessor extends AudioWorkletProcessor {
   constructor(options) {
     super();
     const o = options?.processorOptions ?? {};
+    this.choir = o.choir === true;
     this.model = MODELS[o.model] ?? MODELS.test;
     this.pool = Math.max(1, Math.min(16, o.pool ?? 6));
     // two slots more than the pool: a stolen note fades out in one of them while the new one starts
     this.slots = Array.from({ length: this.pool + 2 }, () => ({
-      st: this.model.alloc(sampleRate), state: IDLE, age: 0, fade: 0, peak: 0, rng: new Uint32Array(1),
+      st: this.model.alloc(sampleRate, o.choir === true), state: IDLE, age: 0, fade: 0, peak: 0, rng: new Uint32Array(1),
     }));
     this.fadeLen = Math.max(1, Math.round(sampleRate * FADE_S));
     this.scratch = new Float32Array(128);
@@ -129,6 +131,7 @@ class PmProcessor extends AudioWorkletProcessor {
         const d=ARTICULATORS[j];
         this.k[d[0]]=P[d[0]]?.[0] ?? d[2]/255;
       }
+      this.k.balance=this.choir ? P.balance?.[0] ?? .5 : -1;
       this.k.cast = Math.round(P.cast?.[0] ?? 0);
       this.k.voice = Math.round(P.voice?.[0] ?? 0);
       this.k.vowel = Math.round(P.vowel?.[0] ?? 0);

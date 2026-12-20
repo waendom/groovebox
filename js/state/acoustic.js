@@ -14,7 +14,7 @@ export function registerOf(inst) {
   return inst.p.model === VOCAL_MODEL ? VOICE_REGISTERS[inst.p.voice] ?? VOICE_REGISTERS[0] : REGISTERS[inst.p.model];
 }
 export function keyRange(inst) {
-  if (inst?.type !== 'acoustic' || !inst.p.range) return null;
+  if (!['acoustic','choir'].includes(inst?.type) || !inst.p.range) return null;
   const r = registerOf(inst);
   if (!r) return null;
   const shift = (inst.p.tune ?? 24) - 24;
@@ -29,7 +29,8 @@ export function limitKey(inst, n) {
   return r && n != null && n >= 0 ? clamp(n, r[0], r[1]) : n;
 }
 export function auditionKey(inst, fallback = 48) {
-  const r = inst?.type === 'acoustic' && registerOf(inst);
+  if (inst?.type === 'vocoder') return 60;
+  const r = ['acoustic','choir'].includes(inst?.type) && registerOf(inst);
   return r ? limitKey(inst, r[2] - ((inst.p.tune ?? 24) - 24)) : fallback;
 }
 export function pianoBase(inst, base) {

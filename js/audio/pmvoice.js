@@ -51,7 +51,7 @@ export class PmVoice {
       try {
         this.node = new AudioWorkletNode(ctx, 'gb-pm', {
           numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [p.model === VOCAL_MODEL ? 2 : 1],
-          processorOptions: { model: ACOUSTIC_MODEL_IDS[p.model] ?? 'test', pool: POOL },
+          processorOptions: { choir: this.inst.type === 'choir', model: ACOUSTIC_MODEL_IDS[p.model] ?? 'test', pool: POOL },
         });
       } catch { this.node = null; }
     } else {
@@ -98,8 +98,12 @@ export class PmVoice {
         if (param) param.value = p[key] ?? 0;
       }
     }
+    if (this.node && this.inst.type === 'choir') {
+      const balance = this.node.parameters.get('balance');
+      if (balance) balance.value = p.balance === 128 ? .5 : p.balance / 255;
+    }
     if (this.node && p.model===VOCAL_MODEL) for (const [key,,def] of ARTICULATORS) {
-      this.node.parameters.get(key).value = (p[key] ?? def) / 255;
+      this.node.parameters.get(key).value=this.inst.type==='choir' && key==='direct' ? 1 : (p[key] ?? def) / 255;
     }
     if (this.node) ACOUSTIC_KNOBS.forEach((k, i) => { this.node.parameters.get(`m${i}`).value = (p[k] ?? 128) / 255; });
   }
@@ -158,7 +162,7 @@ export class PmVoice {
     this.modBank?.dispose();
     this.modBank = new ModBank(this.e, this.inst.mods, this, {
       ...Object.fromEntries(ARTICULATORS.map(([key]) =>
-        [key, this.node && this.model===VOCAL_MODEL ? [this.node.parameters.get(key)] : []])),
+        [key, this.node && this.model===VOCAL_MODEL && !(this.inst.type==='choir' && key==='direct') ? [this.node.parameters.get(key)] : []])),
       pressure: this.node ? [this.node.parameters.get('m5')] : [],
       body: this.node ? [this.node.parameters.get('m4')] : [],
       volume: [this.modVca.gain], pitch: this.node ? [this.node.parameters.get('pitch')] : [],

@@ -1,3 +1,4 @@
+import {restoreVocalPage} from './spoken.js';
 import { ARTICULATORS } from '../audio/pm/articulators.js';
 import { defaultTuring } from './turing.js';
 // Bring stored data up to date. v3: per-track effect slots replace the two global buses,
@@ -41,7 +42,8 @@ export function migrateInst(inst) {
   if (inst.type === 'kit') { for (const pad of inst.pads ?? []) migratePad(pad); inst.p = { cutoff: 255, reso: 0, ...(inst.p ?? {}) }; }
   if (inst.type === 'macry') inst.p = { ...defaults(MACRY_PARAMS), ...(inst.p ?? {}) };
   if (inst.type === 'fm') inst.p = { ...defaults(FM_PARAMS), ...(inst.p ?? {}) };
-  if (inst.type === 'acoustic') {
+  restoreVocalPage(inst);
+  if (inst.type === 'acoustic' || inst.type === 'choir') {
     inst.p = { ...defaults(ACOUSTIC_PARAMS), ...(inst.p ?? {}) };
     if (![0,1,2,3,4,5].includes(inst.p.cast)) inst.p.cast = 0;
     for (const key of ['voice', 'vowel']) {

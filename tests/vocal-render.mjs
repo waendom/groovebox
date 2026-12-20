@@ -9,10 +9,10 @@ await import('../js/audio/pm/processor.js');
 export function render(inst, { sr = 48000, note = inst.note, duration = 2, velocity = .82,
   gate = 1.53, stereo = false, seed = 22222, change = null, repeat = 0 } = {}) {
   globalThis.sampleRate = sr;
-  const processor = new Processor({processorOptions: {model: 'vocal', pool: 6, seed}});
+  const processor = new Processor({processorOptions: {choir:inst.type==='choir', model: 'vocal', pool: 6, seed}});
   const out = new Float32Array(Math.round(duration * sr));
   const right = stereo ? new Float32Array(out.length) : null;
-  const params = { cast:[inst.p.cast ?? 0], voice: [inst.p.voice], vowel: [inst.p.vowel], vel: [velocity],
+  const params = { balance:[inst.type==='choir' ? (inst.p.balance===128 ? .5 : inst.p.balance/255) : -1], cast:[inst.p.cast ?? 0], voice: [inst.p.voice], vowel: [inst.p.vowel], vel: [velocity],
     gate: [1], trig: [1], pitch: [(note - 60) * 100] };
   for (const [key,,def] of ARTICULATORS) params[key]=[(inst.p[key] ?? def)/255];
   ACOUSTIC_KNOBS.forEach((name, i) => { params['m' + i] = [inst.p[name] / 255]; });

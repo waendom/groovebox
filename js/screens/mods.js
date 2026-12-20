@@ -24,9 +24,9 @@ const ABOUT = {
   track: 'FOLLOWS THE NOTE OR ITS VOLUME',
 };
 function destinations(inst) {
-  if (inst?.type !== 'acoustic') return MOD_DESTS;
+  if (inst?.type !== 'acoustic' && inst?.type !== 'choir') return MOD_DESTS;
   const defs = acousticParams(inst.p.model);
-  return MOD_DESTS.concat(['body', 'pressure', ...ARTICULATORS.map(([k])=>k)].filter(k => defs.some(d => d.k === k)));
+  return MOD_DESTS.concat(['body', 'pressure', ...ARTICULATORS.map(([k])=>k)].filter(k => !(inst.type === 'choir' && k === 'direct') && defs.some(d => d.k === k)));
 }
 const DEST_ABOUT = {
   ...Object.fromEntries(ARTICULATORS.map(([k,,,tip])=>[k,tip])),
