@@ -35,6 +35,7 @@ export class PmVoice {
     const ctx = this.ctx;
     const p = this.inst.p;
     this.model = p.model;
+    this.guitar = p.model === 1 || p.model === 2;
     const g = (v = 1) => { const x = ctx.createGain(); x.gain.value = v; this.all.push(x); return x; };
     const src = (x) => { this.all.push(x); this.sources.push(x); x.start(); return x; };
     this.pitch = src(ctx.createConstantSource()); this.pitch.offset.value = 0;
@@ -66,15 +67,24 @@ export class PmVoice {
         const now = this.ctx.currentTime;
         let first = events.findIndex(ev => ev.t >= now);
         if (first < 0) first = events.length;
-        if (first > 0 && events[first - 1].n !== undefined) first--;
+        let held = first - 1;
+        while (held >= 0 && events[held].damping !== undefined) held--;
+        if (held >= 0 && events[held].n !== undefined) first = held;
+        // Restore the last control scheduled before the first retained note.
+        for (let j = first - 1; j >= 0; j--) if (events[j].damping !== undefined) {
+          this.setDamping(events[j].damping, now);
+          break;
+        }
         for (const ev of events.slice(first)) {
-          if (ev.n === undefined) this.noteOff(Math.max(now, ev.t));
+          if (ev.damping !== undefined) this.setDamping(ev.damping, Math.max(now, ev.t));
+          else if (ev.n === undefined) this.noteOff(Math.max(now, ev.t));
           else this.noteOn(ev.n, ev.vel, Math.max(now, ev.t), ev.opts);
         }
       });
     }
     if (this.node) {
       const prm = (k) => this.node.parameters.get(k);
+      this.palm = this.guitar ? prm('palm') : null;
       this.trig = prm('trig'); this.velPrm = prm('vel'); this.gate = prm('gate');
       this.pitch.connect(prm('pitch'));
       this.vibGain.connect(prm('pitch'));
@@ -116,7 +126,10 @@ export class PmVoice {
     const cents = (limitKey(this.inst, n) - 60 + (p.tune - 24)) * 100;
     const gl = glide ?? (p.glide * 4) / 1000;
     const pr = this.pitch.offset;
-    pr.cancelScheduledValues(t);
+    // Keep an incoming pitch ramp audible up to this attack, including
+    // a PUP/PDN ending on exactly the same grid line.
+    if (this.guitar && pr.cancelAndHoldAtTime) pr.cancelAndHoldAtTime(t);
+    else pr.cancelScheduledValues(t);
     this.modBank?.noteOn(t, n, vel);
     if (!this.node) {
       this.cents = cents;
@@ -125,7 +138,18 @@ export class PmVoice {
       return;
     }
     // with glide a sounding note slides on; otherwise a new note is struck
-    if (gl > 0.001 && this.gateOn) { pr.setTargetAtTime(cents, t, gl / 3); this.cents = cents; return; }
+    if (gl > 0.001 && this.gateOn) {
+      pr.setTargetAtTime(cents, t, gl / 3);
+      if (this.guitar) {
+        // Negative IDs continue a vibrating string. A silent string still
+        // needs a new excitation, which only the processor can detect.
+        this.count = (this.count + 1) % TRIG_WRAP;
+        this.velPrm.setValueAtTime(Math.max(0, Math.min(1, vel)), t);
+        this.trig.setValueAtTime(-this.count - 1, t);
+      }
+      this.cents = cents;
+      return;
+    }
     pr.setValueAtTime(cents, t);
     this.cents = cents;
     this.count = (this.count + 1) % TRIG_WRAP;
@@ -146,6 +170,15 @@ export class PmVoice {
     this.gate?.setValueAtTime(0, t);
   }
 
+  setDamping(byte, t) {
+    if (!this.guitar) return;
+    if (this.palm) this.palm.setValueAtTime(byte / 255, Math.max(this.ctx.currentTime, t));
+    else if (!this.node) {
+      if (this.pending.length >= 32) this.pending.shift();
+      this.pending.push({ damping: byte, t });
+    }
+  }
+
   setCutoff(byte, t) { this.filter.frequency.setValueAtTime(Math.min(conv.cutoff(byte), this.ctx.sampleRate / 2 - 100), t); }
   setReso(byte, t) { this.filter.Q.setValueAtTime(lowpassQ(byte), t); }
   setBend(cents, t) { this.bendC = cents; this.bendSrc.offset.setValueAtTime(cents, t); }
@@ -155,7 +188,7 @@ export class PmVoice {
     const pr = this.pitch.offset;
     pr.setValueAtTime(this.cents ?? 0, t);
     this.cents = (this.cents ?? 0) + semis * 100;
-    pr.linearRampToValueAtTime(this.cents, t + dur);
+    pr.linearRampToValueAtTime(this.cents, t + dur - (this.guitar ? Math.min(dur * .01, 1 / this.ctx.sampleRate) : 0));
   }
 
   buildMods() {
@@ -178,7 +211,7 @@ export class PmVoice {
     this.modBank = null;
     try { this.node?.port.postMessage('end'); } catch { /* closed */ }
     try { this.node?.disconnect(); } catch { /* ok */ }
-    this.node = null;
+    this.node = this.palm = null;
     for (const s of this.sources ?? []) { try { s.stop(); } catch { /* ok */ } }
     for (const x of this.all ?? []) { try { x.disconnect(); } catch { /* ok */ } }
     this.all = []; this.sources = [];

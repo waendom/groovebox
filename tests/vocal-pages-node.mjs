@@ -31,7 +31,7 @@ for(const type of TYPES){
   event('instView');
   if(type==='choir'){
     assert.equal(obj().p.direct,255);
-    assert.ok(lines()[5].includes('MIXED'));
+    assert.ok(lines()[7].includes('MIXED'));
     for(const n of [0,128,255]){vocalTap(app,'mix'+n);assert.equal(obj().p.balance,n);}
     for(let i=0;i<5;i++){vocalTap(app,'v'+i);assert.equal(obj().p.vowel,i);}
     const {out}=render(obj(),{note:52});
@@ -61,6 +61,9 @@ assert.ok(!page().html().includes('data-vkey="0-0"'));
 assert.equal(focuses,0);
 event('a');inst.input(app,{type:'aUp',tap:false});assert.equal(focuses,0);
 vocalTap(app,'text');assert.ok(editingSpeech(app));assert.equal(focuses,1);
+for (const rule of ['left:calc(5 * var(--cw))', 'top:calc(7 * var(--lh))',
+  'width:calc(19 * var(--cw))', 'height:calc(4 * var(--lh))']) assert.ok(field.style.cssText.includes(rule));
+assert.ok(!lines().join('').includes(obj().text)); // no ghost text behind the native editor
 field.value='Say hello.';page();syncSpeechEditor(app);assert.equal(focuses,1);
 assert.equal(obj().text,'I owe you.');
 key('Escape');assert.equal(obj().text,'I owe you.');assert.ok(field.removed);

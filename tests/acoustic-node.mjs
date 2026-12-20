@@ -70,7 +70,8 @@ for (const make of ACOUSTIC_PRESETS) {
     peak = out.reduce((p, v) => Math.max(p, Math.abs(v)), peak);
   }
   const bounded = processor.slots.length === 8 && processor.slots.filter(s => s.state === 1).length <= 6;
-  const pass = finite && bounded && peak > 0.01 && peak < 6;
+  const struck = [3,4,8].includes(inst.p.model);
+  const pass = finite && bounded && peak > 0.01 && peak < (struck ? .981 : 6);
   console.log(JSON.stringify({ model: inst.name, stress: pass, peak, slots: processor.slots.length }));
   all &&= pass;
 }

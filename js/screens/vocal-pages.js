@@ -5,14 +5,48 @@ import { prepareSpeech, prepared } from '../audio/vocoder.js';
 import { info, hints } from '../ui/panel.js';
 import { STEP, wrap } from './common.js';
 
-// The right panel starts in column 30. Text stays in Grid.put (escaped),
-// while SVG frames and touch zones contain only fixed labels and numbers.
-const actions=['SPEAK','STOP'];
-function key(g,x,y,w,label,on,data,height=1.6){
-  g.gfx(x,y,w,height,'<rect x="2" y="1" width="'+(8*w-4)+'" height="'+(17*height-2)+'" fill="none" stroke="currentColor" stroke-width="1"/>');
-  g.put(Math.round(x+(w-label.length)/2),Math.floor(y+height/2),label,on?'i c':'h');
-  g.zone(x,y,w,height,label,'data-vkey="'+data+'"');
+// Match the drum pads. Every frame, label and touch target uses the same
+// cell coordinates. Column 29 stays empty before the track panel at 30.
+const WIDTH = 23;
+const BOX = { x: 3, y: 6, w: WIDTH, h: 6 };
+const TEXT = { x: BOX.x + 2, y: BOX.y + 1, w: BOX.w - 4, h: BOX.h - 2 };
+const PAD_Y = BOX.y + BOX.h + 1;
+const actions = ['SPEAK', 'STOP'];
+
+function frame(g, {x, y, w, h}, focused, title) {
+  const [tl, tr, bl, br, hz, vt] = focused
+    ? ['╔', '╗', '╚', '╝', '═', '║'] : ['┌', '┐', '└', '┘', '─', '│'];
+  const ink = focused ? 'h' : 'd', rule = hz.repeat(w - 2);
+  g.put(x, y, tl + rule + tr, ink).put(x, y + h - 1, bl + rule + br, ink);
+  for (let i = 1; i < h - 1; i++) {
+    g.put(x, y + i, vt, ink).put(x + w - 1, y + i, vt, ink);
+  }
+  if (title) g.put(x + 2, y, ' ' + title + ' ', focused ? 'h' : '');
 }
+
+function pad(g, x, w, label, key, focused) {
+  frame(g, {x, y: PAD_Y, w, h: 3}, focused);
+  // .s-m is the screen's half-cell correction for even labels like STOP.
+  const inset = (w - label.length) / 2;
+  const ink = 'h';
+  g.put(x + Math.ceil(inset), PAD_Y + 1, label, Number.isInteger(inset) ? ink : ink + ' m');
+  g.zone(x, PAD_Y, w, 3, label, 'data-vkey="' + key + '"');
+}
+
+function vowels(g, selected, focused) {
+  // Shared dividers keep the original three cells of padding and text.
+  const x = BOX.x + 1;
+  g.put(x, PAD_Y, '┌───┬───┬───┬───┬───┐', 'd');
+  g.put(x, PAD_Y + 2, '└───┴───┴───┴───┴───┘', 'd');
+  g.put(x, PAD_Y + 1, '│   │   │   │   │   │', 'd');
+  VOWELS.forEach((v, i) => {
+    const left = x + 4 * i;
+    if (focused && i === selected) frame(g, {x: left, y: PAD_Y, w: 5, h: 3}, true);
+    g.put(left + 1, PAD_Y + 1, ' ' + v + ' ', i === selected ? 'i' : 'h');
+    g.zone(left + .5, PAD_Y, 4, 3, v, 'data-vkey="v' + i + '"');
+  });
+}
+
 function blend(app,o,n){
   app.ui.inst.row=3;
   o.p.balance=clamp(Math.round(n),0,255);
@@ -23,18 +57,26 @@ function vowel(app,o,n){
   o.p.vowel=n;
   app.engine.paramChanged(app.ui.instId);
 }
-export function renderChoir(g,app,o){
-  const c=app.ui.inst, n=o.p.balance;
-  g.put(0,6,'VOICE',c.row===3?'h':'d');
-  for(const [x,label,v] of [[7,'FEMALE',0],[15,'MIXED',128],[24,'MALE',255]]){
-    g.put(x,5,label,n===v?'i':'').zone(x-.5,4.9,label.length+1,1.3,label,'data-vkey="mix'+v+'"');
+export function renderChoir(g, app, o) {
+  const c = app.ui.inst, n = o.p.balance;
+  frame(g, BOX, c.row === 3, 'VOICE');
+  // Three equal columns. The end stops lie under the label centres.
+  for (const [left, label, value] of [[4, 'FEMALE', 0], [11, 'MIXED', 128], [18, 'MALE', 255]]) {
+    const inset = (7 - label.length) / 2;
+    const ink = n === value ? 'i' : 'h';
+    g.put(left + Math.ceil(inset), 7, label, Number.isInteger(inset) ? ink : ink + ' m');
+    g.zone(left, 6, 7, 2, label, 'data-vkey="mix' + value + '"');
   }
-  const pos=6+Math.round(148*n/255);
-  g.gfx(7.5,6.3,20,1.6,'<path stroke="currentColor" stroke-width="2" d="M6 13H154 M6 7V19 M80 6V20 M154 7V19"/><rect x="'+(pos-5)+'" y="5" width="10" height="16" fill="currentColor"/>');
-  g.enc(7.5,6.2,20,1.9,{label:'Choir mix',max:255,get:()=>o.p.balance,fmt:v=>Math.round(v*100/255)+'% male',
-    absolute:true,focus:()=>{c.row=3;},set:v=>blend(app,o,Math.abs(v-128)<=4?128:v)});
-  g.put(0,9,'VOWEL',c.row===4?'h':'d');
-  VOWELS.forEach((v,i)=>key(g,7+i*4.4,8.5,4.4,v,o.p.vowel===i,'v'+i,2));
+  const pos = 12 + Math.round(112 * n / 255);
+  g.gfx(6, 8, 17, 3,
+    '<path class="px-d" d="M12 24h112v3H12z M11 18h2v15H11z M67 18h2v15h-2z M123 18h2v15h-2z"/>' +
+    '<rect class="px" x="' + (pos - 6) + '" y="15" width="12" height="21"/>' +
+    '<rect class="px-bg" x="' + (pos - 1) + '" y="18" width="2" height="15"/>');
+  g.enc(7.5, 8, 14, 3, {
+    label: 'Choir mix', max: 255, get: () => o.p.balance, fmt: v => Math.round(v * 100 / 255) + '% male',
+    absolute: true, focus: () => { c.row = 3; }, set: v => blend(app, o, Math.abs(v - 128) <= 4 ? 128 : v),
+  });
+  vowels(g, o.p.vowel, c.row === 4);
   if(c.row>=3){
     info(g,app,[[c.row===3?'VOICE '+Math.round(100*(255-n)/255)+'% F / '+Math.round(100*n/255)+'% M':'VOWEL '+VOWELS[o.p.vowel]+'  CHANGE WHILE HOLDING A KEY','h']]);
     hints(g,[['A+←→',c.row===3?'MIX':'VOWEL'],['A','HEAR'],['A+B','RESET']]);
@@ -96,10 +138,12 @@ function beginText(app, o) {
   field.lang = 'en';
   field.setAttribute('data-vocoder-text', '');
   field.setAttribute('aria-label', 'Vocoder text');
-  field.style.cssText = 'position:absolute;z-index:4;left:calc(5 * var(--cw));top:calc(5 * var(--lh));' +
-    'width:calc(24 * var(--cw));height:calc(6 * var(--lh));resize:none;overflow:auto;touch-action:pan-y;' +
-    'font:inherit;color:var(--hi);background:var(--bg);caret-color:currentColor;outline:none;' +
-    'border:1px solid var(--fg);border-radius:0;padding:4px;user-select:text;-webkit-user-select:text;';
+  field.style.cssText = 'position:absolute;z-index:4;resize:none;overflow:auto;touch-action:pan-y;' +
+    `left:calc(${TEXT.x} * var(--cw));top:calc(${TEXT.y} * var(--lh));` +
+    `width:calc(${TEXT.w} * var(--cw));height:calc(${TEXT.h} * var(--lh));` +
+    'font:inherit;line-height:var(--lh);color:var(--hi);background:var(--bg);caret-color:currentColor;' +
+    'white-space:pre-wrap;overflow-wrap:anywhere;outline:none;border:0;border-radius:0;padding:0;margin:0;' +
+    'user-select:text;-webkit-user-select:text;';
   ui.inst.row = 3;
   const finish = (save = true) => {
     if (edits.get(app)?.field !== field) return;
@@ -150,20 +194,20 @@ export function syncSpeechEditor(app) {
 
 export function renderSpeechPage(g,app,o) {
   const c = app.ui.inst, pending = submissions.get(o), active = c.row === 3;
-  g.put(0,4,'ROOT C-4','d').put(12,4,(pending?.tone ?? o.tone) ? 'CARRIER ◀▶' : 'SPEECH  ◀▶','a');
-  g.zone(11,4,12,1,'Switch speech or carrier','data-vkey="tone"');
-  g.put(0,6,'TEXT',active ? 'i c' : 'd');
-  g.gfx(5,5,24,6,'<rect x="1" y="1" width="190" height="100" fill="none" stroke="currentColor"/>');
-  let line = pending?.text ?? o.text;
-  for (let y=0; y<5 && line.length; y++) {
-    let len = line.length > 22 ? line.lastIndexOf(' ',22) : line.length;
-    if (len <= 0) len = 22;
-    const more = y === 4 && line.length > len;
-    g.put(6,6+y,more ? line.slice(0,19)+'...' : line.slice(0,len),'h');
+  const tone = (pending?.tone ?? o.tone) ? 'CARRIER' : 'SPEECH';
+  g.put(0, 4, 'TONE', 'd').put(9, 4, tone, 'h').put(17, 4, '◀▶', 'a').put(21, 4, 'ROOT C-4', 'd');
+  g.zone(9, 4, 10, 1, 'Switch speech or carrier', 'data-vkey="tone"');
+  frame(g, BOX, active, 'TEXT');
+  let line = editingSpeech(app) ? '' : pending?.text ?? o.text;
+  for (let i = 0; i < TEXT.h && line; i++) {
+    let len = line.length > TEXT.w ? line.lastIndexOf(' ', TEXT.w) : line.length;
+    if (len <= 0) len = TEXT.w;
+    const more = i === TEXT.h - 1 && line.length > TEXT.w;
+    g.put(TEXT.x, TEXT.y + i, more ? line.slice(0, TEXT.w - 3) + '...' : line.slice(0, len), 'h');
     line = line.slice(len).trimStart();
   }
-  g.zone(5,5,24,6,'Edit English text','data-vkey="text"');
-  actions.forEach((s,i)=>key(g,5+i*12,12,11,s,c.row===4&&i===(c.col||0),s,2));
+  g.zone(BOX.x, BOX.y, BOX.w, BOX.h, 'Edit English text', 'data-vkey="text"');
+  actions.forEach((label, i) => pad(g, BOX.x + i * 12, 11, label, label, c.row === 4 && i === c.col));
   if (c.row >= 3) {
     info(g,app,[[editingSpeech(app) ? 'DONE SAVES / ESC CANCELS' : 'C-4 ORIGINAL / C-5 2X / C-3 HALF SPEED','h']]);
     hints(g,[['A',active?'TEXT':actions[c.col||0]],['B','ENV'],active?['A+←→','TONE']:['SHIFT+←','PHRASE']]);
