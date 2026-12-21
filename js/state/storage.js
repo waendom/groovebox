@@ -25,6 +25,13 @@ let persistAsked = false;
 const sortIndex = () => index.sort((a, b) => b.saved - a.saved);
 
 export const storage = {
+  get readonly() { return readonly; },
+  get database() { return useIdb; },
+  trackCopy(name, saved) {
+    index.push({ name, saved });
+    sortIndex();
+    this.refreshInfo();
+  },
   available() { try { localStorage.setItem('groovebox.test', '1'); localStorage.removeItem('groovebox.test'); return true; } catch { return false; } },
 
   /** Persistence and usage of this site's storage, refreshed by refreshInfo(). */
@@ -110,6 +117,10 @@ export const storage = {
 
   autosave(project) { return write(KEYS.autosave, { saved: Date.now(), data: project }); },
   loadAutosave() { return read(KEYS.autosave, null); },
+  hasSession() {
+    try { return localStorage.getItem(KEYS.autosave) !== null; }
+    catch { return false; }
+  },
 
   /**
    * Ask the browser to keep this site's data even when space runs low. Chrome decides without

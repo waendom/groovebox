@@ -27,7 +27,7 @@ export const ARP_NAMES = ['OCT', 'MAJ', 'MIN', 'SUS4', 'MAJ7', 'MIN7', 'DOM7', '
 
 const LOOKAHEAD = 0.12;
 const LOOKAHEAD_HIDDEN = 1.2; // screen off: page timers may only run once a second
-const MAX_LATE = 0.25;        // further behind than this: skip the missed steps, never play them all at once
+const RECOVERY_LEAD = 0.006; // two audio quanta at 44.1 kHz
 
 export function chainLength(chain) {
   if (!chain) return 0;
@@ -75,15 +75,23 @@ export class Player {
     try {
       this.worker = new Worker(new URL('./clock.js', import.meta.url));
       this.worker.onmessage = () => this.schedule();
+      // A worker can also fail asynchronously, e.g. when offline.
+      this.worker.onerror = () => {
+        this.worker?.terminate();
+        this.worker = null;
+        if (this.clockActive) this.startClock();
+      };
     } catch { this.worker = null; }
   }
 
   startClock() {
+    this.clockActive = true;
     clearInterval(this.timer);
     if (this.worker) this.worker.postMessage(25);
     else this.timer = setInterval(() => this.schedule(), 25);
   }
   stopClock() {
+    this.clockActive = false;
     clearInterval(this.timer);
     this.worker?.postMessage(0);
   }
@@ -118,11 +126,16 @@ export class Player {
     }
     if (o.mode === 'chain' && !chainLength(this.p.chains[o.chainId])) return false;
     if (o.mode === 'phrase' && !this.p.phrases[o.phraseId]) return false;
+    if (this.playing) this.stop();
     this.mode = o;
     this.pos = { row: o.row ?? 0, crow: 0, step: 0 };
     const sd = this.e.stepDur();
-    this.next = this.e.now + 0.08 + countIn * 16 * sd;
-    for (let b = 0; b < countIn * 4; b++) this.e.click(this.e.now + 0.08 + b * 4 * sd, b % 4 === 0);
+    this.lastTick = null;
+    this.liveLead = LOOKAHEAD;
+    const start = this.e.now + 0.08;
+    this.next = start + countIn * 16 * sd;
+    this.roundoff = 0;
+    for (let b = 0; b < countIn * 4; b++) this.e.click(start + b * 4 * sd, b % 4 === 0);
     this.countInEnd = this.next;
     this.stepIndex = 0;
     this.e.grid = { time: this.next, step: 0 };
@@ -175,18 +188,41 @@ export class Player {
   schedule() {
     if (!this.playing) return;
     const now = this.e.now;
-    if (this.next < now - MAX_LATE) this.skipTo(now);
+    // A fixed 250 ms threshold could fire four stale notes together at 240 BPM.
+    // Keep a single slightly late note, but never replay a backlog in a burst.
+    if (this.next < now - 0.75 * this.e.stepDur()) this.skipTo(now);
     const hidden = typeof document !== 'undefined' && document.hidden;
     // a groove can put a step of a track before the straight grid: plan that much earlier
-    const horizon = now + (this.lookahead ?? (hidden ? LOOKAHEAD_HIDDEN : LOOKAHEAD)) + this.grooveLead();
+    // A busy UI may deliver several worker messages together. Increase
+    // headroom after a slow tick, then gradually return to the normal
+    // editing latency. Offline renderers set an explicit fixed lookahead.
+    if (!hidden && this.lookahead == null) {
+      const gap = this.lastTick == null ? 0 : Math.max(0, now - this.lastTick);
+      this.liveLead = Math.min(0.30, Math.max(LOOKAHEAD, gap * 1.8, this.liveLead - gap * 0.02));
+      this.lastTick = now;
+    }
+    const lead = (this.lookahead ?? (hidden ? LOOKAHEAD_HIDDEN : this.liveLead)) + this.grooveLead();
+    let horizon = now + lead;
+    let refreshed = false;
     let guard = 0;
     while (this.next < horizon && guard++ < 512) {
       const sd = this.e.stepDur();
       this.e.grid = { time: this.next, step: this.stepIndex };
       this.playStep(this.next, sd, this.stepIndex % 2 === 1);
-      this.advance(this.next + sd);
-      this.next += sd;
+      // Compensated sum keeps long takes aligned with the same grid in WAV
+      // rendering. Use one boundary for launches, step timing and the next tick.
+      const delta = sd - this.roundoff;
+      const boundary = this.next + delta;
+      this.roundoff = (boundary - this.next) - delta;
+      this.advance(boundary);
+      this.next = boundary;
       this.stepIndex++;
+      // The first step may have built eight new voice graphs. Read the
+      // audio clock again once, without chasing it endlessly under load.
+      if (!refreshed && this.next >= horizon && this.lookahead == null) {
+        horizon = this.e.now + lead;
+        refreshed = true;
+      }
     }
     if (this.events.length > 96) this.events.splice(0, this.events.length - 64); // the screen may be off for long
   }
@@ -197,15 +233,25 @@ export class Player {
    */
   skipTo(now) {
     const sd = this.e.stepDur();
-    const missed = Math.ceil((now + 0.03 - this.next) / sd);
-    for (let i = 0; i < Math.min(missed, 4096); i++) this.advance(now);
+    const missed = Math.max(0, Math.ceil((now + RECOVERY_LEAD - this.next) / sd));
+    // Only bar boundaries have side effects. Keep the correct step even
+    // after a long interruption, including pending chain and live launches.
+    let remaining = missed;
+    while (remaining >= 16 - this.pos.step) {
+      remaining -= 16 - this.pos.step;
+      this.pos.step = 15;
+      this.advance(now);
+    }
+    this.pos.step += remaining;
+    this.roundoff = 0;
     this.stepIndex += missed;
     this.next += missed * sd;
     this.events = [];
-    this.e.allNotesOff();
-    this.curVoice.fill(null);
-    this.chordV.fill(null);
-    this.tbl.fill(null);
+    if (this.e.stopSequenced) this.e.stopSequenced();
+    else this.e.allNotesOff();
+    for (const voices of this.passVoices) voices.clear();
+    for (const state of [this.curVoice, this.chordV, this.tbl, this.arp, this.tails, this.nextGlide]) state.fill(null, 0, LIVE);
+    this.missedSteps = (this.missedSteps ?? 0) + missed;
     this.e.grid = { time: this.next, step: this.stepIndex };
     this.e.resyncFx();
     this.skipped = (this.skipped ?? 0) + 1;

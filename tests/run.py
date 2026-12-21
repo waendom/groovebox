@@ -441,9 +441,9 @@ def app_checks(browser, base):
       u.inst.row = 2; u.inst.col = 0; a.screenInput({type:'a'});
       a.screenInput({type:'move',dir:'right'}); await draw();
       const vocalTab = u.presets.tab === 'vocal' && document.getElementById('screen').innerText.includes('SOLO MALE');
-      u.presets.row = 24; a.screenInput({type:'a'}); await draw();
+      u.presets.row = 9; a.screenInput({type:'a'}); await draw();
       const vocalLevel = await level(()=>a.pianoDown(52)); a.pianoUp(52);
-      const vocal = a.project.instruments[id].p.voice === 4 && a.project.instruments[id].p.vowel === 4 && vocalLevel > .001;
+      const vocal = a.project.instruments[id].p.voice === 1 && a.project.instruments[id].p.vowel === 4 && vocalLevel > .001;
       a.project.instruments[id] = keep; e.instrumentReplaced(id); u.instId = keepId; a.go('song');
       return { shown, pm: !!e.pm, running: e.ctx.state, piano, preview, list, loaded, newParams, knobPage, violin, free, vocalTab, vocal }; }""")
     add(res, 'App', 'ACOUSTIC: INST-Seite, Mini-Piano, Vorhören und Presets mit VOCAL laden', ac['shown'] and ac['pm'] and ac['piano'] > 0.001 and ac['preview'] > 0.001 and ac['list'] and ac['loaded'] and ac['newParams'] and ac['knobPage'] and ac['violin'] and ac['free'] and ac['vocalTab'] and ac['vocal'], str(ac))
@@ -830,6 +830,8 @@ def app_checks(browser, base):
         bottom['pages'] >= 120 and not bottom['bad'], f"{bottom['pages']} Bilder, {bottom['bad'][:6]}")
     # skip back: one recording slot, S blinks under I until visited, trim/save/delete on its page
     sk = page.evaluate("""async () => { const a = groovebox, S = a.engine.samples; a.engine.unlock(); a.go('song'); a.ui.song.row = 0; a.ui.perf = false;
+      // Start from a known audible song after the edit, mute and tour checks.
+      await a.loadProject('demo');
       const users0 = S.user().length;
       await new Promise((r) => setTimeout(r, 300)); a.player.start({ mode: 'song', row: 0 }); await new Promise((r) => setTimeout(r, 1800)); a.player.stop();
       const id = await a.skipBack(); const e = S.info(id); const secs = e && e.ch ? e.ch[0].length / e.sr : null;
@@ -840,7 +842,7 @@ def app_checks(browser, base):
     page.evaluate("() => { const a = groovebox; a.ui.instId = 2; a.go('inst'); a.dirty(); }")
     chord('[data-key=select]', '[data-key=down]'); time.sleep(0.1)
     sk2 = page.evaluate("""async () => { const a = groovebox, S = a.engine.samples; const here = a.ui.screen, cleared = !a.ui.skipNew;
-      const e = S.info('SKB'); const len0 = e.ch[0].length; a.ui.skip.row = 0; a.screenInput({ type: 'edit', dir: 'up' }); a.ui.skip.row = 1; a.screenInput({ type: 'edit', dir: 'down' });
+      const e = S.info('SKB'); if (!e?.ch) return { here, cleared, saved: null }; const len0 = e.ch[0].length; a.ui.skip.row = 0; a.screenInput({ type: 'edit', dir: 'up' }); a.ui.skip.row = 1; a.screenInput({ type: 'edit', dir: 'down' });
       a.ui.skip.row = 3; a.screenInput({ type: 'a' }); await new Promise((r) => setTimeout(r, 300)); const saved = a.ui.skip.saved; const se = saved ? S.info(saved) : null;
       const part = se && se.ch ? se.ch[0].length / len0 : null;
       await a.skipBack(); const users1 = S.user().length; const again = S.info('SKB') !== null;

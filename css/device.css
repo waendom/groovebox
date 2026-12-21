@@ -75,7 +75,8 @@
 .bk.is-down .k-black { fill: var(--dim); }
 /* the note the current track just played */
 .k-play { display: none; fill: var(--fg); }
-.is-playing .k-play { display: inline; }
+.is-playing .k-play, .pad-cursor .k-play { display: inline; }
+.pad-cursor:not(.is-playing) .k-play { fill: var(--alert); }
 .bk .k-play { fill: var(--bg); }
 .is-down .k-play { fill: var(--bg); }
 [data-note], [data-oct] { cursor: pointer; }

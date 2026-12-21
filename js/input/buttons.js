@@ -50,7 +50,11 @@ export function createInput(deckEl, emit, onGesture, onMods = () => {}) {
     return { type: 'move', dir };
   }
 
-  function press(key) {
+  // A finger, keyboard and gamepad can hold the same key at once.
+  const owners = new Map();
+  function press(key, source = 'keyboard') {
+    if (!owners.has(key)) owners.set(key, new Set());
+    owners.get(key).add(source);
     if (held.has(key)) return;
     held.add(key);
     used[key] = false;
@@ -109,8 +113,17 @@ export function createInput(deckEl, emit, onGesture, onMods = () => {}) {
     }
   }
 
-  function release(key) {
-    if (!held.has(key)) return;
+  function release(key, source = 'keyboard', cancel = false) {
+    const sources = owners.get(key);
+    if (!sources?.delete(source) || sources.size) return;
+    owners.delete(key);
+    if (cancel) {
+      used[key] = true; // no tap, back, or delayed clone after losing focus
+      lastKey = null;
+      clearTimeout(cloneTimer);
+      cloneTimer = null;
+      cloneTaps = 0;
+    }
     held.delete(key);
     setKeyDown(deckEl, key, false);
     if (DIRS.includes(key) && repeat?.key === key) stopRepeat();
@@ -130,7 +143,7 @@ export function createInput(deckEl, emit, onGesture, onMods = () => {}) {
     const keys = fingers.get(id);
     if (!keys) return;
     fingers.delete(id);
-    [...keys].reverse().forEach(release);
+    [...keys].reverse().forEach(key => release(key, id));
   };
   deckEl.addEventListener('pointerdown', (e) => {
     const chord = e.target.closest('[data-chord]');
@@ -143,14 +156,19 @@ export function createInput(deckEl, emit, onGesture, onMods = () => {}) {
     // the bridge: one finger, two keys, pressed in the written order, released together
     const keys = chord ? chord.dataset.chord.split(' ') : [el.dataset.key];
     fingers.set(e.pointerId, keys);
-    keys.forEach(press);
+    keys.forEach(key => press(key, e.pointerId));
   });
   const up = (e) => letGo(e.pointerId);
   window.addEventListener('pointerup', up, true);
   window.addEventListener('pointercancel', up, true);
   deckEl.addEventListener('contextmenu', (e) => e.preventDefault());
   // the app goes to the background (call, app switch, screen off) while a key is held
-  const all = () => { [...fingers.keys()].forEach(letGo); [...held].forEach(release); };
+  const all = () => {
+    fingers.clear();
+    for (const [key, sources] of owners) {
+      for (const source of sources) release(key, source, true);
+    }
+  };
   document.addEventListener('visibilitychange', () => { if (document.hidden) all(); });
   window.addEventListener('pagehide', all);
 

@@ -126,6 +126,7 @@ export class Engine {
     this.clipAn.fftSize = 2048;
     this.clipBuf = new Float32Array(this.clipAn.fftSize);
     this.masterG.connect(this.clipAn);
+    this.clicks = new Set();
     this.clickOut = g(1);              // metronome: straight to the output, never resampled
     this.clickOut.connect(ctx.destination);
 
@@ -170,7 +171,8 @@ export class Engine {
     this.updateTracks();
     this.applyAllFx();
     this.limiter = null;
-    this.loadWorklet().then(() => this.insertLimiter());
+    this.loadCore().then(() => { if (ctx === this.ctx) this.insertLimiter(); });
+    this.loadWorklet();
 
     // an interruption (screen off, call) can leave a resumed context distorted on iOS:
     // remember it and start a fresh context on the next tap
@@ -190,7 +192,7 @@ export class Engine {
   startSkipBack() {
     const ctx = this.ctx;
     this.skipCtx = ctx;
-    this.skipP = this.loadWorklet().then(() => {
+    this.skipP = this.loadCore().then(() => {
       if (!this.worklet || ctx !== this.ctx) return null;
       const node = new AudioWorkletNode(ctx, 'gb-skip', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1], processorOptions: { seconds: SKIP_SECONDS } });
       const sink = ctx.createGain();
@@ -213,7 +215,7 @@ export class Engine {
     });
   }
 
-  loadWorklet() {
+  loadCore() {
     if (this.workletP) return this.workletP;
     const ctx = this.ctx;
     this.workletP = (async () => {
@@ -221,14 +223,27 @@ export class Engine {
         await ctx.audioWorklet.addModule(new URL('./worklet.js', import.meta.url).href);
         if (ctx === this.ctx) { this.worklet = true; this.rebuildType('crusher'); }
       } catch { /* no worklets: fallbacks are used */ }
-      // the ACOUSTIC engine (physical modelling): its own module, so a failure here keeps the rest
-      try {
-        await ctx.audioWorklet.addModule(new URL('./pm/processor.js', import.meta.url).href);
-        if (ctx === this.ctx) this.pm = true;
-      } catch { /* ACOUSTIC instruments stay silent */ }
       return this.worklet;
     })();
     return this.workletP;
+  }
+
+  // Compiling the large vocal bank on every new audio clock can stall the
+  // first bar. Only projects that play these voices need it. A first audition
+  // can also request it directly without an instrument in the project yet.
+  loadWorklet(acoustic = Object.values(this.p.instruments ?? {}).some(i => i?.type === 'acoustic' || i?.type === 'choir')) {
+    if (!acoustic) return this.loadCore();
+    if (this.pmP) return this.pmP;
+    const ctx = this.ctx;
+    this.pmP = this.loadCore().then(async ready => {
+      if (ctx !== this.ctx) return false;
+      try {
+        await ctx.audioWorklet.addModule(new URL('./pm/processor.js', import.meta.url).href);
+        if (ctx === this.ctx) this.pm = true;
+      } catch { /* other instruments remain usable */ }
+      return ready;
+    });
+    return this.pmP;
   }
 
   /** The master limiter (an AudioWorklet) goes between the master level and the safety clipper. */
@@ -253,13 +268,16 @@ export class Engine {
     this.voices.clear();
     this.auditionVoice = null;
     this.sampleSrc = null;
+    this.fading = null;
+    this.fxFadeToken = (this.fxFadeToken ?? 0) + 1;
+    this.clicks.clear();
     for (const c of this.ch) for (const s of c.slots) { try { s.fx?.dispose(); } catch { /* ok */ } }
     this.closeInput?.();
     const old = this.ctx;
     this.ctx = null;
     this.worklet = false;
     this.pm = false;
-    this.workletP = null;
+    this.workletP = this.pmP = null;
     this.needsRestart = false;
     this.ch = null;
     this.tracks = null;
@@ -320,6 +338,9 @@ export class Engine {
     this.voices.clear();
     this.cmdUse = null;
     if (!this.ctx) return;
+    this.loadWorklet();
+    this.fading = null;
+    this.fxFadeToken = (this.fxFadeToken ?? 0) + 1;
     for (const c of this.ch) for (const s of c.slots) this.killSlot(s);
     this.applyAllFx();
     this.updateMaster(true);
@@ -328,9 +349,19 @@ export class Engine {
 
   /* ---------- effect slots ---------- */
   killSlot(s) {
-    if (s.fx) { const old = s.fx; setTimeout(() => old.dispose(), 80); }
+    if (s.fx) {
+      const old = s.fx;
+      try { s.in.disconnect(old.input); old.output.disconnect(); } catch { /* already detached */ }
+      setTimeout(() => old.dispose(), 80);
+    }
     s.fx = null; s.type = null; s.on = false;
-    s.bypass.gain.value = 1; s.wet.gain.value = 0;
+    // A project switch reuses the slots. An old scheduled bypass or fade
+    // must not mute the new song or reopen the old wet path.
+    const t = this.ctx.currentTime;
+    s.bypass.gain.cancelScheduledValues(t);
+    s.wet.gain.cancelScheduledValues(t);
+    s.bypass.gain.setValueAtTime(1, t);
+    s.wet.gain.setValueAtTime(0, t);
   }
 
   /** Bring one slot in line with the project. at: the audio time of a tracker command (E), else now. */
@@ -375,11 +406,23 @@ export class Engine {
     this.transportOn = on;
     this.fxFadeToken = (this.fxFadeToken ?? 0) + 1;
     if (!this.ctx || !this.ch) return;
+    // A quick stop/play must not reopen an old delay line or a scheduled
+    // filter sweep. Normal row changes never pass through this reset.
+    if (on && this.fading?.length) this.refreshSlots(this.fading);
     const token = this.fxFadeToken;
     const t = this.ctx.currentTime;
     const slots = [];
     this.ch.forEach((c, ci) => c.slots.forEach((s, i) => {
       s.fx?.transport?.(on, t);
+      if (!on && ci !== INPUT_CH && s.fx) {
+        // Look-ahead can already have put a bypass change after STOP.
+        for (const gain of [s.bypass.gain, s.wet.gain]) {
+          gain.cancelScheduledValues(t);
+          gain.setValueAtTime(gain.value, t);
+        }
+        s.bypass.gain.setTargetAtTime(s.on ? 0 : 1, t, 0.006);
+        if (!s.on) s.wet.gain.setTargetAtTime(0, t, 0.006);
+      }
       if (ci !== INPUT_CH && s.on && s.fx) slots.push([ci, i, s]);
     }));
     for (const [, , s] of slots) {
@@ -404,6 +447,7 @@ export class Engine {
       const d = this.p.fx[ci]?.slots[i];
       if (!s.on || !s.fx || !d || d.type !== s.type) continue;
       const old = s.fx, tail = this.ctx.createGain();
+      try { s.in.disconnect(old.input); } catch { /* already disconnected */ }
       tail.gain.value = s.wet.gain.value;
       tail.gain.setTargetAtTime(0, t2, 0.012);
       s.fx = createFx(this.fxEnv, s.type, slotValues(d));
@@ -653,6 +697,16 @@ export class Engine {
   stopSequenced() {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
+    // The entire count-in was scheduled ahead. Cancel future clicks, and
+    // let the current one fade briefly so stopping mid-click stays quiet.
+    for (const { o, g, start } of this.clicks ?? []) {
+      const gain = g.gain;
+      gain.cancelScheduledValues(t);
+      gain.setValueAtTime(start >= t ? 0 : gain.value, t);
+      gain.linearRampToValueAtTime(0, t + 0.004);
+      try { o.stop(t + 0.005); } catch { /* already ended */ }
+    }
+    this.clicks?.clear();
     const retired = [];
     for (const [key, v] of this.voices) {
       if (v.track === PREVIEW_TRACK) { v.noteOff(t); continue; }
@@ -794,6 +848,9 @@ export class Engine {
     g.gain.exponentialRampToValueAtTime(accent ? 0.22 : 0.14, t + 0.001);
     g.gain.exponentialRampToValueAtTime(0.0001, t + 0.04);
     o.connect(g).connect(this.clickOut);
+    const clicks = this.clicks, entry = { o, g, start: t };
+    clicks.add(entry);
+    o.onended = () => { clicks.delete(entry); o.disconnect(); g.disconnect(); };
     o.start(t); o.stop(t + 0.05);
   }
 

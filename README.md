@@ -13,6 +13,33 @@ of whoever uses it (localStorage and IndexedDB of this site's origin).
   (ES modules need a web server, `file://` does not work)
 - `?demo` loads the demo song, `?test` opens the app without loading or saving projects
 
+## Bluetooth gamepad
+
+Pair a controller in your device settings, open Groovebox over HTTPS or
+localhost and press a button. Tap the screen once for audio. The first
+controller with the browser's standard Gamepad mapping controls the deck.
+Button positions refer to the four face buttons, regardless of their labels.
+
+| Controller | On screen |
+| --- | --- |
+| D-pad or left stick | Arrows |
+| Bottom / right | EDIT / OPTION |
+| Left / top | REC / REH |
+| L1 or Select / Back | SHIFT |
+| Start / Options | PLAY |
+| L3 / R3 | Help / Menu |
+| L2 / R2 | Piano − / + |
+| Right stick left or right | Select a piano key |
+| R1 | Play the selected key until released |
+
+Hold SHIFT to switch views with the arrows. Hold OPTION before pressing
+SHIFT to mute. Press OPTION and EDIT together to delete. Release the
+controls after reconnecting or returning to the app. For the mapping in
+the app open **? → MANUAL → GAMEPAD**.
+
+Run `CHROME=/path/to/chrome python3 tests/gamepad.py` with Playwright for
+the simulated controller checks.
+
 ## Acoustic instruments
 
 Choose ACOUSTIC on INST, then LOAD. Twenty sample-free models have three sounds each.
@@ -368,3 +395,43 @@ For the additional instruments, six notes each from peastman/sso (pizzicato bass
 nbrosowsky/tonejs-instruments (harp and saxophone) and michael02022/basic-harmonica
 (free reeds) informed attack, sustain and partial balance. The handpan, celesta, sitar
 and duduk use model-based voicing. No instrument recordings are bundled.
+
+## Project versions and recovery
+
+Open PROJECT, move up once from NAME to VERSIONS, then press EDIT.
+Choose SAVE NAMED VERSION and enter a label on the same keyboard used
+for song names. OK saves the point. OPTION cancels the draft.
+Use left/right to switch between the current project name and all songs,
+including earlier names. Select a timestamp with up/down. EDIT saves and
+opens a separate numbered copy, also available under LOAD. The original
+project stays in place. Press EDIT+OPTION twice to delete a version.
+
+The last-session autosave runs after 1.5 seconds of inactivity and at
+least every eight seconds during continuous edits while the page is
+active. Pending changes are flushed on hide. Changed versions are normally
+captured at most once per minute, also on SAVE and before switching away
+with pending changes. The ten newest automatic points per project name
+are kept alongside named versions. If the last session is unreadable,
+the app offers the version list. Very recent edits can still be lost
+when a browser is killed before a write finishes.
+
+Versions include the notes, motion, effects and user audio in samplers
+and kits. Audio shared across versions is stored once. A reused sample
+slot is remapped on recovery. Deleting a project or a sample leaves its
+saved versions available until they are deleted separately. Browser
+storage is local to this site, device and browser profile. Clearing site
+data removes the history too. Export project files for external backups.
+Close older tabs on the first update so the database can upgrade.
+Use HTTPS or localhost for audio worklets and version fingerprints.
+
+### Foundation checks
+
+- Run `node tests/foundation-node.mjs` for accelerated 30-minute clock
+  checks at 44.1 and 48 kHz, stalled clocks and count-in cancellation.
+- Run `python3 tests/foundation.py` with Playwright and the CHROME
+  environment variable pointing to Chromium. It starts an isolated
+  browser profile and tests recovery, rollback and live vs. WAV timing.
+- PROJECT → SELF TEST → Nur Gerät checks eight tracks with both FX slots,
+  a recorded motion value, loop boundaries, immediate replay and silence
+  after stop. For a sustained hardware check run ACOUSTIC 30 min with
+  the page visible. Browser emulation cannot measure a phone's audio output.

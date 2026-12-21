@@ -70,7 +70,7 @@ export class PmVoice {
       } catch { this.node = null; }
     } else {
       // the module is still loading (the first tap) or failed: build again once it is there
-      this.e.loadWorklet?.().then(() => {
+      this.e.loadWorklet?.(true).then(() => {
         if (!this.alive || this.revision !== revision || this.node || !this.e.pm) return;
         const events = this.pending;
         this.build();

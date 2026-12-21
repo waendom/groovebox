@@ -5,7 +5,7 @@ import { atSourceLevel } from '../state/levels.js';
 import { SynthVoice } from './voice.js';
 import { playDrum } from './drums.js';
 import { synthPreset, kitPreset } from '../state/presets.js';
-import { idb } from '../state/idb.js';
+import { idb, db } from '../state/idb.js';
 
 const META_KEY = 'groovebox.samples.v1';
 const MAX_SECONDS = 30;
@@ -173,8 +173,34 @@ export class SampleLibrary {
     return b;
   }
 
-  nextUserId() {
-    for (let i = 1; i < 256; i++) { const id = `U${i.toString(16).toUpperCase().padStart(2, '0')}`; if (!this.entries.has(id)) return id; }
+  // Newly written samples carry metadata in the same transaction as the audio.
+  // Keep the old local index for samples written by earlier releases.
+  async syncMetadata() {
+    const d = await db();
+    await new Promise((resolve, reject) => {
+      const tx = d.transaction('samples');
+      const req = tx.objectStore('samples').index('metadata').openKeyCursor();
+      req.onsuccess = () => {
+        const c = req.result;
+        if (!c) return;
+        const [id, name, root, sr] = c.key;
+        if (!this.entries.get(id)?.ch) this.entries.set(id, { id, name, root, sr, src: 'U', ch: null });
+        c.continue();
+      };
+      tx.oncomplete = resolve;
+      tx.onabort = () => reject(tx.error);
+    });
+  }
+
+  acceptRecovered(samples) {
+    for (const e of samples) {
+      this.entries.set(e.id, { ...e, src: 'U', peaks: peaksOf(e.ch) });
+      this.onChange(e.id);
+    }
+  }
+
+  nextUserId(taken = this.entries) {
+    for (let i = 1; i < 256; i++) { const id = `U${i.toString(16).toUpperCase().padStart(2, '0')}`; if (!taken.has(id)) return id; }
     return null;
   }
 
@@ -185,7 +211,7 @@ export class SampleLibrary {
     const max = Math.floor(sr * MAX_SECONDS);
     const cut = ch.slice(0, 2).map((d) => d.slice(0, max));
     const e = { id, name: name.toUpperCase().replace(/[^A-Z0-9 _.#-]/g, '').slice(0, 12) || id, src: 'U', root, sr, ch: cut, peaks: peaksOf(cut) };
-    await idbSamples('readwrite', (s) => s.put({ id, sr, ch: cut }));
+    await idbSamples('readwrite', (s) => s.add({ id, name: e.name, root, sr, ch: cut }));
     this.entries.set(id, e);
     writeMeta(this.user().map(({ id: i, name: n, root: r, sr: s }) => ({ id: i, name: n, root: r, sr: s })));
     this.onChange(id);
