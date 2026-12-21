@@ -6,7 +6,7 @@ import { REGISTERS } from '../js/state/acoustic.js';
 import { envelopesOf } from '../js/screens/envelope.js';
 import { emptyPhrase } from '../js/state/demo.js';
 import { phrase } from '../js/screens/tracker.js';
-import { ACOUSTIC_PRESETS } from '../js/state/presets.js';
+import { ACOUSTIC_PRESETS, ACOUSTIC_DEFAULTS } from '../js/state/presets.js';
 import { ACOUSTIC_MODEL_IDS, ACOUSTIC_KNOBS, acousticParams } from '../js/state/schema.js';
 let Processor;
 globalThis.sampleRate=44100;
@@ -41,7 +41,7 @@ for(const make of ACOUSTIC_PRESETS){
  const [lo,hi,mid]=REGISTERS[inst.p.model];
  const measure=sr=>[lo,mid,hi].map(n=>cents(render(inst,n,.8,1,.7,sr),440*2**((n-69)/12),sr));
  let pitch=measure(SR), pitch48=measure(48000);
- let vel=rms(quiet,.15,.5)<rms(d,.15,.5)*.85, deterministic=d.every((x,i)=>x===d2[i]),sustained=[5,6,7,9,10].includes(inst.p.model);
+ let vel=rms(quiet,.15,.5)<rms(d,.15,.5)*.85, deterministic=d.every((x,i)=>x===d2[i]),sustained=[5,6,7,9,10,17,18,21].includes(inst.p.model);
  let pass=d.every(Number.isFinite)&&peak>.015&&peak<1&&held>.0005&&(!sustained||tail<held*.12)&&vel&&deterministic&&[...pitch,...pitch48].every(x=>Math.abs(x)<15);
  console.log(JSON.stringify({model:inst.name,pass,peak,held,tail,pitch,pitch48,vel,deterministic,rows:acousticParams(inst.p.model).map(d=>d.label)}));all&&=pass;
 }
@@ -70,7 +70,7 @@ for (const make of ACOUSTIC_PRESETS) {
     peak = out.reduce((p, v) => Math.max(p, Math.abs(v)), peak);
   }
   const bounded = processor.slots.length === 8 && processor.slots.filter(s => s.state === 1).length <= 6;
-  const struck = [3,4,8].includes(inst.p.model);
+  const struck = [3,4,8,12,13,14,15,16,17,18,19,20,21].includes(inst.p.model);
   const pass = finite && bounded && peak > 0.01 && peak < (struck ? .981 : 6);
   console.log(JSON.stringify({ model: inst.name, stress: pass, peak, slots: processor.slots.length }));
   all &&= pass;
@@ -101,10 +101,10 @@ console.log(JSON.stringify({ presetSelectionAndMigration: uiPass }));
 all &&= uiPass;
 process.exitCode = all ? 0 : 1;
 
-assert.equal(ACOUSTIC_PRESETS.length, 30);
-assert.equal(new Set(ACOUSTIC_PRESETS.map(make=>make().name)).size,30);
+assert.equal(ACOUSTIC_PRESETS.length, 60);
+assert.equal(new Set(ACOUSTIC_PRESETS.map(make=>make().name)).size,60);
 assert.equal(keyRange(migrateInst({type:'acoustic',p:{model:5}})), null);
-for (let row=0; row<30; row++) {
+for (let row=0; row<60; row++) {
   app.ui.presets.row = row;
   presets.input(app, {type:'a'});
   const x = app.project.instruments[1], [lo, hi, mid] = REGISTERS[x.p.model];
@@ -152,11 +152,11 @@ for (let row=0; row<30; row++) {
   editor.input(app,{type:'a'});
   x.p.hard=254;
   const users=JSON.parse(memory.get('groovebox.presets.v1')).acoustic;
-  app.ui.presets.row=30+users.findIndex(y=>y.name===x.name);
+  app.ui.presets.row=60+users.findIndex(y=>y.name===x.name);
   presets.input(app,{type:'a'});
   assert.equal(JSON.stringify(app.project.instruments[1]),saved);
 }
-console.log('30 panels, range, user preset round trips, migration OK');
+console.log('60 panels, range, user preset round trips, migration OK');
 const ph=emptyPhrase();
 app.project.phrases={0:ph};
 app.project.instruments[1]=migrateInst(ACOUSTIC_PRESETS[4]());
@@ -168,7 +168,7 @@ assert.equal(ph[0].n,55);
 for(let i=0;i<5;i++) phrase.input(app,{type:'edit',dir:'up'});
 assert.equal(ph[0].n,96);
 console.log('Phrase insertion and octave limits OK');
-for (const make of ACOUSTIC_PRESETS.slice(0,10)) {
+for (const make of ACOUSTIC_DEFAULTS) {
   const x = make(), n = auditionKey(x);
   for (const {k} of acousticParams(x.p.model).filter(d => ACOUSTIC_KNOBS.includes(d.k))) {
     const lo=make(), hi=make();
@@ -176,7 +176,7 @@ for (const make of ACOUSTIC_PRESETS.slice(0,10)) {
     const a=render(lo,n), b=render(hi,n);
     assert.ok(a.every(Number.isFinite) && b.every(Number.isFinite) && a.some((v,i)=>Math.abs(v-b[i])>1e-5), x.name+' '+k);
   }
-  if ([3,8].includes(x.p.model)) {
+  if ([3,8,19].includes(x.p.model)) {
     const dry=render(x,n,.8,.25);
     x.p.pedal=1;
     const wet=render(x,n,.8,.25,1.3,SR,.68);
@@ -252,7 +252,7 @@ console.log('Reed spectrum, breath, velocity brightness, register decay and pian
 // each worklet alive through 1200 consecutive attacks, overlapping tails and bends.
 if (process.argv.includes('--soak')) {
   globalThis.sampleRate=48000;
-  for (const make of ACOUSTIC_PRESETS.slice(0,10)) {
+  for (const make of ACOUSTIC_DEFAULTS) {
     const x=make(), model=ACOUSTIC_MODEL_IDS[x.p.model];
     const p=new Processor({processorOptions:{model,pool:6}});
     const params={trig:[0],vel:[0],gate:[1],pitch:[0],pedal:[0]};

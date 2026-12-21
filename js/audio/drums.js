@@ -1,3 +1,4 @@
+import { drumGain } from '../state/levels.js';
 // Drum synthesis: one-shot voices built per hit from the pad's parameters.
 import { conv, DRUM_MODELS, drumAttack, drumHold, padSemis } from '../state/schema.js';
 
@@ -66,7 +67,7 @@ const DEFAULT_WAVE = { KICK: 0, SNARE: 1, TOM: 0, PERC: 1, FM: 0 };
  * filter envelope, like a bass-line synth's accent.
  */
 /** lib: the sample library, for SAMPLE pads. */
-export function playDrum(ctx, dest, pad, t, vel, chokes, onOsc = null, lib = null) {
+export function playDrum(ctx, dest, pad, t, vel, chokes, onOsc = null, lib = null, kit = null) {
   const p = pad.p;
   const f = conv.drumFreq(p.tune);
   const dec = conv.drumDecay(p.decay) / 1000;
@@ -89,7 +90,7 @@ export function playDrum(ctx, dest, pad, t, vel, chokes, onOsc = null, lib = nul
   const acc = Math.max(0, Math.min(1, (vel - 0.79) / 0.21)) * ((p.accent ?? 0) / 255);
 
   const out = ctx.createGain();
-  out.gain.value = conv.level(p.level) * vel * (1 + acc * 0.8);
+  out.gain.value = conv.level(p.level) * vel * (1 + acc * 0.8) * drumGain(pad, kit);
   if (atk > 0) { const lv = out.gain.value; out.gain.setValueAtTime(0, t); out.gain.linearRampToValueAtTime(lv, t + atk); }
   const pan = ctx.createStereoPanner();
   pan.pan.value = (p.pan - 128) / 128;

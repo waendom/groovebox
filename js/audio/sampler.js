@@ -1,3 +1,4 @@
+import { sourceGain } from '../state/levels.js';
 // Sampler voice (mono, like a tracker track): one sample, played pitched across the keys or
 // cut into slices that sit on C-4 upwards. Same interface as SynthVoice so the sequencer
 // and the tracker commands treat both alike.
@@ -67,7 +68,7 @@ export class SamplerVoice {
     this.drive.curve = p.drive > 3 ? driveCurve(p.drive / 255) : null;
     this.inG.gain.value = 1 + (p.drive / 255) * 2;
     this.panner.pan.value = (p.pan - 128) / 128;
-    this.vol.gain.value = conv.level(p.vol);
+    this.vol.gain.value = conv.level(p.vol) * sourceGain(this.inst);
   }
 
   retime() { this.modBank?.retime(); }

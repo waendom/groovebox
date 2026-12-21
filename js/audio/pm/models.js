@@ -76,5 +76,5 @@ export const test = {
   busy(s) { return s.pos < s.plen; },
 };
 
-/** The models by name (processorOptions.model) and the order of the MODEL parameter. */
+/** The models by processor name, independent of stored model numbers. */
 export const MODELS = { test, ...acousticModels, vocal };

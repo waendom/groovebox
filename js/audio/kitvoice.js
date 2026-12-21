@@ -71,7 +71,21 @@ export class KitVoice {
     // PIT and FIN tune this hit's oscillators (or its sample); pitch modulation adds to that
     const bend = this.bendC ?? 0;
     const onOsc = bend || bank.hasPitch ? (param, end) => { if (bend) param.value += bend; if (bank.hasPitch) bank.connectPitch(param, end); } : null;
-    playDrum(this.ctx, this.chains[pad.route ?? 0].input, pad, t, vel, chokes, onOsc, this.e.samples);
+    const chain = this.chains[pad.route ?? 0];
+    if (!chain.hits) {
+      chain.hits = this.ctx.createGain();
+      chain.hits.connect(chain.input);
+    }
+    playDrum(this.ctx, chain.hits, pad, t, vel, chokes, onOsc, this.e.samples, this.inst);
+  }
+
+  endPass(t) {
+    for (const chain of this.chains) if (chain.hits) {
+      chain.hits.gain.setValueAtTime(1, t);
+      chain.hits.gain.linearRampToValueAtTime(0, t + SMOOTH.xfade);
+      // New hits use a fresh input. Old sources stop themselves.
+      chain.hits = null;
+    }
   }
 
   noteOn() {}

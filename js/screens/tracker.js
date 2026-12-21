@@ -1,4 +1,4 @@
-import { rangeLabel, limitKey } from '../state/acoustic.js';
+import { rangeLabel, limitKey, pluckedStrings, expressiveReed } from '../state/acoustic.js';
 // Tracker views: SONG (8 tracks of chains), CHAIN (16 phrases + transpose), PHRASE (16 steps),
 // FXHELP (command list opened with A+up/down on a command).
 import { Grid } from '../ui/grid.js';
@@ -61,7 +61,7 @@ export const song = {
     about: 'ARRANGEMENT: 8 TRACKS, ONE CHAIN PER TRACK AND ROW. AN EMPTY ROW LOOPS BACK.',
     keys: [['A', 'INSERT LAST CHAIN'], ['A A', 'NEW UNUSED CHAIN'], ['A+ARROWS', 'CHANGE CHAIN NUMBER'],
       ['A+B', 'DELETE'], ['B+UP/DOWN', 'JUMP 16 ROWS'], ['B+LEFT/RIGHT', 'SOLO TRACKS TO ONE SIDE'],
-      ['PLAY / LEFT+PLAY', 'PLAY / QUEUE ROW'], ['SHIFT+B', 'SELECT (GREEN), B COPY'], ['B+ARROWS', 'MOVE THE SELECTION'], ['SHIFT+A', 'PASTE: RED, A PLACES IT'],
+      ['PLAY / LEFT+PLAY', 'PLAY / QUEUE ROW'], ['SHIFT+B', 'SELECT (GREEN), B COPY'], ['B+ARROWS', 'MOVE THE SELECTION'], ['SHIFT+A', 'PASTE, AGAIN FOR COPY'], ['SAME CHAIN', 'PASTE TO DUPLICATE'],
       ['SHIFT+B, THEN A', 'CLONE (EDIT×2: DEEP)'], ['SHIFT+LEFT', 'PERFORM MODE (F)'], ['TAP A CELL', 'CURSOR THERE']],
   },
   render(app) { const spec = songSpec(app); return withPlacing(app, spec, () => song.draw(app, spec)); },
@@ -200,7 +200,7 @@ export const chain = {
     about: 'A CHAIN LISTS PHRASES PLAYED ONE AFTER ANOTHER, EACH WITH A TRANSPOSE.',
     keys: [['A', 'INSERT LAST PHRASE'], ['A A', 'NEW UNUSED PHRASE'], ['A+ARROWS', 'CHANGE PHRASE / TRANSPOSE'],
       ['A+B', 'DELETE'], ['B+UP/DOWN', 'PREV/NEXT CHAIN IN SONG'], ['B+LEFT/RIGHT', 'PREV/NEXT TRACK'],
-      ['PLAY', 'LOOP THIS CHAIN'], ['SHIFT+B', 'SELECT (GREEN), B COPY'], ['B+ARROWS', 'MOVE THE SELECTION'], ['SHIFT+A', 'PASTE: RED, A PLACES IT'], ['SHIFT+B, THEN A', 'CLONE PHRASE']],
+      ['PLAY', 'LOOP THIS CHAIN'], ['SHIFT+B', 'SELECT (GREEN), B COPY'], ['B+ARROWS', 'MOVE THE SELECTION'], ['SHIFT+A', 'PASTE, AGAIN FOR COPY'], ['SAME PHRASE', 'PASTE TO DUPLICATE'], ['SHIFT+B, THEN A', 'CLONE PHRASE']],
   },
   render(app) {
     const id = app.ui.chainId;
@@ -364,8 +364,25 @@ export const phrase = {
     about: '16 STEPS OF ONE TRACK: NOTE, VOLUME, INSTRUMENT AND 3 FX COMMANDS.',
     keys: [['A', 'INSERT LAST VALUE'], ['A A', 'NEW INSTRUMENT (I COLUMN)'], ['A+LEFT/RIGHT', 'NOTE ±1, VALUE ±1'],
       ['A+UP/DOWN', 'OCTAVE, VALUE ±10, FX LIST'], ['A+B', 'DELETE (ON EMPTY NOTE: OFF)'], ['B+UP/DOWN', 'PREV/NEXT PHRASE IN CHAIN'],
-      ['B+LEFT/RIGHT', 'PREV/NEXT TRACK'], ['PIANO / PLAY', 'WRITE NOTE / LOOP PHRASE'], ['B (TAP)', 'PHRASE TOOLS'],
-      ['SHIFT+B', 'SELECT (GREEN), B COPY'], ['B+ARROWS', 'MOVE THE SELECTION'], ['SHIFT+A', 'PASTE: RED, A PLACES IT']],
+      ['B+LEFT/RIGHT', 'PREV/NEXT TRACK'], ['PIANO / PLAY', 'WRITE NOTE / LOOP PHRASE'], ['B (TAP)', 'TOOLS AND DUPLICATE'],
+      ['SHIFT+B', 'SELECT (GREEN), B COPY'], ['B+ARROWS', 'MOVE THE SELECTION'], ['SHIFT+A', 'PASTE, AGAIN FOR COPY'], ['SAME INST', 'PASTE TO DUPLICATE']],
+  },
+  helpFor(app) {
+    const {ui, project} = app;
+    const steps = project.phrases[ui.phraseId];
+    const obj = steps && project.instruments[instAt(app, steps, ui.phrase.row)];
+    if (obj?.type !== 'acoustic') return phrase.help;
+    if (expressiveReed(obj.p.model)) return {
+      about: 'BRH CHANGES BREATH PRESSURE. PUT BRH40 ON THE NOTE AND BRHCF TWO ROWS LATER FOR A SWELL.',
+      keys: [['BRH00 / BRHFF', 'NO AIR / FULL PRESSURE'], ['GLD18', 'SLIDE INTO THE NEXT NOTE'],
+        ['PUP / PDN', 'BEND UP / DOWN'], ['VIB', 'ADD VIBRATO'], ...phrase.help.keys],
+    };
+    if (!pluckedStrings(obj.p.model)) return phrase.help;
+    return {
+      about: 'PLUCKED STRINGS. ENTER CHD50 AND STR03 IN TWO FX COLUMNS ON ONE NOTE. DMP ALSO WORKS ON EMPTY STEPS.',
+      keys: [['A+UP/DOWN', 'FX LIST ON COMMAND'], ['STR03 / STR83', 'STRUM DOWN / UP'], ['DMP00 / DMPFF', 'OPEN / DAMPED'],
+        ['PUP / PDN', 'BEND UP / DOWN'], ['GLD18', 'SLIDE ON THE NEXT NOTE'], ['PIT / FIN', 'SEMITONES / CENTS'], ...phrase.help.keys],
+    };
   },
   render(app) {
     app.ensurePhrase(app.ui.phraseId);
@@ -432,7 +449,9 @@ export const phrase = {
       ph0([['A A', 'NEW'], ['A+←→', '±1'], ['SHIFT+→', 'INST']]);
     } else {
       const fx = st.fx[d.f];
-      info(g, app, fx ? [[fx.c + hex(fx.a), 'a'], [` ${COMMANDS[fx.c]?.help(fx.a) ?? 'UNKNOWN COMMAND'}`, '']] : [['EMPTY. EDIT INSERTS ', 'd'], [ui.last.fx.c + hex(ui.last.fx.a), 'h']]);
+      info(g, app, fx ? [[fx.c + hex(fx.a), 'a'], [` ${COMMANDS[fx.c]?.help(fx.a) ?? 'UNKNOWN COMMAND'}`, '']] : st.n === null
+        ? [['FX ON RINGING NOTE. ', 'd'], ['EDIT+UP FOR LIST', 'h']]
+        : [['EMPTY. EDIT INSERTS ', 'd'], [ui.last.fx.c + hex(ui.last.fx.a), 'h']]);
       ph0(d.part === 'c' ? [['A', 'INSERT'], ['A+↑↓', 'LIST'], ['A+←→', 'NEXT']] : [['A+←→', '±1'], ['A+↑↓', '±10'], ['A+B', 'DEL']]);
     }
     return g;
@@ -503,7 +522,7 @@ export const phrase = {
         else {
           const fx = st.fx[d.f] ?? { ...ui.last.fx };
           if (d.part === 'c') {
-            if (ev.dir === 'up' || ev.dir === 'down') { st.fx[d.f] = fx; openCommands(app, 'phrase', c.row, d.f, fx.c); return true; }
+            if (ev.dir === 'up' || ev.dir === 'down') { openCommands(app, 'phrase', c.row, d.f, fx.c); return true; }
             fx.c = COMMAND_ORDER[wrap(COMMAND_ORDER.indexOf(fx.c) + (ev.dir === 'right' ? 1 : -1), COMMAND_ORDER.length)];
           } else fx.a = clamp(fx.a + STEP[ev.dir], 0, 255);
           st.fx[d.f] = fx;

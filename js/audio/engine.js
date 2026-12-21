@@ -564,6 +564,12 @@ export class Engine {
   }
 
   /** Motion lane value from a phrase step: like turning the knob at that moment. */
+  touchAcoustic(c, id, model, k, byte) {
+    for (const v of this.voices.values()) {
+      if (v.track === c && v.instId === id && v.model === model) v.setKnob?.(k, byte, this.now, true);
+    }
+  }
+
   motionValue(c, key, v, time) {
     const i = key[0] === 'A' ? 0 : 1;
     const k = +key[1];
@@ -641,6 +647,29 @@ export class Engine {
     }
   }
 
+  // Cancelling a gate alone leaves notes, damper changes, pitch ramps
+  // and levels that the look-ahead scheduler already placed in the future.
+  // Fade the old voice outputs, then let the next play build clean slots.
+  stopSequenced() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const retired = [];
+    for (const [key, v] of this.voices) {
+      if (v.track === PREVIEW_TRACK) { v.noteOff(t); continue; }
+      this.voices.delete(key);
+      if (v.asleep || v.alive === false) continue;
+      v.noteOff(t);
+      const level = v.velGainP ?? v.velP;
+      level?.rampTo(0, t, .005);
+      v.endPass?.(t);
+      retired.push(v);
+    }
+    for (let tr = 0; tr < 8; tr++) this.chokes[tr].clear();
+    if (retired.length) setTimeout(() => {
+      for (const v of retired) v.dispose();
+    }, 30);
+  }
+
   allNotesOff() {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
@@ -675,7 +704,7 @@ export class Engine {
     if (kind === 'kit') {
       [0, 5, 2, 5, 0, 0, 2, 6].forEach((pi, i) => {
         const pad = obj.pads[pi];
-        if (pad) playDrum(this.ctx, out[pad.route ?? 0], pad, t + i * this.stepDur() * 2, 0.9, this.chokes[PREVIEW_TRACK], null, this.samples);
+        if (pad) playDrum(this.ctx, out[pad.route ?? 0], pad, t + i * this.stepDur() * 2, 0.9, this.chokes[PREVIEW_TRACK], null, this.samples, obj);
       });
       return;
     }

@@ -1,3 +1,4 @@
+import { pinLevel } from './levels.js';
 import {restoreVocalPage} from './spoken.js';
 import { ARTICULATORS } from '../audio/pm/articulators.js';
 import { defaultTuring } from './turing.js';
@@ -33,6 +34,7 @@ export function migrateTable(tb) {
 
 export function migrateInst(inst) {
   if (!inst) return inst;
+  pinLevel(inst);
   if (!Array.isArray(inst.mods) || inst.mods.length !== 4) inst.mods = defaultMods();
   // TABLE TIC: 00 = one table row per note, 01-FE = ticks per row (6 ticks = 1 step); every type has a table
   if (!Number.isInteger(inst.tic) || inst.tic < 0 || inst.tic > 254) inst.tic = 1;

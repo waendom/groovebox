@@ -1,3 +1,4 @@
+import { sourceGain } from '../state/levels.js';
 // FM SYNTH voice: four sine operators wired by ALGO. A modulator's output goes, scaled by its
 // LEVEL (the modulation index) and the shared modulator envelope, into the frequency of the
 // operator it modulates; the carriers are summed into the amp envelope (ADSR). Every note starts
@@ -154,7 +155,7 @@ export class FmVoice {
     const p = this.inst.p;
     if (p.algo !== this.algo) { this.build(); return; }
     this.panner.pan.value = (p.pan - 128) / 128;
-    this.vol.gain.value = conv.level(p.vol);
+    this.vol.gain.value = conv.level(p.vol) * sourceGain(this.inst);
     this.filter.frequency.value = Math.min(lowpassHz(p.cutoff ?? 255), this.ctx.sampleRate / 2 - 100);
     this.filter.Q.value = lowpassQ(p.reso ?? 0);
     const c = this.cur;

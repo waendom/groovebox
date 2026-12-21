@@ -86,6 +86,8 @@ function acousticPanel(model) {
     air: model === 5 || model === 9 ? 'PITCH MOVEMENT ON LONG NOTES' : 'BREATH NOISE',
     decay: 'HOW LONG A HELD NOTE RINGS', cutoff: 'LOW PASS FILTER', vol: 'OUTPUT LEVEL',
   };
+  if ([17,18,21].includes(model)) tips.position = 'SHIFT MOUTH RESONANCE';
+  if (model === 20) Object.assign(tips, {pressure:'BRIDGE BUZZ', body:'SYMPATHETIC RING'});
   if (model === VOCAL_MODEL) Object.assign(tips, {
     vowel: 'LONG GERMAN A E I O U', pressure: 'AIR SUPPORT AND VOCAL EFFORT',
     direct: 'RECORDED PULSES / MAX FOR DIRECT', lips: 'SPREAD OR ROUND THE LIPS',

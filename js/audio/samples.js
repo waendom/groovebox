@@ -1,6 +1,7 @@
 // Sample library: factory samples rendered from the app's own presets (no recordings are
 // shipped), user samples imported from files or resampled from the master output.
 // User samples: names in localStorage, audio in IndexedDB (both belong to this browser).
+import { atSourceLevel } from '../state/levels.js';
 import { SynthVoice } from './voice.js';
 import { playDrum } from './drums.js';
 import { synthPreset, kitPreset } from '../state/presets.js';
@@ -34,14 +35,14 @@ export const FACTORY = [
 const fakeEngine = (ctx, bpm) => ({ ctx, stepDur: () => 60 / bpm / 4, gridPhase: () => 0 });
 
 function drumLoop(ctx, kitName, bpm, steps, list, len) {
-  const kit = kitPreset(kitName);
+  const kit = atSourceLevel(kitPreset(kitName));
   const sd = 60 / bpm / 4;
   const chokes = new Map();
-  for (const [s, pad, vel] of list) playDrum(ctx, ctx.destination, kit.pads[pad], 0.005 + s * sd, vel / 100, chokes);
+  for (const [s, pad, vel] of list) playDrum(ctx, ctx.destination, kit.pads[pad], 0.005 + s * sd, vel / 100, chokes, null, null, kit);
   return len ?? steps * sd;
 }
 function synthNotes(ctx, preset, notes, len) {
-  const inst = synthPreset(preset);
+  const inst = atSourceLevel(synthPreset(preset));
   const out = ctx.createGain();
   out.gain.value = 1 / Math.sqrt(notes.length);
   out.connect(ctx.destination);
@@ -53,7 +54,7 @@ function synthNotes(ctx, preset, notes, len) {
   return len;
 }
 function synthLine(ctx, preset, bpm, notes, slides) {
-  const inst = synthPreset(preset);
+  const inst = atSourceLevel(synthPreset(preset));
   const sd = 60 / bpm / 4;
   const v = new SynthVoice(fakeEngine(ctx, bpm), inst, [ctx.destination, ctx.destination]);
   notes.forEach((n, i) => {

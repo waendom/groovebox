@@ -13,7 +13,7 @@ import { randomDemo } from './state/demos.js';
 import { migrateProject } from './state/migrate.js';
 import { hex, clamp, noteName, NOTE_OFF } from './state/notes.js';
 import { FX_DEFS, slotValues } from './state/fxdefs.js';
-import { writeMotion, phraseOfChannel } from './state/motion.js';
+import { recordKnob, acousticKey, phraseOfChannel } from './state/motion.js';
 import { storage, setStorageReadonly } from './state/storage.js';
 import { usedUserSamples, makeProjectFile, readProjectFile, remapSamples, freeName, fileNameFor } from './state/transfer.js';
 import { Engine, PREVIEW_TRACK, SKIP_SECONDS } from './audio/engine.js';
@@ -750,17 +750,28 @@ function recordRelease(rec) {
 }
 
 /* ---------- motion: knob moves recorded into the phrase of the track ---------- */
-let touch = null;       // the effect control being turned now: { c, s, i, until }
+let touch = null;       // the FX or acoustic knob being turned now
 let dragging = false;
 const motionRecording = () => ui.rec && player.playing && !!project.rec.motion;
 
 function motionWrite(c, s, i, v, ev = player.eventAt(engine.heard)) {
-  if (!ev) return;
-  const pid = ev.phrases[c];
-  if (pid === undefined || pid === null) return;
-  if (!recTake) { app.snapshot(); recTake = true; }
-  writeMotion(project, pid, ev.step, `${'AB'[s]}${i}`, v);
+  return recordKnob(project, ev, c, typeof s === 'string' ? s : `${'AB'[s]}${i}`, v, () => {
+    if (!recTake) { app.snapshot(); recTake = true; }
+  });
 }
+app.onAcousticEdit = (id, model, k, v) => {
+  if (!motionRecording()) return false;
+  const c = ui.track, key = acousticKey(id, model, k);
+  if (!motionWrite(c, key, k, v)) { app.msg('NO PHRASE ON THIS TRACK'); return true; }
+  touch = { c, key, k, v, until: dragging ? Infinity : performance.now() + 450 };
+  engine.touchAcoustic(c, id, model, k, v);
+  return true;
+};
+app.onAcousticErase = (id, model, k) => {
+  if (touch?.key === acousticKey(id, model, k)) touch = null;
+  engine.touchAcoustic(ui.track, id, model, k, null);
+};
+engine.acousticHold = (c, key) => touch?.key === key && touch.c === c && motionRecording() && performance.now() < touch.until;
 app.onFxEdit = (c, s, i, v) => {
   if (c > 7) return;
   touch = { c, s, i, until: dragging ? Infinity : performance.now() + 450 };
@@ -919,7 +930,8 @@ function frame(now) {
       if (own && own.n !== NOTE_OFF) { showPianoNote(pianoKeyFor(own.n)); pianoUntil = now + 200; }
       // a knob held while recording keeps writing its value into every step that passes
       if (touch && now < touch.until && motionRecording()) {
-        motionWrite(touch.c, touch.s, touch.i, slotValues(project.fx[touch.c].slots[touch.s])[touch.i], ev);
+        if (touch.key) motionWrite(touch.c, touch.key, touch.k, touch.v, ev);
+        else motionWrite(touch.c, touch.s, touch.i, slotValues(project.fx[touch.c].slots[touch.s])[touch.i], ev);
       }
       needsDraw = true;
     }
@@ -964,6 +976,7 @@ let lastRecTap = 0;
 function startPlayback(opts, label) {
   const countIn = ui.rec ? (forceCountIn ? Math.max(1, project.rec.countIn) : project.rec.countIn) : 0;
   recTake = false;
+  touch = null;
   if (player.start(opts, countIn)) app.msg(countIn ? `COUNT-IN, THEN ${label}` : label); else app.msg('NOTHING TO PLAY HERE');
 }
 /** Performance, START: only the chain under the cursor starts, on its own track. */
@@ -1427,7 +1440,7 @@ screenEl.addEventListener('pointerdown', (e) => {
     app.snapshot({ type: 'edit' });
     enc.focus?.();
     dragging = true;
-    if (enc.touch && enc.touch.c < 8) touch = { ...enc.touch, until: Infinity };
+    touch = enc.touch && enc.touch.c < 8 ? { ...enc.touch, until: Infinity } : null;
     drag = { id: e.pointerId, enc, x: e.clientX, y: e.clientY, start: enc.get() };
     if (enc.absolute) { drag.rect = z.getBoundingClientRect(); turn(e); }
   } else if (d.vkey !== undefined) {
