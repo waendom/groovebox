@@ -1,5 +1,5 @@
 // Motion lanes: knob movements recorded into a phrase, one value (or nothing) per step for each of
-// the six effect controls of the track that plays it. Kept in project.motion[phraseId][key].
+// the effect controls and acoustic knobs. Kept in project.motion[phraseId][key].
 import { MOTION_KEYS } from './fxdefs.js';
 
 export function lanesOf(p, pid) {
@@ -32,10 +32,33 @@ export const stepHasMotion = (p, pid, step) => {
 export function phraseOfChannel(app, c) {
   const { project: p, ui } = app;
   if (c > 7) return null;
-  if (app.player.playing && ui.play) return ui.play.phrases[c] ?? null;
-  if (c === ui.track && p.phrases[ui.phraseId]) return ui.phraseId;
-  const cid = p.song[ui.song.row]?.[c];
+  if (app.player?.playing && ui.play) return ui.play.phrases?.[c] ?? null;
+  if (c === ui.track && p.phrases?.[ui.phraseId]) return ui.phraseId;
+  const cid = p.song?.[ui.song?.row]?.[c];
   const ch = cid === null || cid === undefined ? null : p.chains[cid];
   if (!ch) return null;
-  return ch[ui.chain.row]?.p ?? ch.find((r) => r.p !== null)?.p ?? null;
+  return ch[ui.chain?.row]?.p ?? ch.find((r) => r.p !== null)?.p ?? null;
+}
+
+// Scope each knob to its instrument and model. Only its playback voice
+// receives the value, so a shared preset on a different track stays dry.
+export const acousticKey = (id, model, knob) => `K${id}.${model}.${knob}`;
+export const motionStep = (ev, c) => ev?.steps?.[c] ?? ev?.step;
+
+// Start with the preset on each pass. Seek, HOP and a newly started note
+// should hear the same knob position as a pass played from the first row.
+export function acousticValue(lane, step) {
+  if (Array.isArray(lane)) for (let j = Math.min(15, step); j >= 0; j--) {
+    const b = lane[j];
+    if (Number.isInteger(b) && b >= 0 && b <= 255) return b;
+  }
+  return null;
+}
+
+export function recordKnob(p, ev, c, key, value, snapshot) {
+  const pid = ev?.phrases?.[c], step = motionStep(ev,c);
+  if (pid == null || !p.phrases[pid] || !Number.isInteger(step) || step < 0 || step > 15) return false;
+  snapshot();
+  writeMotion(p, pid, step, key, value);
+  return true;
 }

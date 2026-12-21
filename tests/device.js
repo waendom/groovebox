@@ -8,7 +8,7 @@ import { Player } from '../js/sequencer/player.js';
 import { createDemo, emptyChain, emptyPhrase } from '../js/state/demo.js';
 import { migrateProject } from '../js/state/migrate.js';
 import { ACOUSTIC_KNOBS, ACOUSTIC_MODEL_IDS } from '../js/state/schema.js';
-import { VOCAL_PRESETS, ACOUSTIC_PRESETS, FM_PRESETS, MACRY_PRESETS } from '../js/state/presets.js';
+import { VOCAL_PRESETS, ACOUSTIC_PRESETS, ACOUSTIC_DEFAULTS, FM_PRESETS, MACRY_PRESETS } from '../js/state/presets.js';
 import { renderAudio } from '../js/audio/render.js';
 import { SampleLibrary } from '../js/audio/samples.js';
 
@@ -431,7 +431,7 @@ async function acousticCost(add, SG) {
 // Opt in separately. The test owns its demo project, context and wake lock.
 export async function acousticSoak({ctx}, add, status, signal) {
   const p = createDemo();
-  const sounds = [...ACOUSTIC_PRESETS.slice(0,10), ...VOCAL_PRESETS.filter((_,i)=>i%5===0)].map(f=>f());
+  const sounds = [...ACOUSTIC_DEFAULTS, ...VOCAL_PRESETS.filter((_,i)=>i%5===0)].map(f=>f());
   sounds.forEach((x,i) => { x.p.vol = 125; p.instruments[64+i] = x; });
   migrateProject(p);
   const e = new Engine(p,ctx);
@@ -457,7 +457,7 @@ export async function acousticSoak({ctx}, add, status, signal) {
       while (next < now+.35 && next < start+1800) {
         const i = Math.floor(hit/32)%sounds.length;
         const v = e.voice(i%8,64+i);
-        if (i>=10 && hit%4===0) {
+        if (ACOUSTIC_MODEL_IDS[sounds[i].p.model] === 'vocal' && hit%4===0) {
           sounds[i].p.vowel = Math.floor(hit/4)%5;
           v.update();
         }

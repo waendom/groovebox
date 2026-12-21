@@ -493,6 +493,54 @@ variants.forEach(([name, values], i) => {
     return ac(name, x.p.model, { ...x.p, ...values }, x.note);
   });
 });
+// Append to preserve the factory slots of the existing variations.
+ACOUSTIC_PRESETS.push(
+  () => ac('KALIMBA', 12, { hard: 153, decay: 204, damp: 156, position: 87, body: 162 }, 64),
+  () => ac('GONG',    13, { hard: 137, decay: 249, damp: 211, position: 95, body: 184 }, 48),
+  () => ac('THUMB',   12, { hard:  64, decay: 188, damp: 119, position: 50, body: 214 }, 64),
+  () => ac('TINES',   12, { hard: 217, decay: 215, damp: 190, position: 174, body: 83 }, 64),
+  () => ac('TEMPLE',  13, { hard:  67, decay: 254, damp: 237, position: 38, body: 112 }, 48),
+  () => ac('RIM GONG',13, { hard: 207, decay: 235, damp: 166, position: 213, body: 225 }, 48),
+);
+// Three variations per new model. The first is also its knob reset point.
+const strings = (name, model, note, hard, decay, damp, position, body, pressure=170) =>
+  () => ac(name, model, { hard, decay, damp, position, body, pressure }, note);
+const reed = (name, model, note, hard, damp, position, body, pressure, attack, air) =>
+  () => ac(name, model, { hard, damp, position, body, pressure, attack, air }, note);
+ACOUSTIC_PRESETS.push(
+  strings('UPRIGHT',  14, 43, 116, 204, 129, 126, 181),
+  strings('WALKING',  14, 43, 163, 187, 105,  86, 148),
+  strings('BASS RUB', 14, 43,  72, 216, 162, 163, 206),
+  strings('HANDPAN',  15, 62, 153, 225, 184, 104, 173),
+  strings('DING',     15, 62,  82, 233, 202,  44, 197),
+  strings('SLAP PAN', 15, 62, 231, 206, 145, 216, 146),
+  strings('HARP',     16, 60, 125, 225, 212, 151, 158),
+  strings('HARP AIR', 16, 60,  86, 239, 230, 120, 214),
+  strings('HARPNAIL', 16, 60, 197, 213, 147,  74, 128),
+  reed('SAX',         17, 60, 159, 131, 118, 175, 186,  93,  47),
+  reed('SUBTONE',     17, 60,  82, 148,  71, 194, 167, 127, 105),
+  reed('SAX LEAD',    17, 60, 204, 116, 179, 197, 207,  70,  23),
+  reed('BLUES HP',    18, 67, 166, 112, 121, 186, 177,  82,  50),
+  reed('CUPPED',      18, 67, 111, 130,  40, 211, 160, 113,  67),
+  reed('OPEN HP',     18, 67, 188, 130, 207, 193, 205,  73,  40),
+  strings('CELESTA',  19, 76, 146, 225, 124, 101, 175),
+  strings('CEL FELT', 19, 76,  64, 210, 115,  58, 187),
+  strings('STAR BOX', 19, 76, 219, 232, 153, 182, 152),
+  strings('SITAR',    20, 55, 169, 225, 176,  82, 182, 165),
+  strings('TARAF',    20, 55, 115, 242, 219, 132, 237,  74),
+  strings('JAWARI',   20, 55, 208, 222, 181,  69, 144, 231),
+  reed('DUDUK',       21, 62, 121, 155, 110, 178, 181, 128,  73),
+  reed('DUD SOFT',    21, 62,  79, 163,  74, 145, 152, 148, 106),
+  reed('DUD CALL',    21, 62, 201, 140, 157, 211, 205,  85,  42),
+);
+const modelDefaults = new Map();
+for (const make of ACOUSTIC_PRESETS) {
+  const id = make().p.model;
+  if (!modelDefaults.has(id)) modelDefaults.set(id, make);
+}
+export const ACOUSTIC_DEFAULTS = [...modelDefaults.values()];
+export const acousticDefault = model => modelDefaults.get(model);
+
 // Short identifiers fit the eight-character name field. LOAD shows full names.
 export const VOCAL_PRESETS = [];
 VOICES.forEach((voiceName, voice) => {

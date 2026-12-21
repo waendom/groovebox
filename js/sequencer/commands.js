@@ -28,7 +28,7 @@ export const COMMANDS = {
   CHA: { g: 'seq', name: 'CHANCE', help: (a) => `PLAY THIS STEP WITH ${Math.round((a / 255) * 100)}% CHANCE` },
   CHD: { g: 'seq', name: 'CHORD', help: (a) => `PLAY ${ARP_NAMES[(a >> 4) & 7]} CHORD${a & 3 ? `, INVERSION ${a & 3}` : ''}` },
   DEL: { g: 'seq', name: 'DELAY', help: (a) => `DELAY NOTE ${a & 15}/16 STEP` },
-  STR: { g: 'seq', name: 'GUITAR STRUM', help: a => (a & 127) ? `CHD ${a & 128 ? 'UP' : 'DOWN'} ${a & 127}/32 STEP PER STRING` : 'STRUM OFF' },
+  STR: { g: 'seq', name: 'STRING STRUM', help: a => (a & 127) ? `CHD ${a & 128 ? 'UP' : 'DOWN'} ${a & 127}/32 STEP PER STRING` : 'STRUM OFF' },
   HOP: { g: 'seq', name: 'HOP', help: (a) => `GO ON AT STEP ${hx(a & 15)}${a >> 4 ? `, ${a >> 4} TIME${a >> 4 > 1 ? 'S' : ''}` : ''}` },
   KIL: { g: 'seq', name: 'KILL', help: (a) => `CUT NOTE AFTER ${a & 15}/16 STEP` },
   NTH: { g: 'seq', name: 'NTH PASS', help: (a) => (a >> 4 && a & 15 ? `PLAY ON PASS ${a & 15} OF EVERY ${a >> 4}` : 'HIGH DIGIT: EVERY N, LOW: WHICH PASS') },
@@ -40,11 +40,12 @@ export const COMMANDS = {
   VOL: { g: 'inst', name: 'VOLUME', help: (a) => `NOTE VOLUME ${hx(Math.min(a, 0x7f))}` },
   PIT: { g: 'inst', name: 'PITCH', help: (a) => `PITCH ${sgn(Math.max(-48, Math.min(48, signed(a))))} ST UNTIL THE NEXT NOTE` },
   FIN: { g: 'inst', name: 'FINE TUNE', help: (a) => `FINE ${sgn(signed(a))} CENTS UNTIL THE NEXT NOTE` },
-  DMP: { g: 'inst', name: 'GUITAR PALM MUTE', help: a => `PALM MUTE ${Math.round(100*a/255)}% UNTIL NEXT NOTE` },
+  DMP: { g: 'inst', name: 'STRING DAMPING', help: a => `DAMPING ${Math.round(100*a/255)}% UNTIL NEXT NOTE` },
+  BRH: { g: 'inst', name: 'REED BREATH', help: a => `WIND PRESSURE ${Math.round(100*a/255)}% UNTIL NEXT NOTE` },
   CUT: { g: 'inst', name: 'CUTOFF', help: (a) => `FILTER CUTOFF ${hz(conv.cutoff(a))}` },
   RES: { g: 'inst', name: 'RESONANCE', help: (a) => `FILTER RESONANCE ${Math.round((a / 255) * 100)}%` },
   PAN: { g: 'inst', name: 'PAN', help: (a) => (a === 0x80 ? 'PAN CENTRE' : `PAN ${a < 0x80 ? 'LEFT' : 'RIGHT'} ${Math.abs(a - 0x80)}`) },
-  GLD: { g: 'inst', name: 'GLIDE', help: (a) => `GLIDE INTO NOTE, ${a * 4} MS` },
+  GLD: { g: 'inst', name: 'GLIDE', help: (a) => `GLIDE NOW OR NEXT NOTE ${a * 4}MS` },
   VIB: { g: 'inst', name: 'VIBRATO', help: (a) => `VIBRATO DEPTH ${a * 2} CENTS` },
   PUP: { g: 'inst', name: 'PITCH UP', help: (a) => `SLIDE UP ${a} SEMITONES IN STEP` },
   PDN: { g: 'inst', name: 'PITCH DOWN', help: (a) => `SLIDE DOWN ${a} SEMITONES IN STEP` },
@@ -67,6 +68,6 @@ export const LEGACY = {
 };
 
 /** Commands that act on the sounding voice (on a note, on a step without one, in a table row). */
-export const VOICE_COMMANDS = new Set(['DMP', 'VOL', 'PIT', 'FIN', 'CUT', 'RES', 'PAN', 'VIB', 'PUP', 'PDN', 'VSL', 'KIL', ...Object.keys(modCmds)]);
+export const VOICE_COMMANDS = new Set(['DMP', 'BRH', 'VOL', 'PIT', 'FIN', 'CUT', 'RES', 'PAN', 'VIB', 'PUP', 'PDN', 'VSL', 'KIL', ...Object.keys(modCmds)]);
 /** Commands that do nothing in a table row (they are about notes of the phrase). */
 export const PHRASE_ONLY = new Set(['STR', 'ARP', 'CHD', 'NTH', 'RND', 'GLD', 'OFS']);

@@ -220,7 +220,7 @@ export function bottomAction(app, c, col) {
   if (c > 7) return;
   if (col === 0) { p.rec.motion = p.rec.motion ? 0 : 1; app.msg(`MOTION REC ${p.rec.motion ? 'ON' : 'OFF'}`); return; }
   const pid = phraseOfChannel(app, c);
-  if (pid !== null && lanesOf(p, pid).length) { app.snapshot(); eraseMotion(p, pid); app.msg(`MOTION ERASED IN PHRASE ${hex(pid)}`); }
+  if (pid !== null && lanesOf(p, pid).length) { app.snapshot(); for (const key of lanesOf(p, pid)) eraseMotion(p, pid, key); app.msg(`MOTION ERASED IN PHRASE ${hex(pid)}`); }
   else app.msg('NO MOTION TO ERASE HERE');
 }
 

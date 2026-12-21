@@ -1,3 +1,4 @@
+import { sourceGain } from '../state/levels.js';
 // MacrySyn voice: a macro oscillator in the spirit of Mutable Instruments Plaits. One model at a
 // time (VA, FOLD, FM, FORMANT, HARMONIC, CHORD, SWARM, NOISE), each played with the same three
 // knobs HARMONICS, TIMBRE and MORPH; then DEGRADE (fewer bits) and a low pass gate: COLOR 0 is a
@@ -186,7 +187,7 @@ export class MacryVoice {
     this.lpg.Q.value = 0.5 + (p.color / 255) * 1.5;
     this.fenvAmt.gain.value = oct * 1200;
     this.panner.pan.value = (p.pan - 128) / 128;
-    this.vol.gain.value = conv.level(p.vol);
+    this.vol.gain.value = conv.level(p.vol) * sourceGain(this.inst);
   }
 
   /** FORMANT: two vowel peaks on the harmonics of the note now playing. */

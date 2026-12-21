@@ -209,8 +209,10 @@ export const FM_PARAMS = [
 /* ---------------- ACOUSTIC (physical modelling, js/audio/pm/) ----------------
    Model 0 remains the original TEST resonator for saved projects and regression tests.
    Models are appended only: saved MODEL indices must never be reordered. */
-export const ACOUSTIC_MODELS = ['TEST', 'NYLON', 'STEEL', 'PIANO', 'MARIMBA', 'VIOLIN', 'CLARINET', 'TRUMPET', 'VIBES', 'CELLO', 'FLUTE', 'VOCAL'];
-export const ACOUSTIC_MODEL_IDS = ['test', 'nylon', 'steel', 'piano', 'marimba', 'violin', 'clarinet', 'trumpet', 'vibes', 'cello', 'flute', 'vocal'];
+export const ACOUSTIC_MODELS = ['TEST', 'NYLON', 'STEEL', 'PIANO', 'MARIMBA', 'VIOLIN', 'CLARINET', 'TRUMPET', 'VIBES', 'CELLO', 'FLUTE', 'VOCAL', 'KALIMBA', 'GONG',
+  'UPRIGHT', 'HANDPAN', 'HARP', 'SAX', 'HARMONICA', 'CELESTA', 'SITAR', 'DUDUK'];
+export const ACOUSTIC_MODEL_IDS = ['test', 'nylon', 'steel', 'piano', 'marimba', 'violin', 'clarinet', 'trumpet', 'vibes', 'cello', 'flute', 'vocal', 'kalimba', 'gong',
+  'bass', 'handpan', 'harp', 'sax', 'harmonica', 'celesta', 'sitar', 'duduk'];
 export const VOCAL_MODEL = ACOUSTIC_MODEL_IDS.indexOf('vocal');
 export const VOICES = ['SOLO MALE', 'SOLO FEMALE', 'CHOIR MALE', 'CHOIR FEMALE', 'CHOIR MIXED'];
 export const VOWELS = ['A', 'E', 'I', 'O', 'U'];
@@ -249,10 +251,28 @@ const acousticControls = [
   ['hard', 'decay', 'damp', 'position', 'body', 'pressure', 'attack', 'pedal'],
   ['hard', 'damp', 'position', 'body', 'pressure', 'attack', 'air'],
   ['hard', 'damp', 'body', 'pressure', 'attack', 'air'],
+  null, // VOCAL has its own controls
+  ['hard', 'decay', 'damp', 'position', 'body'],
+  ['hard', 'decay', 'damp', 'position', 'body'],
+  ['hard', 'decay', 'damp', 'position', 'body'],
+  ['hard', 'decay', 'damp', 'position', 'body'],
+  ['hard', 'decay', 'damp', 'position', 'body'],
+  ['hard', 'damp', 'position', 'body', 'pressure', 'attack', 'air'],
+  ['hard', 'damp', 'position', 'body', 'pressure', 'attack', 'air'],
+  ['hard', 'decay', 'damp', 'position', 'body', 'pedal'],
+  ['hard', 'decay', 'damp', 'position', 'body', 'pressure'],
+  ['hard', 'damp', 'position', 'body', 'pressure', 'attack', 'air'],
 ];
 export function acousticParams(model) {
   const keys = model === VOCAL_MODEL ? ACOUSTIC_KNOBS : acousticControls[model] ?? acousticControls[0];
   const labels = model === VOCAL_MODEL ? { hard: 'TONE', decay: 'HUMANIZE', damp: 'RELEASE', position: 'BREATH', body: 'TRACT', pressure: 'POWER', air: 'VIBRATO' }
+    : model === 14 || model === 16 ? { hard: 'FINGER', position: 'PLUCK POS' }
+    : model === 15 ? { hard: 'TOUCH', position: 'STRIKE', body: 'SHELL' }
+    : model === 17 || model === 18 || model === 21 ? { hard: 'REED', position: model === 18 ? 'MOUTH' : 'LIPS', pressure: 'BREATH', damp: 'RELEASE' }
+    : model === 19 ? { hard: 'HAMMER', position: 'STRIKE', body: 'BOX' }
+    : model === 20 ? { hard: 'PICK', position: 'PLUCK POS', body: 'STRINGS', pressure: 'JAWARI' }
+    : model === 12 ? { hard: 'THUMB', position: 'PLUCK POS', body: 'BOX' }
+    : model === 13 ? { hard: 'MALLET', position: 'STRIKE', body: 'BLOOM' }
     : model === 8 ? { hard: 'MALLET', body: 'TUBES', pressure: 'TREMOLO', attack: 'MOTOR' }
     : model === 10 ? { hard: 'JET EDGE', pressure: 'BREATH', damp: 'RELEASE' }
     : model === 5 || model === 9 ? { hard: 'BOW SPD', position: 'BOW POS', pressure: 'PRESSURE', damp: 'RELEASE', air: 'VIBRATO' }
@@ -277,6 +297,12 @@ export const ACOUSTIC_ABOUT = [
   'BOW / STICK-SLIP STRING', 'SINGLE REED / CLOSED AIR COLUMN', 'LIP VALVE / BORE AND BELL',
   'METAL BARS / TUBES AND MOTOR', 'BOW / CELLO BRIDGE AND BODY', 'AIR JET / OPEN TUBE',
   'SUSTAINED GERMAN VOWELS / SOLO VOICE',
+  'PLUCKED METAL TINES ON A HOLLOW BOX',
+  'TUNED GONG WITH A SWELLING METAL RING',
+  'PIZZICATO DOUBLE BASS', 'TUNED STEEL FIELDS / SHELL RESONANCE',
+  'PLUCKED STRINGS AND SOUNDBOARD', 'SINGLE REED / CONICAL BORE',
+  'FREE REEDS AND MOUTH RESONANCE', 'FELT HAMMER / STEEL BAR AND BOX',
+  'CURVED BRIDGE AND SYMPATHETIC STRINGS', 'DOUBLE REED / WARM WOODEN BORE',
 ];
 
 /** Base cutoff and resonance of the FM SYNTH and the drum kit bus (18 kHz at FF: the old open filter). */

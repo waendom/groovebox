@@ -1,3 +1,4 @@
+import { sourceGain } from '../state/levels.js';
 // Modular synth voice (mono). The Web Audio graph is built from the instrument's module
 // list and cable list, so re-patching a cable changes the sound for real.
 // Pitch travels as cents relative to C-4; modulation inputs are AudioParams.
@@ -233,7 +234,7 @@ export class SynthVoice {
         this.velGain = velG;
         this.modVca = modVca;
         const x = io({ L: { targets: [L], scale: 1 }, R: { targets: [R], scale: 1 } }, {}, () => {
-          vol.gain.value = lvl(p.vol);
+          vol.gain.value = lvl(p.vol) * sourceGain(this.inst);
           pan.pan.value = (p.pan - 128) / 128;
         });
         modVca.connect(this.sends[p.route ?? 0] ?? this.sends[0]);

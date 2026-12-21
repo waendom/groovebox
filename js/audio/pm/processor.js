@@ -24,7 +24,7 @@ class PmProcessor extends AudioWorkletProcessor {
   static get parameterDescriptors() {
     const a = (name, defaultValue, minValue, maxValue) => ({ name, defaultValue, minValue, maxValue, automationRate: 'a-rate' });
     const knobs = Array.from({ length: KNOBS }, (_, i) => ({ name: `m${i}`, defaultValue: 0.5, minValue: 0, maxValue: 1, automationRate: 'k-rate' }));
-    return [a('trig', 0, -1e9, 1e9), a('vel', 0.8, 0, 1), a('gate', 0, 0, 1), a('pitch', 0, -1e5, 1e5), ...knobs, a('palm', 0, 0, 1),
+    return [a('trig', 0, -1e9, 1e9), a('vel', 0.8, 0, 1), a('gate', 0, 0, 1), a('flush', 0, 0, 1<<20), a('pitch', 0, -1e5, 1e5), ...knobs, a('palm', 0, 0, 1), a('breath', -1, -1, 1),
       {name:'balance',defaultValue:-1,minValue:-1,maxValue:1,automationRate:'k-rate'},
       { name: 'cast', defaultValue: 0, minValue: 0, maxValue: 5, automationRate: 'k-rate' },
       ...['voice', 'vowel'].map(name => ({ name, defaultValue: 0, minValue: 0, maxValue: 4, automationRate: 'k-rate' })),
@@ -38,7 +38,9 @@ class PmProcessor extends AudioWorkletProcessor {
     const o = options?.processorOptions ?? {};
     this.choir = o.choir === true;
     this.model = MODELS[o.model] ?? MODELS.test;
-    this.struck = this.model === MODELS.piano || this.model === MODELS.marimba || this.model === MODELS.vibes;
+    this.protectPeaks = this.model === MODELS.trumpet || this.model === MODELS.piano || this.model === MODELS.marimba || this.model === MODELS.vibes ||
+      this.model === MODELS.kalimba || this.model === MODELS.gong ||
+      ['bass','harp','handpan','celesta','sitar','sax','harmonica','duduk'].includes(o.model);
     this.pool = Math.max(1, Math.min(16, o.pool ?? 6));
     // two slots more than the pool: a stolen note fades out in one of them while the new one starts
     this.slots = Array.from({ length: this.pool + 2 }, () => ({
@@ -53,6 +55,7 @@ class PmProcessor extends AudioWorkletProcessor {
     this.seed = (o.seed ?? 22222) >>> 0;
     this.notes = 0;
     this.lastTrig = 0;
+    this.flush = 0;
     this.gate = 0;
     this.cur = null; // the slot the pitch moves (the newest note)
     this.ended = false;
@@ -79,6 +82,7 @@ class PmProcessor extends AudioWorkletProcessor {
     slot.rng[0] = (this.seed ^ Math.imul(this.notes, 2654435761)) >>> 0;
     this.model.start(slot.st, hzOf(cents), vel, this.k, slot.rng);
     if (previous && previous !== slot && this.model.connect) this.model.connect(slot.st, previous.st);
+    slot.reference = slot.recent = slot.samples = 0;
     this.cur = slot;
   }
 
@@ -88,6 +92,9 @@ class PmProcessor extends AudioWorkletProcessor {
     for (const s of this.slots) {
       if (s.state === IDLE) continue;
       if (s.st.pedalled && !this.k.pedal) this.model.release(s.st, this.k);
+      // Only the most recent note follows a later command. An older
+      // release in the pool keeps the settings it had on key up.
+      this.k.follow = s === this.cur;
       this.model.render(s.st, buf, from, to, stereo && this.side);
       let peakSide = 0;
       if (stereo) {
@@ -115,6 +122,13 @@ class PmProcessor extends AudioWorkletProcessor {
         }
       }
       s.peak = peak;
+      if (s === this.cur && this.model.legato) {
+        // A quiet sounding board or a little pick noise must not keep an
+        // exhausted string in legato. Follow the peaks over several cycles.
+        s.samples += to - from;
+        s.recent = Math.max(peak, s.recent * Math.exp((from - to) / (.018 * sampleRate)));
+        s.reference = Math.max(s.reference, peak);
+      }
     }
   }
 
@@ -138,14 +152,34 @@ class PmProcessor extends AudioWorkletProcessor {
       this.k.vowel = Math.round(P.vowel?.[0] ?? 0);
     }
     this.k.palm = P.palm;
+    this.k.breathLane = P.breath;
     this.k.pedal = (P.pedal?.[0] ?? 0) >= 0.5;
     this.model.control(this.k, this.ctl);
+    const flush = P.flush;
     const tr = P.trig, ve = P.vel, ga = P.gate, pi = P.pitch;
     // the newest note follows the pitch (glide, PIT, vibrato, MODS), once per block
-    if (tr[0] === this.lastTrig && this.cur && this.cur.state === ON && this.gate >= 0.5) this.model.pitch(this.cur.st, hzOf(pi[0]), this.k);
+    if (tr[0] === this.lastTrig && this.cur && this.cur.state === ON) {
+      // A sustained bow or reed can change strength during a slide.
+      // Ease into the new velocity without restarting the attack.
+      const s = this.cur.st;
+      if (s.held && typeof s.vel === 'number' && s.vel !== ve[0]) {
+        s.vel += (ve[0] - s.vel) * (1 - Math.exp(-n / (.010 * sampleRate)));
+      }
+      this.model.pitch(s, hzOf(pi[0]), this.k);
+    }
     for (const s of this.slots) s.peak = 0;
     let from = 0;
     for (let i = 0; i < n; i++) {
+      if (flush && (flush.length > 1 ? flush[i] : flush[0]) !== this.flush) {
+        if (i > from) { this.mix(out, from, i, stereo); from = i; }
+        this.flush = flush.length > 1 ? flush[i] : flush[0];
+        for (const s of this.slots) if (s.state === ON) {
+          s.state = FADING;
+          s.fade = this.fadeLen;
+        }
+        this.cur = null;
+        this.gate = 0;
+      }
       const t = tr.length > 1 ? tr[i] : tr[0];
       const g = ga.length > 1 ? ga[i] : ga[0];
       if (t !== this.lastTrig) {
@@ -158,9 +192,16 @@ class PmProcessor extends AudioWorkletProcessor {
           this.gate = g;
           continue;
         }
-        if (t < 0 && this.model.legato && this.gate >= .5 && this.cur?.state === ON) {
-          this.model.legato(this.cur.st, velocity);
+        const current = this.cur;
+        const slide = t < 0 && this.model.legato && this.gate >= .5 && current?.state === ON;
+        const alive = slide && (current.samples < .035 * sampleRate ||
+          current.recent > Math.max(.060 * velocity, .20 * current.reference));
+        if (alive) {
+          this.model.legato(current.st, velocity);
         } else {
+          // A fresh excitation follows the same pitch ramp. Fade just the
+          // exhausted slot, even if its damper was closed by a table.
+          if (slide) { current.state = FADING; current.fade = this.fadeLen; }
           this.k.at = i;
           this.start(pi.length > 1 ? pi[i] : pi[0], velocity);
         }
@@ -172,9 +213,9 @@ class PmProcessor extends AudioWorkletProcessor {
       this.gate = g;
     }
     if (n > from) this.mix(out, from, n, stereo);
-    // Fast retriggers and a held pedal can add several full strikes.
+    // Fast retriggers, overlapping strikes and loud brass attacks.
     // Unity below the knee, continuous slope at the join, no lookahead.
-    if (this.struck) for (let i = 0; i < n; i++) {
+    if (this.protectPeaks) for (let i = 0; i < n; i++) {
       const excess = Math.abs(out[i]) - .78;
       if (excess > 0) out[i] = Math.sign(out[i]) * (.78 + .2 * Math.tanh(5 * excess));
     }

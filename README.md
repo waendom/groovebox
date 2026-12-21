@@ -15,7 +15,7 @@ of whoever uses it (localStorage and IndexedDB of this site's origin).
 
 ## Acoustic instruments
 
-Choose ACOUSTIC on INST, then LOAD. Ten sample-free models have three sounds each.
+Choose ACOUSTIC on INST, then LOAD. Twenty sample-free models have three sounds each.
 EDIT on TYPE switches between six knobs and detailed parameters. Use RANGE FREE
 for unrestricted keys. Existing songs keep their original note numbers and default to FREE.
 The sound models themselves are updated when an older song is played.
@@ -56,6 +56,63 @@ lossy string loop and resonant body. Piano unisons beat and decay at
 different rates. Bar impacts and tube resonances are separate. Bow and
 wind gestures are seeded so live scheduling and export can repeat them.
 These changes affect the sound of existing acoustic parts.
+
+### Other acoustic instruments
+
+- UPRIGHT, HARP and SITAR support STR with CHD, DMP on held notes and
+  GLD between notes. Try CHD40 STR04 on harp, DMP90 after a bass pluck
+  or a glide on sitar. JAWARI controls contact with the curved bridge.
+- On SAX, HARMONICA and DUDUK try D-4 with BRH40 on row 00, then BRHCF
+  on an empty row 02. BRH00 closes the air. A new phrase note restores
+  the instrument's BREATH value. Tables also accept BRH.
+- HANDPAN uses paired resonances of the steel shell. CELESTA responds to
+  the pedal. Lift it to damp bars left ringing after OFF.
+- On a held acoustic note VOL and VSL set or slide the level relative to
+  the original strike. The next note uses its own velocity.
+
+### Record acoustic knobs
+
+Set FX → MOTION to REC ON. Arm REC and play the phrase. On INST, open
+ACOUSTIC → KNOBS and turn a knob by touch or EDIT + arrows. The M beside
+the knob marks a recorded lane. EDIT + OPTION clears that lane. FX ERASE
+only clears the effect lanes. The phrase stores one value per step,
+including empty rows. The last value holds until the end of the phrase.
+A new pass starts at the preset value until the first recorded move.
+A pick or hammer setting changes the next attack. Body and breath can
+change while a note sounds. A second track with a different phrase can
+play the same instrument with its own movement.
+
+On any empty FX command field, EDIT + UP opens the list. DMP, BRH,
+PAN, VOL and pitch commands can shape a ringing note. GLD on an empty
+row arms a slide to the next note. Stop fades out scheduled voices.
+Source levels use fixed trims before the FX slots. Saved volume settings
+stay editable. Old mixes may sound different at the same fader positions.
+
+### Duplicate a reference
+
+Open PHRASE from a chain. Tap OPTION, choose DUPLICATE and press EDIT.
+The copy opens in the first empty chain row below the source. It has
+its own notes, FX and motion. The instrument numbers stay linked.
+
+Use SHIFT+OPTION to select, then OPTION to copy. Press SHIFT+EDIT on
+the same number. The red preview shows the next available ID, starting
+above the original and wrapping after FF. Confirm with EDIT or cancel
+with OPTION. On an empty cell or a different number, EDIT keeps the ID.
+Press SHIFT+EDIT again during the red preview to force a new copy.
+
+| Where | What the copy contains |
+| --- | --- |
+| SONG | A new chain with its own transposes and links to the original phrases |
+| CHAIN | A new phrase including its notes, FX and motion lanes |
+| PHRASE, column I | A new instrument including its modulators and table |
+
+For independent phrases within a chain, use the existing deep clone.
+Matching cells with the same ID in a block share a single duplicate.
+If space runs out, the entire paste waits. Cut and move keep the IDs.
+
+At a song wrap, old sources fade over 5 ms. The track effects keep their
+tails. Consecutive song rows, live launches and chain or phrase playback
+can still sustain notes. NTH keeps counting passes.
 
 ### Singing
 
@@ -275,9 +332,14 @@ The JS renderer and prosody rules are written for this project.
 - `node tests/airway-node.mjs` checks resonances, articulation, ranges and gesture automation.
 - `node tests/vocal-node.mjs` checks all 25 voices and vowels. Add `--soak` for
   30 minutes of accelerated continuous singing.
-- `node tests/acoustic-player-node.mjs` checks guitar phrases through the player and processor at both sample rates.
+- `node tests/acoustic-player-node.mjs` checks plucked strings, reed pressure and levels at both sample rates.
+- `node tests/acoustic-motion-node.mjs` checks recording, playback, isolation and erase.
+- `node tests/levels-node.mjs` checks source trims across the sound banks.
+- `node tests/transport-node.mjs` checks eight tracks, both slots, stop and restart.
+- `node tests/duplicate-node.mjs` checks the preview, copies, cancellation and full banks.
+- `node tests/song-pass-node.mjs` checks loop timing, held notes and downbeat retriggers.
 - `node tests/acoustic-node.mjs` checks the processor, registers, controls, presets and editor.
-  Add `--soak` for an accelerated 30 minutes at 48 kHz across ten models.
+  Add `--soak` for an accelerated 60 minutes at 48 kHz across twenty models.
 - On the phone, PROJECT → SELF TEST → ACOUSTIC 30 min starts an optional live playback test.
   Keep the tab visible. The device may omit output dropout counts or JS heap readings.
 - In the browser: PROJECT → SELF TEST, or open `tests/index.html`
@@ -293,3 +355,16 @@ The JS renderer and prosody rules are written for this project.
 - `js/state/`: project data, demo song, presets, migration of old saves
 - `js/ui/`, `js/input/`: screen grid, controls, keys
 - `assets/fonts/`: GNU Unifont subset, see `UNIFONT-NOTICE.txt`
+
+### Acoustic playing help and reference check
+
+Choose ? → THIS PAGE on INST or on a plucked string or reed row in PHRASE. MORE shows the remaining shortcuts. See MANUAL → COMMANDS for the strum and damping values and MANUAL → INSTRUMENTS for the playing controls. Run `node tests/acoustic-help-node.mjs` to check the rendered help.
+
+KALIMBA and GONG use synthetic inharmonic modes. The former models a tine and wooden box. The latter uses split modes and an attack-dependent pitch glide. Neither is included in the recording comparison.
+
+The ten original acoustic models were tuned using six recorded notes per instrument from nbrosowsky/tonejs-instruments, sfzinstruments/Terkelsen.Marimba and peastman/sso. The comparison used onset-aligned spectral centroids, partial levels and decay. The recordings are external references only. The measurements describe the calibration notes.
+
+For the additional instruments, six notes each from peastman/sso (pizzicato bass section),
+nbrosowsky/tonejs-instruments (harp and saxophone) and michael02022/basic-harmonica
+(free reeds) informed attack, sustain and partial balance. The handpan, celesta, sitar
+and duduk use model-based voicing. No instrument recordings are bundled.

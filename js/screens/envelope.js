@@ -73,7 +73,7 @@ export function envelopesOf(app, obj) {
         const d = 50 * 160 ** (v.decay / 255), a = 5 * 80 ** (v.attack / 255), r = 20 * 100 ** (v.damp / 255);
         const off = struck ? Math.min(350, d / 3) : Math.max(400, a * 4);
         const held = ms => struck ? Math.exp(-6.9 * ms / d) : 1 - Math.exp(-ms / a);
-        if (!damped || (v.pedal && [3,8].includes(v.model))) return {total: d, release: null, level: held};
+        if (!damped || (v.pedal && [3,8,19].includes(v.model))) return {total: d, release: null, level: held};
         return {total: off + r, release: off, level: ms => ms < off ? held(ms) : held(off) * Math.exp(-6.9 * (ms - off) / r)};
       },
       changed: e => e.paramChanged(id), about: 'TIMES VARY WITH REGISTER AND BODY',

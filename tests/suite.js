@@ -3,6 +3,8 @@
 // because a browser only starts audio after a user gesture.
 // Status per test: ok | fail | warn | known (a known gap, planned in a later phase).
 
+import { MANUAL } from '../js/screens/manual.js';
+import { atSourceLevel } from '../js/state/levels.js';
 import { Engine, softClip, LIMIT_CEILING, LIMIT_LOOKAHEAD } from '../js/audio/engine.js';
 import { renderAudio, renderPlan, songSteps, songBlocks, tracksInSong } from '../js/audio/render.js';
 import { encodeWav, decodeWav } from '../js/state/wav.js';
@@ -25,7 +27,7 @@ import { COMMANDS } from '../js/sequencer/commands.js';
 import { FX_DEFS } from '../js/state/fxdefs.js';
 import { MOD_TYPE_ORDER, MOD_DESTS } from '../js/state/mods.js';
 import { modSlot } from '../js/state/mods.js';
-import { FM_PRESETS, VOCAL_PRESETS, ACOUSTIC_PRESETS, CLASSIC_PRESETS, CLASSIC_GROUPS, macryPreset, fmPreset, synthPreset, kitPreset } from '../js/state/presets.js';
+import { FM_PRESETS, VOCAL_PRESETS, ACOUSTIC_PRESETS, ACOUSTIC_DEFAULTS, CLASSIC_PRESETS, CLASSIC_GROUPS, macryPreset, fmPreset, synthPreset, kitPreset } from '../js/state/presets.js';
 import { MACRO_SETS, initMacros, setMacro, macroValue, macroText, macroUsable, macrosOf } from '../js/state/macros.js';
 import { feedbackShape } from '../js/audio/fmvoice.js';
 import { detectHits } from '../js/audio/onsets.js';
@@ -173,29 +175,39 @@ function levelStatus({ peak, bad }) {
   return ['ok', `Spitze ${db(peak).toFixed(1)} dBFS`];
 }
 
+// Keep the stored sound fingerprints comparable at their original input
+// levels. A second render checks the actual calibrated mix and limiter.
+async function instrumentPass(id, inst, source) {
+  seed(2);
+  const p = project({ fx: true });
+  if (source) atSourceLevel(p.instruments[id]);
+  const { off, e } = await engineFor(p, 1.5);
+  const iid = Number(id);
+  if (inst.type === 'kit') {
+    for (let i = 0; i < 8; i++) e.drum(0, iid, i, 0.1 + i * 0.1, 0.9);
+  } else {
+    if (inst.type === 'sampler') await e.samples.ensure?.(inst.sample);
+    const v = e.voice(0, iid);
+    const ns = inst.type === 'sampler' ? [60, 61, 62, 63] : [48, 52, 55, 48];
+    ns.forEach((n, i) => v.noteOn(n, i % 2 ? 0.6 : 0.9, 0.1 + i * 0.2, { glide: 0 }));
+    v.noteOff(0.9);
+  }
+  return off.startRendering();
+}
+
 async function instrumentRender(baseline) {
   const G = 'Offline-Render';
   const p0 = createDemo();
   for (const [id, inst] of Object.entries(p0.instruments)) {
-    seed(2);
-    const p = project({ fx: true });
-    const { off, e } = await engineFor(p, 1.5);
-    const iid = Number(id);
-    if (inst.type === 'kit') {
-      for (let i = 0; i < 8; i++) e.drum(0, iid, i, 0.1 + i * 0.1, 0.9);
-    } else {
-      if (inst.type === 'sampler') await e.samples.ensure?.(inst.sample);
-      const v = e.voice(0, iid);
-      const ns = inst.type === 'sampler' ? [60, 61, 62, 63] : [48, 52, 55, 48];
-      ns.forEach((n, i) => v.noteOn(n, i % 2 ? 0.6 : 0.9, 0.1 + i * 0.2, { glide: 0 }));
-      v.noteOff(0.9);
-    }
-    const buf = await off.startRendering();
     const key = `inst-${id}`;
-    fingerprints[key] = fingerprint(buf);
-    const [status, detail] = levelStatus(inspect(buf));
+    const original = await instrumentPass(id, inst, true);
+    fingerprints[key] = fingerprint(original);
+    const [status, detail] = levelStatus(inspect(original));
     add(G, `Instrument ${id.padStart(2, '0')} ${inst.name} (${inst.type})`, status, detail);
     compare(key, `Vergleich Instrument ${id.padStart(2, '0')}`, baseline);
+    const mix = await instrumentPass(id, inst, false);
+    const [mixStatus, mixDetail] = levelStatus(inspect(mix));
+    add(G, `Mixpegel ${id.padStart(2, '0')} ${inst.name}`, mixStatus, mixDetail);
   }
 }
 
@@ -430,6 +442,7 @@ function stubEngine(p, log) {
   let now = 0;
   const voices = new Map();
   const voice = (tr, k = 0, instId = null) => ({ instId, noteOn: (n, v, t, o) => log.push({ on: tr, n, v, t, o, k, now }), noteOff: (t) => log.push({ off: tr, t, k }), setCutoff() {}, pan() {}, vibrato() {},
+    setDamping: (damping, t) => log.push({ damping, t, k }), setBreath: (breath, t) => log.push({ breath, t, k }),
     slide: (semis, t) => log.push({ slide: tr, semis, t }), setBend: (c, t) => log.push({ bend: tr, c, t, k }), velP: { rampTo: (v, t) => log.push({ vol: tr, v, t, k }) } });
   return {
     get now() { return now; }, set now(v) { now = v; },
@@ -1005,10 +1018,10 @@ async function acousticModelsTest() {
   const { ACOUSTIC_MODEL_IDS, ACOUSTIC_KNOBS } = await import('../js/state/schema.js');
   const { REGISTERS } = await import('../js/state/acoustic.js');
   const sounds = [];
-  for (const make of ACOUSTIC_PRESETS.slice(0,10)) {
+  for (const make of ACOUSTIC_DEFAULTS) {
     const inst = make(), model = ACOUSTIC_MODEL_IDS[inst.p.model];
     const knobs = ACOUSTIC_KNOBS.map(k => inst.p[k] / 255);
-    const sustained = ['violin', 'clarinet', 'trumpet', 'cello', 'flute'].includes(model);
+    const sustained = ['violin', 'clarinet', 'trumpet', 'cello', 'flute', 'sax', 'harmonica', 'duduk'].includes(model);
     const cfg = { model, knobs, pedal: inst.p.pedal, gates: [0.6] };
     const d = await pmRender(1.3, [[0.02, 0, 0.8]], cfg);
     const d2 = await pmRender(1.3, [[0.02, 0, 0.8]], cfg);
@@ -1031,6 +1044,27 @@ async function acousticModelsTest() {
     add(G, inst.name + ': plays through Engine and mixer', fromEngine.every(Number.isFinite) && rmsOf(fromEngine, 0.15, 0.55) > 0.0005 ? 'ok' : 'fail', `RMS ${rmsOf(fromEngine, 0.15, 0.55).toFixed(4)}`);
     sounds.push(d);
   }
+  // Two song passes through a real OfflineAudioContext with dry inserts.
+  // Leave the opening silent, including after a pedal or a late retrigger.
+  const { emptyProject, chain, ph } = await import('../js/state/demo.js');
+  for (const [label, model, line, swing] of [
+    ['pedal chord',3,{10:'C-4 68 03 CHD40',13:'OFF'},50],
+    ['delayed reed',17,{15:'D-4 72 03 DEL09 RET04 BRHFE'},72],
+  ]) {
+    const p = emptyProject();
+    p.song[0][0] = 1;
+    p.chains[1] = chain(1);
+    p.phrases[1] = ph(line);
+    p.instruments[3] = ACOUSTIC_DEFAULTS.find(make => make().p.model === model)();
+    p.instruments[3].p.pedal = 1;
+    p.swing = swing;
+    migrateProject(p);
+    const mix = await renderAudio(p,{stem:0,loops:2,sampleRate:SR});
+    const y = mix.channels?.[0];
+    const peak = y && rmsOf(y,1.25,2), rest = y && rmsOf(y,2.04,3.2);
+    const valid = y && peak > 1e-6 && rest < 1e-6 && rmsOf(y,3.25,4) > 1e-6;
+    add(G, 'Second pass rest after ' + label, valid ? 'ok' : 'fail', mix.error ?? 'RMS ' + rest);
+  }
   // All five profiles must survive the real Web Audio graph, including
   // the discrete selectors passed through the AudioWorklet parameters.
   for (const [i,make] of VOCAL_PRESETS.entries()) {
@@ -1040,7 +1074,7 @@ async function acousticModelsTest() {
     add(G, x.label+' through engine', d.every(Number.isFinite) && held>.001 && tail<held*.12 ? 'ok':'fail',
       'RMS '+held.toFixed(4)+' / tail '+tail.toFixed(5));
   }
-  add(G, 'Ten distinct sample-free sounds', sounds.length === 10 && sounds.every((d,i) => sounds.slice(0,i).every(other => d.some((v,j) => Math.abs(v-other[j]) > 0.01))) ? 'ok' : 'fail', sounds.length + ' models');
+  add(G, 'Twenty distinct sample-free sounds', sounds.length === 20 && sounds.every((d,i) => sounds.slice(0,i).every(other => d.some((v,j) => Math.abs(v-other[j]) > 0.01))) ? 'ok' : 'fail', sounds.length + ' models');
 }
 
 async function newInstTest() {
@@ -1544,7 +1578,7 @@ function demoNumbersTest() {
   }
 }
 
-/** Together the demo songs use every feature: commands, instrument types and models, mods, tables, effects ... */
+/** Factory songs plus the playable acoustic examples from the manual. */
 function demoCoverageTest() {
   const G = 'Demo-Songs';
   const seen = new Map();
@@ -1583,8 +1617,25 @@ function demoCoverageTest() {
     'MOTION', 'CHAIN-TRANSPOSE', 'TONART', 'KIT-FILTER', 'PAD ATTACK/HOLD',
     ...Object.keys(FX_DEFS).map((f) => `EFFEKT ${f.toUpperCase()}`),
   ];
+  // Test the manual exercises in an isolated sequence. The shipped
+  // songs keep their arrangements and the user never loads a test song.
+  const text = MANUAL.map(m => m.text).join(' ');
+  const strings = runPhrase([
+    [0, {n:52, v:104, fx:[{c:'CHD',a:0x50},{c:'STR',a:3},null]}],
+    [2, {i:null, fx:[{c:'DMP',a:0xd0},null,null]}],
+  ], 1, undefined, 1, p => {p.instruments[2] = ACOUSTIC_PRESETS[0]();});
+  if (text.includes('CHD50 STR03') && strings.ons.length>1 &&
+      Math.abs(strings.ons[1].t - strings.ons[0].t - 3*strings.sd/32)<1e-6) mark('BEFEHL STR','MANUAL');
+  if (text.includes('DMPD0') && strings.all.filter(x=>x.damping===0xd0).length===strings.ons.length &&
+      strings.ons.length>1) mark('BEFEHL DMP','MANUAL');
+  const sax = runPhrase([
+    [0, {n:60, fx:[{c:'BRH',a:0x40},null,null]}],
+    [2, {i:null, fx:[{c:'BRH',a:0xcf},null,null]}],
+  ], 1, undefined, 1, p => {p.instruments[2] = ACOUSTIC_PRESETS[45]();});
+  if (text.includes('BRH40') && text.includes('BRHCF') && sax.ons.length===1 &&
+      sax.all.filter(x=>x.breath!=null).slice(0,2).map(x=>x.breath).join()==='64,207') mark('BEFEHL BRH','MANUAL');
   const missing = want.filter((k) => !seen.has(k));
-  add(G, `Alle Funktionen in den Demos (${want.length})`, missing.length ? 'fail' : 'ok', missing.length ? `fehlt: ${missing.join(', ')}` : `${want.length} von ${want.length}, verteilt auf ${DEMOS.length} Songs`);
+  add(G, `Funktionen in Demos und Handbuch (${want.length})`, missing.length ? 'fail' : 'ok', missing.length ? `fehlt: ${missing.join(', ')}` : `${want.length} von ${want.length}, in ${DEMOS.length} Songs und den Akustikbeispielen`);
 }
 
 function transferTest() {

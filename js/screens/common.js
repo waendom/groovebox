@@ -1,5 +1,6 @@
 // Shared editing helpers: unused numbers, cloning, selection and clipboard.
 import { emptyChain, emptyPhrase } from '../state/demo.js';
+import { hex } from '../state/notes.js';
 import { clone } from '../state/presets.js';
 
 export const wrap = (v, n) => ((v % n) + n) % n;
@@ -98,6 +99,93 @@ function fitField(spec, kinds, want) {
   }
   return null;
 }
+// A copied reference dropped on the same number is a request for a
+// separate object. Plan the whole block first, without reserving project
+// slots during drawing. A repeated ID stays linked inside the copied block.
+const references = {
+  song:   { kind: 'chain',  key: 'chains',      label: 'CHAIN' },
+  chain:  { kind: 'phrase', key: 'phrases',     label: 'PHRASE' },
+  phrase: { kind: 'i',      key: 'instruments', label: 'INST' },
+};
+function planPaste(p, spec, P, independent = false) {
+  P.canCopy = false;
+  P.preview = P.cells;
+  P.copies = null;
+  P.error = null;
+  const ref = references[spec.view];
+  if (!ref || P.from || P.cut) return;
+  if (!P.kinds.includes(ref.kind)) return;
+  const objects = p[ref.key];
+  const matches = [];
+  P.cells.forEach((row, i) => row.forEach((id, j) => {
+    if (P.kinds[j] !== ref.kind || id == null) return;
+    P.canCopy = true;
+    if (independent || id === spec.get(P.r + i, P.f + j)) matches.push({ i, j, id });
+  }));
+  if (!matches.length) return;
+  let taken;
+  if (ref.kind === 'chain') taken = usedChains(p);
+  else if (ref.kind === 'phrase') taken = usedPhrases(p);
+  else {
+    taken = new Set([0]);
+    for (const ph of Object.values(p.phrases)) for (const step of ph) if (step.i != null) taken.add(step.i);
+    for (const tm of Object.values(p.turing ?? {})) if (tm?.recv != null) taken.add(tm.recv);
+  }
+  for (const row of P.cells) row.forEach((v,j) => { if (P.kinds[j] === ref.kind) taken.add(v); });
+  const free = n => !taken.has(n) && (ref.kind === 'chain'
+    ? chainEmpty(objects[n]) && !objects[n]?.some(r => r.t)
+    : ref.kind === 'phrase' ? phraseEmpty(objects[n]) && !p.motion?.[n] : !objects[n]);
+  const ids = new Map(), preview = P.cells.map(row => row.slice());
+  for (const { i, j, id } of matches) {
+    if (!objects[id]) { P.error = 'MISSING ' + ref.label + ' ' + hex(id); return; }
+    if (!ids.has(id)) {
+      let n = (id + 1) & 255;
+      while (n !== id && !free(n)) n = (n + 1) & 255;
+      if (n === id) { P.error = 'NO FREE ' + ref.label + 'S'; return; }
+      taken.add(n);
+      ids.set(id, n);
+    }
+    preview[i][j] = ids.get(id);
+  }
+  P.preview = preview;
+  P.copies = ids;
+  const [a,b] = ids.entries().next().value;
+  P.message = ids.size === 1 ? ref.label + ' ' + hex(a) + ' TO ' + hex(b) : ids.size + ' NEW ' + ref.label + 'S';
+}
+// The same allocator serves the PHRASE TOOLS action and a pasted block.
+export function phraseCopyTarget(app) {
+  const { project: p, ui } = app;
+  const chain = p.chains[ui.chainId], row = ui.chain.row, id = ui.phraseId;
+  if (!chain || chain[row]?.p !== id || !p.phrases[id]) return {error:'OPEN FROM CHAIN'};
+  const dest = chain.findIndex((r,i) => i > row && r.p === null && !r.t);
+  if (dest < 0) return {error:'NO EMPTY ROW BELOW'};
+  const plan = {view:'chain', cells:[[id]], kinds:['phrase'], r:dest, f:0};
+  planPaste(p, {view:'chain'}, plan, true);
+  return plan;
+}
+
+export function duplicatePhrase(app) {
+  const { project: p, ui } = app, plan = phraseCopyTarget(app);
+  if (plan.error) return plan.error;
+  const chain = p.chains[ui.chainId];
+  const id = plan.preview[0][0];
+  duplicateReferences(app, plan);
+  chain[plan.r] = {p:id, t:chain[ui.chain.row].t};
+  ui.chain.row = plan.r;
+  ui.phraseId = id;
+  ui.placedAt = performance.now();
+  ui.tools.row = 0;
+  app.go('phrase');
+  return plan.message;
+}
+function duplicateReferences(app, P) {
+  const ref = references[P.view], p = app.project;
+  for (const [source, id] of P.copies) {
+    p[ref.key][id] = clone(p[ref.key][source]);
+    if (ref.kind === 'phrase' && p.motion?.[source]) p.motion[id] = clone(p.motion[source]);
+    app.ui.last[ref.kind === 'i' ? 'inst' : ref.kind] = id;
+  }
+}
 /** The waiting block one step on: rows stay inside the view, fields go to the next place they fit. */
 function shiftPlace(spec, P, dir) {
   const h = P.cells.length;
@@ -129,6 +217,10 @@ export function selectionOf(app, spec) {
 /** Info and hints while selecting or placing, else null (the view shows its own). */
 export function selLines(app, spec) {
   const P = placing(app, spec);
+  if (P?.error || P?.copies) return { info: [[P.error ?? 'DUPLICATE ' + P.message, 'h']],
+    hints: P.error ? [['ARROWS', 'MOVE'], ['B', 'CANCEL']] : [['A', 'PLACE'], ['ARROWS', 'MOVE'], ['B', 'CANCEL']] };
+  if (P?.canCopy) return { info: [['EDIT LINKS. SHIFT+EDIT DUPLICATES.', 'h']],
+    hints: [['A', 'LINK'], ['SHIFT+A', 'DUPLICATE'], ['B', 'CANCEL']] };
   if (P) return { info: [[`${P.from ? 'MOVE' : 'PASTE'} ${P.cells.length}x${P.kinds.length}: `, 'h'], ['RED CELLS GET OVERWRITTEN', '']], hints: [['A', 'PLACE'], ['ARROWS', 'MOVE'], ['B', 'CANCEL']] };
   const R = selectionOf(app, spec);
   if (R) return { info: [[`${R.r1 - R.r0 + 1} ROWS x ${R.f1 - R.f0 + 1} COLUMNS SELECTED`, 'h']], hints: [['B', 'COPY'], ['A+B', 'CUT'], ['B+ARROWS', 'MOVE']] };
@@ -143,7 +235,7 @@ export function withPlacing(app, spec, draw) {
   const keep = [];
   const put = (r, f, v) => { if (r < 0 || r >= spec.rows || f < 0 || f >= spec.fields) return; keep.push([r, f, clone(spec.get(r, f) ?? null)]); spec.set(r, f, v); };
   if (P.from) for (let r = P.from.r0; r <= P.from.r1; r++) for (let f = P.from.f0; f <= P.from.f1; f++) put(r, f, null);
-  P.cells.forEach((row, i) => row.forEach((v, j) => put(P.r + i, P.f + j, clone(v))));
+  (P.preview ?? P.cells).forEach((row, i) => row.forEach((v, j) => put(P.r + i, P.f + j, clone(v))));
   try { return draw(); } finally { for (const [r, f, v] of keep.reverse()) spec.set(r, f, v); }
 }
 
@@ -155,12 +247,15 @@ export function gridEdit(app, ev, spec) {
   const cur = spec.cur();
   const P = placing(app, spec);
   if (P) {
-    if (ev.type === 'move' || ev.type === 'opt') { shiftPlace(spec, P, ev.dir); return true; }
+    if (ev.type === 'move' || ev.type === 'opt') { shiftPlace(spec, P, ev.dir); planPaste(app.project, spec, P); return true; }
     if (ev.type === 'a' || ev.type === 'aDouble' || ev.type === 'paste') {
+      planPaste(app.project, spec, P, ev.type === 'paste' && P.canCopy);
+      if (P.error) { app.msg(P.error); return true; }
+      if (P.copies) duplicateReferences(app, P);
       if (P.from) for (let r = P.from.r0; r <= P.from.r1; r++) for (let f = P.from.f0; f <= P.from.f1; f++) spec.set(r, f, null);
-      P.cells.forEach((row, i) => row.forEach((v, j) => spec.set(P.r + i, P.f + j, clone(v))));
+      P.preview.forEach((row, i) => row.forEach((v, j) => spec.set(P.r + i, P.f + j, clone(v))));
       ui.place = null; ui.placedAt = performance.now();
-      app.msg(P.from ? 'MOVED' : 'PASTED');
+      app.msg(P.from ? 'MOVED' : P.copies ? P.message : 'PASTED');
       return true;
     }
     if (ev.type === 'b' || ev.type === 'selToggle') { ui.place = null; app.msg('CANCELLED'); return true; }
@@ -177,9 +272,10 @@ export function gridEdit(app, ev, spec) {
     const f = fitField(spec, cl.kinds, spec.field(cur.c));
     if (f === null) { app.msg('DOES NOT FIT IN THESE COLUMNS'); return true; }
     ui.sel = null;
-    ui.place = { view: spec.view, cells: cl.cells, kinds: cl.kinds, r: Math.max(0, Math.min(spec.rows - cl.cells.length, cur.r)), f, from: null };
+    ui.place = { view: spec.view, cells: cl.cells, kinds: cl.kinds, r: Math.max(0, Math.min(spec.rows - cl.cells.length, cur.r)), f, from: null, cut: cl.cut };
+    planPaste(app.project, spec, ui.place);
     spec.goto(ui.place.r, spec.colOf(f));
-    app.msg('RED SHOWS WHERE IT GOES. EDIT PLACES IT');
+    app.msg(ui.place.error ?? (ui.place.copies ? ui.place.message + '. EDIT PLACES IT' : 'RED SHOWS WHERE IT GOES. EDIT PLACES IT'));
     return true;
   }
   if (ui.sel?.view !== spec.view) return false;
@@ -187,7 +283,7 @@ export function gridEdit(app, ev, spec) {
   const size = `${R.r1 - R.r0 + 1}x${R.f1 - R.f0 + 1}`;
   if (ev.type === 'b') { ui.clip = { view: spec.view, cells: cellsOf(spec, R), kinds: kindsOf(spec, R) }; ui.sel = null; app.msg(`COPIED ${size}. SHIFT+EDIT PASTES`); return true; }
   if (ev.type === 'del') {
-    ui.clip = { view: spec.view, cells: cellsOf(spec, R), kinds: kindsOf(spec, R) };
+    ui.clip = { view: spec.view, cells: cellsOf(spec, R), kinds: kindsOf(spec, R), cut: true };
     for (let r = R.r0; r <= R.r1; r++) for (let f = R.f0; f <= R.f1; f++) spec.set(r, f, null);
     ui.sel = null; app.msg(`CUT ${size}. SHIFT+EDIT PASTES`); return true;
   }

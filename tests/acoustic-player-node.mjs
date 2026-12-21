@@ -25,7 +25,7 @@ function param(value = 0) {
   };
 }
 
-function node() {
+export function node() {
   const x = { start(){}, stop(){}, connect(dst){return dst;}, disconnect(){} };
   for (const k of ['offset','gain','frequency','pan','detune','Q']) x[k] = param();
   return x;
@@ -76,7 +76,10 @@ export function play(index, steps, sd=.125, sr=48000, table=null) {
     if (table) player.runTable(1,t,sd,player.tblFrom);
   }
   ph(steps).forEach(step);
-  const out = new Float32Array(128*Math.ceil(16*sd*sr/128));
+  return {voices, out:renderVoices(voices,16*sd,sr)};
+}
+export function renderVoices(voices, seconds, sr) {
+  const out = new Float32Array(128*Math.ceil(seconds*sr/128));
   const buf = new Float32Array(128);
   for (const x of voices) {
     const m = x.node.parameters;
@@ -86,6 +89,8 @@ export function play(index, steps, sd=.125, sr=48000, table=null) {
     const vib = timeline(x.vibGain.gain,out.length,sr);
     for(let i=0;i<out.length;i++) pitch[i] += bend[i]+vib[i]*Math.sin(2*Math.PI*5.5*i/sr);
     const signals = {pitch, trig:series('trig'), gate:series('gate'), vel:series('vel'), palm:series('palm')};
+    for (const name of ['flush','breath']) if (m.has(name)) signals[name]=series(name);
+    for (const [key,p] of m) if (/^m[0-7]$/.test(key) && p.events.length) signals[key]=series(key);
     const params = Object.fromEntries([...m].map(([key,p])=>[key,[p.value]]));
     for (let i=0;i<out.length;i+=128) {
       for (const key in signals) params[key] = signals[key].subarray(i,i+128);
@@ -94,7 +99,7 @@ export function play(index, steps, sd=.125, sr=48000, table=null) {
     }
   }
   assert.ok(out.every(Number.isFinite));
-  return {voices, out};
+  return out;
 }
 
 // Estimate the strongest low partial in a Hann window. This catches
@@ -167,9 +172,54 @@ function test() {
     assert.equal(newPick.voices[0].node.processor.notes,2);
     assert.ok(energy(newPick.out,1.04,1.1,sr)>.01);
   }
+  assert.ok(VOICE_COMMANDS.has('BRH') && COMMAND_ORDER.includes('BRH'));
+  for (const sr of [44100,48000]) {
+    for (const k of [45,48,57]) {
+      const {voices,out}=play(k,{0:'D-4 60 01 BRH40',2:'--- -- -- BRHFF',
+        5:'--- -- -- BRH00',8:'D-4 60 01',14:'OFF'},.125,sr);
+      assert.ok(energy(out,.4,.55,sr)>4*energy(out,.08,.23,sr));
+      assert.ok(energy(out,.85,.96,sr)<1e-8);
+      assert.ok(energy(out,1.14,1.3,sr)>.01);
+      assert.deepEqual(events(voices[0],'breath').map(e=>e.v),[-1,64/255,1,0,-1]);
+      const rows=Array.from({length:16},emptyTableRow);
+      rows[3].fx[1]={c:'BRH',a:208};
+      rows[3].v=64;
+      const table=play(k,{0:'D-4 60 01'},.125,sr,{rows});
+      close(events(table.voices[0],'breath')[1].t,.0625);
+      close(table.voices[0].velP.at(.07),64/127);
+    }
+    for (const k of [36,42,54]) {
+      const {voices,out}=play(k,{0:'G-3 68 01 CHD40 STR03',2:'--- -- -- DMPFF'},.125,sr);
+      assert.equal(voices.length,4);
+      times(voices).forEach((t,i)=>close(t,.125*3*i/32));
+      assert.ok(energy(out,.06,.24,sr)>1);
+      assert.ok(energy(out,.4,.58,sr)<1e-5);
+    }
+    const gain=play(39,{0:'D-4 62 01',2:'--- -- -- VOL20',4:'--- -- -- VSL00',6:'D-4 62 01'},.125,sr);
+    const levels=gain.voices[0].velP.p.events.filter(e=>e.ramp);
+    assert.deepEqual(levels.map(e=>e.v),[32/127,0,1]);
+  }
+  for (const sr of [44100,48000]) for (const k of [0,1,2,36,42,54]) {
+    const {out} = play(k,{0:'D-4 60 01',1:'--- -- -- DMPB0',2:'E-4 66 01 GLD18',
+      4:'A-4 60 01 GLD18',6:'D-4 60 01 GLD18',10:'D-4 60 01 GLD18'},.125,sr);
+    const first = energy(out,.055,.105,sr);
+    assert.ok(first>0 && energy(out,.29,.34,sr)>.15*first && energy(out,1.30,1.35,sr)>.15*first,
+      'quiet glide after damping at ' + sr + ', preset ' + k);
+  }
+  for (const k of [4,5,6,8,9,45,48,57]) {
+    const {voices,out}=play(k,{0:'D-4 05 01',2:'--- -- -- GLD18',3:'G-4 68 01',9:'OFF'});
+    assert.equal(voices[0].node.processor.notes,1);
+    assert.ok(energy(out,.6,.8,48000)>4*energy(out,.14,.34,48000),'velocity on slide '+k);
+  }
+  const tails=play(2,{0:'D-4 60 01 CHD40',2:'OFF',3:'--- -- -- PAN40 PIT01 VOL3F'});
+  for(const v of tails.voices) {
+    assert.equal(v.panner.pan.events.at(-1).v,-.5);
+    assert.equal(v.bendSrc.offset.events.at(-1).v,100);
+    close(v.velP.at(.4),63/127);
+  }
   const plain = play(2,{0:'C-4 60 01 CHD10 DEL04'});
   const spare = play(2,{0:'C-4 60 01 CHD10 DEL04 STR03',1:'--- -- -- DMPFF'});
   assert.deepEqual(plain.out,spare.out);
-  console.log('Both guitars, two sample rates, strums, delay, palm mute, table, glide, bends and piano isolation passed');
+  console.log('Plucked strings, reeds, two sample rates, breath and levels, strums, delay, palm mute, table, glide, bends and piano isolation passed');
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) test();

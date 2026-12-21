@@ -1,7 +1,9 @@
+import { acousticKey, acousticValue, eraseMotion, motionStep, phraseOfChannel } from '../state/motion.js';
+import { pinLevel } from '../state/levels.js';
 import { isVocalPage, choirPresets, speechPresets } from '../state/spoken.js';
 import { renderChoir, renderSpeechPage, pageInput } from './vocal-pages.js';
 import { ARTICULATORS } from '../audio/pm/articulators.js';
-import { auditionKey, rangeLabel, limitKey } from '../state/acoustic.js';
+import { auditionKey, rangeLabel, limitKey, pluckedStrings, expressiveReed } from '../state/acoustic.js';
 // Instrument views, reached from PHRASE with SELECT+RIGHT (like the M8). The first row is the
 // TYPE (synth, drums, sampler), changed with A+LEFT/RIGHT.
 //   inst     - type, name, presets, then the synth's modules, the kit's 16 voices or the sampler
@@ -23,7 +25,7 @@ import {
 } from '../state/schema.js';
 import { encoder } from '../ui/knob.js';
 import {
-  SYNTH_PRESETS, KIT_PRESETS, VOICE_PRESETS, SAMPLER_PRESETS, MACRY_PRESETS, FM_PRESETS, VOCAL_PRESETS, ACOUSTIC_PRESETS, CLASSIC_PRESETS, clone, synthPreset, kitPreset,
+  SYNTH_PRESETS, KIT_PRESETS, VOICE_PRESETS, SAMPLER_PRESETS, MACRY_PRESETS, FM_PRESETS, VOCAL_PRESETS, ACOUSTIC_PRESETS, acousticDefault, CLASSIC_PRESETS, clone, synthPreset, kitPreset,
   samplerPreset, macryPreset, fmPreset, acousticPreset,
 } from '../state/presets.js';
 import { migrateInst, migratePad } from '../state/migrate.js';
@@ -148,6 +150,7 @@ function nameRow(g, y, name, cursorChar, active) {
   [...s].forEach((ch, i) => g.put(9 + i, y, ch === ' ' ? '·' : ch, active && i === cursorChar ? 'i c' : ch === ' ' ? 'd' : 'h'));
 }
 function editName(obj, ui, dir) {
+  pinLevel(obj);
   const s = obj.name.padEnd(8).slice(0, 8).split('');
   const i = ui.inst.char;
   const k = CHARS.indexOf(s[i]);
@@ -218,6 +221,39 @@ export const inst = {
     keys: [['A+LEFT/RIGHT ON TYPE', 'CHANGE TYPE'], ['A ON LOAD/SAVE', 'PRESETS'], ['A ON SAMPLE', 'SAMPLES, IMPORT, RESAMPLE'],
       ['A ON MODULE/PAD', 'ITS KNOBS / PARAMETERS'], ['A ON PATCH', 'SYNTH CABLES'], ['B+LEFT/RIGHT', 'PREV/NEXT INSTRUMENT'],
       ['OPT', 'ENVELOPES, DRAWN'], ['A ON TYPE', 'KNOBS / PARAMETERS'], ['SHIFT+UP', 'MODS (LFOS, ENVELOPES)'], ['SHIFT+DOWN', 'LIVE PADS'], ['SHIFT+B / SHIFT+A', 'COPY/PASTE INST']],
+  },
+  helpFor(app) {
+    const obj = currentInst(app);
+    if (!obj || (obj.type !== 'acoustic' && !isVocalPage(obj.type))) return inst.help;
+    let about, keys;
+    if (obj.type === 'choir') {
+      about = 'CHOIR SINGS THE PLAYED NOTE. DRAG VOICE OR TAP A MIX. CHANGE VOWELS WHILE HOLDING A KEY.';
+      keys = [['VOICE', 'FEMALE / MIXED / MALE'], ['VOWELS', 'TAP A E I O U'], ['A+LEFT/RIGHT', 'MIX OR VOWEL'], ['A+B', 'RESET SELECTED CONTROL']];
+    } else if (obj.type === 'vocoder') {
+      about = 'TAP TEXT OR PRESS EDIT ON TEXT FOR THE DEVICE KEYBOARD. DONE SAVES. EACH NOTE RESTARTS THE LINE.';
+      keys = [['TONE', 'SPEECH / CARRIER'], ['SPEAK / STOP', 'PREVIEW / END PREVIEW'], ['C-4 / C-5', 'NORMAL / DOUBLE SPEED'], ['C-3 / OFF', 'HALF SPEED / RELEASE']];
+    } else if (expressiveReed(obj.p.model)) {
+      about = 'BREATH SETS AIR PRESSURE. USE BRH ON A PHRASE OR TABLE ROW TO SHAPE A HELD NOTE. A NEW NOTE RESTORES THE KNOB.';
+      keys = [['BRH00 / BRHFF', 'NO AIR / FULL PRESSURE'], ['REED', 'HARDNESS OF THE REED'],
+        ['AIR', 'BREATH NOISE'], ['GLD18', 'LEGATO SLIDE IN 96 MS']];
+    } else if (pluckedStrings(obj.p.model)) {
+      about = obj.p.model === 20 ? 'JAWARI SETS BRIDGE BUZZ. STRINGS ADDS SYMPATHETIC RING. GLD SLIDES BETWEEN NOTES.' :
+        'TRY CHD50 STR03 ON ONE NOTE. PUT DMPD0 TWO STEPS LATER TO DAMP ALL STRINGS.';
+      keys = [['STR03 / STR83', 'STRUM DOWN / UP WITH CHD'], ['DMP00 / DMPFF', 'OPEN / MUTE IN FX OR TABLE'], ['PUP02 / PDN02', 'BEND UP / DOWN 2 SEMITONES'], ['GLD18', 'SLIDE INTO NOTE IN 96 MS'],
+        ['DEL02', 'DELAY CHORD BY 2/16 STEP'], ['PIT / FIN', 'SEMITONES / CENTS'], ['VELOCITY', 'ATTACK AND BRIGHTNESS']];
+    } else {
+      about = 'ACOUSTIC. PICK A MODEL OR LOAD A PRESET. VELOCITY SHAPES EACH ATTACK.';
+      keys = [['PLAY IN LOAD', 'AUDITION PRESET'], ['RANGE', 'NATURAL OR FREE'], ['A ON PARAM', 'HEAR THIS INSTRUMENT'], ['A+B ON KNOB', 'ERASE MOTION OR RESET']];
+      if (obj.p.model === VOCAL_MODEL) keys[0] = ['VOICE / CAST', 'SOLO PROFILE / PERFORMER'];
+      if (obj.p.model === 12) keys[0] = ['THUMB / BOX', 'ATTACK / WOOD RESONANCE'];
+      if (obj.p.model === 13) keys[0] = ['STRIKE / BLOOM', 'POSITION / METAL SWELL'];
+      if (obj.p.model === 15) keys[0] = ['TOUCH / STRIKE', 'FORCE / CONTACT POINT'];
+      if ([3,8,19].includes(obj.p.model)) keys[0] = ['PEDAL DOWN', 'LET NOTES RING AFTER OFF'];
+    }
+    if (obj.type === 'acoustic') keys.push(['REC + PLAY', 'TURN KNOBS TO RECORD'], ['M / A+B', 'MOTION / ERASE ONE LANE']);
+    return { about, keys: [...keys, ['A ON TYPE', 'KNOBS / PARAMETERS'], ['A+LEFT/RIGHT ON TYPE', 'CHANGE TYPE'],
+      ['OPT', 'ENVELOPES'], ['SHIFT+UP', 'MODS'], ['A ON TIC', 'INSTRUMENT TABLE'], ['B+LEFT/RIGHT', 'PREV/NEXT INSTRUMENT'],
+      ['A ON LOAD/SAVE', 'PRESETS'], ['SHIFT+B / SHIFT+A', 'COPY/PASTE INST']] };
   },
   render(app) {
     const { ui } = app;
@@ -482,8 +518,25 @@ function wrapWords(text, w) {
   if (line) out.push(line);
   return out;
 }
+function knobMotion(app, obj, k) {
+  if (obj.type !== 'acoustic') return {};
+  const { ui, project } = app;
+  const pid = phraseOfChannel(app, ui.track);
+  const key = acousticKey(ui.instId, obj.p.model, k);
+  const lane = project.motion?.[pid]?.[key];
+  const value = app.player?.playing ? acousticValue(lane, motionStep(ui.play, ui.track)) : null;
+  return { pid, key, lane, value };
+}
+function heardKnob(app, obj, k) {
+  const b = knobMotion(app, obj, k).value;
+  if (b == null) return obj;
+  const m = macrosOf(obj)[k];
+  const value = Math.round(m.lo + (m.hi - m.lo) * b / 255);
+  return { ...obj, p: { ...obj.p, [m.path.slice(2)]: value } };
+}
 /** Turn knob k to v and tell the engine what moved. */
 function turnKnob(app, obj, k, v) {
+  if (obj.type === 'acoustic' && app.onAcousticEdit?.(app.ui.instId, obj.p.model, k, clamp(Math.round(v), 0, 255))) return;
   const ch = setMacro(obj, k, v);
   const id = app.ui.instId, e = app.engine;
   if (ch.params) e.paramChanged(id);
@@ -495,7 +548,8 @@ function knobDef(app, obj, k, active, focus) {
   const m = macrosOf(obj)[k];
   return {
     label: m.label, max: 255, active, dim: !macroUsable(obj, k), bipolar: m.kind === 'bi',
-    get: () => macroValue(obj, k), fmt: () => macroText(obj, k), set: (v) => turnKnob(app, obj, k, v), focus,
+    mark: knobMotion(app, obj, k).lane ? 'M' : '',
+    get: () => macroValue(heardKnob(app, obj, k), k), fmt: () => macroText(heardKnob(app, obj, k), k), set: (v) => turnKnob(app, obj, k, v), focus,
   };
 }
 function renderKnobs(app, g, obj) {
@@ -512,8 +566,8 @@ function renderKnobs(app, g, obj) {
   const k = (c.row - 3) * 3 + c.kcol, m = defs[k];
   let y = 15;
   for (const line of wrapWords(`${m.label}: ${m.about}`, 29).slice(0, 3)) g.put(0, y++, line, y === 16 ? 'h' : 'd');
-  info(g, app, [[macroUsable(obj, k) ? macroInfo(obj, k).slice(0, 42) : 'THE MODS SLOTS OF THIS KNOB WERE CHANGED', macroUsable(obj, k) ? 'a' : 'r']]);
-  hints(g, [['A+←→', 'TURN'], ['A+↑↓', '×16'], ['A', 'PLAY']]);
+  info(g, app, [[macroUsable(obj, k) ? macroInfo(heardKnob(app, obj, k), k).slice(0, 42) : 'THE MODS SLOTS OF THIS KNOB WERE CHANGED', macroUsable(obj, k) ? 'a' : 'r']]);
+  hints(g, [['A+←→', 'TURN'], ['A+↑↓', '×16'], knobMotion(app, obj, k).lane ? ['A+B','ERASE M'] : ['A','PLAY']]);
   return g;
 }
 function knobInput(app, ev, obj) {
@@ -537,7 +591,7 @@ function knobInput(app, ev, obj) {
       if (c.row === 1) { editName(obj, ui, ev.dir); return true; }
       if (c.row >= 3) {
         const step = macrosOf(obj)[k].path === 'p.vowel' ? Math.sign(STEP[ev.dir]) * 64 : STEP[ev.dir];
-        turnKnob(app, obj, k, macroValue(obj, k) + step);
+        turnKnob(app, obj, k, macroValue(heardKnob(app, obj, k), k) + step);
       }
       return true;
     case 'del':
@@ -547,9 +601,16 @@ function knobInput(app, ev, obj) {
         return true;
       }
       if (c.row >= 3 && obj.type === 'acoustic') {
+        const {pid, key, lane} = knobMotion(app, obj, k);
+        if (lane) {
+          eraseMotion(app.project, pid, key);
+          app.onAcousticErase?.(ui.instId, obj.p.model, k);
+          app.msg('MOTION ERASED IN PHRASE ' + hex(pid));
+          return true;
+        }
         const m = macrosOf(obj)[k];
-        const factory = obj.p.model === VOCAL_MODEL ? VOCAL_PRESETS[obj.p.voice * 5] : ACOUSTIC_PRESETS[obj.p.model - 1];
-        turnKnob(app, obj, k, factory().p[m.path.slice(2)]);
+        const factory = obj.p.model === VOCAL_MODEL ? VOCAL_PRESETS[obj.p.voice * 5] : acousticDefault(obj.p.model);
+        turnKnob(app, obj, k, macroValue(factory(), k));
         app.msg(m.label + ' MODEL DEFAULT');
         return true;
       }
@@ -1190,7 +1251,7 @@ export const presets = {
           p.instruments[kitId].pads[ui.pad] = { name: v.name.slice(0, 6), model: v.model, route: v.route ?? 0, choke: v.choke ?? 0, p: v.p };
           app.hitPad(kitId, ui.pad);
         } else {
-          p.instruments[ui.instId] = classic || kind === 'acoustic' || isVocalPage(kind) ? migrateInst(it.make()) : it.make();
+          p.instruments[ui.instId] = classic || kind === 'acoustic' || isVocalPage(kind) ? migrateInst(it.make()) : pinLevel(it.make());
           for (const k of ['label', 'tag', 'group', 'note']) delete p.instruments[ui.instId][k];
           if (kind === 'acoustic' || isVocalPage(kind)) app.focusAcoustic?.(p.instruments[ui.instId]);
           if (classic) { initMacros(p.instruments[ui.instId], it.name); ui.inst.view = 'knobs'; }

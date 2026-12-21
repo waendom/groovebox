@@ -5,13 +5,15 @@ import { Grid } from '../ui/grid.js';
 import { rightPanel, info, hints, title } from '../ui/panel.js';
 import { hex, clamp, noteName, NOTE_OFF } from '../state/notes.js';
 import { keyName, quantize, rng } from '../state/scale.js';
+import { duplicatePhrase, phraseCopyTarget } from './common.js';
 import { emptyStep } from '../state/demo.js';
 
-const ROWS = ['EUCLID', 'ROTATE', 'REVERSE', 'HUMANIZE', 'FIT TO KEY'];
+const ROWS = ['EUCLID', 'ROTATE', 'REVERSE', 'HUMANIZE', 'FIT TO KEY', 'DUPLICATE'];
 const ABOUT = [
   'HITS SPREAD EVENLY OVER 16 STEPS (EDIT)', 'EDIT+←→ MOVES ALL STEPS BY ONE',
   'PLAYS THE PHRASE BACKWARDS (EDIT)', 'VARIES THE VOLUMES OF THE NOTES (EDIT)',
   'MOVES EVERY NOTE INTO THE SONG KEY (EDIT)',
+  'OPEN A COPY IN THE NEXT EMPTY CHAIN ROW.',
 ];
 
 /** Euclidean rhythm: k hits as even as possible over n steps, turned by rot. */
@@ -28,6 +30,7 @@ export function applyTool(app, row) {
   const ph = p.phrases[ui.phraseId];
   const t = ui.tools;
   if (!ph) return 'NO PHRASE';
+  if (row === 5) return duplicatePhrase(app);
   if (row === 0) {
     const pat = euclid(t.hits, 16, t.rot);
     ph.forEach((st, i) => {
@@ -66,7 +69,7 @@ export function rotate(app, dir) {
 export const phtools = {
   help: {
     about: 'TOOLS FOR THE WHOLE PHRASE. EACH ONE IS A SINGLE UNDO STEP.',
-    keys: [['UP/DOWN', 'CHOOSE A TOOL'], ['A', 'APPLY'], ['A+LEFT/RIGHT', 'VALUE (ROTATE: MOVE)'], ['A+UP/DOWN', 'EUCLID: TURN'], ['B', 'BACK TO THE PHRASE']],
+    keys: [['UP/DOWN', 'CHOOSE A TOOL'], ['A', 'APPLY'], ['A+LEFT/RIGHT', 'VALUE (ROTATE: MOVE)'], ['A+UP/DOWN', 'EUCLID: TURN'], ['DUPLICATE', 'NEW PHRASE IN NEXT FREE ROW'], ['B', 'BACK TO THE PHRASE']],
   },
   enter(app) { app.ui.tools ??= { row: 0, hits: 5, rot: 0, amount: 4 }; },
   render(app) {
@@ -74,7 +77,9 @@ export const phtools = {
     const t = ui.tools ??= { row: 0, hits: 5, rot: 0, amount: 4 };
     const g = new Grid();
     title(g, 'PHRASE TOOLS', hex(ui.phraseId));
-    const vals = [`${t.hits} OF 16, TURN ${t.rot}`, '◀ ▶', 'NOW', `±${t.amount * 4}`, keyName(p.key)];
+    const plan = t.row === 5 ? phraseCopyTarget(app) : null;
+    const dest = !plan ? 'COPY' : plan.error ?? ('TO ' + hex(plan.preview[0][0]) + ' ROW ' + plan.r.toString(16).toUpperCase());
+    const vals = [`${t.hits} OF 16, TURN ${t.rot}`, '◀ ▶', 'NOW', `±${t.amount * 4}`, keyName(p.key), dest];
     ROWS.forEach((label, i) => {
       const y = 2 + i * 2, cur = t.row === i;
       g.put(0, y, label, cur ? 'h' : 'd').put(11, y, vals[i], cur ? 'i c' : 'h');
@@ -90,7 +95,7 @@ export const phtools = {
     if (first) g.put(0, 17, 'FIRST NOTE', 'd').put(11, 17, noteName(first.n), 'h');
     rightPanel(g, app, 'phrase');
     info(g, app, [[ABOUT[t.row], 'd']]);
-    hints(g, t.row === 1 ? [['A+←→', 'ROTATE'], ['B', 'BACK']] : t.row === 0 ? [['A', 'APPLY'], ['A+←→', 'HITS'], ['A+↑↓', 'TURN']]
+    hints(g, t.row === 5 ? [['A','DUPLICATE'],['B','BACK']] : t.row === 1 ? [['A+←→', 'ROTATE'], ['B', 'BACK']] : t.row === 0 ? [['A', 'APPLY'], ['A+←→', 'HITS'], ['A+↑↓', 'TURN']]
       : t.row === 3 ? [['A', 'APPLY'], ['A+←→', 'AMOUNT'], ['B', 'BACK']] : [['A', 'APPLY'], ['B', 'BACK']]);
     return g;
   },

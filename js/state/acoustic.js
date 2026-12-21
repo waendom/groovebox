@@ -7,9 +7,14 @@ import { noteName, clamp, NOTE_MIN, NOTE_MAX } from './notes.js';
 export const REGISTERS = [
   null, [40, 83, 52], [40, 88, 52], [21, 108, 60], [36, 96, 60],
   [55, 96, 72], [50, 89, 62], [54, 84, 72], [53, 89, 65], [36, 79, 48], [60, 96, 72],
+  null, [48, 88, 64], [34, 70, 48],
+  [28, 67, 43], [48, 79, 62], [24, 103, 60], [44, 80, 60],
+  [60, 96, 67], [60, 108, 76], [43, 88, 55], [54, 74, 62],
 ];
 // In the mixed choir the played key is the men's note. Women sing one octave above it.
 export const VOICE_REGISTERS = [[40, 67, 52], [55, 81, 64], [40, 67, 52], [55, 81, 64], [43, 67, 52]];
+export const pluckedStrings = model => [1, 2, 14, 16, 20].includes(model);
+export const expressiveReed = model => [17, 18, 21].includes(model);
 export function registerOf(inst) {
   return inst.p.model === VOCAL_MODEL ? VOICE_REGISTERS[inst.p.voice] ?? VOICE_REGISTERS[0] : REGISTERS[inst.p.model];
 }
