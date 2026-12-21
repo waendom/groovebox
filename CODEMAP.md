@@ -62,6 +62,11 @@ line numbers: they drift. Keep this file up to date when a file, view or concept
 `KEYMAP` = computer keys by `e.code`. `onMods(held, tapped)` on every press and release of SHIFT, EDIT, OPTION (`MODS`;
 tapped = released without a combo).
 
+`js/input/gamepad.js` polls the standard Gamepad API in the existing animation frame.
+`buttons.js` tracks each source holding a key. The gamepad shares the deck's modifier,
+repeat and release logic. Extra controls use `pollGamepad` callbacks in `main.js`.
+On blur or disconnect, cancel holds without firing taps and wait for neutral.
+
 Cursor shows the held keys (everywhere, not only in the tour): cursor cells have the style code `c` with `i` (`'i c'` in
 the views, class `s-c`); main.js `showMods` sets `data-mods` (held SHIFT/EDIT/OPTION) and for 180 ms `data-tap` on
 `#screen`; the looks in `css/screen.css` (`.s-c`: SHIFT tiny CSS arrows beside it, EDIT accent colour with a ring, OPTION
@@ -174,3 +179,11 @@ Migration `migrate.js` (`VERSION` 6: `migrateFx` letters → 3-letter codes, ste
 - `js/sequencer/player.js` marks a wrap in advance() and retires the previous pass at the next playStep(). The worklet uses the flush counter so a simultaneous downbeat can open a new note. Check with `node tests/song-pass-node.mjs`.
 - Fixed output trims live in `js/state/levels.js`. Synth and FM patches retain their initial trim through a rename. Factory sample generation and the original fingerprint pass use the authored levels. The second pass renders through the calibrated mix.
 - Acoustic knob moves use `project.motion[phraseId]` with a key per instrument, model and knob. The player schedules them on each sounding PmVoice. `js/state/motion.js` handles recording, lookup and reset. Run `node tests/acoustic-motion-node.mjs`, `node tests/levels-node.mjs` and `node tests/transport-node.mjs`.
+
+## Foundation
+
+- PROJECT → VERSIONS lives in js/screens/versions.js. The version name draft uses the existing PROJECT keyboard. The active song name stays intact.
+- js/state/history.js serializes checkpoints and archives the project JSON and immutable Float32 audio in one IndexedDB transaction. Database v3 adds versions, scores, recordings and the samples metadata index. js/audio/samples.js reads the index without loading every waveform. Restore uses insert-only transactions for a fresh project and any required sample slots.
+- js/main.js keeps session saves separate from automatic versions. Keep the tour and test guards when adding edits. Project files retain the existing interchange format.
+- Engine.loadCore handles the limiter, recorder and crusher. Engine.loadWorklet also prepares the physical models when needed. PmVoice requests them for first audition. Player.schedule uses compensated step boundaries shared by live and offline playback.
+- Regression checks live in tests/foundation.py, tests/foundation-node.mjs and transportCheck in tests/device.js.

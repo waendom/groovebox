@@ -4,6 +4,8 @@
 // only after a tap, the microphone. A missing capability is a warning (in the automated test browser
 // it is marked "known", since that browser is not the phone).
 import { Engine, PREVIEW_TRACK as PREVIEW } from '../js/audio/engine.js';
+import { fxSlot } from '../js/state/fxdefs.js';
+import { recordKnob } from '../js/state/motion.js';
 import { Player } from '../js/sequencer/player.js';
 import { createDemo, emptyChain, emptyPhrase } from '../js/state/demo.js';
 import { migrateProject } from '../js/state/migrate.js';
@@ -14,7 +16,7 @@ import { SampleLibrary } from '../js/audio/samples.js';
 
 const G = 'Gerät';
 /** Shown in the results, so a pasted list says which test ran (browsers may keep old files for a while). */
-export const TEST_VERSION = '19.12.2026 acoustic 2';
+export const TEST_VERSION = '21.12.2026 foundation';
 const auto = typeof navigator !== 'undefined' && navigator.webdriver;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const db = (x) => 20 * Math.log10(Math.max(x, 1e-9));
@@ -194,8 +196,67 @@ export async function deviceTests({ ctx }, add) {
   }
   retire(e);
 
+  await transportCheck(ctx, add);
+
   // the app on this display: the screen and every key fit, nothing is cut off
   await layoutCheck(add);
+}
+
+// Run on the phone's real audio clock, with a private demo and no storage writes.
+export async function transportCheck(ctx, add) {
+  const song = stressProject(8, 1);
+  song.bpm = 200;
+  song.master.verb = 0;
+  for (let i = 0; i < 8; i++) {
+    song.tracks[i].vol = 75;
+    song.fx[i].slots = [fxSlot('filterdrive', true), fxSlot(i ? 'syncdelay' : 'cassette', true)];
+  }
+  const engine = new Engine(song, ctx);
+  engine.unlock = () => {};
+  const player = new Player(song, engine);
+  const scope = ctx.createAnalyser();
+  const data = new Float32Array(scope.fftSize);
+  engine.outGate.connect(scope);
+  const peak = () => {
+    scope.getFloatTimeDomainData(data);
+    return data.reduce((m, x) => Math.max(m, Math.abs(x)), 0);
+  };
+  try {
+    await engine.samples.ensure(song.instruments[6].sample);
+    const start = () => player.start({ mode: 'song', row: 0 });
+    const steps = [];
+    const play = player.playStep.bind(player);
+    player.playStep = (t, sd, odd) => {
+      steps.push([player.stepIndex, t]);
+      play(t, sd, odd);
+    };
+    start();
+    await sleep(350);
+    const recorded = recordKnob(song, player.eventAt(engine.heard), 0, 'A0', 121, () => {});
+    const signal = peak();
+    await sleep(1300);
+    const clean = steps.length >= 17 && steps.every(([n,t],i) =>
+      n === i && Math.abs(t - steps[0][1] - i * engine.stepDur()) * ctx.sampleRate < 1);
+    player.stop();
+    steps.length = 0;
+    start();
+    await sleep(350);
+    const restarted = peak();
+    player.stop();
+    await sleep(1750);
+    const tail = peak();
+    const skipped = player.missedSteps ?? 0;
+    add(G, '8 Spuren mit je 2 FX, Motion, Loop und schneller Neustart',
+      clean && recorded && !skipped && signal > 1e-5 && restarted > 1e-5 && tail < .001 ? 'ok' : 'fail',
+      'Raster ' + (clean ? 'OK' : 'prüfen') + ', Motion ' + (recorded ? 'OK' : 'fehlt') +
+      ', ausgelassene Steps ' + skipped + ', Pegel vor/nach Neustart ' + db(signal).toFixed(0) + '/' +
+      db(restarted).toFixed(0) + ' dBFS, nach Stop ' + db(tail).toFixed(0) + ' dBFS');
+  } finally {
+    if (player.playing) player.stop();
+    player.worker?.terminate();
+    scope.disconnect();
+    retire(engine);
+  }
 }
 
 /** A test engine leaves the shared audio context: voices, effects and its output go, so it costs nothing later. */

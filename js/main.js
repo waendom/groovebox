@@ -14,12 +14,15 @@ import { migrateProject } from './state/migrate.js';
 import { hex, clamp, noteName, NOTE_OFF } from './state/notes.js';
 import { FX_DEFS, slotValues } from './state/fxdefs.js';
 import { recordKnob, acousticKey, phraseOfChannel } from './state/motion.js';
+import { checkpoint } from './state/history.js';
+import { openVersions, versionError } from './screens/versions.js';
 import { storage, setStorageReadonly } from './state/storage.js';
 import { usedUserSamples, makeProjectFile, readProjectFile, remapSamples, freeName, fileNameFor } from './state/transfer.js';
 import { Engine, PREVIEW_TRACK, SKIP_SECONDS } from './audio/engine.js';
 import { SKIP_ID } from './audio/samples.js';
 import { Player } from './sequencer/player.js';
 import { createInput } from './input/buttons.js';
+import { gamepadInput } from './input/gamepad.js';
 import { renderDeck, deckNeedsLayout, setNoteDown, setNotePlaying, HOME, isWide, PIANO_CODES, keyboardC } from './ui/deck.js';
 import { Scope } from './ui/scope.js';
 import { ROWS } from './ui/grid.js';
@@ -39,10 +42,19 @@ if (params.has('test')) setStorageReadonly(true);
 
 /* ---------- project: last session, else one of the demo songs at random (?test and ?demo: the test fixture, createDemo) ---------- */
 const project = params.has('test') || params.has('demo') ? createDemo() : randomDemo();
-let restored = false;
+let restored = false, damagedSession = false;
 if (!params.has('demo')) {
   const saved = storage.loadAutosave();
-  if (saved?.data?.song) { Object.assign(project, migrateProject(saved.data)); restored = true; }
+  try {
+    const p = saved?.data;
+    if (Array.isArray(p?.song) && p.song.length && p.song.every(row => Array.isArray(row) && row.length === 8)
+        && Array.isArray(p.tracks) && p.tracks.length === 8 && p.tracks.every(Boolean)
+        && Number.isFinite(p.bpm) && p.bpm > 0 && p.instruments && p.phrases && p.chains) {
+      Object.assign(project, migrateProject(p));
+      restored = true;
+    }
+  } catch { /* The independent version list remains accessible. */ }
+  damagedSession = !restored && !params.has('test') && storage.hasSession();
 }
 migrateProject(project);
 if (['lcd', 'vfd', 'crt'].includes(params.get('skin'))) project.skin = params.get('skin');
@@ -226,12 +238,23 @@ const app = {
     scope.setColors(css.getPropertyValue('--fg').trim(), css.getPropertyValue('--dim').trim());
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', bg);
   },
-  /** 'demo', 'new' or the name of a saved project */
+  async saveCurrent() {
+    const name = project.name;
+    const [saved, point] = await Promise.allSettled([storage.saveProject(project), checkpoint(project, engine.samples, 'SAVE')]);
+    if (!saved.value) app.msg('SAVE FAILED. EXPORT YOUR SONG');
+    else if (point.status === 'rejected') app.msg('SAVED. VERSION FAILED. EXPORT A COPY');
+    else app.msg('SAVED "' + name + '"');
+  },
   /** which: 'demo' | 'new' | the name of a saved project | a project object (from a file) */
   async loadProject(which) {
     player.stop();
     const fresh = typeof which === 'object' ? which : which === 'demo' ? (params.has('test') ? createDemo() : randomDemo()) : which === 'new' ? emptyProject() : await storage.loadProject(which);
     if (!fresh) { app.msg('PROJECT NOT FOUND'); return false; }
+    flushPending();
+    lastAuto = 0;
+    undoStack.length = redoStack.length = 0;
+    lastSnapType = lastRec = touch = null;
+    recTake = false;
     fresh.skin = project.skin;
     useProject(fresh);
     freshView();
@@ -367,7 +390,7 @@ const app = {
    */
   startTour(fromProject = false) {
     if (document.querySelector('.tour')) return null;
-    if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; storage.autosave(project); } // your last change first
+    flushPending();
     tourHold = true;
     ui.rec = false; ui.menu.open = false; ui.nameKb = null;
     const keep = { undo: [...undoStack], redo: [...redoStack], project: null, ui: null };
@@ -755,9 +778,11 @@ let dragging = false;
 const motionRecording = () => ui.rec && player.playing && !!project.rec.motion;
 
 function motionWrite(c, s, i, v, ev = player.eventAt(engine.heard)) {
-  return recordKnob(project, ev, c, typeof s === 'string' ? s : `${'AB'[s]}${i}`, v, () => {
+  const wrote = recordKnob(project, ev, c, typeof s === 'string' ? s : `${'AB'[s]}${i}`, v, () => {
     if (!recTake) { app.snapshot(); recTake = true; }
   });
+  if (wrote) scheduleSession();
+  return wrote;
 }
 app.onAcousticEdit = (id, model, k, v) => {
   if (!motionRecording()) return false;
@@ -794,21 +819,54 @@ engine.motionHold = (c, s, i) => !!touch && touch.c === c && touch.s === s && to
 
 function scheduleAutosave() {
   engine.refreshCmdUse(); // a new MA, CUT or RES command may need nodes the voices do not have yet
+  scheduleSession();
+}
+
+// Keep the fast last-session save, even during an uninterrupted take. Keep
+// history off the input path and coalesce automatic versions within a minute.
+let saveDeadline = null, versionTimer = null, lastAuto = 0;
+function scheduleSession() {
+  if (tourHold || storage.readonly) return;
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    saveTimer = null;
-    if (tourHold) return; // the tour runs on a demo and moves things for show: nothing of it is saved
-    const ok = storage.autosave(project);
-    if (ok) {
-      ui.savedAt = Date.now();
-      if (ui.saveError) { ui.saveError = false; needsDraw = true; }
-    } else if (ok === false) {
-      // storage full or blocked: say so once, and keep NOT SAVED in the panel until it works again
-      if (!ui.saveError) app.msg('AUTOSAVE FAILED. EXPORT THE SONG (PROJECT)');
-      ui.saveError = true;
-      needsDraw = true;
-    }
-  }, 1500);
+  saveTimer = setTimeout(saveSession, 1500);
+  saveDeadline ??= setTimeout(saveSession, 8000);
+}
+
+function autoVersion() {
+  clearTimeout(versionTimer);
+  versionTimer = null;
+  if (tourHold || storage.readonly || !project.name.trim() || (ui.nameKb && !ui.nameKb.draft)) return;
+  lastAuto = Date.now();
+  checkpoint(project, engine.samples).then(() => { ui.versionError = null; }).catch(err => {
+    const text = versionError(err);
+    if (ui.versionError !== text) app.msg(text);
+    ui.versionError = text;
+    needsDraw = true;
+  });
+}
+
+function saveSession() {
+  clearTimeout(saveTimer);
+  clearTimeout(saveDeadline);
+  saveTimer = saveDeadline = null;
+  if (tourHold || storage.readonly) return;
+  const ok = storage.autosave(project);
+  if (ok) {
+    ui.savedAt = Date.now();
+    if (ui.saveError) { ui.saveError = false; needsDraw = true; }
+  } else if (ok === false) {
+    if (!ui.saveError) app.msg('AUTOSAVE FAILED. EXPORT THE SONG (PROJECT)');
+    ui.saveError = true;
+    needsDraw = true;
+  }
+  const wait = lastAuto + 60000 - Date.now();
+  if (wait <= 0) autoVersion();
+  else versionTimer ??= setTimeout(autoVersion, wait);
+}
+
+function flushPending() {
+  if (saveTimer) saveSession();
+  if (versionTimer) autoVersion();
 }
 
 /** Put another project in place of the current one (the object stays the same, the engine rebuilds). */
@@ -905,6 +963,7 @@ function pianoKeyFor(n) {
 }
 function frame(now) {
   requestAnimationFrame(frame);
+  pollGamepad(now);
   // a drum kit view whose kit is gone (type changed to sampler or synth) falls back to INST
   if (KIT_VIEWS.includes(home(ui.screen)) && hiddenViews(app).includes(home(ui.screen)) && padKitId(app) === null) { app.go('inst'); needsDraw = true; }
   // performance: every track left the rotation, so playback ends with the bar
@@ -1075,9 +1134,20 @@ function onInput(ev) {
   // a quick second EDIT right after placing a pasted or moved block (common.js gridEdit) is not a new
   // chain or phrase on top of it, and no extra undo step either
   if (ev.type === 'aDouble' && performance.now() - (ui.placedAt ?? 0) < 500) { needsDraw = true; return; }
+  // Version browsing and naming use a separate draft. Neither should
+  // create undo states or overwrite a damaged autosave with a demo.
+  if (ui.screen === 'project' && ui.versions) {
+    screen.input(app, ev);
+    needsDraw = true;
+    return;
+  }
   if (EDIT_EVENTS.includes(ev.type) || (ui.sel && ev.type === 'b')) app.snapshot(ev);
   // a second quick A where a view has no double-tap meaning is just another A
-  if (screen.input?.(app, ev) || (ev.type === 'aDouble' && screen.input?.(app, { ...ev, type: 'a' }))) { needsDraw = true; scheduleAutosave(); return; }
+  if (screen.input?.(app, ev) || (ev.type === 'aDouble' && screen.input?.(app, { ...ev, type: 'a' }))) {
+    needsDraw = true;
+    if (!ui.versions) scheduleAutosave();
+    return;
+  }
   if (PLAY_KEYS.includes(ev.type)) { playKey(ev.type); needsDraw = true; scheduleAutosave(); }
 }
 
@@ -1092,7 +1162,7 @@ window.addEventListener('keydown', (e) => {
   e.preventDefault();
   e.stopImmediatePropagation();
   needsDraw = true;
-  scheduleAutosave();
+  if (!ui.versions) scheduleAutosave();
 }, true);
 // the cursor (and for SHIFT the map) shows which of SHIFT, EDIT, OPTION is held (data-mods on the screen)
 // and, for a moment, which one was tapped alone (data-tap); states only, no fades, so quick taps in a
@@ -1138,9 +1208,9 @@ function redrawDeck() {
   input.remark();
   for (const n of pianoFingers.values()) setNoteDown(deckEl, n, true);
   for (const n of kbdHeld.values()) setNoteDown(deckEl, n, true);
+  markPadPiano();
 }
 
-// top bar: ? opens the help of the page, the three lines the menu; only by touch, never by arrows
 /* ---------- computer keyboard: piano by position like the DAWs, R = REC, C/V = octave, Esc = close ---------- */
 // Ctrl+Z undo, Ctrl+Y or Ctrl+Shift+Z redo (Cmd on a Mac), as in other programs
 window.addEventListener('keydown', (e) => {
@@ -1168,7 +1238,7 @@ window.addEventListener('keydown', (e) => {
   }
   if (e.repeat) return;
   if (e.code === 'KeyQ') { e.preventDefault(); app.toggleRehearsal(); return; }
-  if (e.code === 'KeyR') { e.preventDefault(); if (input.held.has('select')) { input.use('select'); app.skipBack(); } else if (input.held.has('b')) { input.use('b'); app.captureNotes(); } else app.recTap(); return; }
+  if (e.code === 'KeyR') { e.preventDefault(); recordKey(); return; }
   if (e.code === 'KeyC' || e.code === 'KeyV') {
     e.preventDefault();
     ui.kbdBase = pianoBase(keyboardInstrument(), clamp(ui.kbdBase + (e.code === 'KeyV' ? 12 : -12), 12, 108));
@@ -1199,16 +1269,13 @@ for (const ev of ['gesturestart', 'gesturechange', 'dblclick']) document.addEven
 
 // menu and help: on release of the tap (a quick second tap must work too, it has no click)
 const tapped = (fn) => (e) => { if (e.button === 0 || e.pointerType !== 'mouse') fn(); };
-menuBtn.addEventListener('pointerup', tapped(() => {
+function togglePanel(help) {
   engine.unlock();
-  if (ui.menu.open && ui.menu.via !== 'help') app.closeMenu();
-  else { ui.menu = menuState(ui.screen); needsDraw = true; }
-}));
-helpBtn.addEventListener('pointerup', tapped(() => {
-  engine.unlock();
-  if (ui.menu.open && ui.menu.via === 'help') app.closeMenu();
-  else { ui.menu = helpState(ui.screen); needsDraw = true; }
-}));
+  if (ui.menu.open && (ui.menu.via === 'help') === help) app.closeMenu();
+  else { ui.menu = help ? helpState(ui.screen) : menuState(ui.screen); needsDraw = true; }
+}
+menuBtn.addEventListener('pointerup', tapped(() => togglePanel(false)));
+helpBtn.addEventListener('pointerup', tapped(() => togglePanel(true)));
 
 /* ---------- file import (samples) ---------- */
 let pendingImport = false;
@@ -1256,6 +1323,18 @@ projectInput.addEventListener('change', async () => {
   needsDraw = true;
 });
 document.addEventListener('pointerup', () => { if (pendingProjectFile) { pendingProjectFile = false; projectInput.click(); } }, true);
+
+function recordKey() {
+  if (input.held.has('select')) { input.use('select'); app.skipBack(); return; }
+  if (input.held.has('b')) { input.use('b'); app.captureNotes(); return; }
+  app.recTap();
+}
+
+function shiftPiano(delta) {
+  ui.kbdBase = pianoBase(keyboardInstrument(), clamp(ui.kbdBase + delta, 12, 108));
+  redrawDeck();
+  app.msg(`PIANO ${noteName(ui.kbdBase)} TO ${noteName(ui.kbdBase + 11)}${ui.kbdBase === HOME ? ' (HOME)' : ''}`);
+}
 
 /* ---------- mini piano ---------- */
 const pianoHeld = [];
@@ -1321,19 +1400,8 @@ deckEl.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   engine.unlock();
   if (reh) { app.toggleRehearsal(); return; }
-  if (rec) {
-    // SHIFT+REC: the last 20 s of audio as a sample; OPT+REC: the notes you just played into the phrase
-    if (input.held.has('select')) { input.use('select'); app.skipBack(); return; }
-    if (input.held.has('b')) { input.use('b'); app.captureNotes(); return; }
-    app.recTap();
-    return;
-  }
-  if (oct) {
-    ui.kbdBase = pianoBase(keyboardInstrument(), clamp(ui.kbdBase + (oct.dataset.oct === 'up' ? 6 : -6), 12, 108));
-    redrawDeck();
-    app.msg(`PIANO ${noteName(ui.kbdBase)} TO ${noteName(ui.kbdBase + 11)}${ui.kbdBase === HOME ? ' (HOME)' : ''}`);
-    return;
-  }
+  if (rec) { recordKey(); return; }
+  if (oct) { shiftPiano(oct.dataset.oct === 'up' ? 6 : -6); return; }
   const n = +key.dataset.note;
   pianoRelease(e); // this pointer's old note, if its release was never heard
   pianoFingers.set(e.pointerId, n);
@@ -1353,8 +1421,56 @@ function pianoRelease(e) {
 window.addEventListener('pointerup', pianoRelease, true);
 window.addEventListener('pointercancel', pianoRelease, true);
 const pianoAllUp = () => { for (const id of [...pianoFingers.keys()]) pianoRelease({ pointerId: id }); };
-document.addEventListener('visibilitychange', () => { if (document.hidden) pianoAllUp(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { pianoAllUp(); flushPending(); } });
 window.addEventListener('blur', pianoAllUp);
+
+// The right stick chooses a visible key without writing a step. Remember
+// the sounding note independently of the cursor and later range changes.
+let padOnline = false, padOffset = 0, padNote = null;
+function markPadPiano() {
+  deckEl.querySelector('.pad-cursor')?.classList.remove('pad-cursor');
+  if (padOnline) deckEl.querySelector(`[data-note="${ui.kbdBase + padOffset}"]`)?.classList.add('pad-cursor');
+  if (padNote !== null) setNoteDown(deckEl, padNote, true);
+}
+const pollGamepad = gamepadInput(input, {
+  status(state) {
+    padOnline = state === 'online';
+    markPadPiano();
+    if (tourHold || damagedSession) return;
+    if (state === 'unknown') app.msg('GAMEPAD NEEDS STANDARD MAPPING');
+    else if (!padOnline) app.msg('GAMEPAD DISCONNECTED');
+    else app.msg(engine.running ? 'GAMEPAD ON   L3 HELP   R3 MENU' : 'GAMEPAD ON   TAP SCREEN FOR AUDIO');
+  },
+  gesture() { if (!engine.running) engine.unlock(); },
+  action(key, down) {
+    if (!down) {
+      if (key === 'note' && padNote !== null) {
+        setNoteDown(deckEl, padNote, false);
+        pianoUp(padNote);
+        padNote = null;
+      }
+      return;
+    }
+    if (tourHold) return;
+    switch (key) {
+      case 'rec': recordKey(); break;
+      case 'reh': app.toggleRehearsal(); break;
+      case 'menu': togglePanel(false); break;
+      case 'help': togglePanel(true); break;
+      case 'minus': shiftPiano(-6); break;
+      case 'plus': shiftPiano(6); break;
+      case 'prev': case 'next':
+        padOffset = clamp(padOffset + (key === 'next' ? 1 : -1), 0, 11);
+        markPadPiano();
+        break;
+      case 'note':
+        padNote = ui.kbdBase + padOffset;
+        markPadPiano();
+        pianoDown(padNote);
+        break;
+    }
+  },
+});
 
 /* ---------- undo and redo gestures: two (undo) or three (redo) fingers, tapped twice quickly ---------- */
 // Touch only (no mouse or pen). Runs in the capture phase, before the zones below. The first finger
@@ -1449,6 +1565,7 @@ screenEl.addEventListener('pointerdown', (e) => {
   } else if (d.nkey !== undefined || d.nrand !== undefined || d.nname !== undefined) {
     // the name window of PROJECT: a key, RANDOM or the name itself
     nameTap(app, d.nkey ?? (d.nrand !== undefined ? 'random' : 'name'));
+    if (ui.versions) { needsDraw = true; return; }
   } else if (d.tmlen !== undefined) { project.turing[ui.track].len = +d.tmlen; ui.turing.row = 1;
   } else if (d.skiprow !== undefined) {
     // skip back page: a tap chooses a row, a second tap on it acts
@@ -1564,6 +1681,7 @@ app.screenHeld = () => !!wakeLock;
 // at once, then voices, filters, effects and the audio context are gone). A phone throttles a
 // hidden page, and a song that kept running there crackled and glitched. The next tap wakes it.
 function goToSleep() {
+  flushPending();
   const was = player.playing;
   player.stop();
   stopRoll(app);
@@ -1604,9 +1722,18 @@ app.applySkin();
 preloadSamples();
 if (restored) app.msg('LAST SESSION RESTORED');
 // saved projects live in IndexedDB: the list arrives a moment after the start
-storage.init().catch(() => null).then(() => { needsDraw = true; root.dataset.storage = 'ready'; });
+Promise.allSettled([storage.init(), engine.samples.syncMetadata()]).then(() => {
+  for (const id of usedUserSamples(project)) engine.samples.ensure(id);
+  if (damagedSession && !location.hash && !tourHold && !ui.savedAt) {
+    app.go('project');
+    openVersions(app, true);
+    app.msg('AUTOSAVE DAMAGED. CHOOSE A VERSION');
+  }
+  needsDraw = true;
+  root.dataset.storage = 'ready';
+});
 document.fonts.ready.then(() => { needsDraw = true; root.dataset.ready = 'true'; });
 requestAnimationFrame(frame);
 // the first visit (no autosave yet, not a test page) opens the tour; ?tour opens it always
 // (with a session of your own, ?tour runs on a demo and gives your song back afterwards)
-if (params.has('tour') || (!restored && !params.has('test') && !params.has('demo') && !tourSeen())) document.fonts.ready.then(() => app.startTour(restored));
+if (params.has('tour') || (!restored && !damagedSession && !params.has('test') && !params.has('demo') && !tourSeen())) document.fonts.ready.then(() => app.startTour(restored));

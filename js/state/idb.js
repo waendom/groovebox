@@ -3,7 +3,8 @@
 //   projects  saved projects, key: name
 // Version 1 had only the samples store; opening version 2 adds the projects store.
 const NAME = 'groovebox';
-const VERSION = 2;
+// Version 3 separates light history rows from project JSON and immutable sample audio.
+const VERSION = 3;
 let dbp = null;
 
 export function db() {
@@ -13,12 +14,24 @@ export function db() {
         const r = indexedDB.open(NAME, VERSION);
         r.onupgradeneeded = () => {
           const d = r.result;
+          if (!d.objectStoreNames.contains('versions')) d.createObjectStore('versions', { keyPath: 'id', autoIncrement: true });
+          if (!d.objectStoreNames.contains('scores')) d.createObjectStore('scores');
+          if (!d.objectStoreNames.contains('recordings')) d.createObjectStore('recordings');
           if (!d.objectStoreNames.contains('samples')) d.createObjectStore('samples', { keyPath: 'id' });
+          // Metadata can be read with a key cursor without cloning the audio.
+          r.transaction.objectStore('samples').createIndex('metadata', ['id', 'name', 'root', 'sr']);
           if (!d.objectStoreNames.contains('projects')) d.createObjectStore('projects', { keyPath: 'name' });
         };
-        r.onsuccess = () => res(r.result);
+        let blocked = false;
+        r.onsuccess = () => {
+          const conn = r.result;
+          if (blocked) { conn.close(); return; }
+          conn.onversionchange = () => { conn.close(); dbp = null; };
+          conn.onclose = () => { dbp = null; };
+          res(conn);
+        };
         r.onerror = () => rej(r.error);
-        r.onblocked = () => rej(new Error('database blocked by another tab'));
+        r.onblocked = () => { blocked = true; rej(new Error('CLOSE OTHER GROOVEBOX TABS')); };
       } catch (e) { rej(e); }
     });
     dbp.catch(() => { dbp = null; }); // a later call may try again
