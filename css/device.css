@@ -75,8 +75,7 @@
 .bk.is-down .k-black { fill: var(--dim); }
 /* the note the current track just played */
 .k-play { display: none; fill: var(--fg); }
-.is-playing .k-play, .pad-cursor .k-play { display: inline; }
-.pad-cursor:not(.is-playing) .k-play { fill: var(--alert); }
+.is-playing .k-play { display: inline; }
 .bk .k-play { fill: var(--bg); }
 .is-down .k-play { fill: var(--bg); }
 [data-note], [data-oct] { cursor: pointer; }
@@ -92,6 +91,8 @@
    The same parts in a row: D-pad left, keys right, the screen in the middle (scaled up as far as
    it fits) and a wider piano under it. Bigger targets, short ways for mouse and fingers. */
 .deck text.k-sub { fill: var(--dim); }
+.deck.has-gamepad [data-key] text.k-sub { fill: var(--fg); }
+.deck.has-gamepad [data-key].is-down text.k-sub { fill: var(--bg); }
 .deck text.k-inv.k-sub { fill: var(--bg); opacity: .75; }
 .wide .device {
   max-width: none; display: grid; align-items: center; justify-items: center;

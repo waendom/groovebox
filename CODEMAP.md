@@ -64,7 +64,7 @@ tapped = released without a combo).
 
 `js/input/gamepad.js` polls the standard Gamepad API in the existing animation frame.
 `buttons.js` tracks each source holding a key. The gamepad shares the deck's modifier,
-repeat and release logic. Extra controls use `pollGamepad` callbacks in `main.js`.
+repeat and release logic. Stick directions use EDIT or SHIFT. Device IDs only change legends in `js/ui/deck.js`.
 On blur or disconnect, cancel holds without firing taps and wait for neutral.
 
 Cursor shows the held keys (everywhere, not only in the tour): cursor cells have the style code `c` with `i` (`'i c'` in
@@ -187,3 +187,24 @@ Migration `migrate.js` (`VERSION` 6: `migrateFx` letters → 3-letter codes, ste
 - js/main.js keeps session saves separate from automatic versions. Keep the tour and test guards when adding edits. Project files retain the existing interchange format.
 - Engine.loadCore handles the limiter, recorder and crusher. Engine.loadWorklet also prepares the physical models when needed. PmVoice requests them for first audition. Player.schedule uses compensated step boundaries shared by live and offline playback.
 - Regression checks live in tests/foundation.py, tests/foundation-node.mjs and transportCheck in tests/device.js.
+
+## Sequencer details
+
+- `js/screens/step.js` owns the NOTES, LOCKS and TIMING editor. The optional
+  fields on phrase rows are `notes`, `len`, `micro` and `locks`. Track fields
+  are `length` and `speed`. Recording uses `rec.strength` with legacy
+  `rec.quant` fallback. Validation and lock targets live in `js/state/steps.js`.
+- `Player.playStep` maps each master tick to local steps in `ev.grid[tr]`.
+  Live playback and WAV rendering share the same scheduler. `timedNote`
+  allocates slots after CHD and marks its voice with `voice.gatedNote`, so
+  tables (`T.gated`), ARP (`A.gate`) and glides (`lastGate`) see when a slot
+  goes to another note. (`voice.gate` is an audio parameter, do not reuse it.)
+  `js/sequencer/locks.js` owns per-track state and schedules overrides
+  independently of saved patch data. `firstTime` is the earliest note time of
+  a run. `countInEnd` also moves while playing (REC twice).
+- `writeNote` in `js/state/steps.js` is the one place where live recording and
+  capture write into a step. Tools that change notes must also handle `st.notes`.
+- `step.edits` tells main.js which events need an undo snapshot. The second tap
+  of EDIT, EDIT that opened the page does not count.
+- `restoreDisplay` invalidates cached text and graphics on tab restore.
+  The viewport is measured after visibility returns.

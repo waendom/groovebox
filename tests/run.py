@@ -194,8 +194,8 @@ def app_checks(browser, base):
       return { pages: all.reduce((n, p) => n + p.length, 0), long: all.flat().filter((p) => p.length > 16).length,
         lonely: all.flat().filter((p) => p.length && p.at(-1).h).length, heads: all.flat(2).filter((l) => l.h).length,
         wide: all.flat(2).filter((l) => [...l.t].length > 42).length }; }""")
-    nsteps.append(('Handbuch: Zwischenüberschriften, Seiten ≤ 16 Zeilen, keine Überschrift am Seitenende, höchstens 30 Seiten',
-        man['heads'] >= 40 and man['long'] == 0 and man['lonely'] == 0 and man['wide'] == 0 and man['pages'] <= 30, man))
+    nsteps.append(('Handbuch: Zwischenüberschriften, Seiten ≤ 16 Zeilen, keine Überschrift am Seitenende, höchstens 46 Seiten',
+        man['heads'] >= 40 and man['long'] == 0 and man['lonely'] == 0 and man['wide'] == 0 and man['pages'] <= 46, man))
     page.locator('[data-item=man8]').click(); time.sleep(0.15)
     txt = page.inner_text('#screen'); nsteps.append(('Kategorie COMMANDS erklärt die Gruppen und Befehle', all(w in txt for w in ['THREE LETTERS', 'SEQUENCER', 'PAGE 1/'])))
     press('[data-key=right]'); nsteps.append(('Pfeil blättert', 'PAGE 2/' in page.inner_text('#screen')))
@@ -550,15 +550,16 @@ def app_checks(browser, base):
       return { got, steps: ph.map((st, i) => st.n !== null ? i + ':' + st.n : null).filter(Boolean).join(' ') }; }""")
     add(res, 'App', 'Capture: gerade gespielte Noten in die Phrase', cap['got'] == 3 and cap['steps'] == '0:60 2:63 4:67', str(cap))
 
-    # live recording with QUANT off writes the fine timing as DEL and cuts with KIL (three-letter codes)
+    # New recordings keep signed timing and gate outside the three command slots.
     lr = page.evaluate("""async () => { const a = groovebox, p = a.project, wait = (ms) => new Promise((r) => setTimeout(r, ms));
       const keep = JSON.stringify(p.rec); a.engine.unlock(); a.player.stop(); a.ui.instId = 2; a.ui.track = 3; a.go('phrase');
-      p.rec.quant = 1; p.rec.countIn = 0; a.ui.rec = true; a.player.start({ mode: 'phrase', track: 3, phraseId: a.ui.phraseId }, 0);
+      delete p.rec.strength; p.rec.quant = 1; p.rec.countIn = 0; a.ui.rec = true; a.player.start({ mode: 'phrase', track: 3, phraseId: a.ui.phraseId }, 0);
       const sd = a.engine.stepDur() * 1000; await wait(sd * 2.4); a.pianoDown(62); await wait(sd * 0.3); a.pianoUp(62); await wait(sd * 0.3);
       a.player.stop(); a.ui.rec = false; Object.assign(p.rec, JSON.parse(keep));
       const codes = p.phrases[a.ui.phraseId].flatMap((st) => st.fx.filter(Boolean).map((f) => f.c));
-      return { codes: [...new Set(codes)], single: codes.filter((c) => c.length !== 3) }; }""")
-    add(res, 'App', 'Live-Aufnahme schreibt DEL/KIL (keine alten Ein-Buchstaben-Befehle)', not lr['single'] and ('DEL' in lr['codes'] or 'KIL' in lr['codes']), str(lr))
+      const note = p.phrases[a.ui.phraseId].find(st => st.n===62 && st.len && Number.isInteger(st.micro));
+      return { micro: note?.micro, len: note?.len, single: codes.filter((c) => c.length !== 3) }; }""")
+    add(res, 'App', 'Live-Aufnahme speichert Timing und Länge separat', not lr['single'] and abs(lr.get('micro',100))<=48 and lr.get('len',0)>0, str(lr))
 
     # TOUR: 14 bubbles along one through-running track of a demo song, text in short lines with bold key words, the
     # bubble one size all the way and clear of the window's edges. The first one asks for PLAY. Each: read (what it

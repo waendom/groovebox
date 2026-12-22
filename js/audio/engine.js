@@ -569,11 +569,11 @@ export class Engine {
   }
 
   /* ---------- sound sources ---------- */
-  drum(track, instId, padIdx, time, vel) {
+  drum(track, instId, padIdx, time, vel, locks = null) {
     const kit = this.p.instruments[instId];
     const pad = kit?.pads?.[padIdx];
     if (!pad || !this.ctx || kit.type !== 'kit') return;
-    this.voice(track, instId).hit(padIdx, Math.max(time, this.ctx.currentTime), vel, this.chokes[track]);
+    this.voice(track, instId).hit(padIdx, Math.max(time, this.ctx.currentTime), vel, this.chokes[track], locks);
     this.hit(track, time, vel * Math.min(1, conv.level(pad.p.level)));
   }
 

@@ -18,27 +18,75 @@ of whoever uses it (localStorage and IndexedDB of this site's origin).
 Pair a controller in your device settings, open Groovebox over HTTPS or
 localhost and press a button. Tap the screen once for audio. The first
 controller with the browser's standard Gamepad mapping controls the deck.
-Button positions refer to the four face buttons, regardless of their labels.
+The [standard layout](https://www.w3.org/TR/gamepad/#remapping) uses the
+physical positions of the face buttons. See the [Nintendo diagram](https://en-americas-support.nintendo.com/app/answers/detail/a_id/27538)
+and [Xbox positions](https://wiki.libsdl.org/SDL3/SDL_GamepadButton).
 
-| Controller | On screen |
-| --- | --- |
-| D-pad or left stick | Arrows |
-| Bottom / right | EDIT / OPTION |
-| Left / top | REC / REH |
-| L1 or Select / Back | SHIFT |
-| Start / Options | PLAY |
-| L3 / R3 | Help / Menu |
-| L2 / R2 | Piano − / + |
-| Right stick left or right | Select a piano key |
-| R1 | Play the selected key until released |
+| Deck | Switch Pro | Xbox | PlayStation |
+| --- | --- | --- | --- |
+| Arrows | D-pad | D-pad | D-pad |
+| EDIT | Y or ZR | X or RT | Square or R2 |
+| OPTION | X or R | Y or RB | Triangle or R1 |
+| SHIFT | B or ZL | A or LT | Cross or L2 |
+| PLAY | A or L | B or LB | Circle or L1 |
 
-Hold SHIFT to switch views with the arrows. Hold OPTION before pressing
-SHIFT to mute. Press OPTION and EDIT together to delete. Release the
-controls after reconnecting or returning to the app. For the mapping in
-the app open **? → MANUAL → GAMEPAD**.
+Move the left stick for EDIT + direction or the right stick for SHIFT +
+direction. Centre it to release. Only the eight deck keys are mapped.
+Plus, minus, stick clicks and system buttons are free. Use the screen for
+the piano, REC, REH and menus. The deck replaces keyboard legends with the
+controller labels. Arrows in a face button legend denote its physical
+position on an unidentified pad. Release the controls after reconnecting.
+See **? → MANUAL → GAMEPAD**.
 
-Run `CHROME=/path/to/chrome python3 tests/gamepad.py` with Playwright for
-the simulated controller checks.
+## Step details
+
+In PHRASE tap STEP in the title or double-tap EDIT on a note. To set a
+lock on an empty row without inserting a note, use the title or tap OPTION
+then press right. Use OPTION + left/right for tabs, OPTION + up/down for
+adjacent steps and OPTION alone to return. EDIT + arrows changes a field.
+Tap EDIT on a plus row to add an entry. OPTION + EDIT clears a field or
+deletes the entry at its first column.
+
+- **NOTES** holds up to eight notes sharing an instrument and step offset.
+  Velocity is hexadecimal. Gate is in local steps plus sixteenths. AUTO
+  keeps the original tracker behaviour. Adding a second pitch gives both
+  notes a one-step gate. For a held chord try C4, E4, G4 with gates 4, 4,
+  2 and a new note on the next step. OFF cuts all voices. Sixteen timed
+  slots per track overlap before the oldest is reused. Original CHD rows
+  retain their mono and chord slots. Drums are one-shots with their own
+  decay controls. The instrument's table acts on every gated note of the
+  step, ARP on the first one, and both end with the gate. GLD slides a
+  single gated note from the last one. The instrument's own GLIDE does so
+  only where the last single note ends, so a held chord keeps ringing
+  under a melody. STR needs CHD with an AUTO gate.
+- **LOCKS** holds up to eight independent targets without occupying any
+  command columns. Targets depend on the instrument, pad and current FX
+  types. Only controls that can change during playback are listed. A
+  LOCK temporarily overrides one row. HOLD persists across loop and phrase
+  boundaries until replaced or stopped. SLIDE interpolates toward the next
+  point on this parameter within the local phrase cycle, looking across
+  the wrap. Without a destination it holds. Pad controls are sampled at
+  the strike. Discrete controls move in their native increments. Commands
+  run first, followed by recorded motion and locks. A touched motion knob
+  takes priority. The previous row's overrides are removed before the next
+  row runs. Preset and FX slot data stay unchanged by locks.
+- **TIMING** sets the row offset from −48 to +48 ticks (96 per step), the
+  track cycle from 1 to 16 steps, and the track speed from 1/4 to 4×.
+  Arrangement and performance launches keep their 16-step bar. Short cycles
+  keep their phase across bars. At non-default speeds the local grid is
+  straight. Playback starts at the transport boundary. QUANTIZE controls
+  recording strength from 0% (free) to 100% (grid). TIGHTEN applies this
+  strength to the current phrase's offsets with one undo. The same setting
+  is available in PROJECT. At 1/2 or 1/4 speed a phrase needs 2 or 4 bars,
+  so put it in 2 or 4 chain rows in a row to hear all 16 steps. Existing DEL and KIL commands remain playable.
+
+Live recording and capture (OPTION + REC) write chords and gates. Keys
+played together on one step share it, and the same key twice in one step
+only updates its velocity. A single note replaces what the step held.
+
+Run `node tests/sequencer-node.mjs`, `python3 tests/sequencer.py` and
+`python3 tests/gamepad.py`. The two browser tests use Playwright and
+accept `CHROME=/path/to/chrome`. Controller tests simulate the Gamepad API.
 
 ## Acoustic instruments
 
