@@ -7,6 +7,11 @@ export const choirPresets=VOWELS.map((v,i)=>()=>{
   o.p.direct=255;o.p.balance=128;
   return o;
 });
+// The presets of the type VOCAL: one of each voice. Vowel, voice mix, breath and the rest are knobs and sliders.
+// A solo voice runs on the ACOUSTIC engine (its model VOCAL): it loads as type 'acoustic'.
+export const voicePresets=[
+  ['CHOIR','CHOIR',choirPresets[0]],['SOLO MALE','SOLO M',VOCAL_PRESETS[0]],['SOLO FEMALE','SOLO F',VOCAL_PRESETS[VOWELS.length]],
+].map(([label,name,make])=>()=>({...make(),name,label}));
 export const speechPresets=[
   ['SPEECH','I owe you.',0],['CARRIER','I owe you.',1],
   ['RHYTHM','One, two, three, four.',1],['LISTEN','Listen to the sound of the rain.',0],

@@ -1,10 +1,11 @@
 // TURING (map: T below PHRASE): a Turing machine per track, laid out like the Music Thing module.
 // The big knob: 7 o'clock locks a loop twice as long, noon is random, 5 o'clock locks the loop,
 // in between it slips. LOCK turns it to 5 o'clock at once, so the notes you just heard repeat;
-// again it goes back. LEDs show the register, NOTES the last notes it played (the loop bright).
+// again it goes back. Beside the knob the notes it played last as a piano roll (the loop dark, new ones in the
+// accent colour); below them, in the columns of the settings, LOOP (the register as LEDs) and FLOW (what comes in).
 // PITCH: the phrase keeps its rhythm and the register gives the notes; FREE: rhythm and notes.
 // With REC armed the notes are written into the phrase; WRITE prints the next 16 steps at once.
-import { Grid } from '../ui/grid.js';
+import { Grid, CW, LH } from '../ui/grid.js';
 import { rightPanel, info, hints, title, who } from '../ui/panel.js';
 import { hex, clamp, noteName, NOTE_OFF } from '../state/notes.js';
 import { keyName, SCALES } from '../state/scale.js';
@@ -16,7 +17,7 @@ import { emptyStep } from '../state/demo.js';
 
 const ROWS = ['KNOB', 'LENGTH', 'MODE', 'KEY', 'LOW NOTE', 'RANGE', 'CLOCK', 'PLAYS', 'WRITE'];
 const ABOUT = [
-  'EDIT+←→ TURN, EDIT+↑↓ NEXT MARK, EDIT LOCK', 'STEPS BEFORE THE LOOP REPEATS', 'OFF, PITCH (PHRASE RHYTHM) OR FREE',
+  null, 'STEPS BEFORE THE LOOP REPEATS', 'OFF, PITCH (PHRASE RHYTHM) OR FREE',
   'QUANTIZER: EDIT+←→ ROOT, EDIT+↑↓ SCALE', 'LOWEST NOTE. EDIT+↑↓ OCTAVE', 'HOW MANY NOTES OF THE KEY, FROM 2 UP',
   'ONE NEW VALUE EVERY 1, 2 OR 4 STEPS', 'RECEIVER: EDIT+←→ AN INSTRUMENT OF ITS PHRASE', 'PRINT THE NEXT 16 STEPS INTO THE PHRASE',
 ];
@@ -96,12 +97,13 @@ export function writeTuring(app) {
   return `${n} NOTES WRITTEN INTO PHRASE ${hex(ui.phraseId)}`;
 }
 
-const KNOB_X = 8; // 13 cells wide, in the middle of the page
+const KNOB_W = 12, ROLL_X = 13, ROLL_Y = 3, ROLL_H = 4; // cells: the knob on the left, the roll (16 steps of one cell) beside it
 const pix = (x, y, cls = 'px') => `<rect class="${cls}" x="${Math.round(x / 2) * 2}" y="${Math.round(y / 2) * 2}" width="2" height="2"/>`;
+const bar = (cls, x, y, w, h) => `<rect class="${cls}" x="${x}" y="${y}" width="${w}" height="${h}"/>`;
 
 /** The big knob as pixel art: a ring, ticks at the marks, the pointer at the knob's angle. */
 function knobSvg(k, w) {
-  const cx = Math.round(w / 4) * 2, cy = 58, R = 36;
+  const cx = Math.round(w / 4) * 2, cy = 52, R = 36;
   let s = '';
   for (let a = 0; a < 360; a += 4) s += pix(cx + R * Math.sin((a * Math.PI) / 180), cy - R * Math.cos((a * Math.PI) / 180), 'px-d');
   for (let a = 0; a < 360; a += 6) s += pix(cx + (R - 4) * Math.sin((a * Math.PI) / 180), cy - (R - 4) * Math.cos((a * Math.PI) / 180));
@@ -114,20 +116,17 @@ function knobSvg(k, w) {
   return s;
 }
 
-/** The last notes as a tiny roll: one bar per step, height by pitch; the loop's part bright. */
-function notesSvg(hist, len, w, h) {
-  if (!hist.length) return '';
-  const bw = Math.min(6, Math.floor(w / 16 / 2) * 2);
+/** The last 16 notes as a piano roll like the one on NOTE: a cell a step, high notes above. Without a gate the note is thin. */
+function rollSvg(hist, len) {
+  const h = ROLL_H * LH, n = hist.length;
   let s = '';
-  const n = hist.length;
-  const lo = Math.min(...hist.map((o) => o.n)), hi = Math.max(...hist.map((o) => o.n));
-  const span = Math.max(1, hi - lo);
+  for (let i = 0; i <= 16; i++) for (let y = 0; y < h; y += i % 4 ? 12 : 4) s += bar('px-e', i * CW, y, 2, 2);
+  if (!n) return s;
+  const hi = Math.max(...hist.map((o) => o.n)), lo = Math.min(...hist.map((o) => o.n)), span = Math.max(7, hi - lo);
   hist.forEach((o, i) => {
-    const x = Math.round((i * w) / 16 / 2) * 2;
-    const y = Math.round(((1 - (o.n - lo) / span) * (h - 6)) / 2) * 2;
-    // a note that just came in through the knob (a flipped bit) is a drop of its own colour
-    const cls = o.fresh ? 'px-a' : i >= n - len ? 'px' : 'px-d';
-    for (let xx = 0; xx < bw; xx += 2) s += `<rect class="${cls}" x="${x + xx}" y="${Math.max(0, Math.min(h - 4, y))}" width="2" height="${o.gate ? 4 : 2}"/>`;
+    const y = 2 + Math.round((((hi + lo + span) / 2 - o.n) / span) * (h - 12) / 2) * 2;
+    // a note that just came in through the knob (a flipped bit) is a drop of its own colour; the loop's part is dark
+    s += bar(o.fresh ? 'px-a' : i >= n - len ? 'px' : 'px-d', i * CW + 2, o.gate ? y : y + 2, CW - 2, o.gate ? 6 : 2);
   });
   return s;
 }
@@ -160,28 +159,27 @@ export const turing = {
     const k = knobOf(tm);
     title(g, 'TURING');
     who(g, app);
-    // the big knob in the middle (drag it to turn) with its marks; left of it the notes, right what comes in
-    g.gfx(KNOB_X, 2, 13, 7, knobSvg(k, 13 * 8));
-    g.put(KNOB_X + 4, 2, '12', 'd').put(KNOB_X, 8, '7', 'd').put(KNOB_X + 12, 8, '5', 'd').put(KNOB_X - 3, 8, '×2', 'd').put(KNOB_X + 14, 8, 'LCK', 'd');
+    // the big knob (drag it to turn) with its marks, beside it the notes that come out
+    g.gfx(0, 2, KNOB_W, 6, knobSvg(k, KNOB_W * CW));
+    g.put(3, 2, '12', 'd').put(1, 7, '7', 'd').put(10, 7, '5', 'd');
     // swipe over the knob to turn it (up or right opens toward 5 o'clock); it is drawn on every move
-    g.enc(KNOB_X + 2, 3, 9, 5, { label: 'Big knob', get: () => knobOf(tm) + 100, set: (v) => { delete tm.prevKnob; setKnob(tm, v - 100); }, max: 200, fmt: () => knobClock(knobOf(tm)) });
-    const locked = k >= 97, state = ` ${knobClock(k)} ${knobState(k)} `;
-    g.put(Math.floor((29 - state.length) / 2), 9, state, c.row === 0 ? 'i c' : 'h');
+    g.enc(0, 2, KNOB_W, 6, { label: 'Big knob', get: () => knobOf(tm) + 100, set: (v) => { delete tm.prevKnob; setKnob(tm, v - 100); }, max: 200, fmt: () => knobClock(knobOf(tm)) });
     // the last notes it played (or, when stopped, the next ones)
     const hist = app.player.playing ? app.player.tmHist?.[ui.track] ?? [] : [];
-    const show = hist.length ? hist : previewTuring(tm, p.key, 16).filter((o) => o.clock);
-    g.put(0, 3, hist.length ? 'LAST' : 'NEXT', 'd').put(0, 4, 'NOTES', 'd');
-    g.gfx(0, 5, 8, 2, notesSvg(show.slice(-16), hist.length ? tm.len : 16, 8 * 8, 2 * 17));
-    g.put(0, 7, noteName(turingNote(tm, p.key)), 'h').put(4, 7, turingGate(tm) ? 'GATE' : '', 'a');
+    const show = (hist.length ? hist : previewTuring(tm, p.key, 16).filter((o) => o.clock)).slice(-16);
+    g.put(ROLL_X, 2, hist.length ? 'LAST NOTES' : 'NEXT NOTES', 'd').put(ROLL_X + 13, 2, noteName(turingNote(tm, p.key)), turingGate(tm) ? 'a' : 'h');
+    g.gfx(ROLL_X, ROLL_Y, 16, ROLL_H, rollSvg(show, hist.length ? tm.len : 16));
+    for (let i = 0; i < 16; i += 4) g.put(ROLL_X + i, ROLL_Y + ROLL_H, i.toString(16).toUpperCase(), 'd');
+    const locked = k >= 97, state = ` ${knobClock(k)} ${knobState(k)} `;
+    g.put(0, 8, state, c.row === 0 ? 'i c' : 'h');
+    g.put(29 - (locked ? 8 : 6), 8, locked ? '[UNLOCK]' : '[LOCK]', locked ? 'i a' : 'a').zone(20, 8, 9, 1, 'Lock the last notes', 'data-tmlock="1"');
+    // LOOP: the register, bit 0 left; inside the length the bits go round
+    g.put(0, 9, 'LOOP', 'd');
+    for (let b = 0; b < 16; b++) g.put(9 + b, 9, (tm.reg >> b) & 1 ? '●' : '○', b < tm.len ? ((tm.reg >> b) & 1 ? 'a' : 'h') : 'd');
     // FLOW: how many new notes come through the knob, like water from a tap (expected, and heard lately)
-    const exp = flipChance(tm.rnd);
-    const fresh = hist.filter((o) => o.fresh).length;
-    const drops = Math.min(8, Math.ceil(exp * 2 * 8 - 1e-9)); // a tap opened at all shows a drop
-    g.put(21, 3, 'FLOW', 'd').put(21, 4, '▮'.repeat(drops) + '·'.repeat(8 - drops), 'a');
-    if (hist.length) g.put(21, 5, `${fresh} NEW`, 'd');
-    g.put(21, 7, locked ? '[UNLOCK]' : '[LOCK]', locked ? 'i a' : 'a').zone(21, 6, 8, 2, 'Lock the last notes', 'data-tmlock="1"');
-    // LEDs: the register, bit 0 left; inside the length they loop
-    for (let b = 0; b < 16; b++) g.put(6 + b, 10, (tm.reg >> b) & 1 ? '●' : '○', b < tm.len ? ((tm.reg >> b) & 1 ? 'a' : 'h') : 'd');
+    const drops = Math.min(16, Math.ceil(flipChance(tm.rnd) * 2 * 16 - 1e-9)); // a tap opened at all shows a drop
+    g.put(0, 10, 'FLOW', 'd').put(9, 10, '▮'.repeat(drops), 'a').put(9 + drops, 10, '·'.repeat(16 - drops), 'd');
+    if (hist.length) g.put(26, 10, `+${hist.filter((o) => o.fresh).length}`, 'a');
     // the other settings
     const key = tm.key ?? p.key;
     const inst = trackInst(app, ui.track);
@@ -197,7 +195,10 @@ export const turing = {
     }
     rightPanel(g, app, 'turing');
     const pid = trackPhrase(app, ui.track);
-    info(g, app, c.row === 7 && muted && inst !== null ? [[`INST ${hex(inst)} IS NOT IN PHRASE ${pid === null ? '--' : hex(pid)}: SILENT`, 'a']] : [[ABOUT[c.row], 'd']]);
+    // the knob: what its place means for the notes
+    const says = k <= -97 ? `THE LOOP REPEATS EVERY ${2 * tm.len} STEPS` : locked ? `THE LAST ${tm.len} STEPS REPEAT`
+      : `CHANCE OF SOMETHING NEW EACH STEP: ${Math.max(1, Math.round(flipChance(tm.rnd) * 100))}%`;
+    info(g, app, c.row === 7 && muted && inst !== null ? [[`INST ${hex(inst)} IS NOT IN PHRASE ${pid === null ? '--' : hex(pid)}: SILENT`, 'a']] : [[c.row === 0 ? says : ABOUT[c.row], 'd']]);
     hints(g, c.row === 0 ? [['A', locked ? 'UNLOCK' : 'LOCK'], ['A+←→', 'TURN'], ['A+↑↓', 'MARK']]
       : c.row === 8 ? [['A', 'WRITE'], ['REC', 'RECORD LIVE']] : c.row === 7 ? [['A+←→', 'RECEIVER'], ['B+←→', 'TRACK']] : c.row === 2 ? [['A', 'MODE'], ['B+←→', 'TRACK']] : [['A+←→', 'CHANGE'], ['B+←→', 'TRACK']]);
     return g;

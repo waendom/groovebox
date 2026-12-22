@@ -14,10 +14,10 @@ function body(cx, cy, r, cls) {
   return out;
 }
 
-/** frac 0..1; bipolar draws the lit arc from the top centre. */
-export function knobSvg(frac, { w = 32, h = 34, active = false, dim = false, bipolar = false } = {}) {
-  const cx = w / 2, cy = h / 2 + 1, R = 14;
-  const N = 15;
+/** frac 0..1; bipolar draws the lit arc from the top centre. R: radius of the ring (the body and the pointer go along). */
+export function knobSvg(frac, { w = 32, h = 34, active = false, dim = false, bipolar = false, R = 14 } = {}) {
+  const cx = w / 2, cy = h / 2 + 1;
+  const N = R < 14 ? 11 : 15;
   const f = Math.max(0, Math.min(1, frac));
   let out = '';
   for (let i = 0; i < N; i++) {
@@ -26,10 +26,11 @@ export function knobSvg(frac, { w = 32, h = 34, active = false, dim = false, bip
     const lit = bipolar ? (f >= 0.5 ? t >= 0.5 && t <= f + 1e-6 : t <= 0.5 && t >= f - 1e-6) : t <= f + 1e-6;
     out += dot(cx + R * Math.sin(a) - 1, cy - R * Math.cos(a) - 1, lit ? (dim ? 'px' : 'px-a') : 'px-d');
   }
-  out += body(cx, cy, 9, active ? 'px' : 'px-d');
-  if (!active) out += body(cx, cy, 7, 'px-bg');
+  const big = R < 14 ? 6 : 9;
+  out += body(cx, cy, big, active ? 'px' : 'px-d');
+  if (!active) out += body(cx, cy, big - 2, 'px-bg');
   const a = (-135 + f * 270) * (Math.PI / 180);
-  for (let r = 0; r <= 7; r += 1.5) out += dot(cx + r * Math.sin(a) - 1, cy - r * Math.cos(a) - 1, active ? 'px-bg' : 'px');
+  for (let r = 0; r <= big - 2; r += 1.5) out += dot(cx + r * Math.sin(a) - 1, cy - r * Math.cos(a) - 1, active ? 'px-bg' : 'px');
   return out;
 }
 
@@ -55,4 +56,20 @@ export function encoderCompact(g, x, y, def) {
   g.put(x, y + 2, def.label.slice(0, 4), def.active ? 'i c' : def.dim ? 'd' : '');
   if (def.mark) g.put(x + 3, y, def.mark, 'a');
   g.enc(x, y, 4, 3, def);
+}
+
+/** A value in at most four cells: without its unit, then with fewer digits (the info line has it whole). */
+function short(text) {
+  let s = text.trim().replace('WHOLE', 'ALL');
+  if (s.length > 4) s = s.replace(/(MS|HZ|DB|ST)$/, '');
+  const m = s.length > 4 && /^([+-]?[\d.]+)(\D*)$/.exec(s);
+  if (m) s = `${Math.abs(m[1]) >= 10 ? Math.round(m[1]) : (+m[1]).toFixed(1)}${m[2]}`;
+  return s.slice(0, 4);
+}
+/** Small encoder for dense pages: 7 x 2 cells, the knob with its short name and its value beside it. */
+export function encoderSmall(g, x, y, def) {
+  g.gfx(x, y, 3, 2, knobSvg(def.get() / def.max, { w: 24, active: def.active, dim: def.dim, bipolar: def.bipolar, R: 10 }));
+  g.put(x + 3, y, def.short, def.active ? 'i c' : def.dim ? 'd' : '').put(x + 3, y + 1, short(String(def.fmt(def.get()))), def.active ? 'h' : 'd');
+  if (def.mark) g.put(x + 3 + def.short.length, y, def.mark, 'a');
+  g.enc(x, y, 7, 2, def);
 }

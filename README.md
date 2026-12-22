@@ -50,6 +50,27 @@ shows the wave of the track and its peak in dB.
 TABLE left the map on 22.12.2026. Instruments of older songs that bring a
 table still play it. TABLE on the first row of INST opens it there.
 
+## Drum synth
+
+Page D shapes one pad of a kit. The picture on top is the hit itself, rendered
+offline with the code that plays it, and in front of it what the knob under
+the cursor does:
+
+| Knob | Picture |
+| --- | --- |
+| TUNE, PITCH, P.TIME | Pitch over time |
+| WAVE, DRIVE | Three cycles, close up |
+| CUTOFF, RESO | The filter over the spectrum |
+| ENVMOD, FDECAY | The cutoff over time |
+| DECAY, ACCENT, LEVEL, CHOKE | Loudness over time |
+| NOISE, TONE | The noise over the spectrum |
+| PAN | Left above, right below |
+
+The squares are handles: pull them with a finger and their knobs turn. Where
+there is none, pulling anywhere turns the knob under the cursor. A tap plays
+the pad. Loudness is drawn on a square root scale so that tails stay visible.
+Grey knobs have no effect on this model or with these settings.
+
 ## Step details
 
 Put the cursor on a note in PHRASE. N appears above P on the map, and U
@@ -255,10 +276,11 @@ can still sustain notes. NTH keeps counting passes.
 
 ### Singing
 
-In ACOUSTIC → LOAD, tap VOCAL or move right. Each solo voice has an A, E,
-I, O and U preset. Hold a key or use a tracker note followed later by OFF.
-VOWEL moves between sustained German vowels during a note. VOICE selects
-the next solo voice. Select TYPE → CHOIR for ensembles.
+TYPE → VOCAL holds the voices. LOAD has CHOIR, SOLO MALE and SOLO FEMALE;
+vowel, voice, cast, breath and the rest are knobs (KNOBS) and sliders (PARAMS)
+once a voice is loaded. Hold a key or use a tracker note followed later by OFF.
+VOWEL moves between sustained German vowels during a note. VOICE switches a
+solo voice between male and female.
 The mixed choir uses four male voices at the played pitch and four female
 voices one octave above. Use CHD or more tracks for harmonies.
 
@@ -408,11 +430,11 @@ tracker playback uses the live pitch, phrasing, gain and vowel controls.
 
 ## Choir and vocoder instruments
 
-On INST, select TYPE with EDIT + LEFT/RIGHT. CHOIR and VOCODER follow ACOUSTIC.
+On INST, select TYPE with EDIT + LEFT/RIGHT. VOCAL and VOCODER follow ACOUSTIC.
 Each has its own page, presets, six KNOBS and an envelope. Projects with an
 older ACOUSTIC choir retain their saved voices and settings.
 
-* CHOIR plays in Direct mode. Drag VOICE or tap FEMALE, MIXED or MALE.
+* CHOIR (type VOCAL) plays in Direct mode. Drag VOICE or tap FEMALE, MIXED or MALE.
   Tap A, E, I, O or U to change the vowel while holding a note.
 * VOCODER stores a line of English per instrument. PRESET → LOAD offers
   SPEECH (spoken) and CARRIER (16-band vocoder). Tap the TONE value

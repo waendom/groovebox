@@ -1631,7 +1631,8 @@ const holdBack = (e) => { e.preventDefault(); e.stopImmediatePropagation(); };
 function cancelDrag() {
   if (!drag) return;
   if (drag.roll) stopRoll(app);
-  if (drag.enc) { dragging = false; if (touch) touch.until = performance.now(); }
+  if (drag.enc || drag.drum) { dragging = false; if (touch) touch.until = performance.now(); }
+  if (drag.drum) ui.voice.keep.held = false;
   drag = null;
 }
 screenEl.addEventListener('pointerdown', (e) => {
@@ -1724,6 +1725,16 @@ screenEl.addEventListener('pointerdown', (e) => {
     if (enc.absolute) { drag.rect = z.getBoundingClientRect(); turn(e); }
   } else if (d.vkey !== undefined) {
     vocalTap(app, d.vkey);
+  } else if (d.drumgraph !== undefined && ui.screen === 'voice') {
+    // DRUM SYNTH: a finger pulls a handle of the picture (or turns the knob where there is none); a tap plays the pad
+    if (touch) { touch.until = 0; letGo(); }
+    app.snapshot({ type: 'edit' });
+    const rect = z.getBoundingClientRect(), got = SCREENS.voice.grab(app, (e.clientX - rect.left) / rect.width, (e.clientY - rect.top) / rect.height);
+    if (got) {
+      dragging = true;
+      touch = null;
+      drag = { id: e.pointerId, tap: true, rect, x: e.clientX, y: e.clientY, ...(got.enc ? { enc: got.enc, start: got.enc.get() } : { drum: got }) };
+    }
   } else if (d.tmlock !== undefined) { ui.turing.row = 0; app.msg(toggleLock(app));
   } else if (d.nkey !== undefined || d.nrand !== undefined || d.nname !== undefined) {
     // the name window of PROJECT: a key, RANDOM or the name itself
@@ -1831,11 +1842,23 @@ screenEl.addEventListener('click', (e) => {
   ui.samples.speech = false;
   fileInput.click();
 });
-screenEl.addEventListener('pointermove', (e) => { if (e.pointerId !== drag?.id) return; if (drag.enc) turn(e); else if (drag.curve) drawCurve(e); });
+screenEl.addEventListener('pointermove', (e) => {
+  if (e.pointerId !== drag?.id) return;
+  if (drag.tap && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 4) drag.tap = false;
+  if (drag.enc) turn(e);
+  else if (drag.curve) drawCurve(e);
+  else if (drag.drum && !drag.tap) {
+    const { drum, rect } = drag;
+    recordTurned(() => SCREENS.voice.pull(app, drum, (e.clientX - rect.left) / rect.width, (e.clientY - rect.top) / rect.height));
+    needsDraw = true;
+  }
+});
 const endDrag = (e) => {
   if (!drag || e.pointerId !== drag.id) return;
   if (drag.roll) stopRoll(app);
-  if (drag.enc) { dragging = false; if (touch) touch.until = performance.now() + 150; }
+  if (drag.enc || drag.drum) { dragging = false; if (touch) touch.until = performance.now() + 150; }
+  if (drag.drum) ui.voice.keep.held = false;
+  if (drag.tap && e.type === 'pointerup' && ui.screen === 'voice') app.hitPad(ui.voiceKit, ui.pad);
   if (drag.curve) SCREENS.curves.hear(app);
   drag = null;
   needsDraw = true;

@@ -441,14 +441,16 @@ def app_checks(browser, base):
       const plain = (() => { u.inst.row = 2; u.inst.col = 0; a.screenInput({type:'a'}); a.screenInput({type:'move',dir:'right'}); const t = u.presets.tab; a.screenInput({type:'b'}); return t !== 'solo' && t !== 'vocal'; })();
       u.inst.row = 0; while (a.project.instruments[id].type !== 'choir') a.screenInput({type:'edit',dir:'right'});
       u.inst.row = 2; u.inst.col = 0; a.screenInput({type:'a'});
-      a.screenInput({type:'move',dir:'right'}); await draw();
-      const vocalTab = u.presets.tab === 'solo' && document.getElementById('screen').innerText.includes('SOLO MALE');
-      u.presets.row = 9; a.screenInput({type:'a'}); await draw();
+      await draw();
+      const vtext = document.getElementById('screen').innerText;
+      const vocalTab = ['PRESETS VOCAL', 'CHOIR', 'SOLO MALE', 'SOLO FEMALE'].every((x) => vtext.includes(x));
+      u.presets.row = 2; a.screenInput({type:'a'}); await draw();
+      const vknobs = document.getElementById('screen').innerText.includes('VOWEL'); a.screenInput({type:'edit',dir:'right'});
       const vocalLevel = await level(()=>a.pianoDown(52)); a.pianoUp(52);
-      const vocal = a.project.instruments[id].p.voice === 1 && a.project.instruments[id].p.vowel === 4 && vocalLevel > .001;
+      const vocal = a.project.instruments[id].p.voice === 1 && a.project.instruments[id].p.vowel === 1 && vknobs && vocalLevel > .001;
       a.project.instruments[id] = keep; e.instrumentReplaced(id); u.instId = keepId; a.go('song');
       return { shown, pm: !!e.pm, running: e.ctx.state, piano, preview, list, loaded, newParams, knobPage, violin, free, plain, vocalTab, vocal }; }""")
-    add(res, 'App', 'ACOUSTIC: INST-Seite, Mini-Piano, Vorhören und Presets laden; Solo-Stimmen stehen unter CHOIR', ac['shown'] and ac['pm'] and ac['piano'] > 0.001 and ac['preview'] > 0.001 and ac['list'] and ac['loaded'] and ac['newParams'] and ac['knobPage'] and ac['violin'] and ac['free'] and ac['plain'] and ac['vocalTab'] and ac['vocal'], str(ac))
+    add(res, 'App', 'ACOUSTIC: INST-Seite, Mini-Piano, Vorhören und Presets laden; Typ VOCAL mit CHOIR, SOLO MALE und SOLO FEMALE', ac['shown'] and ac['pm'] and ac['piano'] > 0.001 and ac['preview'] > 0.001 and ac['list'] and ac['loaded'] and ac['newParams'] and ac['knobPage'] and ac['violin'] and ac['free'] and ac['plain'] and ac['vocalTab'] and ac['vocal'], str(ac))
 
     # the export window (PROJECT > EXPORT): rows for file / whole mix / channels, EXPERT opens and closes, channels
     # toggle (only those with chains), and the exports themselves: names, files, bit depth, rate, loops
@@ -1295,6 +1297,29 @@ def app_checks(browser, base):
       for (const k of Object.keys(pad)) delete pad[k]; Object.assign(pad, JSON.parse(keep)); a.go('song');
       return { model, first, shown, next }; }""")
     add(res, 'App', 'SAMPLE-Pads: Modell SAMPLE nimmt ein Sample, Spalte blättert durch die Bibliothek', sp['model'] and bool(sp['first']) and sp['shown'] and sp['next'], str(sp))
+
+    # DRUM SYNTH's picture: the hit rendered with the pad's own settings, a square pulled with a finger turns its
+    # knobs and stays under the finger, a tap plays the pad, one undo takes a pull back
+    page.evaluate("""() => { const a = groovebox, p = a.project, u = a.ui; const kit = Number(Object.keys(p.instruments).find((k) => p.instruments[k].type === 'kit'));
+      window.dk = { kit, keep: JSON.stringify(p.instruments[kit].pads[0]), pad: () => p.instruments[kit].pads[0].p, hits: 0, hit: a.hitPad }; a.hitPad = (...x) => { dk.hits++; return dk.hit.apply(a, x); };
+      u.instId = kit; u.pad = 0; u.pads.i = 0; a.go('voice'); u.voice.keep = {}; Object.assign(dk.pad(), { cutoff: 255, reso: 0, envmod: 0, level: 180 }); a.dirty(); }""")
+    squares = "() => [...document.querySelectorAll('#screen svg.gfx rect[width=\"10\"]')].map((r) => { const q = r.getBoundingClientRect(); return [q.x + q.width / 2, q.y + q.height / 2]; })"
+    wave = "() => document.querySelector('#screen svg.gfx path.px-e')?.getAttribute('d') ?? ''"
+    dg = []
+    for knob, row, col, i, dx, dy, keys in [('CUTOFF', 2, 0, 0, -70, -12, ['cutoff', 'reso']), ('DECAY', 3, 0, 1, -40, 0, ['decay']), ('PITCH', 1, 1, 0, 0, -20, ['pitch'])]:
+        page.evaluate("([r, c]) => { Object.assign(groovebox.ui.voice, { row: r, col: c }); groovebox.dirty(); }", [row, col]); time.sleep(0.4)
+        at = page.evaluate(squares)[i]; was = page.evaluate("() => ({ ...dk.pad() })"); w0 = page.evaluate(wave)
+        page.mouse.move(*at); page.mouse.down()
+        for k in range(1, 9): page.mouse.move(at[0] + dx * k / 8, at[1] + dy * k / 8); time.sleep(0.02)
+        page.mouse.up(); time.sleep(0.4)
+        now = page.evaluate("() => ({ ...dk.pad() })"); near = min(abs(q[0] - at[0] - dx) + abs(q[1] - at[1] - dy) for q in page.evaluate(squares))
+        changed = sorted(k for k in now if now[k] != was[k]); redrawn = page.evaluate(wave) != w0
+        page.evaluate("groovebox.undo()"); undone = page.evaluate("() => ({ ...dk.pad() })") == was
+        dg.append((knob, changed == sorted(keys), near < 5, redrawn, undone, changed, round(near, 1)))
+    mid = page.evaluate("() => { const r = document.querySelector('[data-drumgraph]').getBoundingClientRect(); dk.hits = 0; return [r.x + r.width / 2, r.y + r.height / 2]; }")
+    page.mouse.click(*mid); tap = page.evaluate("() => dk.hits") == 1
+    page.evaluate("() => { const a = groovebox, pad = a.project.instruments[dk.kit].pads[0]; a.hitPad = dk.hit; for (const k of Object.keys(pad)) delete pad[k]; Object.assign(pad, JSON.parse(dk.keep)); delete window.dk; a.go('song'); }")
+    add(res, 'App', 'DRUM SYNTH: Bild zeigt den Klang, Griffe drehen die Regler, Tipp spielt, ein Undo pro Zug', tap and all(all(x[1:5]) for x in dg), f'{dg}, Tipp {tap}')
 
     add(res, 'App', 'Konsole ohne Fehler', not errors, '; '.join(errors[:5]) if errors else 'keine Fehlermeldungen')
     ctx.close()

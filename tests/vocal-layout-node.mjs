@@ -73,13 +73,15 @@ for (const type of ['choir', 'vocoder']) {
   }
 }
 
-// Only solos in the factory list and VOICE selector. Existing songs retain
-// their original voice IDs, as exercised by vocal-node.mjs.
-ui.presets = { cat:'choir', tab:'solo', row:0, top:0 };
-assert.doesNotMatch(presets.render(app).rows.slice(3).map(text).join('\n'), /CHOIR|CHOR M|CHOR F/);
-assert.equal(previewInstrument({...ui.presets, row:10}), undefined);
+// One preset for each voice of the type VOCAL, and only solos in the VOICE selector of a solo voice.
+// Existing songs retain their original voice IDs, as exercised by vocal-node.mjs.
+ui.presets = { cat:'choir', tab:'own', row:0, top:0 };
+const voices = presets.render(app).rows.map(text);
+assert.match(voices[0], /PRESETS VOCAL/);
+assert.deepEqual(voices.slice(3, 6).map(l => l.slice(3, 16).trim()), ['CHOIR', 'SOLO MALE', 'SOLO FEMALE']);
+assert.equal(previewInstrument({...ui.presets, row:3}), undefined);
 const solo = project.instruments[2] = migrateInst(VOCAL_PRESETS[0]());
-ui.inst.row = 3 + acousticParams(VOCAL_MODEL).filter(d => d.k !== 'model').findIndex(d => d.k === 'voice'); // (MODEL is not offered: TYPE says CHOIR)
+ui.inst.row = 3 + acousticParams(VOCAL_MODEL).filter(d => d.k !== 'model').findIndex(d => d.k === 'voice'); // (MODEL is not offered: TYPE says VOCAL)
 for (let i=0; i<5; i++) inst.input(app, {type:'edit', dir:'right'});
 assert.equal(solo.p.voice, 1);
 console.log('Vocal layout, focus, hit areas, status panel, long text and solo selection passed');
