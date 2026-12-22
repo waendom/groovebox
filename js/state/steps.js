@@ -102,6 +102,8 @@ export function targets(p, tr, id, pads = []) {
         !(['sampler','vocoder'].includes(inst.type) && !b.fmode)) {
       add('cutoff', 'CUTOFF', filter.cutoff ?? 255, 255, freq);
       add('reso', 'RESO', filter.reso, 255, pct);
+      // MACRYSYN closes its low pass with COLOR: only a curve can bend these two, there is no knob to set
+      if (filter.cutoff == null) list.slice(-2).forEach((d) => { d.bend = true; });
     }
     if (inst.type === 'acoustic' || inst.type === 'choir') {
       for (const m of macrosOf(inst) ?? []) {
@@ -118,6 +120,6 @@ export function targets(p, tr, id, pads = []) {
     });
   });
   group = 'MACRO';
-  p.morphs?.[tr]?.forEach((m, k) => { if (m?.t.length) add('mac.' + k, 'MACRO ' + (k + 1), m.v, 255, pct); });
+  p.morphs?.[tr]?.forEach((m, k) => { if (m?.t.length) add('mac.' + k, m.n ?? 'MACRO ' + (k + 1), m.v, 255, pct); });
   return list;
 }

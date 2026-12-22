@@ -6,7 +6,9 @@ import { targets, tighten, strength, writeNote } from '../js/state/steps.js';
 import { applyTool } from '../js/screens/tools.js';
 import { CHORDS, voicing, suggestions, chordOf, chordName } from '../js/state/chords.js';
 import { curveOf, recordPoint, setPoint, dropCurve, adopt, moves } from '../js/state/curves.js';
-import { watch, turned, learn, example, followKnobs, morphOf, editMorph } from '../js/state/morph.js';
+import { watch, turned, learn, followKnobs, morphOf, editMorph } from '../js/state/morph.js';
+import { presetsFor, plan, loadPreset, clearMacro } from '../js/state/macropresets.js';
+import { FX_DEFS } from '../js/state/fxdefs.js';
 import { Audition } from '../js/sequencer/audition.js';
 import { choirPresets, speechPresets } from '../js/state/spoken.js';
 import { ACOUSTIC_PRESETS, SAMPLER_PRESETS, fmPreset, macryPreset } from '../js/state/presets.js';
@@ -390,11 +392,43 @@ console.log('Chain gaps, stalls, lock release, Turing chords, tools and step wri
   morphOf(p,3,1).t.push({key:'cutoff',i:2,a:5,b:6});at.cutoff=9;
   followKnobs(p,read);
   assert.deepEqual([morphOf(p,3,0).t[0].a,morphOf(p,3,1).t[1].b],[77,6]);
-  for(const [id,pads] of [[2,[]],[1,[0,2]]]){
-    p.morphs=[];
-    assert.ok(example(p,0,0,id,pads)>=2);
-    assert.ok(morphOf(p,0,0).t.every(t=>t.a!==t.b&&t.i===id));
+}
+// Presets: at 0% every knob is where it was, effects go only into slots that are off, and clearing leaves no trace.
+{
+  const sounds=[null,fmPreset('INIT'),macryPreset('INIT'),...SAMPLER_PRESETS.map(f=>f()),...ACOUSTIC_PRESETS.map(f=>f()),...choirPresets.map(f=>f())];
+  for(const o of sounds)for(const id of o?[2]:[2,1])for(const on of [[0,0],[1,0],[1,1]]){
+    const p=migrateProject(emptyProject());
+    if(o)p.instruments[2]=o;
+    p.fx[0].slots.forEach((s,i)=>{s.on=!!on[i];});
+    delete p.morphs;editMorph(p,0,0);
+    const plain=structuredClone(p), list=presetsFor(p.instruments[id]);
+    assert.equal(list.length,id===1?12:11);
+    for(const x of list){
+      const planned=plan(p,0,0,id,x,[0,2]);
+      assert.deepEqual(p,plain);
+      const set=[], got=loadPreset(p,0,0,id,x,[0,2],s=>set.push(s)), m=morphOf(p,0,0);
+      assert.deepEqual(got,planned);
+      assert.ok(got.slots.every(s=>!on[s.s])&&got.slots.length+got.missing<=2&&set.length===got.slots.length);
+      if(!on[0])assert.ok(m.t.length&&!got.missing===!(on[1]&&got.missing)&&m.n===x.name);
+      for(const t of m.t){
+        assert.notEqual(t.a,t.b);
+        const [kind,s,type,k]=t.key.split('.');
+        if(kind==='fx'&&got.slots.some(q=>q.s===+s))assert.equal(p.fx[0].slots[s].params[type][k],t.a);
+        if(kind==='fx')assert.ok(t.b<=FX_DEFS[type].ctrl[k].max);
+      }
+      assert.deepEqual(migrateProject(structuredClone(p)).morphs[0][0],m);
+      clearMacro(p,0,0);
+      assert.deepEqual(p,plain);
+    }
   }
+  // a second macro's effect is not taken, one that runs already is used as it is set
+  const p=migrateProject(emptyProject()), by=n=>presetsFor(p.instruments[2]).find(x=>x.name===n);
+  loadPreset(p,0,0,2,by('BASS KILL'));loadPreset(p,0,1,2,by('BASS KILL'));
+  assert.deepEqual([morphOf(p,0,0).t[0].key,morphOf(p,0,1).s],['fx.0.isolator.0',undefined]);
+  p.fx[0].slots[1]={type:'reverb',on:true,params:{reverb:[33,44,20]}};
+  loadPreset(p,0,2,2,by('UNDERWATER'));
+  assert.deepEqual(morphOf(p,0,2).t.at(-1),{key:'fx.1.reverb.2',i:null,a:20,b:120});
+  assert.deepEqual(p.fx[0].slots[1].params.reverb,[33,44,20]);
 }
 console.log('Chord names, inversions, suggestions, curves, recording, old lanes and macros passed');
 

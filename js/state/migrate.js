@@ -1,5 +1,6 @@
 import { sanitizeStep } from './steps.js';
 import { sanitizeMorphs } from './morph.js';
+import { sanitizePreset } from './macropresets.js';
 import { pinLevel } from './levels.js';
 import {restoreVocalPage} from './spoken.js';
 import { ARTICULATORS } from '../audio/pm/articulators.js';
@@ -117,7 +118,7 @@ export function migrateProject(p) {
     sanitizeStep(st);
     delete st.tk;
   }
-  sanitizeMorphs(p);
+  sanitizeMorphs(p, sanitizePreset);
   // grooves (GROOVE page) last: a project gets its fields in the same order however often it is migrated
   if (!Array.isArray(p.grooves) || p.grooves.length !== GROOVES) p.grooves = defaultGrooves();
   p.grooves = p.grooves.map((x, i) => (i === 0 || !Array.isArray(x?.t) || !x.t.length ? { t: i === 0 ? [6, 6] : [6, 6] } : { t: x.t.slice(0, 16).map((v) => Math.max(1, Math.min(TICK_MAX, v | 0))) }));

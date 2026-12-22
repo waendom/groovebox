@@ -1,12 +1,14 @@
 // MACROS (K, below TABLE): four sliders per track, each moves many knobs of the sound and of the track's
 // effects at once. macros: the sliders, to play and record. macro (EDIT on one): which knobs it moves and
-// how far. LEARN there sends you to the sound: what you turn, the slider moves (app.startLearn in main.js; the
+// how far, from a preset (macropre: classic filter moves by their use) or learnt. LEARN sends you to the sound: what you turn, the slider moves (app.startLearn in main.js; the
 // right panel shows it on every page, panel.js). State and rules: js/state/morph.js.
 import { Grid, CW, LH } from '../ui/grid.js';
 import { rightPanel, info, hints, title } from '../ui/panel.js';
 import { knobSvg } from '../ui/knob.js';
 import { hex, clamp } from '../state/notes.js';
-import { MORPHS, morphOf, editMorph, morphable, example, between } from '../state/morph.js';
+import { FX_DEFS } from '../state/fxdefs.js';
+import { MORPHS, morphOf, editMorph, morphable, between } from '../state/morph.js';
+import { presetsFor, plan } from '../state/macropresets.js';
 import { instOn, ofTrack } from '../state/steps.js';
 import { MOVE, STEP, wrap } from './common.js';
 
@@ -49,6 +51,14 @@ function slider(app, g, k, y, h, focus) {
   return app.liveKnob?.(ui.track, key) ?? m.v;
 }
 const value = (d, v) => String(d?.fmt?.(Math.round(v)) ?? hex(Math.round(v))).trim().slice(0, 8);
+/** The pads of the kit that the phrase plays; without any the first four. */
+function padsHere(app) {
+  const { project: p, ui } = app;
+  if (p.instruments[ui.instId]?.type !== 'kit') return [];
+  const pads = new Set();
+  p.phrases[ui.phraseId]?.forEach((st, r, ph) => { if (instOn(ph, r, ui.instId) === ui.instId) for (const x of [st, ...(st.notes ?? [])]) if (x.n >= 60 && x.n < 76) pads.add(x.n - 60); });
+  return pads.size ? [...pads].sort((a, b) => a - b) : [0, 1, 2, 3];
+}
 const sound = (app) => `${hex(app.ui.instId)} ${app.project.instruments[app.ui.instId]?.name ?? 'EMPTY'}`;
 
 export const macros = {
@@ -67,8 +77,8 @@ export const macros = {
       const x = morphOf(p, ui.track, k), y = 3 + 3 * k, on = x.t.length > 0, cur = c.k === k;
       const v = slider(app, g, k, y + 1, 2, () => { c.k = k; });
       const names = x.t.map((t) => defOf(t)?.label ?? '?');
-      let text = on ? names[0] : 'EMPTY';
-      for (let i = 1; i < names.length; i++) {
+      let text = x.n ?? (on ? names[0] : 'EMPTY');
+      for (let i = 1; i < names.length && !x.n; i++) {
         const next = `${text}, ${names[i]}`, rest = names.length - i - 1;
         if (next.length + (rest ? 4 : 0) > 18) { text += ` +${names.length - i}`; break; }
         text = next;
@@ -111,23 +121,23 @@ export const macros = {
           if (id !== null) ui.instId = id;
         }
         return true;
-      case 'del': if (m.t.length) { editMorph(p, ui.track, c.k).t = []; app.msg(`MACRO ${c.k + 1} CLEARED. THE SOUND STAYS`); } return true;
+      case 'del': if (m.t.length || m.n) { app.clearMacro(c.k); app.msg(`MACRO ${c.k + 1} CLEARED. THE SOUND IS AS BEFORE`); } return true;
       default: return false;
     }
   },
-  open(app, k) { state(app); Object.assign(app.ui.macros, { k, row: morphOf(app.project, app.ui.track, k).t.length ? 0 : 1, col: 0, top: 0 }); app.go('macro'); },
+  open(app, k) { state(app); Object.assign(app.ui.macros, { k, row: morphOf(app.project, app.ui.track, k).t.length ? SLIDE : PRESET, col: 0, top: 0 }); app.go('macro'); },
   /** Touch: 'o<k>' opens macro k. */
   tap(app, id) { this.open(app, Number(id[1])); },
 };
 
 /* ---------- one macro: its knobs ---------- */
-const SLIDE = 0, LEARN = 1, LIST = 2; // the cursor's rows; after the knobs comes + ADD KNOB
-const LIST_Y = 9, SHOWN = 8, COL_X = [2, 15, 22];
+const SLIDE = 0, PRESET = 1, LEARN = 2, LIST = 3; // the cursor's rows; after the knobs comes + ADD KNOB
+const LIST_Y = 10, SHOWN = 7, COL_X = [2, 15, 22];
 
 export const macro = {
   help: {
     about: 'THE KNOBS OF ONE MACRO AND THEIR VALUES WITH THE SLIDER AT 0% AND AT 100%.',
-    keys: [['A ON LEARN', 'GO AND TURN KNOBS'], ['BACK TO K', 'THE TURNED KNOBS ARE LEARNT'], ['A ON EXAMPLE', 'FILLS IN SOMETHING TO TRY'], ['A ON + ADD KNOB', 'PICK ONE FROM THE LIST'],
+    keys: [['A ON PRESET', 'CLASSIC FILTER MOVES'], ['A+←→ ON PRESET', 'THE NEXT ONE'], ['A ON LEARN', 'GO AND TURN KNOBS'], ['BACK TO K', 'THE TURNED KNOBS ARE LEARNT'], ['A ON + ADD KNOB', 'PICK ONE FROM THE LIST'],
       ['A+ARROWS', 'SLIDER, KNOB OR VALUE'], ['A+B', 'REMOVE THE KNOB'], ['B', 'BACK']],
   },
   render(app) {
@@ -139,15 +149,16 @@ export const macro = {
     const v = slider(app, g, c.k, 2, 3, () => { c.row = SLIDE; });
     g.put(0, 3, '0%', v < 128 ? 'h b' : 'd').put(24, 3, '100%', v > 127 ? 'h b' : 'd').put(14 - Math.ceil(pct(v).length / 2), 3, pct(v), c.row === SLIDE ? 'i c' : 'h');
     g.gfx(0, 4, 28, 1, sliderSvg(v, n > 0, n > 0 && c.row === SLIDE));
-    g.put(0, 6, '● LEARN▸', c.row === LEARN && c.col === 0 ? 'i c' : 'a').zone(0, 6, 10, 1, 'Learn', 'data-macro="learn"');
-    if (!n) g.put(11, 6, 'EXAMPLE', c.row === LEARN && c.col ? 'i c' : 'a').zone(10, 6, 10, 1, 'Fill in an example', 'data-macro="example"');
+    g.put(0, 6, 'PRESET▸', c.row === PRESET ? 'i c' : 'a').put(9, 6, m.n ?? 'CLASSIC MOVES', m.n ? 'h b' : 'd').zone(0, 6, 29, 1, 'Presets', 'data-macro="preset"');
+    g.put(0, 7, 'LEARN▸', c.row === LEARN ? 'i c' : 'a').put(9, 7, 'KNOBS YOU TURN', 'd').zone(0, 7, 29, 1, 'Learn', 'data-macro="learn"');
     const i0 = c.row - LIST;
     c.top = clamp(i0 < 0 ? 0 : clamp(c.top, i0 - SHOWN + 1, i0), 0, Math.max(0, n + 1 - SHOWN));
     ['KNOB', 'AT 0%', 'AT 100%'].forEach((t, i) => g.put(COL_X[i], LIST_Y - 1, t, i0 >= 0 && i0 < n && c.col === i ? 'h b' : 'd'));
     for (let i = 0; i < SHOWN && c.top + i <= n; i++) {
       const r = c.top + i, y = LIST_Y + i, t = m.t[r], d = t && defOf(t);
       if (!t) { g.put(COL_X[0], y, '+ ADD KNOB', i0 === r ? 'i c' : 'a').zone(COL_X[0], y, 14, 1, 'Add a knob', 'data-macro="add"'); break; }
-      [(d?.label ?? 'NOT HERE').slice(0, 12), value(d, t.a).slice(0, 6), value(d, t.b).slice(0, 6)].forEach((text, col) => {
+      const label = d?.label ?? 'NOT HERE';
+      [(label.length > 12 ? label.replace(/^FX /, '') : label).slice(0, 12), value(d, t.a).slice(0, 6), value(d, t.b).slice(0, 6)].forEach((text, col) => {
         g.put(COL_X[col], y, text, i0 === r && c.col === col ? 'i c' : 'h');
         g.zone(COL_X[col] - 1, y, (COL_X[col + 1] ?? 29) - COL_X[col], 1, text, `data-macro="t${r},${col}"`);
       });
@@ -155,17 +166,18 @@ export const macro = {
     if (c.top > 0) g.put(0, LIST_Y, '▲', 'd');
     if (c.top + SHOWN <= n) g.put(0, LIST_Y + SHOWN - 1, '▼', 'd');
     if (!n) {
-      // three pictures: learn, turn knobs, slide
-      g.gfx(0, 13, 28, 2, `<circle class="px-a" cx="24" cy="17" r="8"/>` + arrow(56, 16) + at(76, knobSvg(0.2)) + at(112, knobSvg(0.8, { active: true })) + arrow(148, 16)
+      // LEARN in three pictures
+      g.gfx(0, 14, 28, 2, `<circle class="px-a" cx="24" cy="17" r="8"/>` + arrow(56, 16) + at(76, knobSvg(0.2)) + at(112, knobSvg(0.8, { active: true })) + arrow(148, 16)
         + `<g transform="translate(168 8)">${sliderSvg(150, true, true, 52)}</g>`);
-      [[0, 'LEARN'], [9, 'TURN KNOBS'], [22, 'SLIDE']].forEach(([x, t]) => g.put(x, 15, t, 'd'));
+      [[0, 'LEARN'], [9, 'TURN KNOBS'], [22, 'SLIDE']].forEach(([x, t]) => g.put(x, 16, t, 'd'));
     }
     rightPanel(g, app, 'macro');
     const add = i0 === n;
-    info(g, app, [[c.row === SLIDE ? (n ? '0% IS YOUR SOUND, 100% THE LEARNT ONE' : 'IT MOVES NOTHING YET. PRESS LEARN')
-      : c.row === LEARN ? (c.col && !n ? 'FILLS IT IN, TO TRY THE SLIDER' : 'GO TO THE SOUND, TURN KNOBS, COME BACK')
+    info(g, app, [[c.row === SLIDE ? (n ? '0% IS YOUR SOUND, 100% THE WHOLE MOVE' : 'IT MOVES NOTHING YET. TAKE A PRESET')
+      : c.row === PRESET ? (m.n ? presetsFor(app.project.instruments[ui.instId]).find((x) => x.name === m.n)?.use ?? '' : 'READY-MADE, NAMED FOR THEIR USE')
+        : c.row === LEARN ? 'GO TO THE SOUND, TURN KNOBS, COME BACK'
         : add ? 'PICK ONE KNOB FROM THE LIST' : ['A KNOB THIS SLIDER MOVES', 'WHERE IT STANDS WITH THE SLIDER LEFT', 'WHERE IT STANDS WITH THE SLIDER RIGHT'][c.col], 'h']]);
-    hints(g, c.row === SLIDE ? [['A+←→', 'SLIDE'], ['A', 'HEAR'], ['↓', 'LEARN, KNOBS']] : c.row === LEARN ? [['A', c.col && !n ? 'FILL IN' : 'GO'], ...(n ? [] : [['←→', 'LEARN, EXAMPLE']])]
+    hints(g, c.row === SLIDE ? [['A+←→', 'SLIDE'], ['A', 'HEAR'], ['↓', 'KNOBS']] : c.row === PRESET ? [['A', 'LIST'], ['A+←→', 'NEXT']] : c.row === LEARN ? [['A', 'GO']]
       : add ? [['A', 'ADD']] : [...(c.col ? [['A+←→', '±1'], ['A+↑↓', '±10']] : [['A+←→', 'KNOB'], ['A+↑↓', 'GROUP']]), ['A+B', 'REMOVE']]);
     return g;
   },
@@ -176,29 +188,31 @@ export const macro = {
       case 'b': app.go('macros'); return true;
       case 'move':
         c.row = wrap(c.row + dr, LIST + n + 1);
-        c.col = clamp(c.col + dc, 0, c.row === LEARN ? (n ? 0 : 1) : c.row >= LIST && c.row < LIST + n ? 2 : 0);
+        c.col = clamp(c.col + dc, 0, c.row >= LIST && c.row < LIST + n ? 2 : 0);
         return true;
-      case 'a': this.press(app, c.row === LEARN ? (c.col && !n ? 'example' : 'learn') : i === n ? 'add' : 'hear'); return true;
+      // PRESET opens its list when EDIT is let go: with an arrow in between it takes the next one
+      case 'a': if (c.row === PRESET) { c.pressed = true; return true; } this.press(app, c.row === LEARN ? 'learn' : i === n ? 'add' : 'hear'); return true;
+      case 'aUp': { const tap = c.pressed && ev.tap; c.pressed = false; if (tap && c.row === PRESET) this.press(app, 'preset'); return true; }
       case 'edit':
         if (c.row === SLIDE) app.turnMacro(ui.track, c.k, m.v + by);
+        else if (c.row === PRESET) {
+          const list = presetsFor(app.project.instruments[ui.instId]), at = list.findIndex((x) => x.name === m.n);
+          this.load(app, list[at < 0 ? (by > 0 ? 0 : list.length - 1) : wrap(at + Math.sign(by), list.length)]);
+          return true;
+        }
         else if (i < 0 || i >= n) return true;
         else if (c.col) this.setEnd(app, m, m.t[i], 'ab'[c.col - 1], by);
         else { this.otherKnob(m, m.t[i], knobs(ui.instId), by, !dc, ui.instId); return true; }
         hear(app, m);
         return true;
-      case 'del': if (i >= 0 && i < n) m.t.splice(i, 1); return true;
+      case 'del': if (i >= 0 && i < n) m.t.splice(i, 1); if (i < 0 || !m.t.length) app.clearMacro(c.k); return true;
       default: return false;
     }
   },
   press(app, what) {
     const { project: p, ui } = app, { c, m, knobs } = state(app);
     if (what === 'learn') { app.startLearn(c.k); return; }
-    if (what === 'example') {
-      const pads = p.instruments[ui.instId]?.type === 'kit' ? [...new Set((p.phrases[ui.phraseId] ?? []).map((st) => st.n - 60))].filter((x) => x >= 0 && x < 16) : [];
-      example(p, ui.track, c.k, ui.instId, p.instruments[ui.instId]?.type === 'kit' && !pads.length ? [0, 2] : pads);
-      Object.assign(c, { row: SLIDE, col: 0 });
-      app.msg('NOW MOVE THE SLIDER');
-    }
+    if (what === 'preset') { ui.macros.p = Math.max(0, presetsFor(p.instruments[ui.instId]).findIndex((x) => x.name === m.n)); app.go('macropre'); return; }
     if (what === 'add') {
       const d = knobs(ui.instId).find((x) => !m.t.some((t) => t.key === x.key && (ofTrack(x.key) || t.i === ui.instId)));
       if (!d) { app.msg('EVERY KNOB IS IN IT ALREADY'); return; }
@@ -207,6 +221,12 @@ export const macro = {
       Object.assign(c, { row: LIST + x.t.length - 1, col: 0 });
     }
     if (what === 'hear') hear(app, m);
+  },
+  /** Preset x into the open macro. */
+  load(app, x) {
+    const missing = app.loadMacroPreset(app.ui.macros.k, x, padsHere(app));
+    const none = !morphOf(app.project, app.ui.track, app.ui.macros.k).t.length;
+    app.msg(none ? 'IT NEEDS AN EFFECT: SWITCH A OR B OFF (E)' : missing ? 'FX A AND B ARE IN USE: ONE PART LESS' : `${x.name}. NOW MOVE THE SLIDER`);
   },
   /** A knob as it stands now at the slider's end, and all the way at the other. */
   fresh(d, v, inst) {
@@ -230,12 +250,57 @@ export const macro = {
     t[end] = clamp(t[end] + by, 0, max);
     app.turnMacro(ui.track, ui.macros.k, m.v, false);
   },
-  /** Touch: 'learn', 'example', 'add' or 't<knob>,<column>' in the list. */
+  /** Touch: 'preset', 'learn', 'add' or 't<knob>,<column>' in the list. */
   tap(app, id) {
     const { c, m } = state(app);
     if (id[0] === 't') { const [r, col] = id.slice(1).split(',').map(Number); Object.assign(c, { row: LIST + r, col }); return; }
-    Object.assign(c, id === 'add' ? { row: LIST + m.t.length, col: 0 } : { row: LEARN, col: id === 'example' ? 1 : 0 });
+    Object.assign(c, id === 'add' ? { row: LIST + m.t.length, col: 0 } : { row: id === 'preset' ? PRESET : LEARN, col: 0 });
     app.snapshot();
     this.press(app, id);
+  },
+};
+
+/* ---------- the presets of a macro ---------- */
+export const macropre = {
+  help: {
+    about: 'CLASSIC FILTER MOVES FOR A SLIDER, NAMED FOR WHAT THEY DO IN A SONG.',
+    keys: [['UP/DOWN', 'CHOOSE'], ['A', 'TAKE IT'], ['PLAY', 'LOOP THE PHRASE'], ['EFFECTS', 'GO INTO SLOTS THAT ARE OFF'], ['B', 'BACK']],
+  },
+  render(app) {
+    const { project: p, ui } = app, { c, m, defOf } = state(app), g = new Grid();
+    const list = presetsFor(p.instruments[ui.instId]);
+    c.p = clamp(c.p ?? 0, 0, list.length - 1);
+    title(g, `MACRO ${c.k + 1}/PRESETS`, `T${ui.track + 1}`);
+    list.forEach((x, i) => {
+      g.put(0, 2 + i, m.n === x.name ? '▸' : ' ', 'a').put(1, 2 + i, x.name, i === c.p ? 'i c' : 'h').put(12, 2 + i, x.does, i === c.p ? 'h' : 'd');
+      g.zone(0, 2 + i, 29, 1, x.name, `data-macro="p${i}"`);
+    });
+    // what the chosen one moves, on this sound
+    const got = plan(p, ui.track, c.k, ui.instId, list[c.p], padsHere(app)), more = got.t.length > 4;
+    got.t.slice(0, more ? 3 : 4).forEach((t, i) => {
+      const [kind, s, type, k] = t.key.split('.'), d = kind === 'fx' ? FX_DEFS[type].ctrl[k] : defOf(t);
+      const long = `${FX_DEFS[type]?.name.split(' ').at(-1)} ${d?.label}`, label = kind === 'fx' ? (long.length > 13 ? d.label : long) : (d?.label ?? '').slice(0, 13);
+      g.put(1, 15 + i, label, 'd').put(15, 15 + i, value(d, t.a).slice(0, 6), 'h').put(21, 15 + i, '▸', 'a').put(23, 15 + i, value(d, t.b).slice(0, 6), 'h');
+    });
+    if (more) g.put(1, 18, `+ ${got.t.length - 3} MORE`, 'd');
+    rightPanel(g, app, 'macropre');
+    info(g, app, [[!got.t.length ? 'IT NEEDS AN EFFECT: SWITCH A OR B OFF (E)' : got.missing ? 'FX A AND B ARE IN USE: ONE PART LESS' : list[c.p].use, got.missing ? 'r' : 'h']]);
+    hints(g, [['A', 'TAKE IT'], ['↑↓', 'CHOOSE'], ['PLAY', 'LOOP']]);
+    return g;
+  },
+  input(app, ev) {
+    const { c } = state(app), list = presetsFor(app.project.instruments[app.ui.instId]);
+    if (ev.type === 'b') { app.go('macro'); return true; }
+    if ((ev.type === 'move' || ev.type === 'edit') && MOVE[ev.dir][0]) { c.p = wrap(c.p + MOVE[ev.dir][0], list.length); return true; }
+    if (ev.type !== 'a') return ev.type === 'move' || ev.type === 'edit';
+    macro.load(app, list[c.p]);
+    Object.assign(c, { row: SLIDE, col: 0 });
+    app.go('macro');
+    return true;
+  },
+  /** Touch: a preset is chosen, a second time taken. */
+  tap(app, id) {
+    const { c } = state(app), i = Number(id.slice(1));
+    if (c.p === i) { app.snapshot(); this.input(app, { type: 'a' }); } else c.p = i;
   },
 };

@@ -234,9 +234,12 @@ const BUILD = {
     return (v) => {
       const type = ['lowpass', 'bandpass', 'highpass'][v[0]];
       const fc = Math.min(conv.cutoff(v[1]), k.ctx.sampleRate / 2 - 100);
+      // fully open it lets everything through: the last bytes take the bump at the edge away (3 dB on a kick at HP 20 Hz)
+      const open = type === 'bandpass' ? 0 : Math.max(0, 1 - (type === 'lowpass' ? 255 - v[1] : v[1]) / 24);
+      const q = (dB) => dB + (-2.7 - dB) * open;
       f.forEach((x, i) => {
         x.type = type; sv(x.frequency, fc);
-        sv(x.Q, i === 0 ? (type === 'bandpass' ? 1 + (v[2] / 255) * 12 : 0.5 + (v[2] / 255) * 14) : (type === 'bandpass' ? 1 : 0.54));
+        sv(x.Q, i === 0 ? (type === 'bandpass' ? 1 + (v[2] / 255) * 12 : q(0.5 + (v[2] / 255) * 14)) : (type === 'bandpass' ? 1 : q(0.54)));
       });
       sv(k.output.gain, type === 'bandpass' ? 2 : 1);
     };

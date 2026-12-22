@@ -2,6 +2,7 @@
 //   v     where the slider stands, 0 (0%) to 255 (100%)
 //   t     its knobs: { key, i, a, b }: a knob of targets() (steps.js), its instrument (null: the track's
 //         effects) and its values at 0% and at 100%
+//   n s   its preset (macropresets.js): the name, and the effect slots the preset put in
 // Turned by hand it moves the real knobs. As a curve (key mac.0 to mac.3) it only bends what plays.
 // LEARN fills it: watch() notes where every knob stands, the player turns some on their own pages, learnt()
 // makes those the macro's knobs, from where they stood (0%) to where they are now (100%).
@@ -21,8 +22,8 @@ export function editMorph(p, tr, k) {
 }
 export const between = (t, v) => t.a + (t.b - t.a) * v / 255;
 
-/** The knobs a macro can hold: all of targets() but TUNE (a bend, no knob of its own) and other macros. */
-export const morphable = (p, tr, inst) => targets(p, tr, inst, ALL_PADS).filter((d) => d.key !== 'pitch' && !d.key.startsWith('mac.'));
+/** The knobs a macro can hold: all of targets() but bends (TUNE, MACRYSYN's filter), which are no knobs of their own, and other macros. */
+export const morphable = (p, tr, inst) => targets(p, tr, inst, ALL_PADS).filter((d) => d.key !== 'pitch' && !d.bend && !d.key.startsWith('mac.'));
 
 const split = (id) => { const at = id.indexOf(':'); return at < 0 ? [null, id] : [Number(id.slice(0, at)), id.slice(at + 1)]; };
 /** Note the knobs of these sounds and of the track's effects that are not in was yet: scoped key -> value. */
@@ -46,16 +47,6 @@ export function learn(p, tr, k, list) {
   }
   return list.length;
 }
-/** Something to try the slider with: the filter closes with more resonance, drums get short. */
-export function example(p, tr, k, inst, pads = []) {
-  const list = morphable(p, tr, inst), m = editMorph(p, tr, k);
-  const add = (key, b) => { const d = list.find((x) => x.key === key); if (d) m.t.push({ key, i: ofTrack(key) ? null : inst, a: d.base, b: Math.max(0, Math.min(d.max, Math.round(b(d.base)))) }); };
-  for (const n of pads) add(`pad.${n}.decay`, (v) => v * 0.35);
-  add('cutoff', (v) => (v > 110 ? 45 : 235));
-  add('reso', (v) => v + 80);
-  if (!m.t.length) add('vol', (v) => v * 0.3);
-  return m.t.length;
-}
 /**
  * At 0% the sound as it is counts, at 100% likewise: a knob changed by hand there moves that end along, so
  * the slider never jumps back to an old value. read(track, key, inst): where the knob is now. Knobs that two
@@ -73,11 +64,13 @@ export function followKnobs(p, read) {
 }
 
 const byte = (v) => Math.min(255, Math.max(0, v | 0));
-export function sanitizeMorphs(p) {
+/** preset: sanitizePreset of macropresets.js. */
+export function sanitizeMorphs(p, preset = () => ({})) {
   if (p.morphs === undefined) return;
   if (!Array.isArray(p.morphs)) { delete p.morphs; return; }
   p.morphs = Array.from({ length: 8 }, (_, tr) => (p.morphs[tr] ?? []).slice(0, MORPHS).map((m) => ({
     v: byte(m?.v), t: (m?.t ?? []).slice(0, 400).filter((t) => typeof t?.key === 'string' && /^[a-zA-Z0-9.]{1,48}$/.test(t.key))
       .map((t) => ({ key: t.key, i: Number.isInteger(t.i) ? t.i : null, a: byte(t.a), b: byte(t.b) })),
+    ...preset(m),
   })));
 }

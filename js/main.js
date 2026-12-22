@@ -16,7 +16,8 @@ import { slotValues } from './state/fxdefs.js';
 import { acousticKey, phraseOfChannel } from './state/motion.js';
 import { recordPoint, moves } from './state/curves.js';
 import { targets, scoped, ofTrack } from './state/steps.js';
-import { editMorph, between, watch, turned, learn, followKnobs } from './state/morph.js';
+import { morphOf, editMorph, between, watch, turned, learn, followKnobs } from './state/morph.js';
+import { clearMacro, loadPreset } from './state/macropresets.js';
 import { macrosOf } from './state/macros.js';
 import { strength, tighten, writeNote } from './state/steps.js';
 import { checkpoint } from './state/history.js';
@@ -898,7 +899,7 @@ function endLearn() {
   const n = learn(project, tr, k, list);
   if (n) app.turnMacro(tr, k, 0, false);
   if (ui.track !== tr) app.setTrack(tr);
-  Object.assign(ui.macros, { k, row: n ? 0 : 1, col: 0 });
+  Object.assign(ui.macros, { k, row: n ? 0 : 2, col: 0 });
   app.go('macro');
   app.msg(n ? `LEARNT ${n} KNOB${n > 1 ? 'S' : ''}. NOW MOVE THE SLIDER` : 'NO KNOB TURNED THAT A MACRO CAN MOVE');
   scheduleAutosave();
@@ -911,6 +912,16 @@ app.turnMacro = (c, k, v, record = true) => {
   for (const t of m.t) if (app.setKnob(c, t.key, t.i, Math.round(between(t, m.v)))) changed.add(t.i);
   for (const i of changed) engine.paramChanged(i);
   if (record && m.t.length) grab(c, `mac.${k}`, null, m.v, { back });
+};
+/** Macro k of this track back to nothing: the sound as at 0%, without the effects a preset had put in. */
+app.clearMacro = (k) => {
+  if (morphOf(project, ui.track, k).t.length) app.turnMacro(ui.track, k, 0, false);
+  clearMacro(project, ui.track, k, (s) => engine.applySlot(ui.track, s));
+};
+/** A preset of macropresets.js into macro k. Returns how many of its parts found no free effect. */
+app.loadMacroPreset = (k, x, pads) => {
+  app.clearMacro(k);
+  return loadPreset(project, ui.track, k, ui.instId, x, pads, (s) => engine.applySlot(ui.track, s)).missing;
 };
 /** Where a knob stands in what is heard now, when a curve moves it, else null. */
 app.liveKnob = (c, key, inst = null) => {

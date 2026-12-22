@@ -52,6 +52,7 @@ const VIEW = {
   fx: { select: [['B', 'COPY'], ['A', 'PASTE']], a: [['←→', 'TURN'], ['↑↓', 'x16'], ['B', 'ERASE ~']], b: [['←→', 'TRACK'], ['A', 'ERASE ~']] },
   macros: { a: [['ARROWS', 'SLIDE'], ['B', 'CLEAR']], b: [['←→', 'TRACK'], ['A', 'CLEAR']] },
   macro: { a: [['ARROWS', 'CHANGE'], ['B', 'REMOVE']], b: [['A', 'REMOVE']] },
+  macropre: {},
   fxlist: { b: [['↑↓', 'GROUP']] },
   mixer: { a: [['←→', 'FINE'], ['↑↓', 'COARSE']] },
   project: { a: [['ARROWS', 'CHANGE']] },
@@ -74,7 +75,7 @@ const EVERYWHERE = {
 };
 
 /** Where SHIFT + an arrow leads from this view (as main.js onInput 'nav' does): a page of the map, 'perform' or null. */
-export function navPage(app, dir, view = app.ui.screen) {
+function navPage(app, dir, view = app.ui.screen) {
   const perf = app.ui.perf;
   if (view === 'song' && dir === 'left') return perf ? null : 'perform';
   if (view === 'song' && dir === 'right' && perf) return 'song';

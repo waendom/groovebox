@@ -1,8 +1,8 @@
 // Shared screen furniture: right status column (cols 30-41), info line (19), key hints (20).
-import { VIEWS, home, mapViews, backOf } from '../screens/map.js';
+import { VIEWS, home, mapViews } from '../screens/map.js';
 import { hex, noteName } from '../state/notes.js';
 import { watch, turned } from '../state/morph.js';
-import { heldPairs, navPage } from './modhints.js';
+import { heldPairs } from './modhints.js';
 
 const X = 30;
 
@@ -84,15 +84,6 @@ export function rightPanel(g, app, screenId) {
     g.zone(X, 11, 12, 2, 'Learning done', 'data-go="macros"');
   }
 
-  // the way from here, always in this place: a page opened with EDIT goes back with OPT, a page of the map
-  // on with SHIFT and the arrows that lead somewhere (their letters on the map below are bold)
-  const back = backOf(app), dirs = ['left', 'up', 'down', 'right'];
-  const near = back ? [] : dirs.map((d) => navPage(app, d));
-  if (back) g.put(X, 13, 'OPT', 'a').put(X + 4, 13, `◂${back.name}`, 'h b').zone(X, 13, 12, 1, `Back to ${back.name}`, 'data-back="1"');
-  else {
-    g.put(X, 13, 'SHIFT', 'a');
-    dirs.forEach((d, i) => (near[i] ? putArrows(g, X + 6 + i, 13, '←↑↓→'[i], 'h') : g.put(X + 6 + i, 13, '·', 'd')));
-  }
   // mini-map: single letters like the M8 (rows -1..2, columns 0..5); the view you are in is inverse.
   // Columns 1..5 sit centred under HELP, MENU (12 cells): two cells apart, moved half a cell left
   // (class m), so the letters stand at X+1.5, X+3.5 .. X+9.5 and their touch zones with them.
@@ -102,9 +93,9 @@ export function rightPanel(g, app, screenId) {
   const views = mapViews(app);
   if (!views[here] && VIEWS[here]) views[here] = VIEWS[here];
   for (const [id, v] of Object.entries(views)) {
-    const cls = id === here && !perfHere ? 'i' : near.includes(id) ? 'h b' : 'd';
+    const cls = id === here && !perfHere ? 'i' : v.r === views[here]?.r ? '' : 'd';
     // while a macro learns, the way back to it blinks
-    if (id === 'macros' && ui.learn) { if (ui.blink) g.put(mx(v.c), 15 + v.r, 'K', 'a b m'); }
+    if (id === 'macros' && ui.learn) { if (ui.blink) g.put(mx(v.c), 15 + v.r, 'K', 'a m'); }
     // a new skip back recording: its S blinks until you go there
     else if (id === 'skip' && ui.skipNew && id !== here) { if (ui.blink) g.put(mx(v.c), 15 + v.r, 'S', 'a m'); }
     else g.put(mx(v.c), 15 + v.r, v.code, cls ? `${cls} m` : 'm');
@@ -134,6 +125,8 @@ export function setHintMods(app, keys) { hintApp = app; held = keys; }
 /** The hint line (line 20): the page's pairs [key spec, label]; while SHIFT, EDIT or OPTION is held, what
  *  that key does here instead (modhints.js), after the held key(s): "SHIFT+ → CHAIN  ↑ PROJECT ...". */
 export function hints(g, pairs) {
+  const wide = g.back && !held.length ? 33 : 42;
+  if (wide < 42) g.put(34, 20, 'OPT', 'a').put(38, 20, 'BACK', 'd');
   let x = 0;
   let list = pairs;
   if (held.length && hintApp) {
@@ -144,7 +137,7 @@ export function hints(g, pairs) {
   }
   list.forEach(([key, l]) => {
     const k = keyText(key);
-    if (x + [...k].length + [...l].length + 1 > 42) return;
+    if (x + [...k].length + [...l].length + 1 > wide) return;
     putArrows(g, x, 20, k, 'a');
     x += [...k].length + 1;
     putArrows(g, x, 20, l, 'd');
@@ -152,12 +145,16 @@ export function hints(g, pairs) {
   });
 }
 
-/** Line 0: the page in bold, before it the pages it was opened from (INST/FILTER), after it what it shows. */
+/**
+ * Line 0: the page in bold, after it what it shows. A page inside another has the way to it before its name
+ * (◂INST/FILTER, a tap goes back), and the hint line ends in OPT BACK.
+ */
 export function title(g, text, sub) {
-  const at = text.lastIndexOf('/') + 1;
-  if (at) g.put(0, 0, text.slice(0, at), 'd');
-  g.put(at, 0, text.slice(at), 'h b');
-  if (sub) g.put([...text].length + 1, 0, sub);
+  const at = text.lastIndexOf('/') + 1, x = at ? 1 : 0;
+  g.back = !!at;
+  if (at) g.put(0, 0, '◂', 'a').put(x, 0, text.slice(0, at), 'd').zone(0, 0, at + 1, 1, `Back to ${text.slice(0, at - 1)}`, 'data-back="1"');
+  g.put(x + at, 0, text.slice(at), 'h b');
+  if (sub) g.put(x + [...text].length + 1, 0, [...sub].slice(0, 28 - x - [...text].length).join(''));
 }
 /** Tabs of a page: the open one bold on a thick line, the others tappable on a thin one. cells: [x, name, zone data]. */
 export function tabs(g, y, cells, open) {

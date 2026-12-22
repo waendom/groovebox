@@ -96,6 +96,30 @@ def curves(page,js,key):
     assert now()==[cutoff+48,learnt[1][2]]
     js('a.undo()');js('a.undo()')
     assert now()==[cutoff,fx[0]] and js("(p.morphs?.[3]?.[0]?.t??[]).length")==0
+    # A preset: its effect goes into a free slot, the slider starts at the sound as it was, clearing takes it all out again.
+    js("p.fx[3].slots.forEach(s=>{s.on=false})")
+    plain=js("JSON.stringify([p.fx[3],p.instruments[2]])")
+    page.locator('[data-macro="preset"]').tap()
+    page.wait_for_selector('[data-macro="p2"]')
+    assert 'BUILD UP' in page.inner_text('#screen')
+    page.locator('[data-macro="p2"]').tap()
+    page.wait_for_timeout(150)
+    page.locator('[data-macro="p2"]').tap()
+    page.wait_for_function("groovebox.ui.screen==='macro'")
+    slot=js("p.fx[3].slots.map(s=>[s.type,s.on])")
+    print('Preset',slot,js("p.morphs[3][0].t"))
+    assert sorted(slot)==[['multifilter',True],['reverb',True]] and js("p.morphs[3][0].n")=='BUILD UP'
+    drag('[data-enc="0"]',[(.01,.5),(.99,.5)])
+    assert js("p.morphs[3][0].v===255 && p.morphs[3][0].t.every(t=>{const [,s,type,k]=t.key.split('.');return p.fx[3].slots[s].params[type][k]===t.b})")
+    # EDIT + right on PRESET: the next one, from the sound as it was
+    js("u.macros.row=1")
+    key('x+ArrowRight')
+    assert js("p.morphs[3][0].n")=='BASS KILL' and js("p.fx[3].slots.filter(s=>s.on).length")==1
+    js("a.go('macros');u.macros.k=0")
+    js("a.screenInput({type:'del'})")
+    assert js("JSON.stringify([p.fx[3],p.instruments[2]])")==plain
+    js("a.go('macro')")
+    page.wait_for_selector('[data-back]')
     # OPTION goes back to the sliders, and stays there: they are a page of the map
     page.locator('[data-back]').tap()
     assert js("u.screen==='macros'")
@@ -115,31 +139,28 @@ def curves(page,js,key):
 
 
 def ways(page,js):
-    """The right panel tells the way: OPT and the page it goes back to, or SHIFT and the arrows that lead somewhere."""
+    """Every page inside another says so: its path behind an arrow, OPT BACK, and both lead to the page it names."""
     r=js("""async()=>{
-      const {SCREENS}=await import('./js/screens/index.js'), {PARENT,home}=await import('./js/screens/map.js'), {navPage}=await import('./js/ui/modhints.js');
-      const frame=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))), line=()=>document.querySelectorAll('#screen .ln')[13].textContent.slice(30);
-      const bold=()=>[...document.querySelectorAll('#screen .s-m.s-b')].map(x=>x.textContent.trim()).filter(Boolean).sort().join('');
-      const out=[],MAP={song:'S',chain:'C',phrase:'P',inst:'I',project:'P',mixer:'V',fx:'E',mods:'M',pads:'L',voice:'D',turing:'T',groove:'G',table:'B',step:'N',macros:'K',skip:'S'};
-      const open={smpedit:()=>{},module:()=>{u.moduleId=p.instruments[2].modules[1].id},presets:()=>{u.presets.back='inst'},fxlist:()=>{u.fxlist.back='fx'},fxhelp:()=>{u.fxhelp.src='phrase'}};
+      const {SCREENS}=await import('./js/screens/index.js'), {PARENT}=await import('./js/screens/map.js');
+      const frame=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))), line=n=>document.querySelectorAll('#screen .ln')[n].textContent;
+      const out=[],open={module:()=>{u.moduleId=p.instruments[2].modules[1].id},presets:()=>{u.presets.back='inst'},fxlist:()=>{u.fxlist.back='fx'},fxhelp:()=>{u.fxhelp.src='phrase'}};
       Object.assign(u.phrase,{row:0,col:0});u.chainId=3;u.phraseId=44;
       for(const id of Object.keys(SCREENS)){
         u.menu.open=false;u.instId=PARENT[id]||!['pads','voice'].includes(id)?2:1;
         if(['skip','smpedit','cuts'].includes(id))continue; // need a recording or a sample
         open[id]?.();a.go(id);a.dirty();await frame();
-        const t=line(), back=/^OPT ◂(\\w+)/.exec(t);
-        if(PARENT[id]){
-          a.screenInput({type:'b'});
-          out.push([id,!!back&&u.screen===PARENT[id],t,u.screen]);
-        }else{
-          const near=['left','up','down','right'].map(d=>navPage(a,d));
-          const want=near.filter(x=>x&&x!=='perform').map(x=>MAP[x]).sort().join('');
-          out.push([id,t.startsWith('SHIFT')&&bold()===want,t,bold()+' '+want]);
-        }
+        const inside=line(0).startsWith('◂')&&line(20).endsWith('OPT BACK'), tap=document.querySelector('#screen [data-back]');
+        out.push([id,inside===!!PARENT[id]&&!!tap===inside,line(0),line(20)]);
+        if(document.querySelector('#screen .s-m.s-b'))out.push([id,false,'bold on the map']);
+        if(!PARENT[id])continue;
+        tap.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerId:1}));
+        out.push([id,u.screen===PARENT[id],'tap',u.screen]);
+        open[id]?.();a.go(id);a.screenInput({type:'b'});
+        out.push([id,u.screen===PARENT[id],'OPT',u.screen]);
       }
       a.go('table');return out;}""")
     wrong=[x for x in r if not x[1]]
-    print('Ways back and on:',len(r),'pages')
+    print('Ways back:',len(r),'checks')
     assert not wrong,wrong
 
 

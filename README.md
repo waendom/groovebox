@@ -182,10 +182,16 @@ down, resonance up and delay in for a breakdown.
 EDIT opens a macro. LEARN leads to the sound: turn knobs there, on E or on
 D to where they should be at 100 %, then go back to K. The turned knobs now
 belong to the slider, from the sound as it was (0 %) to the learnt one. The
-list shows both values of every knob. EXAMPLE fills in something to try,
-+ ADD KNOB picks one knob by name. LEARN on a macro with knobs starts at
+list shows both values of every knob. + ADD KNOB picks one knob by name. LEARN on a macro with knobs starts at
 100 % and adds to it. At 0 % and 100 % a knob changed by hand moves that end
 along.
+
+PRESET lists classic filter moves by what they are for: LOW PASS, BREAKDOWN,
+BUILD UP, BASS KILL, ACID, UNDERWATER, RADIO, DUB ECHO, WASH OUT, LO-FI,
+FADE OUT and, for drum kits, TIGHT. They use the sound's own filter where it
+has one. Effects they need go into a slot that is off, and out again when
+the macro is cleared (EDIT + OPTION) or gets another preset. Effects in use
+are never replaced.
 
 Level, pan, filter, acoustic knobs, pad knobs and effects can move. Waves,
 envelopes, models and modulators cannot. Turning a slider while recording
