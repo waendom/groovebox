@@ -98,8 +98,8 @@ console.log('Duplicate preview, references, moves, motion, table, identity, FF w
   phrase.input(a,{type:'b'});
   assert.equal(u.screen,'phtools');
   phtools.input(a,{type:'move',dir:'up'});
-  assert.equal(u.tools.row,5);
-  assert.match(phtools.render(a).rows[12].map(c=>c[0]).join(''),/DUPLICATE +TO 21 ROW 2/);
+  assert.equal(u.tools.row,6);
+  assert.match(phtools.render(a).rows[14].map(c=>c[0]).join(''),/DUPLICATE +TO 21 ROW 2/);
   phtools.input(a,{type:'a'});
   assert.equal(u.screen,'phrase');
   assert.equal(u.phraseId,33);

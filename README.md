@@ -40,17 +40,22 @@ See **? → MANUAL → GAMEPAD**.
 
 ## Step details
 
-In PHRASE tap STEP in the title or double-tap EDIT on a note. To set a
-lock on an empty row without inserting a note, use the title or tap OPTION
-then press right. Use OPTION + left/right for tabs, OPTION + up/down for
-adjacent steps and OPTION alone to return. EDIT + arrows changes a field.
+Put the cursor on a note in PHRASE. N appears above P on the map. Press
+SHIFT + up or tap N. For a lock on an empty row tap OPTION, then press
+right. Use OPTION + left/right for tabs, OPTION + up/down for adjacent
+steps and SHIFT + down to return. EDIT + arrows changes a field.
 Tap EDIT on a plus row to add an entry. OPTION + EDIT clears a field or
 deletes the entry at its first column.
 
 - **NOTES** holds up to eight notes sharing an instrument and step offset.
   Velocity is hexadecimal. Gate is in local steps plus sixteenths. AUTO
   keeps the original tracker behaviour. Adding a second pitch gives both
-  notes a one-step gate. For a held chord try C4, E4, G4 with gates 4, 4,
+  notes a gate up to the next note, as long as AUTO rang. The chord list
+  writes real notes. With a song key the chords made of its notes come
+  first. EDIT + left/right inverts, EDIT + up/down moves an octave. ONE
+  goes back to a single note. The CHD command is separate: it builds up
+  to four notes while playing, uses an FX column, and CHD70 follows the
+  song key. Both follow the chain's transpose. For a held chord try C4, E4, G4 with gates 4, 4,
   2 and a new note on the next step. OFF cuts all voices. Sixteen timed
   slots per track overlap before the oldest is reused. Original CHD rows
   retain their mono and chord slots. Drums are one-shots with their own
@@ -59,26 +64,35 @@ deletes the entry at its first column.
   single gated note from the last one. The instrument's own GLIDE does so
   only where the last single note ends, so a held chord keeps ringing
   under a melody. STR needs CHD with an AUTO gate.
-- **LOCKS** holds up to eight independent targets without occupying any
-  command columns. Targets depend on the instrument, pad and current FX
-  types. Only controls that can change during playback are listed. A
-  LOCK temporarily overrides one row. HOLD persists across loop and phrase
-  boundaries until replaced or stopped. SLIDE interpolates toward the next
-  point on this parameter within the local phrase cycle, looking across
-  the wrap. Without a destination it holds. Pad controls are sampled at
-  the strike. Discrete controls move in their native increments. Commands
-  run first, followed by recorded motion and locks. A touched motion knob
-  takes priority. The previous row's overrides are removed before the next
-  row runs. Preset and FX slot data stay unchanged by locks.
-- **TIMING** sets the row offset from −48 to +48 ticks (96 per step), the
-  track cycle from 1 to 16 steps, and the track speed from 1/4 to 4×.
-  Arrangement and performance launches keep their 16-step bar. Short cycles
-  keep their phase across bars. At non-default speeds the local grid is
-  straight. Playback starts at the transport boundary. QUANTIZE controls
-  recording strength from 0% (free) to 100% (grid). TIGHTEN applies this
-  strength to the current phrase's offsets with one undo. The same setting
-  is available in PROJECT. At 1/2 or 1/4 speed a phrase needs 2 or 4 bars,
-  so put it in 2 or 4 chain rows in a row to hear all 16 steps. Existing DEL and KIL commands remain playable.
+- **CURVES** shows how one knob moves over the 16 steps of the phrase.
+  Points sit on the steps without using command columns, up to 16 knobs
+  per step. Draw with a finger, set points with EDIT + arrows, or record a
+  knob. The top line chooses the knob: of the instruments and drum pads in
+  the phrase, of the track's two effects, or a macro. Only controls that
+  can change during playback are listed.
+  - ONLY HERE (saved as LOCK) counts on its step and lies over the rest.
+  - STAYS (HOLD) counts up to the next point or the end of the phrase.
+    Every pass starts from the knob's own value.
+  - GLIDES (SLIDE) moves in a line to the next point, across the loop too.
+    Without a second point it stays.
+
+  A curve belongs to one instrument, and on a kit to one pad: a held KICK
+  DECAY leaves the snare alone. What the page draws depends on the phrase
+  alone and is computed by the same code that plays it. Pad controls are
+  read at the strike. Discrete controls move in their own steps. Commands
+  run first, then curves. A knob in your hand wins over its curve. Presets
+  and effect settings stay unchanged by curves.
+- **TIMING** shows the step as a timeline. START moves the whole step from
+  -48 to +48 ticks (96 per step). The bars are its notes. EDIT + left/right
+  moves the end of the selected one. A phrase always has 16 steps.
+
+EDIT plays the step as the song does, with its curves, commands, table and
+the track's effects, up to the next note. Every change plays it again. On
+CURVES a tap of OPTION plays it without them. TIMING adds a click on the
+grid. Chance, HOP, tempo and effect commands are left
+out. PLAY loops the phrase with everything. QUANTIZE in PROJECT controls
+the recording strength from 0% (free) to 100% (grid). TO GRID in PHRASE
+TOOLS pulls a recorded phrase to the grid afterwards.
 
 Live recording and capture (OPTION + REC) write chords and gates. Keys
 played together on one step share it, and the same key twice in one step
@@ -145,17 +159,30 @@ These changes affect the sound of existing acoustic parts.
 - On a held acoustic note VOL and VSL set or slide the level relative to
   the original strike. The next note uses its own velocity.
 
-### Record acoustic knobs
+### Record knobs
 
-Set FX → MOTION to REC ON. Arm REC and play the phrase. On INST, open
-ACOUSTIC → KNOBS and turn a knob by touch or EDIT + arrows. The M beside
-the knob marks a recorded lane. EDIT + OPTION clears that lane. FX ERASE
-only clears the effect lanes. The phrase stores one value per step,
-including empty rows. The last value holds until the end of the phrase.
-A new pass starts at the preset value until the first recorded move.
-A pick or hammer setting changes the next attack. Body and breath can
-change while a note sounds. A second track with a different phrase can
-play the same instrument with its own movement.
+Page E (FX): CURVES must say REC ON. Arm REC, play the phrase and turn a
+knob: an effect on E, CUTOFF, RESO, LEVEL or PAN and the six knobs of an
+acoustic sound on I, a drum pad on D or a macro on K. Every step that
+passes gets a point, so the move comes back as a line and can be changed on
+NOTE > CURVES. The sound itself keeps its values. A ~ marks knobs that move
+in the phrase, and they show where the curve has them while it plays.
+EDIT + OPTION on a knob erases its curve. A pick or hammer setting changes
+the next attack. Body and breath can change while a note sounds.
+
+Moves recorded before 22.12.2026 (motion lanes) play as they did. They show
+up on CURVES and turn into points when you edit or record that knob.
+
+### Macros and morphing
+
+Page K (MACROS, below TABLE) has four sliders per track. Each moves any
+number of knobs between an end A and an end B. TAKE A and TAKE B keep the
+sound and the track's effects as they stand: every knob that differs then
+moves, which morphs one sound into the other. + KNOB adds single ones.
+Level, pan, filter, acoustic knobs, pad knobs and effects can move. Waves,
+envelopes, models and modulators cannot. Turning a slider while recording
+writes a curve for the macro. In playback it moves its knobs only while the
+curve lasts. A knob with a curve of its own follows that one.
 
 On any empty FX command field, EDIT + UP opens the list. DMP, BRH,
 PAN, VOL and pitch commands can shape a ringing note. GLD on an empty
@@ -167,7 +194,7 @@ stay editable. Old mixes may sound different at the same fader positions.
 
 Open PHRASE from a chain. Tap OPTION, choose DUPLICATE and press EDIT.
 The copy opens in the first empty chain row below the source. It has
-its own notes, FX and motion. The instrument numbers stay linked.
+its own notes, FX and curves. The instrument numbers stay linked.
 
 Use SHIFT+OPTION to select, then OPTION to copy. Press SHIFT+EDIT on
 the same number. The red preview shows the next available ID, starting
@@ -178,7 +205,7 @@ Press SHIFT+EDIT again during the red preview to force a new copy.
 | Where | What the copy contains |
 | --- | --- |
 | SONG | A new chain with its own transposes and links to the original phrases |
-| CHAIN | A new phrase including its notes, FX and motion lanes |
+| CHAIN | A new phrase including its notes, FX and curves |
 | PHRASE, column I | A new instrument including its modulators and table |
 
 For independent phrases within a chain, use the existing deep clone.
@@ -408,7 +435,7 @@ The JS renderer and prosody rules are written for this project.
 - `node tests/vocal-node.mjs` checks all 25 voices and vowels. Add `--soak` for
   30 minutes of accelerated continuous singing.
 - `node tests/acoustic-player-node.mjs` checks plucked strings, reed pressure and levels at both sample rates.
-- `node tests/acoustic-motion-node.mjs` checks recording, playback, isolation and erase.
+- `node tests/acoustic-motion-node.mjs` checks recording of acoustic knobs, old lanes, isolation and erase.
 - `node tests/levels-node.mjs` checks source trims across the sound banks.
 - `node tests/transport-node.mjs` checks eight tracks, both slots, stop and restart.
 - `node tests/duplicate-node.mjs` checks the preview, copies, cancellation and full banks.

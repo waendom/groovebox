@@ -194,8 +194,8 @@ def app_checks(browser, base):
       return { pages: all.reduce((n, p) => n + p.length, 0), long: all.flat().filter((p) => p.length > 16).length,
         lonely: all.flat().filter((p) => p.length && p.at(-1).h).length, heads: all.flat(2).filter((l) => l.h).length,
         wide: all.flat(2).filter((l) => [...l.t].length > 42).length }; }""")
-    nsteps.append(('Handbuch: Zwischenüberschriften, Seiten ≤ 16 Zeilen, keine Überschrift am Seitenende, höchstens 46 Seiten',
-        man['heads'] >= 40 and man['long'] == 0 and man['lonely'] == 0 and man['wide'] == 0 and man['pages'] <= 46, man))
+    nsteps.append(('Handbuch: Zwischenüberschriften, Seiten ≤ 16 Zeilen, keine Überschrift am Seitenende, höchstens 49 Seiten',
+        man['heads'] >= 40 and man['long'] == 0 and man['lonely'] == 0 and man['wide'] == 0 and man['pages'] <= 49, man))
     page.locator('[data-item=man8]').click(); time.sleep(0.15)
     txt = page.inner_text('#screen'); nsteps.append(('Kategorie COMMANDS erklärt die Gruppen und Befehle', all(w in txt for w in ['THREE LETTERS', 'SEQUENCER', 'PAGE 1/'])))
     press('[data-key=right]'); nsteps.append(('Pfeil blättert', 'PAGE 2/' in page.inner_text('#screen')))
@@ -837,7 +837,7 @@ def app_checks(browser, base):
       await new Promise((r) => setTimeout(r, 300)); a.player.start({ mode: 'song', row: 0 }); await new Promise((r) => setTimeout(r, 1800)); a.player.stop();
       const id = await a.skipBack(); const e = S.info(id); const secs = e && e.ch ? e.ch[0].length / e.sr : null;
       a.ui.instId = 2; a.go('inst'); a.dirty(); const seen = new Set();
-      for (let k = 0; k < 6; k++) { await new Promise((r) => setTimeout(r, 160)); seen.add(document.querySelector('#screen').innerText.split('\\n')[16].slice(38, 41).trim()); }
+      for (let k = 0; k < 6; k++) { await new Promise((r) => setTimeout(r, 160)); seen.add(document.querySelector('#screen').innerText.split('\\n')[16].slice(38, 40).trim()); }
       const blinks = seen.has('S') && seen.has('');
       return { id, secs, users0, blinks, isNew: a.ui.skipNew }; }""")
     page.evaluate("() => { const a = groovebox; a.ui.instId = 2; a.go('inst'); a.dirty(); }")

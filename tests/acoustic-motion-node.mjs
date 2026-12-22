@@ -6,7 +6,9 @@ import {Engine} from '../js/audio/engine.js';
 import {ACOUSTIC_PRESETS,VOCAL_PRESETS} from '../js/state/presets.js';
 import {ph,chain,emptyProject} from '../js/state/demo.js';
 import {migrateProject,migrateInst} from '../js/state/migrate.js';
-import {acousticKey,recordKnob,lanesOf,stepHasMotion,writeMotion} from '../js/state/motion.js';
+import {acousticKey,lanesOf,stepHasMotion,writeMotion} from '../js/state/motion.js';
+import {recordPoint,adopt,curveOf,moves} from '../js/state/curves.js';
+import {targets} from '../js/state/steps.js';
 import {inst} from '../js/screens/instrument.js';
 
 const sr=globalThis.sampleRate=48000;
@@ -36,19 +38,24 @@ let snapshots=0;
 const take=()=>snapshots++;
 const ui={track:0,inst:{row:3,kcol:0,view:'acKnobs'},play:ev,instId:3,last:{},phraseId:1};
 const app={project:p,ui,player:{playing:true},engine,msg(){},onAcousticEdit(id,model,k,v){
-  assert.ok(recordKnob(p,ev,0,acousticKey(id,model,k),v,take));
+  assert.equal(k,0);
+  assert.ok(recordPoint(p,ev,0,hard,id,v,null,take));
   return true;
 }};
+const hard=targets(p,0,3).find(d=>d.key==='pm.hard');
 const key=acousticKey(3,1,0);
-assert.equal(recordKnob(p,null,0,key,45,take),false);
+assert.equal(recordPoint(p,null,0,hard,3,45,null,take),null);
 assert.equal(snapshots,0);
 const edit=()=>inst.input(app,{type:'edit',dir:'left'});
 edit();edit();
-assert.equal(p.motion[1][key][3],obj.p.hard-2);
-assert.equal(p.motion[1][key][1],null);
-assert.ok(stepHasMotion(p,1,3));
+// each turn starts from the preset, which stays as it is: the point alone holds the move
+assert.deepEqual(p.phrases[1][3].locks,[{key:'pm.hard',value:obj.p.hard-1,mode:'HOLD'}]);
+assert.equal(p.phrases[1][1].locks,undefined);
 assert.equal(JSON.stringify(obj),saved);
+delete p.phrases[1][3].locks;
+// lanes recorded before curves
 writeMotion(p,1,3,key,0);
+assert.ok(stepHasMotion(p,1,3)&&moves(p,1,'pm.hard',3));
 writeMotion(p,1,6,key,250);
 writeMotion(p,1,2,'A0',80);
 writeMotion(p,1,5,acousticKey(3,2,0),45);
@@ -69,6 +76,13 @@ assert.ok(left.slice(sr/2,sr*.65).some((x,i)=>Math.abs(x-right[sr/2+i])>.005));
 engine.touchAcoustic(0,3,1,0,123);
 assert.deepEqual(values(first),[123/255]);
 assert.deepEqual(values(second),[]);
+{
+  // as points the lane draws the same curve and still starts every pass at the preset
+  const q=structuredClone(p),lane=curveOf(q,1,'pm.hard',3).map(x=>x?.value??obj.p.hard);
+  adopt(q,1,'pm.hard',3,obj.p.hard);
+  assert.deepEqual(curveOf(q,1,'pm.hard',3).map(x=>x.value),lane);
+  assert.equal(q.motion[1][key],undefined);
+}
 inst.input(app,{type:'del'});
 assert.equal(p.motion[1][key],undefined);
 assert.equal(p.motion[1].A0[2],80);

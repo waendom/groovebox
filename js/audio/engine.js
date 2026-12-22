@@ -821,7 +821,8 @@ export class Engine {
   stopAudition() { try { this.sampleSrc?.stop(); } catch { /* ok */ } this.sampleSrc = null; }
 
   /** Short audition from the UI (inserting notes, tapping pads, editing a voice). */
-  preview(instId, note, vel = 0.9, track = PREVIEW_TRACK) {
+  /** slot: a voice of its own per note, to hear a chord. */
+  preview(instId, note, vel = 0.9, track = PREVIEW_TRACK, slot = 0) {
     this.unlock();
     const inst = this.p.instruments[instId];
     if (!inst) return;
@@ -831,7 +832,7 @@ export class Engine {
       if (pad >= 0 && pad < 16) this.drum(track, instId, pad, t, vel);
       return;
     }
-    const v = this.voice(track, instId);
+    const v = this.voice(track, instId, slot);
     v.noteOn(note, vel, t, { glide: 0 });
     v.noteOff(t + (inst.type === 'vocoder' ? 1.6 : (inst.type === 'acoustic' || inst.type === 'choir') && inst.p.model === VOCAL_MODEL ? 1.2 : 0.32));
     this.hit(track, t, vel);

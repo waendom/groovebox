@@ -2,10 +2,13 @@
 import { bar } from './grid.js';
 import { hex, clamp } from '../state/notes.js';
 
-export function paramRows(g, y0, defs, values, cursor) {
+/** curve(k): null, or { value } for a knob with a curve in the phrase (value: where it is now, or null). */
+export function paramRows(g, y0, defs, values, cursor, curve = null) {
   defs.forEach((d, i) => {
     const y = y0 + i;
-    const v = values[d.k];
+    const moving = curve?.(d.k);
+    const v = moving?.value ?? values[d.k];
+    if (moving) g.put(8, y, '~', 'a');
     const cur = i === cursor;
     g.put(0, y, d.label, cur ? 'h' : 'd');
     if (d.enumLabels) {

@@ -1,4 +1,5 @@
-import { SPEEDS, sanitizeStep } from './steps.js';
+import { sanitizeStep } from './steps.js';
+import { sanitizeMorphs } from './morph.js';
 import { pinLevel } from './levels.js';
 import {restoreVocalPage} from './spoken.js';
 import { ARTICULATORS } from '../audio/pm/articulators.js';
@@ -99,10 +100,8 @@ export function migrateProject(p) {
   p.rec = { click: 1, countIn: 1, quant: 0, motion: 1, launch: 0, ...(p.rec ?? {}) };
   p.key = { root: 0, scale: 0, ...(p.key ?? {}) };
   if (p.rec.strength != null) p.rec.strength = Math.min(100, Math.max(0, p.rec.strength | 0));
-  for (const track of p.tracks ?? []) {
-    if (track.length != null) track.length = Math.min(16, Math.max(1, track.length | 0));
-    if (track.speed != null && !SPEEDS.includes(track.speed)) track.speed = 1;
-  }
+  // a phrase always has 16 steps: length and speed per track were there for a day (22.12.2026)
+  for (const track of p.tracks ?? []) { delete track.length; delete track.speed; }
   if (!Number.isInteger(p.seed)) p.seed = 1;
   p.turing = Array.from({ length: 8 }, (_, i) => ({ ...defaultTuring(i), ...(p.turing?.[i] ?? {}) }));
   // RANGE counts notes now (from 2); older songs had octaves
@@ -118,6 +117,7 @@ export function migrateProject(p) {
     sanitizeStep(st);
     delete st.tk;
   }
+  sanitizeMorphs(p);
   // grooves (GROOVE page) last: a project gets its fields in the same order however often it is migrated
   if (!Array.isArray(p.grooves) || p.grooves.length !== GROOVES) p.grooves = defaultGrooves();
   p.grooves = p.grooves.map((x, i) => (i === 0 || !Array.isArray(x?.t) || !x.t.length ? { t: i === 0 ? [6, 6] : [6, 6] } : { t: x.t.slice(0, 16).map((v) => Math.max(1, Math.min(TICK_MAX, v | 0))) }));

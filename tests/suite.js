@@ -328,7 +328,7 @@ async function migrationTests() {
 
 // lists that drop their last, least important item on purpose (checked 12/2026)
 const KNOWN_DROPS = new Set([
-  'fx.js|EDIT+↑↓ LIST', 'fx.js|EDIT+OPT ERASE M', 'instrument.js|EDIT+PLAY PLAY', 'instrument.js|OPT+←→ MODULE',
+  'fx.js|EDIT+↑↓ LIST', 'fx.js|EDIT+OPT ERASE ~', 'instrument.js|EDIT+PLAY PLAY', 'instrument.js|OPT+←→ MODULE',
   'instrument.js|EDIT PLAY', 'instrument.js|OPT BACK', 'mods.js|EDIT+OPT OFF',
   // more than fits, on purpose: shown while EDIT is held (modhints.js)
   'tracker.js|EDIT+↑↓ ±16', 'tracker.js|EDIT+←→ ±1',
@@ -420,7 +420,8 @@ async function loadTest() {
 function mapTest() {
   const G = 'Navigation';
   // away from CHAIN the map has no G; on CHAIN (and on GROOVE) G stands above C
-  const noG = Object.fromEntries(Object.entries(VIEWS).filter(([k]) => k !== 'groove'));
+  const without = (...ids) => Object.fromEntries(Object.entries(VIEWS).filter(([k]) => !ids.includes(k)));
+  const noG = without('groove', 'step');
   const paths = [['song', 'left', null], ['song', 'up', 'project'], ['song', 'down', 'mixer'], ['mixer', 'down', 'fx'],
     ['song', 'right', 'chain'], ['phrase', 'right', 'inst'], ['inst', 'up', 'mods'], ['inst', 'down', 'pads'], ['pads', 'down', 'voice'],
     ['voice', 'up', 'pads'], ['pads', 'up', 'inst'], ['module', 'down', 'pads'],
@@ -429,8 +430,11 @@ function mapTest() {
     ['voice', 'left', 'turing'], ['mods', 'left', 'phrase'], ['inst', 'right', 'table'], ['table', 'left', 'inst'], ['mods', 'right', 'table'], ['table', 'right', null], ['mixer', 'left', null],
     ['phrase', 'down', 'turing'], ['turing', 'up', 'phrase'], ['turing', 'left', 'chain'], ['turing', 'right', 'pads']].map((x) => [...x, noG]);
   const onChain = [['chain', 'up', 'groove'], ['chain', 'down', null], ['groove', 'down', 'chain'], ['groove', 'left', 'project'],
-    ['groove', 'right', 'phrase'], ['groove', 'up', null]].map((x) => [...x, VIEWS]);
-  const all = [...paths, ...onChain];
+    ['groove', 'right', 'phrase'], ['groove', 'up', null]].map((x) => [...x, without('step')]);
+  // N stands above PHRASE while its cursor is on a note
+  const onNote = [['phrase', 'up', 'step'], ['step', 'down', 'phrase'], ['step', 'right', 'mods'], ['step', 'left', 'chain'], ['phrase', 'right', 'inst'], ['phrase', 'left', 'chain'],
+    ['inst', 'left', 'phrase']].map((x) => [...x, without('groove')]);
+  const all = [...paths, ...onChain, ...onNote];
   const bad = all.filter(([a, d, b, v]) => neighbour(a, d, v) !== b).map(([a, d, b, v]) => `${a}+${d} → ${neighbour(a, d, v)} statt ${b}`);
   add(G, `SELECT-Wege (${all.length})`, bad.length ? 'fail' : 'ok', bad.length ? bad.join('; ') : 'alle Wege wie im Plan');
 }

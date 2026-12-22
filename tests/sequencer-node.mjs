@@ -4,6 +4,10 @@ import { emptyProject, emptyPhrase, emptyStep, chain } from '../js/state/demo.js
 import { migrateProject, emptyTableRow } from '../js/state/migrate.js';
 import { targets, tighten, strength, writeNote } from '../js/state/steps.js';
 import { applyTool } from '../js/screens/tools.js';
+import { CHORDS, voicing, suggestions, chordOf, chordName } from '../js/state/chords.js';
+import { curveOf, recordPoint, setPoint, dropCurve, adopt, moves } from '../js/state/curves.js';
+import { takeSound, morphOf } from '../js/state/morph.js';
+import { Audition } from '../js/sequencer/audition.js';
 import { choirPresets, speechPresets } from '../js/state/spoken.js';
 import { ACOUSTIC_PRESETS, SAMPLER_PRESETS, fmPreset, macryPreset } from '../js/state/presets.js';
 
@@ -37,27 +41,15 @@ function setup() {
   }
   return {p,e,pl,run,events,ph:p.phrases[0]};
 }
+// A phrase always has 16 steps. Songs saved on 22.12.2026 may carry a track length or speed.
 {
-  const {p,pl,run}=setup();
-  p.song[0][1]=0;
-  p.tracks[0].length=15;
-  const meet=[];
-  for(let i=0;i<=240;i++){
-    run(1);
-    const [a,b]=pl.events.at(-1).steps;
-    assert.equal(a,i%15);assert.equal(b,i%16);
-    if(a===0&&b===0)meet.push(i);
-  }
-  assert.deepEqual(meet,[0,240]);
-  console.log('15 vs 16 over 15 song wraps',meet);
-}
-for (const speed of [.25,.5,1,2,4]) {
-  const {p,pl,run}=setup();
-  p.tracks[0].speed=speed;
-  run(16);
-  const grid=pl.events.flatMap(ev=>ev.grid[0]??[]);
-  assert.equal(grid.length,speed*16);
-  grid.forEach(({step,time},i)=>{assert.equal(step,i%16);close(time,.08+i*.125/speed);});
+  const p=emptyProject();
+  Object.assign(p.tracks[0],{length:15,speed:2});
+  assert.ok(!('length' in migrateProject(p).tracks[0]) && !('speed' in p.tracks[0]));
+  const {pl,run}=setup();
+  run(33);
+  assert.deepEqual(pl.events.map(ev=>ev.steps[0]),pl.events.map((_,i)=>i%16));
+  pl.events.forEach((ev,i)=>close(ev.grid[0].time,.08+i*.125));
 }
 {
   const {ph,events,run}=setup();
@@ -79,10 +71,10 @@ for (const speed of [.25,.5,1,2,4]) {
 {
   const {ph,p,events,run}=setup();
   for(const row of ph)Object.assign(row,{n:61,i:1});
-  ph[0].locks=[{key:'pad.tune',mode:'LOCK',value:202}];
-  ph[2].locks=[{key:'pad.tune',mode:'HOLD',value:70}];
-  ph[4].locks=[{key:'pad.tune',mode:'SLIDE',value:80}];
-  ph[6].locks=[{key:'pad.tune',mode:'HOLD',value:180}];
+  ph[0].locks=[{key:'pad.1.tune',mode:'LOCK',value:202}];
+  ph[2].locks=[{key:'pad.1.tune',mode:'HOLD',value:70}];
+  ph[4].locks=[{key:'pad.1.tune',mode:'SLIDE',value:80}];
+  ph[6].locks=[{key:'pad.1.tune',mode:'HOLD',value:180}];
   const before=JSON.stringify(p);
   run(8);
   assert.deepEqual(events.filter(x=>x.pad).map(x=>x.locks?.tune),[202,undefined,70,70,80,130,180,180]);
@@ -103,7 +95,7 @@ for (const speed of [.25,.5,1,2,4]) {
   for(const o of [p.instruments[2],fmPreset('INIT'),macryPreset('INIT'),SAMPLER_PRESETS[0](),
     ACOUSTIC_PRESETS[0](),choirPresets[0](),speechPresets[0]()]) {
     p.instruments[4]=o;
-    const keys=targets(p,0,4,60).map(x=>x.key);
+    const keys=targets(p,0,4).map(x=>x.key);
     for(const k of ['pan','vol','pitch','fx.0.filterdrive.0'])assert.ok(keys.includes(k));
     if(o.type==='choir')assert.ok(keys.includes('pm.balance'));
   }
@@ -127,13 +119,7 @@ for (const speed of [.25,.5,1,2,4]) {
   run(3);
   assert.notEqual(events.find(x=>x.n===60).key,events.find(x=>x.n===67).key);
 }
-{
-  const {pl,p,run}=setup();
-  p.tracks[0].speed=4;
-  run(2);
-  assert.deepEqual([0,1,2,3].map(i=>pl.frameAt(.081+i*.125/4).steps[0]),[0,1,2,3]);
-  console.log('Overlapping releases and sub-step playheads passed');
-}
+console.log('Overlapping releases passed');
 
 /* ---------- integration with recording, commands, tables and tools ---------- */
 const steps = (t) => (t-.08)/.125;
@@ -265,3 +251,179 @@ console.log('Count-in while playing, drum chords, tables, ARP and GLD with gates
   assert.ok(!('notes' in st)&&!('len' in st)&&st.n===62&&st.micro===0);
 }
 console.log('Chain gaps, stalls, lock release, Turing chords, tools and step writing passed');
+
+// Chord suggestions of the NOTE page.
+{
+  for(const [name,offs] of CHORDS) for(let inv=0;inv<offs.length;inv++) {
+    const notes=voicing(name,60,inv);
+    assert.equal(new Set(notes).size,offs.length);
+    assert.deepEqual(notes,[...notes].sort((a,b)=>a-b));
+    // the same notes may have two names (C 6TH is A MIN7): the name must give the notes back
+    const c=chordOf(notes);
+    assert.deepEqual(voicing(c.name,c.root,c.inv),notes);
+    if(!inv)assert.deepEqual([c.name,c.root,c.inv],[name,60,0]);
+  }
+  assert.equal(chordOf([60,61,62]),null);
+  assert.equal(chordName({name:'MAJ7',root:69,inv:1}),'A MAJ7 /1');
+  const inC=suggestions(62,{root:0,scale:1});
+  assert.deepEqual(inC.filter(x=>x.fits).map(x=>x.name),['ONE','5TH','MIN','SUS2','SUS4','MIN7','MIN9']);
+  assert.ok(suggestions(60,{root:0,scale:0}).every((x,i)=>x.fits===null&&x.name===CHORDS[i][0]));
+}
+// The bars on CURVES show what the player does.
+{
+  const p=emptyProject(), ph=p.phrases[0]=emptyPhrase();
+  ph[0].i=2;
+  ph[0].locks=[{key:'pan',mode:'SLIDE',value:0}];
+  ph[4].locks=[{key:'pan',mode:'HOLD',value:200}];
+  ph[6].locks=[{key:'pan',mode:'LOCK',value:9}];
+  assert.deepEqual(curveOf(p,0,'pan',2).slice(0,8).map(x=>x.value),[0,50,100,150,200,200,9,200]);
+  assert.ok(curveOf(p,0,'vol',2).every(x=>x===null));
+}
+// STAYS lasts to the end of the phrase, GLIDES goes round the loop, and one ONLY HERE ends a glide.
+{
+  const p=emptyProject(), ph=p.phrases[0]=emptyPhrase(), see=()=>curveOf(p,0,'pan',2).map(x=>x&&Math.round(x.value));
+  ph[0].i=2;
+  const at=(row,mode,value)=>{ph[row].locks=[{key:'pan',mode,value}];};
+  at(9,'HOLD',5);
+  assert.deepEqual(see(),[...Array(9).fill(null),...Array(7).fill(5)]);
+  at(9,'SLIDE',5);
+  assert.deepEqual(see(),[...Array(9).fill(null),...Array(7).fill(5)]);
+  at(9,'SLIDE',0);at(1,'SLIDE',80);
+  assert.deepEqual(see(),[70,80,70,60,50,40,30,20,10,0,10,20,30,40,50,60]);
+  at(9,'LOCK',0);
+  assert.deepEqual(see(),[null,80,70,60,50,40,30,20,10,0,...Array(6).fill(null)]);
+}
+// STAYS on the kick's knob leaves the other pads alone, and a held knob of one instrument the other one.
+{
+  const {ph,p,events,run}=setup();
+  for(let s=0;s<8;s++)Object.assign(ph[s],{n:60+s%2,i:1});
+  ph[0].locks=[{key:'pad.0.decay',mode:'HOLD',value:9}];
+  run(8);
+  assert.deepEqual(events.filter(x=>x.pad!=null).map(x=>x.locks?.decay),[9,undefined,9,undefined,9,undefined,9,undefined]);
+  // saved on 22.12.2026: a pad's knob without the pad meant the step's own pad
+  const old=structuredClone(p);
+  old.phrases[0][3].locks=[{key:'pad.decay',mode:'LOCK',value:7}];
+  assert.equal(migrateProject(old).phrases[0][3].locks[0].key,'pad.1.decay');
+}
+{
+  const {ph,events,run}=setup();
+  Object.assign(ph[0],{n:60,i:2,locks:[{key:'pan',mode:'HOLD',value:40}]});
+  Object.assign(ph[2],{n:60,i:3});
+  Object.assign(ph[4],{n:62,i:2});
+  run(6);
+  const pans=events.filter(x=>x.pan!==undefined);
+  assert.ok(pans.some(x=>x.key==='0:2:0'&&x.pan===40&&x.t>.5));
+  assert.ok(pans.every(x=>x.key!=='0:3:0'||x.pan!==40));
+}
+// Recording: every step that passes while a knob is held gets a point. The way comes back as glides, its
+// end stays, and it is heard on from there. A hand on the knob wins over its curve.
+{
+  const {ph,p,e,events,run}=setup();
+  Object.assign(ph[0],{n:60,i:2,len:640});
+  const def=targets(p,0,2).find(d=>d.key==='pan'), fx=targets(p,0,null).find(d=>d.key==='fx.0.filterdrive.0');
+  let last=null, first=0;
+  const at=(step,v,d=def)=>{last=recordPoint(p,{phrases:[0],steps:[step],step},0,d,d===def?2:null,v,last,()=>first++);};
+  at(2,10);at(2,20);at(3,60);at(4,61);
+  assert.deepEqual([2,3,4].map(s=>ph[s].locks[0]),[{key:'pan',value:20,mode:'SLIDE'},{key:'pan',value:60,mode:'SLIDE'},{key:'pan',value:61,mode:'HOLD'}]);
+  assert.equal(first,4);
+  assert.equal(recordPoint(p,{phrases:[null],steps:[0]},0,def,2,5),null);
+  assert.ok(moves(p,0,'pan',2)&&!moves(p,0,'pan',3)&&!moves(p,0,'vol',2));
+  run(5);
+  assert.equal(events.findLast(x=>x.pan!==undefined).pan,61);
+  e.knobHold=(tr,key,inst)=>key==='pan'&&inst===2?{v:111}:null;
+  run(3);
+  assert.equal(events.findLast(x=>x.pan!==undefined).pan,111);
+  last=null;at(15,30,fx);at(0,50,fx);
+  assert.deepEqual([ph[15].locks[0].mode,ph[0].locks[0].mode],['SLIDE','HOLD']);
+  assert.ok(dropCurve(p,0,'pan',2)&&!ph.some(st=>st.locks?.some(x=>x.key==='pan'))&&!dropCurve(p,0,'pan',2));
+  assert.equal(ph[2].locks,undefined);
+  for(let k=0;k<16;k++)assert.ok(setPoint(ph,7,'x'+k,2,1));
+  assert.equal(setPoint(ph,7,'pan',2,1),null);
+}
+// Lanes recorded before: the same picture before and after they become points.
+{
+  const p=emptyProject(), ph=p.phrases[0]=emptyPhrase();
+  ph[0].i=2;
+  p.motion={0:{A0:Array(16).fill(null)}};
+  p.motion[0].A0[3]=30;p.motion[0].A0[9]=90;
+  const key='fx.0.'+p.fx[0].slots[0].type+'.0', before=curveOf(p,0,key,null).map(x=>x.value);
+  assert.deepEqual(before,[90,90,90,...Array(6).fill(30),...Array(7).fill(90)]);
+  adopt(p,0,key,null,0);
+  assert.deepEqual(curveOf(p,0,key,null).map(x=>x.value),before);
+  assert.deepEqual(p.motion,{});
+}
+// A macro: two sounds taken, the knobs that differ, and a curve of it that leaves the song as it is.
+{
+  const {ph,p,events,run}=setup();
+  Object.assign(ph[0],{n:60,i:2,len:640});
+  const out=p.instruments[2].modules?.find(m=>m.type==='output')?.p ?? p.instruments[2].p;
+  out.pan=100;
+  assert.equal(takeSound(p,0,1,'a',2),null);
+  out.pan=200;p.fx[0].slots[0].params.filterdrive[0]=40;
+  assert.equal(takeSound(p,0,1,'b',2),2);
+  assert.deepEqual(morphOf(p,0,1).t.map(t=>[t.key,t.i,t.b]),[['pan',2,200],['fx.0.filterdrive.0',null,40]]);
+  assert.equal(morphOf(p,0,1).v,255);
+  ph[1].locks=[{key:'mac.1',mode:'SLIDE',value:0}];
+  ph[3].locks=[{key:'mac.1',mode:'HOLD',value:255}];
+  ph[5].locks=[{key:'pan',mode:'LOCK',value:7}];
+  const saved=JSON.stringify(migrateProject(p));
+  run(7);
+  const at=(s)=>events.findLast(x=>x.pan!==undefined&&x.t<.08+(s+.01)*.125).pan;
+  assert.deepEqual([1,2,3,5,6].map(at),[100,150,200,7,200]);
+  assert.equal(JSON.stringify(p),saved);
+  assert.deepEqual(migrateProject(structuredClone(p)).morphs,p.morphs);
+}
+console.log('Chord names, inversions, suggestions, curves, recording, old lanes and macros passed');
+
+// Hearing a step: the same notes, gates, locks and commands at the same distances as in the song, then
+// every lock on an effect is taken back, also when it is cut short.
+{
+  const build=()=>{
+    const x=setup();
+    x.pl.stop();
+    Object.assign(x.ph[2],{i:2,n:50,locks:[{key:'pan',mode:'HOLD',value:30}]});
+    Object.assign(x.ph[4],{n:60,v:90,len:40,micro:20,notes:[{n:67,v:70,len:16}],fx:[{c:'PIT',a:2},{c:'CHA',a:0},null],
+      locks:[{key:'fx.0.filterdrive.0',mode:'LOCK',value:88}]});
+    x.ph[5].locks=[{key:'fx.0.filterdrive.0',mode:'LOCK',value:99}];
+    Object.assign(x.ph[9],{i:2,n:72});
+    x.p.instruments[2].name='X';
+    x.events.length=0;
+    x.e.now=5;
+    return x;
+  };
+  const x=build(), before=JSON.stringify(x.p), au=new Audition(x.e);
+  const at={track:0,phraseId:0,step:4,inst:2};
+  const roll=(until)=>{while(au.run&&x.e.now<until){x.e.now+=.01;au.tick();}};
+  au.play(x.p,at);
+  clearInterval(au.run.timer);
+  roll(9);
+  assert.equal(au.run,null);
+  const on=x.events.filter(q=>q.n);
+  assert.deepEqual(on.map(q=>q.n),[60,67],'this step only, although its chance is 0');
+  const t0=on[0].t;
+  for(const [n,steps] of [[60,2.5],[67,1]]) {
+    const q=on.find(y=>y.n===n);
+    close(x.events.filter(y=>y.off&&y.key===q.key).at(-1).t-q.t,steps*.125);
+  }
+  assert.ok(x.events.some(q=>q.pan===30),'a HOLD from a step before counts');
+  assert.ok(x.events.some(q=>q.bend===200));
+  const fx=x.events.filter(q=>q.fx!=null);
+  assert.deepEqual(fx.map(q=>q.fx),[88,170,99,170]);
+  close(fx[2].t-t0,.125);
+  assert.equal(JSON.stringify(x.p),before,'the song is untouched');
+  // cut short right after it started: the last value on the clock is the effect's own
+  x.events.length=0;
+  au.play(x.p,at);
+  clearInterval(au.run.timer);
+  au.clear();
+  const cut=x.events.filter(q=>q.fx!=null);
+  assert.equal(cut.at(-1).fx,170);
+  assert.ok(cut.every(q=>q.t<=cut.at(-1).t));
+  // without its locks, and a changed step is heard after what is planned already
+  x.events.length=0;
+  au.play(x.p,{...at,plain:true});
+  clearInterval(au.run.timer);
+  roll(20);
+  assert.ok(x.events.some(q=>q.n===60)&&!x.events.some(q=>q.fx!=null||q.pan===30));
+}
+console.log('Hearing one step: notes, gates, locks and clean-up passed');

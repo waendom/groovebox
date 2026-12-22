@@ -1,5 +1,6 @@
-// Motion lanes: knob movements recorded into a phrase, one value (or nothing) per step for each of
-// the effect controls and acoustic knobs. Kept in project.motion[phraseId][key].
+// Motion lanes: how knob movements were recorded up to 21.12.2026, one value (or nothing) per step for each
+// of the effect controls and acoustic knobs, in project.motion[phraseId][key]. They still play. New moves
+// are points on the steps (curves.js), which takes a lane over as soon as its knob is edited or recorded.
 import { MOTION_KEYS } from './fxdefs.js';
 
 export function lanesOf(p, pid) {
@@ -53,12 +54,4 @@ export function acousticValue(lane, step) {
     if (Number.isInteger(b) && b >= 0 && b <= 255) return b;
   }
   return null;
-}
-
-export function recordKnob(p, ev, c, key, value, snapshot) {
-  const pid = ev?.phrases?.[c], step = motionStep(ev,c);
-  if (pid == null || !p.phrases[pid] || !Number.isInteger(step) || step < 0 || step > 15) return false;
-  snapshot();
-  writeMotion(p, pid, step, key, value);
-  return true;
 }

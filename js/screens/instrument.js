@@ -1,4 +1,5 @@
-import { acousticKey, acousticValue, eraseMotion, motionStep, phraseOfChannel } from '../state/motion.js';
+import { acousticKey, acousticValue, motionStep, phraseOfChannel } from '../state/motion.js';
+import { dropCurve } from '../state/curves.js';
 import { pinLevel } from '../state/levels.js';
 import { isVocalPage, choirPresets, speechPresets } from '../state/spoken.js';
 import { renderChoir, renderSpeechPage, pageInput } from './vocal-pages.js';
@@ -243,14 +244,14 @@ export const inst = {
         ['DEL02', 'DELAY CHORD BY 2/16 STEP'], ['PIT / FIN', 'SEMITONES / CENTS'], ['VELOCITY', 'ATTACK AND BRIGHTNESS']];
     } else {
       about = 'ACOUSTIC. PICK A MODEL OR LOAD A PRESET. VELOCITY SHAPES EACH ATTACK.';
-      keys = [['PLAY IN LOAD', 'AUDITION PRESET'], ['RANGE', 'NATURAL OR FREE'], ['A ON PARAM', 'HEAR THIS INSTRUMENT'], ['A+B ON KNOB', 'ERASE MOTION OR RESET']];
+      keys = [['PLAY IN LOAD', 'AUDITION PRESET'], ['RANGE', 'NATURAL OR FREE'], ['A ON PARAM', 'HEAR THIS INSTRUMENT'], ['A+B ON KNOB', 'ERASE CURVE OR RESET']];
       if (obj.p.model === VOCAL_MODEL) keys[0] = ['VOICE / CAST', 'SOLO PROFILE / PERFORMER'];
       if (obj.p.model === 12) keys[0] = ['THUMB / BOX', 'ATTACK / WOOD RESONANCE'];
       if (obj.p.model === 13) keys[0] = ['STRIKE / BLOOM', 'POSITION / METAL SWELL'];
       if (obj.p.model === 15) keys[0] = ['TOUCH / STRIKE', 'FORCE / CONTACT POINT'];
       if ([3,8,19].includes(obj.p.model)) keys[0] = ['PEDAL DOWN', 'LET NOTES RING AFTER OFF'];
     }
-    if (obj.type === 'acoustic') keys.push(['REC + PLAY', 'TURN KNOBS TO RECORD'], ['M / A+B', 'MOTION / ERASE ONE LANE']);
+    if (obj.type === 'acoustic') keys.push(['REC + PLAY', 'TURN KNOBS TO RECORD'], ['~ / A+B', 'HAS A CURVE / ERASE IT']);
     return { about, keys: [...keys, ['A ON TYPE', 'KNOBS / PARAMETERS'], ['A+LEFT/RIGHT ON TYPE', 'CHANGE TYPE'],
       ['OPT', 'ENVELOPES'], ['SHIFT+UP', 'MODS'], ['A ON TIC', 'INSTRUMENT TABLE'], ['B+LEFT/RIGHT', 'PREV/NEXT INSTRUMENT'],
       ['A ON LOAD/SAVE', 'PRESETS'], ['SHIFT+B / SHIFT+A', 'COPY/PASTE INST']] };
@@ -522,11 +523,18 @@ function knobMotion(app, obj, k) {
   if (obj.type !== 'acoustic') return {};
   const { ui, project } = app;
   const pid = phraseOfChannel(app, ui.track);
-  const key = acousticKey(ui.instId, obj.p.model, k);
-  const lane = project.motion?.[pid]?.[key];
-  const value = app.player?.playing ? acousticValue(lane, motionStep(ui.play, ui.track)) : null;
-  return { pid, key, lane, value };
+  const m = macrosOf(obj)[k], key = curveKey(m.path.slice(2)), old = project.motion?.[pid]?.[acousticKey(ui.instId, obj.p.model, k)];
+  const raw = app.liveKnob?.(ui.track, key, ui.instId);
+  const value = raw != null ? Math.round((raw - m.lo) * 255 / (m.hi - m.lo)) : app.player?.playing ? acousticValue(old, motionStep(ui.play, ui.track)) : null;
+  return { pid, key, lane: !!old || !!app.knobMoves?.(ui.track, key, ui.instId), value };
 }
+const curveKey = (name) => (['vol', 'pan', 'cutoff', 'reso'].includes(name) ? name : `pm.${name}`);
+/** For paramRows: the knobs of this instrument that a curve can move. mod: a synth's module, else null. */
+const curveOn = (app, obj, mod = null) => (k) => {
+  if (mod && (mod !== obj.modules.find((m) => m.type === mod.type) || !(mod.type === 'output' ? ['vol', 'pan'] : mod.type === 'filter' ? ['cutoff', 'reso'] : []).includes(k))) return null;
+  const { track, instId } = app.ui, key = curveKey(k);
+  return app.knobMoves?.(track, key, instId) ? { value: app.liveKnob?.(track, key, instId) ?? null } : null;
+};
 function heardKnob(app, obj, k) {
   const b = knobMotion(app, obj, k).value;
   if (b == null) return obj;
@@ -548,7 +556,7 @@ function knobDef(app, obj, k, active, focus) {
   const m = macrosOf(obj)[k];
   return {
     label: m.label, max: 255, active, dim: !macroUsable(obj, k), bipolar: m.kind === 'bi',
-    mark: knobMotion(app, obj, k).lane ? 'M' : '',
+    mark: knobMotion(app, obj, k).lane ? '~' : '',
     get: () => macroValue(heardKnob(app, obj, k), k), fmt: () => macroText(heardKnob(app, obj, k), k), set: (v) => turnKnob(app, obj, k, v), focus,
   };
 }
@@ -567,7 +575,7 @@ function renderKnobs(app, g, obj) {
   let y = 15;
   for (const line of wrapWords(`${m.label}: ${m.about}`, 29).slice(0, 3)) g.put(0, y++, line, y === 16 ? 'h' : 'd');
   info(g, app, [[macroUsable(obj, k) ? macroInfo(heardKnob(app, obj, k), k).slice(0, 42) : 'THE MODS SLOTS OF THIS KNOB WERE CHANGED', macroUsable(obj, k) ? 'a' : 'r']]);
-  hints(g, [['A+←→', 'TURN'], ['A+↑↓', '×16'], knobMotion(app, obj, k).lane ? ['A+B','ERASE M'] : ['A','PLAY']]);
+  hints(g, [['A+←→', 'TURN'], ['A+↑↓', '×16'], knobMotion(app, obj, k).lane ? ['A+B','ERASE ~'] : ['A','PLAY']]);
   return g;
 }
 function knobInput(app, ev, obj) {
@@ -603,9 +611,9 @@ function knobInput(app, ev, obj) {
       if (c.row >= 3 && obj.type === 'acoustic') {
         const {pid, key, lane} = knobMotion(app, obj, k);
         if (lane) {
-          eraseMotion(app.project, pid, key);
+          dropCurve(app.project, pid, key, ui.instId);
           app.onAcousticErase?.(ui.instId, obj.p.model, k);
-          app.msg('MOTION ERASED IN PHRASE ' + hex(pid));
+          app.msg('CURVE ERASED IN PHRASE ' + hex(pid));
           return true;
         }
         const m = macrosOf(obj)[k];
@@ -632,7 +640,7 @@ function renderParamInst(app, g, obj, defs) {
   const c = app.ui.inst;
   const sel = c.row - 3;
   if (sel >= 0) { if (sel < c.top) c.top = sel; if (sel >= c.top + PVISIBLE) c.top = sel - PVISIBLE + 1; } else c.top = 0;
-  paramRows(g, 5, defs.slice(c.top, c.top + PVISIBLE), obj.p, sel - c.top);
+  paramRows(g, 5, defs.slice(c.top, c.top + PVISIBLE), obj.p, sel - c.top, curveOn(app, obj));
   if (c.top + PVISIBLE < defs.length) g.put(29, 17, '▼', 'd');
   if (c.top > 0) g.put(29, 5, '▲', 'd');
   // FM: which operators modulate which, in one line
@@ -656,7 +664,7 @@ function renderParamInst(app, g, obj, defs) {
           : pd.k === 'range' ? 'NATURAL LIMITS KEYS. FREE OPENS ALL.'
           : pd.k === 'pedal' ? 'DOWN LETS RELEASED NOTES RING'
           : pd.k === 'route' ? 'FX=TRACK FX, DR=DRY' : '';
-    info(g, app, about ? [[about, 'd']] : [[pd.label, 'd'], [' ', ''], [String(pd.fmt(obj.p[pd.k])), 'h']]);
+    info(g, app, about ? [[about, 'd']] : [[pd.label, 'd'], [' ', ''], [String(pd.fmt(curveOn(app, obj)(pd.k)?.value ?? obj.p[pd.k])), 'h']]);
     hints(g, [...PARAM_HINTS, ['B+←→', 'INST'], ['A', 'PLAY']]);
   }
   return g;
@@ -716,7 +724,7 @@ function renderSampler(app, g, obj) {
   const sel = c.row - 4;
   if (sel >= 0) { if (sel < c.top) c.top = sel; if (sel >= c.top + SMP_VISIBLE) c.top = sel - SMP_VISIBLE + 1; } else c.top = 0;
   const defs = SAMPLER_PARAMS.slice(c.top, c.top + SMP_VISIBLE);
-  paramRows(g, 8, defs, obj.p, sel - c.top);
+  paramRows(g, 8, defs, obj.p, sel - c.top, curveOn(app, obj));
   if (c.top + SMP_VISIBLE < SAMPLER_PARAMS.length) g.put(29, 17, '▼', 'd');
   if (c.top > 0) g.put(29, 8, '▲', 'd');
   rightPanel(g, app, 'inst');
@@ -981,12 +989,13 @@ export const module = {
     let y0 = 3;
     const W = 28 * 8, H = 6 * 17;
     if (m.type === 'filter') {
-      g.gfx(0, 2, 28, 6, filterGraph(m.p.mode, m.p.cutoff, m.p.reso, W, H));
+      const now = curveOn(app, obj, m);
+      g.gfx(0, 2, 28, 6, filterGraph(m.p.mode, now('cutoff')?.value ?? m.p.cutoff, now('reso')?.value ?? m.p.reso, W, H));
       g.put(0, 8, '20', 'd').put(6, 8, '100', 'd').put(15, 8, '1K', 'd').put(25, 8, '10K', 'd');
       y0 = 9;
     } else if (m.type === 'env') { g.gfx(0, 2, 28, 6, envGraph(m.p, W, H)); y0 = 9; }
     else if (m.type === 'osc' || m.type === 'lfo') { g.gfx(0, 2, 28, 6, waveGraph(m.p.wave, W, H)); y0 = 9; }
-    paramRows(g, y0, def.params, m.p, c.row);
+    paramRows(g, y0, def.params, m.p, c.row, curveOn(app, obj, m));
     const links = [
       ...obj.cables.filter((x) => x && x.to.startsWith(`${m.id}.`)).map((x) => [x.to.split('.')[1], '←', portLabel(obj, x.from)]),
       ...obj.cables.filter((x) => x && x.from.startsWith(`${m.id}.`)).map((x) => [x.from.split('.')[1], '→', portLabel(obj, x.to)]),
@@ -995,7 +1004,8 @@ export const module = {
     links.slice(0, Math.max(0, 19 - start)).forEach(([port, arrow, txt], i) => g.put(0, start + i, port.slice(0, 5), 'd').put(6, start + i, arrow, 'a').put(8, start + i, txt));
     rightPanel(g, app, 'module');
     const pd = def.params[c.row];
-    const shown = (pd.fmtCtx && pd.fmtCtx(m.p[pd.k], m.p)) || pd.fmt(m.p[pd.k]);
+    const value = curveOn(app, obj, m)(pd.k)?.value ?? m.p[pd.k];
+    const shown = (pd.fmtCtx && pd.fmtCtx(value, m.p)) || pd.fmt(value);
     info(g, app, [[pd.label, 'd'], [' ', ''], [String(shown), 'h'],
       m.type === 'filter' && pd.k === 'cutoff' ? ['  PHRASE FX F.. SETS IT TOO', 'd'] : m.type === 'output' && pd.k === 'route' ? ['  FX=TRACK FX, DRY=BYPASS', 'd'] : ['', '']]);
     hints(g, [...PARAM_HINTS, ['B+←→', 'MODULE'], ['B', 'BACK']]);
@@ -1073,9 +1083,11 @@ function drumEncoder(app, kitId, pad, key, active, focus) {
   // SAMPLE pads: TUNE in semitones, DECAY at the top plays the sample whole
   const smp = pad.model === DRUM_SAMPLE;
   const fmt = smp && key === 'tune' ? (v) => `${padSemis(v) > 0 ? '+' : ''}${padSemis(v)}ST` : smp && key === 'decay' ? (v) => (v >= 250 ? 'WHOLE' : pd.fmt(v)) : pd.fmt;
+  const curve = `pad.${app.ui.pad}.${key}`;
   return {
+    mark: app.knobMoves?.(app.ui.track, curve, kitId) ? '~' : '',
     label: pd.label, max: pd.max, fmt, active, bipolar: key === 'pan' || (smp && key === 'tune'),
-    get: () => pad.p[key],
+    get: () => app.liveKnob?.(app.ui.track, curve, kitId) ?? pad.p[key],
     set: (v) => { const nv = clamp(Math.round(v), 0, pd.max); if (nv !== pad.p[key]) { pad.p[key] = nv; audition(app, kitId); } },
     focus,
   };
@@ -1084,11 +1096,10 @@ export const voice = {
   help: {
     about: 'ONE DRUM VOICE ON KNOBS: OSCILLATOR, RESONANT FILTER WITH ENV MOD, ACCENT.',
     keys: [['ARROWS', 'CHOOSE A KNOB'], ['A+LEFT/RIGHT', 'TURN (FINE)'], ['A+UP/DOWN', 'TURN x16'], ['DRAG KNOB', 'TURN BY TOUCH'],
-      ['B+LEFT/RIGHT', 'PREV/NEXT PAD'], ['A ON LOAD', 'CLASSIC DRUM SOUNDS'], ['ACCENT', 'ON NOTES LOUDER THAN 64'], ['B / SHIFT+UP', 'BACK / PADS']],
+      ['B+LEFT/RIGHT', 'PREV/NEXT PAD'], ['A ON LOAD', 'CLASSIC DRUM SOUNDS'], ['ACCENT', 'ON NOTES LOUDER THAN 64'], ['SHIFT+UP', 'LIVE PADS']],
   },
   enter(app, from) {
     if (from === 'pads' || from !== 'inst') { app.ui.voiceKit = voiceKitId(app); if (from === 'pads') app.ui.pad = app.ui.pads.i; }
-    app.ui.voiceBack = from === 'inst' ? 'inst' : 'pads';
   },
   render(app) {
     const { ui, project: p } = app;
@@ -1119,10 +1130,10 @@ export const voice = {
       const key = DRUM_LAYOUT[c.row - 2][c.col];
       const row = DRUM_ROW_NAMES[c.row - 2];
       const pd = DRUM_PARAMS.find((x) => x.k === key);
-      info(g, app, [[`${row} `, 'd'], [key === 'choke' ? 'CHOKE ' : `${pd.label} `, ''], [key === 'choke' ? CHOKES[pad.choke] : String(pd.fmt(pad.p[key])), 'h'],
+      info(g, app, [[`${row} `, 'd'], [key === 'choke' ? 'CHOKE ' : `${pd.label} `, ''], [key === 'choke' ? CHOKES[pad.choke] : String(pd.fmt(app.liveKnob?.(ui.track, `pad.${ui.pad}.${key}`, kitId) ?? pad.p[key])), 'h'],
         key === 'accent' ? ['  ON VOLUME > 64', 'd'] : key === 'envmod' ? ['  FILTER SWEEP', 'd'] : ['', '']]);
     }
-    hints(g, c.row < 2 ? [['A+←→', 'CHANGE'], ['B+←→', 'PAD'], ['B', 'BACK']] : [['A+←→', 'TURN'], ['A+↑↓', 'x16'], ['B+←→', 'PAD'], ['A', 'PLAY']]);
+    hints(g, c.row < 2 ? [['A+←→', 'CHANGE'], ['B+←→', 'PAD'], ['SHIFT+↑', 'PADS']] : [['A+←→', 'TURN'], ['A+↑↓', 'x16'], ['B+←→', 'PAD'], ['A', 'PLAY']]);
     return g;
   },
   input(app, ev) {
@@ -1135,7 +1146,8 @@ export const voice = {
     const rowCols = (r) => (r === 0 ? 3 : r === 1 ? (pad.model === DRUM_SAMPLE ? 3 : 2) : 4);
     const cols = rowCols(c.row);
     switch (ev.type) {
-      case 'b': app.go(ui.voiceBack ?? 'pads'); return true;
+      // a page of the map: SHIFT + arrows leave it, OPT alone does nothing
+      case 'b': return true;
       case 'move':
         if (ev.dir === 'up' || ev.dir === 'down') { c.row = wrap(c.row + (ev.dir === 'up' ? -1 : 1), 6); c.col = Math.min(c.col, rowCols(c.row) - 1); }
         else c.col = clamp(c.col + (ev.dir === 'left' ? -1 : 1), 0, cols - 1);

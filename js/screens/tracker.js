@@ -375,9 +375,9 @@ export function instAt(app, ph, row) {
 export const phrase = {
   help: {
     about: '16 STEPS OF ONE TRACK: NOTE, VOLUME, INSTRUMENT AND 3 FX COMMANDS.',
-    keys: [['A', 'INSERT LAST VALUE'], ['A A', 'STEP DETAILS (I: NEW INST)'], ['A+LEFT/RIGHT', 'NOTE ±1, VALUE ±1'],
+    keys: [['A', 'INSERT LAST VALUE'], ['A A', 'NEW INSTRUMENT (I COLUMN)'], ['A+LEFT/RIGHT', 'NOTE ±1, VALUE ±1'],
       ['A+UP/DOWN', 'OCTAVE, VALUE ±10, FX LIST'], ['A+B', 'DELETE (ON EMPTY NOTE: OFF)'], ['B+UP/DOWN', 'PREV/NEXT PHRASE IN CHAIN'],
-      ['B+LEFT/RIGHT', 'PREV/NEXT TRACK'], ['PIANO / PLAY', 'WRITE NOTE / LOOP PHRASE'], ['B (TAP)', 'TOOLS AND DUPLICATE'],
+      ['B+LEFT/RIGHT', 'PREV/NEXT TRACK'], ['PIANO / PLAY', 'WRITE NOTE / LOOP PHRASE'], ['SHIFT+UP', 'ON A NOTE: CHORDS, CURVES'], ['B (TAP)', 'TOOLS AND DUPLICATE'],
       ['SHIFT+B', 'SELECT (GREEN), B COPY'], ['B+ARROWS', 'MOVE THE SELECTION'], ['SHIFT+A', 'PASTE, AGAIN FOR COPY'], ['SAME INST', 'PASTE TO DUPLICATE']],
   },
   helpFor(app) {
@@ -409,8 +409,6 @@ export const phrase = {
     const mark = markOf(app, spec), lines = selLines(app, spec);
     const g = new Grid();
     title(g, 'PHRASE', hex(ui.phraseId));
-    g.put(13, 0, 'EDIT×2  STEP ' + hex(c.row), 'a');
-    g.zone(12, 0, 17, 1, 'Step details', 'data-go="step"');
     g.put(0, 1, 'TRACK', 'd').put(6, 1, String(ui.track + 1)).put(9, 1, 'INS', 'd').put(13, 1, instLabel(p, instAt(app, ph, c.row)));
     g.put(2, 2, 'N', 'd').put(6, 2, 'V', 'd').put(9, 2, 'I', 'd').put(12, 2, 'FX1', 'd').put(18, 2, 'FX2', 'd').put(24, 2, 'FX3', 'd');
     const e = ui.play;
@@ -419,7 +417,7 @@ export const phrase = {
       const y = 3 + s;
       const st = ph[s];
       const moved = stepHasMotion(p, ui.phraseId, s);
-      const markStep = st.notes?.length ? '+' : st.locks?.length ? 'L' : st.micro ? (st.micro < 0 ? '<' : '>') : st.len ? '·' : '';
+      const markStep = st.notes?.length ? '+' : st.locks?.length ? '~' : st.micro ? (st.micro < 0 ? '<' : '>') : st.len ? '·' : '';
       if (markStep) g.put(1, y, markStep, 'a');
       g.put(0, y, s.toString(16).toUpperCase(), s === play ? (moved ? 'i a' : 'i') : moved ? 'a' : s % 4 ? 'd' : '');
       COLS.forEach((d, col) => {
@@ -456,7 +454,7 @@ export const phrase = {
         txt += '  ' + rangeLabel(inst);
       }
       info(g, app, [[txt, n === null ? 'd' : 'h']]);
-      ph0([['A+←→', 'SEMI'], ['A+↑↓', 'OCT'], ['A+B', n === null ? 'OFF' : 'DEL']]);
+      ph0([['A+←→', 'SEMI'], ['A+↑↓', 'OCT'], n !== null && n !== NOTE_OFF ? ['SHIFT+↑', 'NOTE'] : ['A+B', n === null ? 'OFF' : 'DEL'], ...(n !== null && n !== NOTE_OFF ? [['A+B', 'DEL']] : [])]);
     } else if (d.k === 'v') {
       info(g, app, st.v === null ? [['VOLUME: FULL (7F)', 'd']] : [['VOLUME ', 'd'], [`${hex(st.v)} = ${Math.round((st.v / 127) * 100)}%`, 'h']]);
       ph0([['A+←→', '±1'], ['A+↑↓', '±10'], ['A+B', 'DEL']]);
@@ -519,7 +517,6 @@ export const phrase = {
         else if (!st.fx[d.f]) st.fx[d.f] = { ...ui.last.fx }; else ui.last.fx = { ...st.fx[d.f] };
         return true;
       case 'aDouble':
-        if (d.k === 'n') { app.goView('step'); return true; }
         if (d.k === 'i') {
           const id = newInstrumentId(p);
           if (id === null) { app.msg('NO FREE INSTRUMENTS'); return true; }
