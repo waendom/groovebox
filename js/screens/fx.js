@@ -1,13 +1,14 @@
 // FX (tab and below MIXER): two effect slots on every track, the master and the live input,
 // played with encoders. Knob moves can be recorded into the phrase (curves).
+// A track whose macros brought effects of their own has them as C and D behind A and B: the page then scrolls.
 // FX LIST: pick an effect for a slot.  MIXER (below SONG): track levels, master.
 import { Grid, bar } from '../ui/grid.js';
-import { rightPanel, info, hints, title } from '../ui/panel.js';
+import { rightPanel, info, hints, title, who } from '../ui/panel.js';
 import { paramRows, editParam, PARAM_HINTS } from '../ui/params.js';
 import { encoder } from '../ui/knob.js';
 import { hex, clamp } from '../state/notes.js';
 import { MASTER_PARAMS, conv } from '../state/schema.js';
-import { FX_DEFS, FX_ORDER, MASTER_CH, INPUT_CH, CHANNELS, slotValues, fxDefaults, chLabel, motionLabel } from '../state/fxdefs.js';
+import { FX_DEFS, FX_ORDER, SLOT, OWN, MASTER_CH, INPUT_CH, CHANNELS, slotValues, fxDefaults, chLabel, motionLabel } from '../state/fxdefs.js';
 import { phraseOfChannel } from '../state/motion.js';
 import { fxMoves, dropCurve } from '../state/curves.js';
 import { clone } from '../state/presets.js';
@@ -29,7 +30,7 @@ export function toggleFxSlot(app, c, s) {
   slot.on = !slot.on;
   app.engine.applySlot(c, s);
   app.onFxToggle?.(c, s, slot.on);
-  app.msg(`${chLabel(c)} FX ${'AB'[s]} ${FX_DEFS[slot.type].name} ${slot.on ? 'ON' : 'OFF'}`);
+  app.msg(`${chLabel(c)} FX ${SLOT[s]} ${FX_DEFS[slot.type].name} ${slot.on ? 'ON' : 'OFF'}`);
 }
 function setType(app, c, s, type) {
   const slot = app.project.fx[c].slots[s];
@@ -61,13 +62,20 @@ export function fxEncoder(app, c, s, i, active, onFocus) {
   };
 }
 
-const HEAD_Y = [2, 8];
-const rowsOf = (c) => (c === MASTER_CH ? 4 : 5);
+const HEAD_Y = [4, 10];
+// the cursor's rows: two per slot (name, knobs), then CURVES or INPUT (not on the master)
+const slotsOf = (app, c) => app.project.fx[c].slots.length;
+const rowsOf = (app, c) => 2 * slotsOf(app, c) + (c === MASTER_CH ? 0 : 1);
+/** The macros of a track that move the effect in slot s, as 'MACRO 1' or 'MACROS 1 2'. */
+function macrosOn(app, c, s) {
+  const ks = app.project.morphs?.[c]?.flatMap((m, k) => (m.t.some((t) => t.key.startsWith(`fx.${s}.`)) ? [k + 1] : [])) ?? [];
+  return ks.length ? `MACRO${ks.length > 1 ? 'S' : ''} ${ks.join(' ')}` : '';
+}
 
 /* ================= FX ================= */
 export const fx = {
   help: {
-    about: 'TWO EFFECTS PER TRACK, ON THE MASTER AND THE INPUT. DRAG A KNOB TO TURN IT.',
+    about: 'TWO EFFECTS PER TRACK (A, B), ON THE MASTER AND THE INPUT. MACROS BRING THEIR OWN AS C AND D.',
     keys: [['A ON A/B', 'EFFECT ON/OFF'], ['A+LEFT/RIGHT', 'NEXT EFFECT / TURN KNOB'], ['A+UP/DOWN', 'EFFECT LIST / KNOB x16'],
       ['B+LEFT/RIGHT', 'TRACK, MASTER, INPUT'], ['DRAG KNOB', 'TURN IT BY TOUCH'], ['REC + PLAY', 'KNOB MOVES ARE RECORDED'],
       ['A+B ON KNOB', 'ERASE ITS CURVE (~)'], ['SHIFT+B / SHIFT+A', 'COPY / PASTE SLOT']],
@@ -80,63 +88,72 @@ export const fx = {
     const { project: p, ui } = app;
     const c = ui.fxCh;
     const cur = ui.fx;
-    cur.row = clamp(cur.row, 0, rowsOf(c) - 1);
+    cur.row = clamp(cur.row, 0, rowsOf(app, c) - 1);
+    // two slots at a time: A and B, or the macros' C and D
+    const n = slotsOf(app, c), last = 2 * n, at = cur.row < last ? cur.row >> 1 : (cur.from ?? 0), from = at < OWN || n <= OWN ? 0 : OWN;
+    cur.from = from;
     const g = new Grid();
-    title(g, 'FX', c < 8 ? `T${c + 1} ${p.tracks[c].name}` : chLabel(c));
-    g.put(0, 1, 'CH', 'd');
+    title(g, 'FX');
+    who(g, app, { channel: c < 8 ? null : chLabel(c) });
+    g.put(0, 2, 'CH', 'd');
     for (let i = 0; i < CHANNELS; i++) {
       const lbl = i === MASTER_CH ? 'M' : i === INPUT_CH ? 'IN' : String(i + 1);
       const x = 3 + i * 2;
       const any = p.fx[i].slots.some((sl) => sl.on);
-      g.put(x, 1, lbl, i === c ? 'i' : any ? 'h' : 'd');
-      g.zone(x, 1, lbl.length, 1, `Effects of ${chLabel(i)}`, `data-fxch="${i}"`);
+      g.put(x, 2, lbl, i === c ? 'i' : any ? 'h' : 'd');
+      g.zone(x, 2, lbl.length, 1, `Effects of ${chLabel(i)}`, `data-fxch="${i}"`);
     }
-    p.fx[c].slots.forEach((slot, s) => {
-      const y = HEAD_Y[s];
+    p.fx[c].slots.slice(from, from + 2).forEach((slot, i) => {
+      const s = from + i, y = HEAD_Y[i], mine = s < OWN;
       const def = FX_DEFS[slot.type];
       const head = cur.row === s * 2;
-      g.put(0, y, 'AB'[s], head ? 'i c' : 'h').put(2, y, slot.on ? '●' : '○', slot.on ? 'h' : 'd');
+      g.put(0, y, SLOT[s], head ? 'i c' : 'h').put(2, y, slot.on ? '●' : '○', slot.on ? 'h' : 'd');
       g.put(4, y, def.name, head ? 'i c' : cur.row === s * 2 + 1 ? 'h b' : slot.on ? 'h' : '');
-      g.put(25, y, slot.on ? ' ON' : 'OFF', slot.on ? 'i' : 'd');
-      g.zone(0, y, 4, 1, `Slot ${'AB'[s]} on or off`, `data-fxslot="${s}" data-fxc="${c}"`);
-      g.zone(4, y, 20, 1, `Choose effect for slot ${'AB'[s]}`, `data-fxlist="${s}" data-fxc="${c}"`);
-      g.zone(24, y, 4, 1, `Slot ${'AB'[s]} on or off`, `data-fxslot="${s}" data-fxc="${c}"`);
+      g.put(26, y, slot.on ? ' ON' : 'OFF', slot.on ? 'i' : 'd');
+      if (!mine) g.put(25 - macrosOn(app, c, s).length, y, macrosOn(app, c, s), 'a');
+      g.zone(0, y, 4, 1, `Slot ${SLOT[s]} on or off`, `data-fxslot="${s}" data-fxc="${c}"`);
+      if (mine) g.zone(4, y, 20, 1, `Choose effect for slot ${SLOT[s]}`, `data-fxlist="${s}" data-fxc="${c}"`);
+      g.zone(25, y, 4, 1, `Slot ${SLOT[s]} on or off`, `data-fxslot="${s}" data-fxc="${c}"`);
       for (let i = 0; i < 3; i++) {
-        encoder(g, i * 9, y + 1, 9, fxEncoder(app, c, s, i, cur.row === s * 2 + 1 && cur.col === i, () => { cur.row = s * 2 + 1; cur.col = i; }));
+        encoder(g, i * 10, y + 1, 9, fxEncoder(app, c, s, i, cur.row === s * 2 + 1 && cur.col === i, () => { cur.row = s * 2 + 1; cur.col = i; }));
       }
     });
+    if (n > OWN) g.put(0, 15, from ? '▲' : '▼', 'a').put(2, 15, from ? 'A, B: YOUR EFFECTS' : 'C, D: EFFECTS OF THE MACROS', 'd').zone(0, 15, 29, 1, 'The other effects', `data-fxpair="${from ? 0 : OWN}"`);
     // bottom row: motion (tracks) or the input switch (input channel)
     const pid = phraseOfChannel(app, c);
     if (c < 8) {
       const on = !!p.rec.motion;
-      const sel = (k) => cur.row === 4 && cur.col === k;
-      g.put(0, 14, 'CURVES', 'd').put(7, 14, on ? ' REC ON ' : ' REC OFF', sel(0) ? 'i c' : on ? 'h' : 'd').put(17, 14, ' ERASE ', sel(1) ? 'i c' : '');
-      g.zone(7, 14, 8, 1, 'Recording knob moves on or off', 'data-fxmotion="0"');
-      g.zone(17, 14, 7, 1, 'Erase the curves of these effects', 'data-fxmotion="1"');
+      const sel = (k) => cur.row === last && cur.col === k;
+      g.put(0, 16, 'CURVES', 'd').put(7, 16, on ? ' REC ON ' : ' REC OFF', sel(0) ? 'i c' : on ? 'h' : 'd').put(17, 16, ' ERASE ', sel(1) ? 'i c' : '');
+      g.zone(7, 16, 8, 1, 'Recording knob moves on or off', 'data-fxmotion="0"');
+      g.zone(17, 16, 7, 1, 'Erase the curves of these effects', 'data-fxmotion="1"');
       const lanes = pid === null ? [] : fxMoves(p, pid, c);
-      g.put(0, 15, pid === null ? 'NO PHRASE ON THIS TRACK HERE' : `PHRASE ${hex(pid)}: ${lanes.length ? lanes.map(motionLabel).join(' ') : 'NO CURVES'}`, lanes.length ? 'a' : 'd');
-      g.put(0, 16, app.ui.rec && app.player.playing && on ? 'RECORDING KNOB MOVES' : 'REC + PLAY RECORDS KNOBS', app.ui.rec && app.player.playing && on ? 'r' : 'd');
+      g.put(0, 17, pid === null ? 'NO PHRASE ON THIS TRACK HERE' : `PHRASE ${hex(pid)}: ${lanes.length ? lanes.map(motionLabel).join(' ') : 'NO CURVES'}`, lanes.length ? 'a' : 'd');
+      g.put(0, 18, app.ui.rec && app.player.playing && on ? 'RECORDING KNOB MOVES' : 'REC + PLAY RECORDS KNOBS', app.ui.rec && app.player.playing && on ? 'r' : 'd');
     } else if (c === INPUT_CH) {
       const open = app.engine.inputOpen;
-      const sel = (k) => cur.row === 4 && cur.col === k;
-      g.put(0, 14, 'INPUT', 'd').put(7, 14, open ? ' OPEN ' : ' CLOSED', sel(0) ? 'i c' : open ? 'h' : 'd').put(15, 14, p.input.monitor ? ' MONITOR ON ' : ' MONITOR OFF', sel(1) ? 'i c' : p.input.monitor ? 'h' : 'd');
-      g.zone(7, 14, 7, 1, 'Open the audio input', 'data-fxinput="0"');
-      g.zone(15, 14, 12, 1, 'Monitor the input', 'data-fxinput="1"');
-      g.put(0, 15, 'MIC OR LINE IN, THRU A AND B', 'd').put(0, 16, 'SAMPLE IT: INST > SAMPLES', 'd');
-    } else g.put(0, 15, 'AFTER ALL TRACKS, BEFORE THE', 'd').put(0, 16, 'MIXER COMPRESSOR AND REVERB', 'd');
+      const sel = (k) => cur.row === last && cur.col === k;
+      g.put(0, 16, 'INPUT', 'd').put(7, 16, open ? ' OPEN ' : ' CLOSED', sel(0) ? 'i c' : open ? 'h' : 'd').put(15, 16, p.input.monitor ? ' MONITOR ON ' : ' MONITOR OFF', sel(1) ? 'i c' : p.input.monitor ? 'h' : 'd');
+      g.zone(7, 16, 7, 1, 'Open the audio input', 'data-fxinput="0"');
+      g.zone(15, 16, 12, 1, 'Monitor the input', 'data-fxinput="1"');
+      g.put(0, 17, 'MIC OR LINE IN, THRU A AND B', 'd').put(0, 18, 'SAMPLE IT: INST > SAMPLES', 'd');
+    } else g.put(0, 17, 'AFTER ALL TRACKS, BEFORE THE', 'd').put(0, 18, 'MIXER COMPRESSOR AND REVERB', 'd');
     rightPanel(g, app, 'fx');
-    const s = cur.row < 2 ? 0 : 1;
+    const s = Math.min(n - 1, cur.row >> 1);
     const slot = p.fx[c].slots[s];
     const def = FX_DEFS[slot.type];
-    if (cur.row === 4) {
-      info(g, app, [[c === INPUT_CH ? (cur.col ? 'HEAR THE INPUT. USE HEADPHONES' : 'ASKS FOR THE MICROPHONE / LINE IN') : (cur.col ? 'ERASE BOTH EFFECTS\' CURVES IN THE PHRASE' : 'RECORD KNOB MOVES WHILE REC AND PLAYING'), 'd']]);
+    if (cur.row === last) {
+      info(g, app, [[c === INPUT_CH ? (cur.col ? 'HEAR THE INPUT. USE HEADPHONES' : 'ASKS FOR THE MICROPHONE / LINE IN') : (cur.col ? 'ERASE THE EFFECTS\' CURVES IN THE PHRASE' : 'RECORD KNOB MOVES WHILE REC AND PLAYING'), 'd']]);
       hints(g, [['A', cur.col ? (c === INPUT_CH ? 'MONITOR' : 'ERASE') : 'SWITCH'], ['←→', 'CHOOSE'], ['B+←→', 'TRACK']]);
+    } else if (cur.row % 2 === 0 && s >= OWN) {
+      info(g, app, [[`${macrosOn(app, c, s)} BROUGHT IT. CLEAR IT ON K`, 'd']]);
+      hints(g, [['A', slot.on ? 'OFF' : 'ON'], ['B+←→', 'TRACK'], ['SHIFT+→', 'CHAIN']]);
     } else if (cur.row % 2 === 0) {
       info(g, app, [[slot.type === 'sidechain' ? `DUCKS WHEN T${slotValues(slot)[0] + 1} PLAYS A NOTE` : def.about, 'd']]);
       hints(g, [['A', slot.on ? 'OFF' : 'ON'], ['A+←→', 'FX'], ['B+←→', 'TRACK'], ['A+↑↓', 'LIST']]);
     } else {
       const cd = def.ctrl[cur.col];
-      info(g, app, [[`${'AB'[s]} ${def.name} `, 'd'], [`${cd.label} `, ''], [String(cd.fmt(fxNow(app, c, s, cur.col))), 'h']]);
+      info(g, app, [[`${SLOT[s]} ${def.name} `, 'd'], [`${cd.label} `, ''], [String(cd.fmt(fxNow(app, c, s, cur.col))), 'h']]);
       hints(g, [['A+←→', 'TURN'], ['A+↑↓', 'x16'], ['A+B', 'ERASE ~'], ['B+←→', 'TRACK']]);
     }
     return g;
@@ -145,15 +162,16 @@ export const fx = {
     const { project: p, ui, engine } = app;
     const c = ui.fxCh;
     const cur = ui.fx;
-    const s = cur.row < 2 ? 0 : 1;
+    cur.row = clamp(cur.row, 0, rowsOf(app, c) - 1);
+    const last = 2 * slotsOf(app, c), s = Math.min(last / 2 - 1, cur.row >> 1);
     const slot = p.fx[c].slots[s];
-    const head = cur.row % 2 === 0 && cur.row < 4;
-    const knobs = cur.row === 1 || cur.row === 3;
+    const head = cur.row % 2 === 0 && cur.row < last;
+    const knobs = cur.row % 2 === 1;
     switch (ev.type) {
       case 'move':
-        if (ev.dir === 'up' || ev.dir === 'down') cur.row = wrap(cur.row + (ev.dir === 'up' ? -1 : 1), rowsOf(c));
+        if (ev.dir === 'up' || ev.dir === 'down') cur.row = wrap(cur.row + (ev.dir === 'up' ? -1 : 1), rowsOf(app, c));
         else if (knobs) cur.col = clamp(cur.col + (ev.dir === 'left' ? -1 : 1), 0, 2);
-        else if (cur.row === 4) cur.col = clamp(cur.col + (ev.dir === 'left' ? -1 : 1), 0, 1);
+        else if (cur.row === last) cur.col = clamp(cur.col + (ev.dir === 'left' ? -1 : 1), 0, 1);
         return true;
       case 'opt':
         if (ev.dir === 'left' || ev.dir === 'right') {
@@ -164,7 +182,7 @@ export const fx = {
       case 'a':
         engine.unlock();
         if (knobs && slot.on) engine.retrigger(c, s);
-        if (cur.row === 4) bottomAction(app, c, cur.col);
+        if (cur.row === last) bottomAction(app, c, cur.col);
         return true;
       case 'aUp':
         // on release, so A+LEFT/RIGHT (next effect) does not switch the slot as well
@@ -172,6 +190,7 @@ export const fx = {
         return false;
       case 'edit':
         engine.unlock();
+        if (head && s >= OWN) { app.msg('C AND D BELONG TO THE MACROS (PAGE K)'); return true; }
         if (head) {
           if (ev.dir === 'up' || ev.dir === 'down') { openFxList(app, s); return true; }
           setType(app, c, s, FX_ORDER[wrap(FX_ORDER.indexOf(slot.type) + (ev.dir === 'left' ? -1 : 1), FX_ORDER.length)]);
@@ -186,7 +205,7 @@ export const fx = {
       case 'del':
         if (knobs) {
           const pid = phraseOfChannel(app, c);
-          if (c < 8 && pid !== null && dropCurve(p, pid, fxKey(app, c, s, cur.col), null)) app.msg(`CURVE ${'AB'[s]}${cur.col + 1} ERASED IN PHRASE ${hex(pid)}`);
+          if (c < 8 && pid !== null && dropCurve(p, pid, fxKey(app, c, s, cur.col), null)) app.msg(`CURVE ${SLOT[s]}${cur.col + 1} ERASED IN PHRASE ${hex(pid)}`);
           else app.msg('NO CURVE TO ERASE HERE');
           return true;
         }
@@ -198,10 +217,11 @@ export const fx = {
         return true;
       case 'selToggle':
         ui.clipFx = clone(slot);
-        app.msg(`COPIED FX ${'AB'[s]} ${FX_DEFS[slot.type].name}`);
+        app.msg(`COPIED FX ${SLOT[s]} ${FX_DEFS[slot.type].name}`);
         return true;
       case 'paste':
         if (!ui.clipFx) { app.msg('NOTHING TO PASTE'); return true; }
+        if (s >= OWN) { app.msg('C AND D BELONG TO THE MACROS (PAGE K)'); return true; }
         p.fx[c].slots[s] = clone(ui.clipFx);
         if (engine.ch) engine.applySlot(c, s);
         app.msg('FX PASTED');
@@ -225,7 +245,7 @@ export function bottomAction(app, c, col) {
   if (col === 0) { p.rec.motion = p.rec.motion ? 0 : 1; app.msg(`KNOB RECORDING ${p.rec.motion ? 'ON' : 'OFF'}`); return; }
   const pid = phraseOfChannel(app, c);
   const lanes = pid === null ? [] : fxMoves(p, pid, c);
-  if (lanes.length) { app.snapshot(); for (const id of lanes) dropCurve(p, pid, fxKey(app, c, 'AB'.indexOf(id[0]), id[1]), null); app.msg(`CURVES ERASED IN PHRASE ${hex(pid)}`); }
+  if (lanes.length) { app.snapshot(); for (const id of lanes) dropCurve(p, pid, fxKey(app, c, SLOT.indexOf(id[0]), id[1]), null); app.msg(`CURVES ERASED IN PHRASE ${hex(pid)}`); }
   else app.msg('NO CURVES TO ERASE HERE');
 }
 
@@ -242,7 +262,8 @@ export const fxlist = {
     if (L.row < L.top) L.top = L.row;
     if (L.row > L.top + 15) L.top = L.row - 15;
     const g = new Grid();
-    title(g, 'FX/EFFECTS', `${chLabel(c)} SLOT ${'AB'[L.slot]}`);
+    title(g, 'FX/EFFECTS', `SLOT ${'ABCD'[L.slot]}`);
+    who(g, app, { channel: c < 8 ? null : chLabel(c) });
     const curType = p.fx[c].slots[L.slot].type;
     for (let i = 0; i < 16; i++) {
       const r = L.top + i;
@@ -287,7 +308,7 @@ export function pickFx(app, r) {
   app.engine.unlock();
   setType(app, app.ui.fxCh, L.slot, FX_ORDER[r]);
   if (!L.back || L.back === 'fx') app.ui.fx.row = L.slot * 2;
-  app.msg(`SLOT ${'AB'[L.slot]}: ${FX_DEFS[FX_ORDER[r]].name}`);
+  app.msg(`SLOT ${SLOT[L.slot]}: ${FX_DEFS[FX_ORDER[r]].name}`);
   app.go(L.back ?? 'fx');
 }
 
@@ -303,6 +324,8 @@ export const mixer = {
     const row = ui.mixer.row;
     const g = new Grid();
     title(g, 'MIXER');
+    who(g, app);
+    g.oy = 1;
     const col = ui.mixer.col ?? 0;
     g.put(2, 1, 'TRACK', 'd').put(9, 1, 'VOL', row < 8 && !col ? 'h b' : 'd').put(20, 1, 'FX', 'd').put(23, 1, 'M', 'd').put(25, 1, 'S', 'd').put(27, 1, 'SW', row < 8 && col ? 'h b' : 'd');
     p.tracks.forEach((t, i) => {
@@ -315,7 +338,8 @@ export const mixer = {
       else g.put(27, y, String(t.swing ?? p.swing).padStart(2), cur && col === 1 ? 'i c' : t.swing === null || t.swing === undefined ? 'd' : 'h');
       const [on, off] = bar(t.vol / 255, 7);
       g.put(12, y, on, cur ? 'h' : '').put(12 + on.length, y, off, 'd');
-      p.fx[i].slots.forEach((s, k) => g.put(20 + k, y, s.on ? '●' : '○', s.on ? 'h' : 'd'));
+      p.fx[i].slots.slice(0, OWN).forEach((s, k) => g.put(20 + k, y, s.on ? '●' : '○', s.on ? 'h' : 'd'));
+      if (p.fx[i].slots.length > OWN) g.put(22, y, '+', 'a'); // and the macros' own
       g.put(23, y, 'M', t.mute ? 'i r' : 'd').put(25, y, 'S', t.solo ? 'i' : 'd');
     });
     g.put(0, 11, 'MASTER', 'd');

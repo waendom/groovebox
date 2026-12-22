@@ -2,7 +2,7 @@
 // len is in sixteenths of a step; micro is in 96ths of a step.
 import { clamp, NOTE_MIN, NOTE_MAX } from './notes.js';
 import { DRUM_PARAMS, conv } from './schema.js';
-import { FX_DEFS } from './fxdefs.js';
+import { FX_DEFS, SLOT, OWN } from './fxdefs.js';
 import { macrosOf } from './macros.js';
 
 export const MODES = ['LOCK', 'HOLD', 'SLIDE'];
@@ -114,9 +114,10 @@ export function targets(p, tr, id, pads = []) {
     }
   }
   p.fx?.[tr]?.slots?.forEach((slot, i) => {
-    group = 'FX ' + 'AB'[i];
+    if (i >= OWN && !slot.on) return; // C is a gap while only D is in use
+    group = 'FX ' + SLOT[i];
     FX_DEFS[slot.type]?.ctrl.forEach((d, k) => {
-      add('fx.' + i + '.' + slot.type + '.' + k, 'FX ' + 'AB'[i] + ' ' + d.label, slot.params[slot.type]?.[k] ?? d.def, d.max, d.fmt);
+      add('fx.' + i + '.' + slot.type + '.' + k, 'FX ' + SLOT[i] + ' ' + d.label, slot.params[slot.type]?.[k] ?? d.def, d.max, d.fmt);
     });
   });
   group = 'MACRO';

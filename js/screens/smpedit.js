@@ -4,7 +4,7 @@
 //   rows: START, END, FADE IN, FADE OUT, NORMALIZE, REVERSE, SAVE
 // PLAY, a piano key or EDIT on the first rows play the edited sound.
 import { Grid } from '../ui/grid.js';
-import { rightPanel, info, hints, title } from '../ui/panel.js';
+import { rightPanel, info, hints, title, who } from '../ui/panel.js';
 import { clamp } from '../state/notes.js';
 
 const ROWS = ['START', 'END', 'FADE IN', 'FADE OUT', 'NORMALIZE', 'REVERSE', 'SAVE'];
@@ -85,20 +85,21 @@ export const smpedit = {
     const e = s.id ? engine.samples.info(s.id) : null;
     const g = new Grid();
     title(g, 'SAMPLES/EDIT', e ? `${e.id} ${e.name}` : '');
+    who(g, app, { inst: ui.instId });
     if (!e) {
-      g.put(0, 2, 'NO SAMPLE. IN THE SAMPLE LIST, EDIT+→', 'd').put(0, 3, 'ON A SAMPLE OPENS IT HERE.', 'd');
+      g.put(0, 3, 'NO SAMPLE HERE. EDIT+→ ON ONE', 'd').put(0, 4, 'IN THE SAMPLE LIST OPENS IT.', 'd');
       rightPanel(g, app, 'smpedit');
       hints(g, []);
       return g;
     }
     if (!e.ch) {
-      g.put(0, 2, e.failed ? 'SAMPLE NOT FOUND IN THIS BROWSER' : 'LOADING THE SAMPLE…', 'd');
+      g.put(0, 2, e.failed ? 'SAMPLE NOT FOUND HERE' : 'LOADING THE SAMPLE…', 'd');
       rightPanel(g, app, 'smpedit');
       hints(g, []);
       return g;
     }
     const secs = e.ch[0].length / e.sr;
-    g.gfx(0, 2, 29, 5, waveSvg(e.peaks, s, secs, 29 * 8, 5 * 17));
+    g.gfx(0, 2 + 4 / 17, 29, 5, waveSvg(e.peaks, s, secs, 29 * 8, 5 * 17));
     const t = (f) => `${(f * secs).toFixed(3)} S`;
     const ms = (x) => (x > 0 ? `${Math.round(x * 1000)} MS` : 'OFF');
     const vals = [t(s.from), t(s.to), ms(s.fin), ms(s.fout), s.norm ? 'ON' : 'OFF', s.rev ? 'ON' : 'OFF', 'AS A NEW SAMPLE'];

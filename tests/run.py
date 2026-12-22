@@ -141,20 +141,20 @@ def app_checks(browser, base):
     # GROOVE: G stands above C on the mini-map, only while on CHAIN; SEL+↑ on CHAIN goes there
     def map_row(y): return page.inner_text('#screen').split('\n')[y]
     page.evaluate("() => { groovebox.go('song'); groovebox.dirty(); }"); time.sleep(0.1)
-    no_g = 'G' not in map_row(14)[30:42] and 'G' not in map_row(16)[30:42]
+    no_g = 'G' not in map_row(14)[32:43] and 'G' not in map_row(16)[32:43]
     page.evaluate("() => { groovebox.go('chain'); groovebox.dirty(); }"); time.sleep(0.1)
-    g_top = map_row(14)[34:35] == 'G'
+    g_top = map_row(14)[35:36] == 'G'
     chord('[data-key=select]', '[data-key=up]'); to_g = st()['screen'] == 'groove'
     chord('[data-key=select]', '[data-key=down]'); back_c = st()['screen'] == 'chain'
     nsteps.append(('G über C, nur auf CHAIN; SEL+↑/↓ zwischen CHAIN und GROOVE', no_g and g_top and to_g and back_c))
-    # the mini-map stands centred under HELP, MENU
+    # the mini-map stands centred under HELP MENU
     cen = page.evaluate("""() => { const s = document.querySelector('#screen'), lines = s.querySelectorAll('.ln');
       const box = (el) => el.getBoundingClientRect(); const span = [...lines[12].querySelectorAll('span')].find((x) => x.textContent.includes('HELP'));
       const letters = [...s.querySelectorAll('.s-m')]; if (!span || !letters.length) return null;
-      const node = span.firstChild, i = node.textContent.indexOf('HELP'), rg = document.createRange(); rg.setStart(node, i); rg.setEnd(node, i + 'HELP, MENU ↗'.length);
+      const node = span.firstChild, i = node.textContent.indexOf('HELP'), rg = document.createRange(); rg.setStart(node, i); rg.setEnd(node, i + 'HELP MENU ↗'.length);
       const h = rg.getBoundingClientRect(), l = Math.min(...letters.map((x) => box(x).left)), r = Math.max(...letters.map((x) => box(x).right));
-      return { help: (h.left + h.right) / 2, map: (l + r) / 2, cell: box(lines[0]).width / 42 }; }""")
-    nsteps.append(('Mini-Karte mittig unter HELP, MENU', bool(cen) and abs(cen['help'] - cen['map']) < cen['cell'] * 0.25))
+      return { help: (h.left + h.right) / 2, map: (l + r) / 2, cell: box(lines[0]).width / 44 }; }""")
+    nsteps.append(('Mini-Karte mittig unter HELP MENU', bool(cen) and abs(cen['help'] - cen['map']) < cen['cell'] * 0.25))
     # left and right always go on, to the nearest view that way
     for frm, key, to in [('mixer', 'right', 'chain'), ('fx', 'right', 'chain'), ('pads', 'left', 'turing'), ('mods', 'left', 'phrase'), ('project', 'right', 'chain')]:
         page.evaluate(f"() => {{ groovebox.go('{frm}'); groovebox.dirty(); }}")
@@ -166,14 +166,14 @@ def app_checks(browser, base):
     nsteps.append(('SONG + SEL+← schaltet PERFORM ein', on))
     seen = set()
     for _ in range(6):
-        seen.add('F' in page.inner_text('#screen').split('\n')[15][30:33]); time.sleep(0.2)
+        seen.add('F' in page.inner_text('#screen').split('\n')[15][31:32]); time.sleep(0.2)
     nsteps.append(('F blinkt auf der Mini-Karte', seen == {True, False}))
     chord('[data-key=select]', '[data-key=left]'); nsteps.append(('nochmal SEL+← bleibt in PERFORM', page.evaluate("() => groovebox.ui.perf")))
     page.evaluate("() => { groovebox.go('mixer'); groovebox.dirty(); }")
     chord('[data-key=select]', '[data-key=left]'); nsteps.append(('MIXER + SEL+← → F (Song in PERFORM)', st()['screen'] == 'song' and page.evaluate("() => groovebox.ui.perf")))
     chord('[data-key=select]', '[data-key=right]'); nsteps.append(('SEL+→ beendet PERFORM', st()['screen'] == 'song' and not page.evaluate("() => groovebox.ui.perf")))
     time.sleep(0.5)
-    nsteps.append(('ohne PERFORM kein F', all('F' not in l[30:33] for l in page.inner_text('#screen').split('\n')[14:17])))
+    nsteps.append(('ohne PERFORM kein F', all('F' not in l[31:32] for l in page.inner_text('#screen').split('\n')[14:17])))
     # the menu key: map and lists, no help entry; the ? key: help of the page; arrows reach neither
     page.locator('[data-menu]').click(); time.sleep(0.2)
     txt = page.inner_text('#screen'); nsteps.append(('Menü zeigt die Karte, ohne PERFORM und ohne HELP-Eintrag', all(w in txt for w in ['DRUMSYN', 'ALL KEYS']) and '[SONG]' in txt and 'PERFORM' not in txt and 'HELP' not in txt))
@@ -196,7 +196,7 @@ def app_checks(browser, base):
         wide: all.flat(2).filter((l) => [...l.t].length > 42).length }; }""")
     nsteps.append(('Handbuch: Zwischenüberschriften, Seiten ≤ 16 Zeilen, keine Überschrift am Seitenende, höchstens 49 Seiten',
         man['heads'] >= 40 and man['long'] == 0 and man['lonely'] == 0 and man['wide'] == 0 and man['pages'] <= 49, man))
-    page.locator('[data-item=man8]').click(); time.sleep(0.15)
+    page.locator('[data-item=man7]').click(); time.sleep(0.15)
     txt = page.inner_text('#screen'); nsteps.append(('Kategorie COMMANDS erklärt die Gruppen und Befehle', all(w in txt for w in ['THREE LETTERS', 'SEQUENCER', 'PAGE 1/'])))
     press('[data-key=right]'); nsteps.append(('Pfeil blättert', 'PAGE 2/' in page.inner_text('#screen')))
     press('[data-key=b]'); nsteps.append(('OPT zurück zum Inhalt', page.evaluate("() => groovebox.ui.menu.level") == 'manual'))
@@ -238,7 +238,7 @@ def app_checks(browser, base):
     head = page.inner_text('#screen').split('\n')[2]
     blinks = set()
     for _ in range(6):
-        blinks.add(page.inner_text('#screen').split('\n')[2][7:8]); time.sleep(0.15)
+        blinks.add(page.inner_text('#screen').split('\n')[2][8:9]); time.sleep(0.15)
     psteps.append(('anstehende Spur: ▸ blinkt im Spurkopf', '▸' in head and blinks >= {'▸', ' '}, head.strip()))
     try:
         page.wait_for_function(f"() => groovebox.player.live[1] && groovebox.player.live[1].cid === {c21}", timeout=4000); ok = True
@@ -253,7 +253,7 @@ def app_checks(browser, base):
     out = page.evaluate("() => !!(groovebox.player.liveCue[3] && groovebox.player.liveCue[3].out)")
     blinks = set()
     for _ in range(6):
-        blinks.add(page.inner_text('#screen').split('\n')[2][13:14]); time.sleep(0.12)
+        blinks.add(page.inner_text('#screen').split('\n')[2][14:15]); time.sleep(0.12)
     psteps.append(('SHIFT+PLAY: Spur geht raus, ▪ im Spurkopf', out and '▪' in blinks, str(blinks)))
     try:
         page.wait_for_function("() => groovebox.player.live[3] && groovebox.player.live[3].stop", timeout=15000); ok = True
@@ -294,7 +294,7 @@ def app_checks(browser, base):
     rsteps.append(('REC×2 im Stand startet mit Count-in', r['playing'] and r['rec'] and r['ci'] > 0.5))
     time.sleep(2.2)
     page.evaluate("() => { groovebox.go('pads'); groovebox.dirty(); }"); time.sleep(0.3)
-    line1 = page.inner_text('#screen').split('\n')[1]
+    line1 = page.inner_text('#screen').split('\n')[0]
     rsteps.append(('Pads zeigen BAR', 'BAR' in line1))
     press('[data-rec]'); press('[data-rec]'); press('[data-rec]')
     r = page.evaluate("() => ({ ci: groovebox.player.countInEnd - groovebox.engine.now, rec: groovebox.ui.rec })")
@@ -438,15 +438,17 @@ def app_checks(browser, base):
       const violin = a.project.instruments[id].p.model === 5 && u.kbdBase === 72;
       u.inst.row = 4; a.screenInput({type:'edit',dir:'left'});
       const free = a.project.instruments[id].p.range === 0;
+      const plain = (() => { u.inst.row = 2; u.inst.col = 0; a.screenInput({type:'a'}); a.screenInput({type:'move',dir:'right'}); const t = u.presets.tab; a.screenInput({type:'b'}); return t !== 'solo' && t !== 'vocal'; })();
+      u.inst.row = 0; while (a.project.instruments[id].type !== 'choir') a.screenInput({type:'edit',dir:'right'});
       u.inst.row = 2; u.inst.col = 0; a.screenInput({type:'a'});
       a.screenInput({type:'move',dir:'right'}); await draw();
-      const vocalTab = u.presets.tab === 'vocal' && document.getElementById('screen').innerText.includes('SOLO MALE');
+      const vocalTab = u.presets.tab === 'solo' && document.getElementById('screen').innerText.includes('SOLO MALE');
       u.presets.row = 9; a.screenInput({type:'a'}); await draw();
       const vocalLevel = await level(()=>a.pianoDown(52)); a.pianoUp(52);
       const vocal = a.project.instruments[id].p.voice === 1 && a.project.instruments[id].p.vowel === 4 && vocalLevel > .001;
       a.project.instruments[id] = keep; e.instrumentReplaced(id); u.instId = keepId; a.go('song');
-      return { shown, pm: !!e.pm, running: e.ctx.state, piano, preview, list, loaded, newParams, knobPage, violin, free, vocalTab, vocal }; }""")
-    add(res, 'App', 'ACOUSTIC: INST-Seite, Mini-Piano, Vorhören und Presets mit VOCAL laden', ac['shown'] and ac['pm'] and ac['piano'] > 0.001 and ac['preview'] > 0.001 and ac['list'] and ac['loaded'] and ac['newParams'] and ac['knobPage'] and ac['violin'] and ac['free'] and ac['vocalTab'] and ac['vocal'], str(ac))
+      return { shown, pm: !!e.pm, running: e.ctx.state, piano, preview, list, loaded, newParams, knobPage, violin, free, plain, vocalTab, vocal }; }""")
+    add(res, 'App', 'ACOUSTIC: INST-Seite, Mini-Piano, Vorhören und Presets laden; Solo-Stimmen stehen unter CHOIR', ac['shown'] and ac['pm'] and ac['piano'] > 0.001 and ac['preview'] > 0.001 and ac['list'] and ac['loaded'] and ac['newParams'] and ac['knobPage'] and ac['violin'] and ac['free'] and ac['plain'] and ac['vocalTab'] and ac['vocal'], str(ac))
 
     # the export window (PROJECT > EXPORT): rows for file / whole mix / channels, EXPERT opens and closes, channels
     # toggle (only those with chains), and the exports themselves: names, files, bit depth, rate, loops
@@ -700,7 +702,7 @@ def app_checks(browser, base):
       notes.push(new Set(places).size === 1 ? 'edit bubbles stay' : `bubble moves ${places.join(' / ')}`); await next(); await reach(9);
       // 9 into the instrument (the phrase is back as it was): the cursor on the first note's instrument, it and its name lit
       look(); notes.push(JSON.stringify(a.project.phrases[pid]) === before ? 'phrase back' : 'phrase changed');
-      { const y = 3 + a.ui.phrase.row, cellX = R(line(y)), cw = (cellX[2] - cellX[0]) / 42, icell = [cellX[0] + 9 * cw + 2, cellX[1] + 2, cellX[0] + 11 * cw - 2, cellX[3] - 2];
+      { const y = 3 + a.ui.phrase.row, cellX = R(line(y)), cw = (cellX[2] - cellX[0]) / 44, icell = [cellX[0] + 10 * cw + 2, cellX[1] + 2, cellX[0] + 12 * cw - 2, cellX[3] - 2];
         notes.push(a.ui.phrase.col === 2 && rings().some((r) => meet(r, icell) && r[2] - r[0] < 60) && litEl(line(1)) ? 'instrument lit' : `col ${a.ui.phrase.col} rings ${rings().join(' ')}`); }
       await turn(); shiftRight(); await wait(400);
       notes.push(a.ui.screen === 'inst' && count() === '10/14' ? 'into the instrument, straight on' : `at ${a.ui.screen} ${count()}`); await reach(10);
@@ -803,7 +805,7 @@ def app_checks(browser, base):
         and mo['later'] == '' and mo['both'] == 'select a' and mo['comboTap'] == '', str(mods))
 
     # nothing collides on the bottom line: every page (no key held, SHIFT, EDIT, OPTION held) and every level of
-    # the menu and help, every manual page; two writes on line 20 that overlap, or text past column 42, count
+    # the menu and help, every manual page; two writes on line 20 that overlap, or text past column 43, count
     bottom = page.evaluate("""async () => { const a = groovebox;
       const { Grid } = await import('./js/ui/grid.js'); const { setHintMods } = await import('./js/ui/panel.js');
       const { SCREENS } = await import('./js/screens/index.js'); const { renderMenu, manualPages } = await import('./js/screens/menu.js');
@@ -813,7 +815,7 @@ def app_checks(browser, base):
       const bad = [], seen = []; let pages = 0;
       const check = (name, draw) => { writes = []; try { draw(); } catch (e) { return; } pages++;
         const w = [...writes].sort((p, q) => p[0] - q[0]);
-        for (let i = 0; i < w.length; i++) { if (w[i][1] > 42) bad.push(`${name}: past 42 ${w[i][2]}`); if (i && w[i][0] < w[i - 1][1]) bad.push(`${name}: ${w[i - 1][2]} / ${w[i][2]}`); } };
+        for (let i = 0; i < w.length; i++) { if (w[i][1] > 43) bad.push(`${name}: past 43 ${w[i][2]}`); if (i && w[i][0] < w[i - 1][1]) bad.push(`${name}: ${w[i - 1][2]} / ${w[i][2]}`); } };
       const keep = { screen: a.ui.screen, menu: { ...a.ui.menu } };
       try {
         for (const [id, scr] of Object.entries(SCREENS)) {
@@ -982,19 +984,21 @@ def app_checks(browser, base):
     kits = page.evaluate("""async () => { const a = groovebox, p = a.project; const k1 = JSON.parse(JSON.stringify(Object.values(p.instruments).find((x) => x.type === 'kit')));
       p.instruments[0x40] = { ...JSON.parse(JSON.stringify(k1)), name: 'KITAAA' }; p.instruments[0x41] = { ...JSON.parse(JSON.stringify(k1)), name: 'KITBBB' };
       const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-      const title = () => (document.querySelector('#screen').innerText.split('\\n')[0].match(/KIT(AAA|BBB)/)?.[1] ?? '?')[0];
+      const title = () => (document.querySelector('#screen').innerText.split('\\n')[1].match(/KIT(AAA|BBB)/)?.[1] ?? '?')[0];
       const out = [];
       for (const id of [0x40, 0x41, 0x40]) { a.ui.instId = id; a.goView('inst'); a.goView('voice'); a.dirty(); await frame(); out.push(title()); a.goView('pads'); a.dirty(); await frame(); out.push(title()); }
       return out.join(' '); }""")
     add(res, 'App', 'D und L zeigen das zuletzt markierte Drumkit', kits == 'A A B B A A', kits)
     page.evaluate("() => { const a = groovebox; delete a.project.instruments[0x40]; delete a.project.instruments[0x41]; a.ui.instId = 2; a.go('song'); }")
 
-    # TABLE: right of INST, the table of the current instrument; TABLE TIC on the INST top row;
+    # TABLE: a page inside INST, only for an instrument that has one; TABLE nn (its TIC) on the INST top row;
     # the COMMANDS list writes into the table row; it shows every command, group by group (accordion)
     tb = page.evaluate("""async () => { const a = groovebox, p = a.project, I = (ev) => a.screenInput(ev); const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       const inst = p.instruments[2]; const keep = JSON.stringify({ tic: inst.tic, table: inst.table ?? null });
-      a.ui.instId = 2; a.go('inst'); a.ui.inst.row = 0; I({ type: 'move', dir: 'right' }); I({ type: 'edit', dir: 'right' }); I({ type: 'edit', dir: 'right' });
-      const tic = inst.tic; a.dirty(); await frame(); const instTxt = document.querySelector('#screen').innerText.split('\\n')[1];
+      a.ui.instId = 2; a.go('inst'); a.ui.inst.row = 0; I({ type: 'move', dir: 'right' }); const noTable = a.ui.inst.tcol === 0;
+      inst.table = { rows: Array.from({ length: 16 }, (_, k) => ({ n: k === 5 ? 7 : 0, v: null, fx: [null, null, null] })) }; inst.tic = 1;
+      I({ type: 'move', dir: 'right' }); I({ type: 'edit', dir: 'right' }); I({ type: 'edit', dir: 'right' });
+      const tic = inst.tic; a.dirty(); await frame(); const instTxt = document.querySelector('#screen').innerText.split('\\n')[2];
       I({ type: 'a' }); const here = a.ui.screen;
       a.ui.table = { row: 1, col: 0 }; I({ type: 'edit', dir: 'up' }); const n = inst.table.rows[1].n;
       a.ui.table.col = 2; a.ui.last.fx = { c: 'CUT', a: 0x30 }; I({ type: 'edit', dir: 'up' }); const list = a.ui.screen;
@@ -1007,7 +1011,7 @@ def app_checks(browser, base):
       a.dirty(); await frame(); const row = document.querySelector('#screen').innerText.split('\\n')[4];
       const { COMMAND_ORDER } = await import('./js/sequencer/commands.js'); const missing = COMMAND_ORDER.filter((c) => !seen.has(c));
       const r = JSON.parse(keep); inst.tic = r.tic; if (r.table) inst.table = r.table; else delete inst.table; a.go('song');
-      return { tic, instTic: instTxt.includes('TIC 03'), here, n, list, all: COMMAND_ORDER.length, missing: missing.join(' '), open: openCount, back, cmd, row }; }""")
+      return { tic, instTic: noTable && instTxt.includes('TABLE 03'), here, n, list, all: COMMAND_ORDER.length, missing: missing.join(' '), open: openCount, back, cmd, row }; }""")
     ok = tb['tic'] == 3 and tb['instTic'] and tb['here'] == 'table' and tb['n'] == 12 and tb['list'] == 'fxhelp' and tb['all'] >= 34 and not tb['missing'] and tb['open'] == 'mods' and tb['back'] == 'table' and tb['cmd'] == 'MR2' and 'MR2' in tb['row']
     add(res, 'App', 'TABLE pro Instrument, TABLE TIC im INST, COMMANDS gruppiert (alle sichtbar, Akkordeon)', ok, str(tb))
 
@@ -1230,7 +1234,7 @@ def app_checks(browser, base):
     lt = page.evaluate("""async () => { const a = groovebox, p = a.project, pl = a.player, wait = (ms) => new Promise((r) => setTimeout(r, ms));
       a.engine.unlock(); a.go('inst'); a.ui.instId = 2; const inst = p.instruments[2]; const keep = JSON.stringify({ tic: inst.tic, table: inst.table ?? null });
       inst.tic = 1; inst.table = { rows: Array.from({ length: 16 }, (_, k) => ({ n: [0, 12, 7, 5][k % 4], v: null, fx: [null, null, null] })) };
-      const key = document.querySelector('[data-note="60"]'); const down = () => key.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 41 }));
+      a.ui.kbdBase = 60; a.dirty(); await wait(80); const key = document.querySelector('[data-note="60"]'); const down = () => key.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 41 }));
       const up = () => window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 41 }));
       down(); await wait(250); const T1 = pl.tbl[8]; const rows1 = T1 ? T1.row : -1; const clock = !!pl.liveClock;
       up(); await wait(2600); const stopped = pl.tbl[8] === null || pl.tbl[8].until !== null && pl.tbl[8] !== T1;
@@ -1282,10 +1286,10 @@ def app_checks(browser, base):
     sp = page.evaluate("""async () => { const a = groovebox, p = a.project, u = a.ui;
       const kit = Number(Object.keys(p.instruments).find((k) => p.instruments[k].type === 'kit')), pad = p.instruments[kit].pads[5];
       const keep = JSON.stringify(pad);
-      u.instId = kit; u.pad = 5; u.pads.i = 5; a.go('voice'); u.voice.row = 0; u.voice.col = 1;
+      u.instId = kit; u.pad = 5; u.pads.i = 5; a.go('voice'); u.voice.row = 0; u.voice.col = 2;
       let guard = 0; while (pad.model !== 8 && guard++ < 12) a.screenInput({ type: 'edit', dir: 'right' });
       const model = pad.model === 8, first = pad.sample;
-      u.voice.row = 1; u.voice.col = 2; a.dirty(); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      u.voice.row = 0; u.voice.col = 1; a.dirty(); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       const shown = document.querySelector('#screen').innerText.includes(first);
       a.screenInput({ type: 'edit', dir: 'right' }); const next = pad.sample !== first;
       for (const k of Object.keys(pad)) delete pad[k]; Object.assign(pad, JSON.parse(keep)); a.go('song');

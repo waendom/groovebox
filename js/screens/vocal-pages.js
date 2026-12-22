@@ -2,11 +2,11 @@ import { VOWELS } from '../state/schema.js';
 import { clamp } from '../state/notes.js';
 import { auditionKey } from '../state/acoustic.js';
 import { prepareSpeech, prepared } from '../audio/vocoder.js';
-import { info, hints } from '../ui/panel.js';
+import { info, hints, PAGE_X } from '../ui/panel.js';
 import { STEP, wrap } from './common.js';
 
 // Match the drum pads. Every frame, label and touch target uses the same
-// cell coordinates. Column 29 stays empty before the track panel at 30.
+// cell coordinates. The page starts at line 2 (g.oy), one cell from the frame (g.ox).
 const WIDTH = 23;
 const BOX = { x: 3, y: 6, w: WIDTH, h: 6 };
 const TEXT = { x: BOX.x + 2, y: BOX.y + 1, w: BOX.w - 4, h: BOX.h - 2 };
@@ -26,10 +26,10 @@ function frame(g, {x, y, w, h}, focused, title) {
 
 function pad(g, x, w, label, key, focused) {
   frame(g, {x, y: PAD_Y, w, h: 3}, focused);
-  // .s-m is the screen's half-cell correction for even labels like STOP.
+  // .s-o is the screen's half-cell correction for even labels like STOP.
   const inset = (w - label.length) / 2;
   const ink = 'h';
-  g.put(x + Math.ceil(inset), PAD_Y + 1, label, Number.isInteger(inset) ? ink : ink + ' m');
+  g.put(x + Math.ceil(inset), PAD_Y + 1, label, Number.isInteger(inset) ? ink : ink + ' o');
   g.zone(x, PAD_Y, w, 3, label, 'data-vkey="' + key + '"');
 }
 
@@ -64,7 +64,7 @@ export function renderChoir(g, app, o) {
   for (const [left, label, value] of [[4, 'FEMALE', 0], [11, 'MIXED', 128], [18, 'MALE', 255]]) {
     const inset = (7 - label.length) / 2;
     const ink = n === value ? 'i' : 'h';
-    g.put(left + Math.ceil(inset), 7, label, Number.isInteger(inset) ? ink : ink + ' m');
+    g.put(left + Math.ceil(inset), 7, label, Number.isInteger(inset) ? ink : ink + ' o');
     g.zone(left, 6, 7, 2, label, 'data-vkey="mix' + value + '"');
   }
   const pos = 12 + Math.round(112 * n / 255);
@@ -139,7 +139,7 @@ function beginText(app, o) {
   field.setAttribute('data-vocoder-text', '');
   field.setAttribute('aria-label', 'Vocoder text');
   field.style.cssText = 'position:absolute;z-index:4;resize:none;overflow:auto;touch-action:pan-y;' +
-    `left:calc(${TEXT.x} * var(--cw));top:calc(${TEXT.y} * var(--lh));` +
+    `left:calc(${TEXT.x + PAGE_X} * var(--cw));top:calc(${TEXT.y + 1} * var(--lh));` +
     `width:calc(${TEXT.w} * var(--cw));height:calc(${TEXT.h} * var(--lh));` +
     'font:inherit;line-height:var(--lh);color:var(--hi);background:var(--bg);caret-color:currentColor;' +
     'white-space:pre-wrap;overflow-wrap:anywhere;outline:none;border:0;border-radius:0;padding:0;margin:0;' +

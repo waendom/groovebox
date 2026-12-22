@@ -77,14 +77,15 @@ for (const make of ACOUSTIC_PRESETS) {
 }
 
 const { TYPES, defaultOf, setInstType, presets } = await import('../js/screens/instrument.js');
-const { migrateInst } = await import('../js/state/migrate.js');
+const { migrateInst, migrateProject } = await import('../js/state/migrate.js');
+const { emptyProject } = await import('../js/state/demo.js');
 // Always use isolated memory, including on Node versions with web storage.
 const memory = new Map();
 Object.defineProperty(globalThis,'localStorage',{value:{getItem:k=>memory.get(k),setItem:(k,v)=>memory.set(k,v)}});
 const app = {
-  player: { playing: false }, project: { bpm: 120, tracks: [], instruments: { 1: migrateInst(defaultOf('fm')) } },
-  ui: { instId: 1, track: 0, last: {inst:1}, inst: { row: 0, top: 0, char: 0, col: 0 }, presets: { cat: 'acoustic', tab: 'own', row: 0, back: 'inst' } },
-  engine: { paramChanged() {}, instrumentReplaced() {}, preview(id,n) {this.note=n}, audition(x,kind,n) {this.heard=n} },
+  player: { playing: false }, project: { ...migrateProject(emptyProject()), bpm: 120, instruments: { 1: migrateInst(defaultOf('fm')) } },
+  ui: { instId: 1, track: 0, mon: [], last: {inst:1}, inst: { row: 0, top: 0, char: 0, col: 0 }, presets: { cat: 'acoustic', tab: 'own', row: 0, back: 'inst' } },
+  engine: { paramChanged() {}, instrumentReplaced() {}, preview(id,n) {this.note=n}, audition(x,kind,n) {this.heard=n}, hits: Array(8).fill({time:-1}) },
   go(screen) { this.ui.screen = screen; }, msg() {},
 };
 setInstType(app, 1, 'acoustic');

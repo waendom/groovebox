@@ -5,7 +5,7 @@
 // HOP in a row jumps, TIC changes the rate. On a drum kit N tunes the hits of RET, V is the kit's level.
 // Notes played live (mini piano, live pads) run the table too.
 import { Grid } from '../ui/grid.js';
-import { rightPanel, info, hints, title } from '../ui/panel.js';
+import { rightPanel, info, hints, title, who } from '../ui/panel.js';
 import { hex, clamp } from '../state/notes.js';
 import { COMMANDS, COMMAND_ORDER, PHRASE_ONLY, signed } from '../sequencer/commands.js';
 import { emptyTableRow } from '../state/migrate.js';
@@ -53,7 +53,7 @@ export const table = {
   help: {
     about: 'THE TABLE OF THE INSTRUMENT: TRANSPOSE, VOLUME AND 3 COMMANDS PER ROW, RUN AT TABLE TIC.',
     keys: [['A', 'INSERT LAST VALUE'], ['A+←→ ON N', 'TRANSPOSE ±1, A+↑↓ ±12'], ['A+↑↓ ON A COMMAND', 'COMMANDS LIST'], ['A+B', 'DELETE'],
-      ['B+←→', 'PREV/NEXT INSTRUMENT'], ['TABLE TIC', 'ON THE INST TOP ROW'], ['PLAY', 'LOOP THE PHRASE'],
+      ['B+←→', 'PREV/NEXT INSTRUMENT'], ['TABLE 01', 'SPEED, ON THE INST TOP ROW'], ['PLAY', 'LOOP THE PHRASE'],
       ['SHIFT+B', 'SELECT (GREEN), B COPY'], ['B+ARROWS', 'MOVE THE SELECTION'], ['SHIFT+A', 'PASTE: RED, A PLACES IT']],
   },
   render(app) {
@@ -68,17 +68,16 @@ export const table = {
     const c = ui.table;
     c.row = clamp(c.row, 0, 15); c.col = clamp(c.col, 0, COLS.length - 1);
     const g = new Grid();
-    title(g, 'TABLE', `${hex(ui.instId)} ${inst?.name ?? 'EMPTY'}`);
+    title(g, 'INST/TABLE', `${hex(ui.instId)} ${inst?.name ?? 'EMPTY'}`);
+    who(g, app, { inst: false, extra: inst ? [['TIC ', 'd'], [hex(inst.tic ?? 1), 'h'], [` ${ticLabel(inst.tic ?? 1)}`, 'd']] : '' });
     if (!inst) {
       g.put(0, 3, 'NO INSTRUMENT HERE.', 'd');
       g.put(0, 4, 'B+←→ PICKS ANOTHER INSTRUMENT.', 'd');
       rightPanel(g, app, 'table');
-      hints(g, [['B+←→', 'INST'], ['SHIFT+←', 'INST VIEW']]);
+      hints(g, [['B+←→', 'INST']]);
       return g;
     }
     const tb = tableOf(inst);
-    const tic = inst.tic ?? 1;
-    g.put(0, 1, 'TIC', 'd').put(4, 1, hex(tic), 'h').put(7, 1, ticLabel(tic), 'd');
     [[3, 'N'], [6, 'V'], [9, 'FX1'], [15, 'FX2'], [21, 'FX3']].forEach(([x, name], i) => g.put(x, 2, name, (COLS[c.col].f === undefined ? c.col : 2 + COLS[c.col].f) === i ? 'h b' : 'd'));
     const play = playingRow(app, ui.instId);
     const mark = markOf(app, spec), lines = selLines(app, spec);
@@ -127,10 +126,12 @@ export const table = {
     // selecting, pasting and moving first: there OPT+arrows move the block
     if (inst && gridEdit(app, ev, tableSpec(app, inst))) return true;
     if (ev.type === 'opt' && (ev.dir === 'left' || ev.dir === 'right')) { cycleInst(app, ev.dir === 'left' ? -1 : 1); return true; }
+    if (!inst && ev.type === 'b') { app.go('inst'); return true; }
     if (!inst) return ev.type === 'move' || ev.type === 'edit' || ev.type === 'a';
     const d = COLS[c.col];
     const rows = () => tableOf(inst, true).rows;
     switch (ev.type) {
+      case 'b': app.go('inst'); return true;
       case 'tapRow': c.row = clamp(ev.row, 0, 15); return true;
       case 'move': {
         const [dr, dc] = MOVE[ev.dir];

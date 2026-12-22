@@ -1,4 +1,4 @@
-import { hints, info, rightPanel, title } from '../ui/panel.js';
+import { hints, info, rightPanel, title, who } from '../ui/panel.js';
 import { checkpoint, deleteVersion, restoreCopy, versionList } from '../state/history.js';
 import { clamp } from '../state/notes.js';
 
@@ -37,6 +37,8 @@ function list(app) {
 export function renderVersions(g, app) {
   const s = app.ui.versions, rows = list(app);
   title(g, 'PROJECT/VERSIONS');
+  who(g, app);
+  g.oy = 1;
   g.put(0, 1, s.all ? '< ALL PROJECTS >' : '< ' + app.project.name + ' >', 'a');
   s.row = clamp(s.row, 0, rows.length);
   g.put(0, 2, '+ SAVE NAMED VERSION', s.row === 0 ? 'i c' : 'h');

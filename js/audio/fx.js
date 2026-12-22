@@ -23,8 +23,6 @@ const tanhCurve = (k) => curve(`tanh${Math.round(k * 10)}`, (x) => Math.tanh(x *
 const hardCurve = (k) => curve(`hard${Math.round(k)}`, (x) => Math.max(-1, Math.min(1, x * k)) * 0.8);
 const asymCurve = (k) => curve(`asym${Math.round(k * 10)}`, (x) => (x >= 0 ? Math.tanh(x * k) : Math.tanh(x * k * 0.6) / 0.85) * 0.9);
 const absCurve = () => curve('abs', (x) => Math.abs(x));
-const posCurve = (off) => curve(`pos${off}`, (x) => (((x + 1) / 2 + off) % 1));
-const winCurve = (off) => curve(`win${off}`, (x) => Math.sin(Math.PI * (((x + 1) / 2 + off) % 1)) ** 2);
 
 const irCache = new Map();
 function makeIR(ctx, seconds, gated = false) {
@@ -65,11 +63,11 @@ function crackleBuffer(ctx) {
 let svCtx = null;
 let svAt = null;
 const tNow = () => (svAt !== null && svAt > svCtx.currentTime ? svAt : svCtx.currentTime);
-const sv = (param, v) => {
+const sv = (param, v, tau = 0.012) => {
   if (!Number.isFinite(v)) return;
   const t = tNow();
   param.cancelScheduledValues(t);
-  param.setTargetAtTime(v, t, 0.012);
+  param.setTargetAtTime(v, t, tau);
 };
 
 /* ---------- building kit ---------- */
@@ -104,6 +102,29 @@ function kit(env) {
   };
   k.input = k.g();
   k.output = k.g();
+  /**
+   * Two of a kind, a and b, for what cannot change without a click (a delay's time, an impulse response): the
+   * silent one gets the new value and takes over. make(): { in, out, set(value, t), rest?() }. Returns { in,
+   * out, set(value) }; several values for times that are not reached yet make one change, to the last.
+   */
+  k.pair = (make, tau = 0.005) => {
+    const into = k.g(), out = k.g(), two = [0, 1].map(() => { const x = make(), g = k.g(0); into.connect(x.in); x.out.connect(g).connect(out); return { ...x, g: g.gain }; });
+    let on = -1, now = null, due = 0;
+    return { in: into, out, set(v) {
+      if (v === now) return;
+      now = v;
+      if (on < 0) { on = 0; two[0].set(v, ctx.currentTime); two[0].g.value = 1; return; }
+      const t = Math.max(tNow(), ctx.currentTime);
+      if (due > ctx.currentTime && t - due < 6 * tau) { two[on].set(v, due); return; }
+      const old = two[on], next = two[on ^= 1];
+      due = t;
+      next.set(v, t);
+      for (const [g, to] of [[old.g, 0], [next.g, 1]]) { g.cancelScheduledValues(t); g.setTargetAtTime(to, t, tau); }
+      if (old.rest && !env.addTimer) setTimeout(() => { if (two[on] === next) old.rest(); }, (t - ctx.currentTime + 10 * tau) * 1000);
+    } };
+  };
+  k.jumpDelay = (max) => k.pair(() => { const d = k.delay(max); return { in: d, out: d, set: (v, t) => d.delayTime.setValueAtTime(v, t) }; });
+  k.verb = () => k.pair(() => { const c = k.n(ctx.createConvolver()); return { in: c, out: c, set: (v) => { c.buffer = v; }, rest: () => { c.buffer = null; } }; }, 0.02);
   /** dry + wet into the output; returns setMix(0..1) */
   k.dryWet = (wetNode, curvePow = 1) => {
     const dry = k.g(), wet = k.g(0);
@@ -178,39 +199,60 @@ function gateShape(pattern) {
   return out;
 }
 
+// one cycle of the pitch shifter's movement: position (0..1) and opening of its two read heads, half a cycle apart
+const CYCLE = 2048, cycles = new Map();
+function cycleBuffer(ctx) {
+  if (!cycles.has(ctx.sampleRate)) {
+    const b = ctx.createBuffer(4, CYCLE, ctx.sampleRate);
+    for (let ch = 0; ch < 4; ch++) {
+      const d = b.getChannelData(ch);
+      for (let i = 0; i < CYCLE; i++) { const at = (i / CYCLE + (ch > 1 ? 0.5 : 0)) % 1; d[i] = ch % 2 ? Math.sin(Math.PI * at) ** 2 : at; }
+    }
+    cycles.set(ctx.sampleRate, b);
+  }
+  return cycles.get(ctx.sampleRate);
+}
 /**
- * Delay-line pitch shifter (two taps with sawtooth-driven delay and Hann crossfades).
- * ratio 1 = unchanged, 0.5 = octave down, 2 = octave up, -1 = backwards.
+ * Delay-line pitch shifter: two read heads that move along the delay and jump back while they are silent.
+ * ratio 1 = unchanged, 0.5 = octave down, 2 = octave up, -1 = backwards. The movement comes from a looped
+ * buffer: an oscillator's sawtooth has ripples that shake the heads, heard as a rasp.
  */
 function shifter(k, input, window) {
-  const saw = k.osc('sawtooth', 0);
-  const taps = [0, 0.5].map((off) => {
-    const pos = k.shaper(posCurve(off));
-    const win = k.shaper(winCurve(off));
+  const move = k.n(k.ctx.createBufferSource()), split = k.n(k.ctx.createChannelSplitter(4));
+  move.buffer = cycleBuffer(k.ctx);
+  move.loop = true;
+  move.connect(split);
+  move.start();
+  const taps = [0, 2].map((ch) => {
     const scale = k.g(window);
     const d = k.delay(4, 0.003);
     const vca = k.g(0);
-    saw.connect(pos).connect(scale).connect(d.delayTime);
-    saw.connect(win).connect(vca.gain);
+    split.connect(scale, ch).connect(d.delayTime);
+    split.connect(vca.gain, ch + 1);
     input.connect(d).connect(vca);
     return { d, scale, vca };
   });
   const out = k.g();
   taps.forEach((t) => t.vca.connect(out));
   const sh = { out, window, ratio: 1 };
-  const freqFor = (r) => Math.abs(1 - r) / sh.window;
-  sh.setWindow = (w) => { sh.window = w; sh.setRatio(sh.ratio); };
+  const freqFor = (r) => Math.max(1e-4, Math.abs(1 - r) / sh.window) * CYCLE / k.ctx.sampleRate; // as a playback rate
   sh.setRatio = (r, t = k.ctx.currentTime, glide = 0) => {
     sh.ratio = r;
-    const up = r > 1;
-    taps.forEach((x) => {
-      x.scale.gain.setValueAtTime(up ? -sh.window : sh.window, t);
-      x.d.delayTime.setValueAtTime(up ? 0.003 + sh.window : 0.003, t);
-    });
-    const f = freqFor(r);
-    saw.frequency.cancelScheduledValues(t);
-    if (glide > 0) { saw.frequency.setValueAtTime(saw.frequency.value, t); saw.frequency.linearRampToValueAtTime(f, t + glide); }
-    else saw.frequency.setValueAtTime(f, t);
+    const up = r > 1, way = `${up} ${sh.window}`;
+    if (way !== sh.way) {
+      // up and down read in opposite directions: silent for a moment while that turns round
+      const turn = sh.way === undefined ? t : t + 0.007;
+      if (turn > t) { out.gain.cancelScheduledValues(t); out.gain.setTargetAtTime(0, t, 0.0015); out.gain.setTargetAtTime(1, turn, 0.003); }
+      taps.forEach((x) => {
+        x.scale.gain.setValueAtTime(up ? -sh.window : sh.window, turn);
+        x.d.delayTime.setValueAtTime(up ? 0.003 + sh.window : 0.003, turn);
+      });
+      sh.way = way;
+    }
+    const f = freqFor(r), rate = move.playbackRate;
+    rate.cancelScheduledValues(t);
+    if (glide > 0) { rate.setValueAtTime(rate.value, t); rate.linearRampToValueAtTime(f, t + glide); }
+    else rate.setValueAtTime(f, t);
   };
   return sh;
 }
@@ -313,7 +355,7 @@ const BUILD = {
     let node, setBits;
     if (k.env.worklet) {
       node = k.n(new AudioWorkletNode(k.ctx, 'gb-crush', { outputChannelCount: [2] }));
-      setBits = (step, bits) => { const t = tNow(); node.parameters.get('step').setValueAtTime(step, t); node.parameters.get('bits').setValueAtTime(bits, t); };
+      setBits = (step, bits) => { const t = tNow(); sv(node.parameters.get('step'), step); node.parameters.get('bits').setValueAtTime(bits, t); };
     } else {
       node = k.shaper(bitCurve(8));
       setBits = (step, bits) => { node.curve = bitCurve(bits); };
@@ -444,24 +486,30 @@ const BUILD = {
   slicer(k) {
     const vca = k.g(1);
     k.input.connect(vca).connect(k.output);
-    let lfo = null, pat = -1;
-    const gate = k.shaper(curve('gate0', (x) => x), 'none');
+    let lfo = null, last = null, pat = -1;
     const dep = k.g(0);
-    gate.connect(dep).connect(vca.gain);
+    dep.connect(vca.gain);
     k.resync = () => lfo?.start();
     return (v) => {
       const steps = 16 * SLICER_STEPS[v[1]];
       if (v[0] !== pat) {
         pat = v[0];
-        const shape = gateShape(SLICES[pat]);
-        if (lfo) { try { lfo.osc.stop(); } catch { /* ok */ } lfo.out.disconnect(); }
+        const shape = gateShape(SLICES[pat]), old = lfo && { lfo, ...last };
         lfo = syncLfo(k, shape, steps);
         // the periodic wave drops DC and is normalised: threshold half-way between its two levels
         const m = shape.reduce((a, b) => a + b, 0) / shape.length;
         const M = Math.max(1 - m, m);
         const on = (1 - m) / M, off = -m / M, mid = (on + off) / 2, w = (on - off) * 0.18;
-        gate.curve = curve(`gate${pat}`, (x) => { const t = Math.max(0, Math.min(1, (x - mid + w) / (2 * w))); return t * t * (3 - 2 * t); });
-        lfo.out.connect(gate);
+        const gate = k.shaper(curve(`gate${pat}`, (x) => { const t = Math.max(0, Math.min(1, (x - mid + w) / (2 * w))); return t * t * (3 - 2 * t); }));
+        const fade = k.g(old ? 0 : 1);
+        lfo.out.connect(gate).connect(fade).connect(dep);
+        last = { fade };
+        // the new pattern takes over in a few ms
+        if (old) {
+          const end = tNow() + 0.05;
+          sv(old.fade.gain, 0, 0.004); sv(fade.gain, 1, 0.004);
+          try { old.lfo.osc.stop(end); } catch { /* ok */ }
+        }
       } else lfo.setSteps(steps);
       const d = v[2] / 255;
       sv(vca.gain, 1 - d); sv(dep.gain, d);
@@ -480,7 +528,7 @@ const BUILD = {
     const sh = shifter(k, sum, 0.07);
     sh.out.connect(fbG).connect(sum);
     const setMix = k.dryWet(sh.out);
-    return (v) => { sh.setRatio(2 ** ((v[0] - 12) / 12)); sv(fbG.gain, (v[1] / 255) * 0.75); setMix(v[2] / 255); };
+    return (v) => { sh.setRatio(2 ** ((v[0] - 12) / 12), tNow()); sv(fbG.gain, (v[1] / 255) * 0.75); setMix(v[2] / 255); };
   },
   downer(k) {
     const sh = shifter(k, k.input, 0.08);
@@ -505,31 +553,31 @@ const BUILD = {
     sh.out.connect(fbG).connect(sum);
     const setMix = k.dryWet(sh.out);
     let len = 1;
-    const apply = () => { sh.setWindow(Math.min(1.9, 2 * REVERSE_STEPS[len] * k.env.stepDur())); sh.setRatio(-1); };
+    const apply = () => { sh.window = Math.min(1.9, 2 * REVERSE_STEPS[len] * k.env.stepDur()); sh.setRatio(-1, tNow()); };
     k.retime = apply;
     return (v) => { len = v[0]; apply(); sv(fbG.gain, (v[1] / 255) * 0.7); setMix(v[2] / 255); };
   },
   syncdelay(k) {
-    const d = k.delay(4), fbG = k.g(), tone = k.biq('lowpass', 5000);
-    k.input.connect(d); d.connect(tone).connect(fbG).connect(d);
+    const d = k.jumpDelay(4), fbG = k.g(), tone = k.biq('lowpass', 5000);
+    k.input.connect(d.in); d.out.connect(tone).connect(fbG).connect(d.in);
     const wet = k.g(), dry = k.g();
     k.input.connect(dry).connect(k.output); tone.connect(wet).connect(k.output);
     let time = 3;
-    k.retime = () => { d.delayTime.setTargetAtTime(Math.min(3.9, DELAY_STEPS[time] * k.env.stepDur()), k.ctx.currentTime, 0.02); };
+    k.retime = () => d.set(Math.min(3.9, DELAY_STEPS[time] * k.env.stepDur()));
     return (v) => { time = v[0]; k.retime(); sv(fbG.gain, (v[1] / 255) * 0.88); sv(wet.gain, v[2] / 255); };
   },
   pingpong(k) {
-    const mono = k.g(0.7), dL = k.delay(4), dR = k.delay(4), fL = k.g(), fR = k.g(), tone = k.biq('lowpass', 6000);
+    const mono = k.g(0.7), dL = k.jumpDelay(4), dR = k.jumpDelay(4), fL = k.g(), fR = k.g(), tone = k.biq('lowpass', 6000);
     const m = k.n(k.ctx.createChannelMerger(2));
-    k.input.connect(mono).connect(tone).connect(dL);
-    dL.connect(m, 0, 0); dL.connect(fL).connect(dR);
-    dR.connect(m, 0, 1); dR.connect(fR).connect(dL);
+    k.input.connect(mono).connect(tone).connect(dL.in);
+    dL.out.connect(m, 0, 0); dL.out.connect(fL).connect(dR.in);
+    dR.out.connect(m, 0, 1); dR.out.connect(fR).connect(dL.in);
     const wet = k.g(), dry = k.g();
     k.input.connect(dry).connect(k.output); m.connect(wet).connect(k.output);
     let time = 3;
     k.retime = () => {
       const t = Math.min(3.9, DELAY_STEPS[time] * k.env.stepDur());
-      dL.delayTime.setTargetAtTime(t, tNow(), 0.02); dR.delayTime.setTargetAtTime(t, tNow(), 0.02);
+      dL.set(t); dR.set(t);
     };
     return (v) => { time = v[0]; k.retime(); sv(fL.gain, (v[1] / 255) * 0.85); sv(fR.gain, (v[1] / 255) * 0.85); sv(wet.gain, v[2] / 255); };
   },
@@ -568,25 +616,25 @@ const BUILD = {
     };
   },
   reverb(k) {
-    const cv = k.n(k.ctx.createConvolver()), lp = k.biq('lowpass'), pre = k.delay(0.1, 0.012);
-    k.input.connect(pre).connect(cv).connect(lp);
+    const cv = k.verb(), lp = k.biq('lowpass'), pre = k.delay(0.1, 0.012);
+    k.input.connect(pre).connect(cv.in); cv.out.connect(lp);
     const setMix = k.dryWet(lp, 0.8);
     let size = -1;
     return (v) => {
       const q = Math.round(v[0] / 16);
-      if (q !== size) { size = q; cv.buffer = makeIR(k.ctx, fxConv.verbLen(q * 16)); }
+      if (q !== size) { size = q; cv.set(makeIR(k.ctx, fxConv.verbLen(q * 16))); }
       sv(lp.frequency, Math.min(conv.cutoff(v[1]), k.ctx.sampleRate / 2 - 100));
       setMix(v[2] / 255);
     };
   },
   gated(k) {
-    const cv = k.n(k.ctx.createConvolver()), lp = k.biq('lowpass'), hp = k.biq('highpass', 200);
-    k.input.connect(hp).connect(cv).connect(lp);
+    const cv = k.verb(), lp = k.biq('lowpass'), hp = k.biq('highpass', 200);
+    k.input.connect(hp).connect(cv.in); cv.out.connect(lp);
     const setMix = k.dryWet(lp, 0.8);
     let len = -1;
     return (v) => {
       const q = Math.round(v[0] / 16);
-      if (q !== len) { len = q; cv.buffer = makeIR(k.ctx, fxConv.gateLen(q * 16) / 1000, true); }
+      if (q !== len) { len = q; cv.set(makeIR(k.ctx, fxConv.gateLen(q * 16) / 1000, true)); }
       sv(lp.frequency, Math.min(conv.cutoff(v[1]), k.ctx.sampleRate / 2 - 100));
       setMix(v[2] / 255);
     };
@@ -639,7 +687,8 @@ const BUILD = {
       const L = len();
       d.delayTime.setValueAtTime(L, t);
       cap.gain.cancelScheduledValues(t); fbG.gain.cancelScheduledValues(t);
-      cap.gain.setValueAtTime(1, t); cap.gain.setValueAtTime(0, t + L);
+      // caught with soft edges (2 ms), or every round would click
+      cap.gain.setTargetAtTime(1, t, 0.0007); cap.gain.setTargetAtTime(0, t + L - 0.003, 0.0007);
       fbG.gain.setValueAtTime(0, t); fbG.gain.setValueAtTime(0.5 + (vals[1] / 255) * 0.5, t + L);
     };
     return (v) => { vals.splice(0, 3, ...v); setMix(v[2] / 255); }; // decay applies to the next catch
@@ -663,10 +712,10 @@ const BUILD = {
         const ts = tb + (Math.random() < 0.5 ? 0 : 2 * sd);
         const m = vals[2] / 255;
         d.delayTime.setValueAtTime(L, ts);
-        cap.gain.setValueAtTime(1, ts); cap.gain.setValueAtTime(0, ts + L);
-        fbG.gain.setValueAtTime(0, ts); fbG.gain.setValueAtTime(1, ts + L); fbG.gain.setValueAtTime(0, tb + beat - 0.002);
-        dry.gain.setValueAtTime(1 - m, ts + L); dry.gain.setValueAtTime(1, tb + beat);
-        wet.gain.setValueAtTime(m, ts + L); wet.gain.setValueAtTime(0, tb + beat);
+        cap.gain.setTargetAtTime(1, ts, 0.0007); cap.gain.setTargetAtTime(0, ts + L - 0.003, 0.0007);
+        fbG.gain.setValueAtTime(0, ts); fbG.gain.setValueAtTime(1, ts + L); fbG.gain.setValueAtTime(0, tb + beat + 0.008);
+        dry.gain.setTargetAtTime(1 - m, ts + L, 0.001); dry.gain.setTargetAtTime(1, tb + beat, 0.001);
+        wet.gain.setTargetAtTime(m, ts + L, 0.001); wet.gain.setTargetAtTime(0, tb + beat, 0.001);
       }
     };
     k.timer(schedule, 40);
@@ -728,9 +777,10 @@ const BUILD = {
     const setMix = k.dryWet(make);
     return (v) => {
       const a = v[0] / 255;
-      sv(c.threshold, -2 - a * 46); sv(c.ratio, 2 + a * 14);
+      // (its own make-up gain follows in steps of 128 samples: slowly, or it buzzes)
+      sv(c.threshold, -2 - a * 46, 0.04); sv(c.ratio, 2 + a * 14, 0.04);
       sv(c.release, (20 + v[1] * 3) / 1000);
-      sv(make.gain, 1 + a * 2.5);
+      sv(make.gain, 1 + a * 2.5, 0.04);
       setMix(v[2] / 255);
     };
   },

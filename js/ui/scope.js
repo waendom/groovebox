@@ -1,5 +1,5 @@
 // Oscilloscope of the selected channel, drawn in 2 px pixels on a small canvas. A rising zero
-// crossing starts each frame, so a steady tone stands still, like on a triggered scope.
+// crossing starts each frame, so a steady tone stands still, like on a triggered scope. draw() returns the peak.
 export class Scope {
   constructor(canvas) {
     this.c = canvas;
@@ -23,17 +23,18 @@ export class Scope {
     const [w, h] = this.fit();
     const g = this.g;
     const mid = Math.floor(h / 2);
-    let quiet = true;
+    let peak = 0;
     if (analyser) {
       analyser.getFloatTimeDomainData(this.buf);
-      for (let i = 0; i < this.buf.length; i += 16) if (Math.abs(this.buf[i]) > 0.002) { quiet = false; break; }
+      for (const v of this.buf) if (v > peak) peak = v; else if (-v > peak) peak = -v;
     }
-    if (quiet && this.silent) return;
+    const quiet = peak <= 0.002;
+    if (quiet && this.silent) return peak;
     g.clearRect(0, 0, w, h);
     g.fillStyle = this.colors?.dim ?? '#888';
     for (let x = 0; x < w; x += 2) g.fillRect(x, mid, 1, 1);
     this.silent = quiet;
-    if (quiet) return;
+    if (quiet) return peak;
     const d = this.buf;
     const N = d.length;
     let start = 0;
@@ -53,5 +54,6 @@ export class Scope {
       g.fillRect(x, y0, 1, Math.max(1, y1 - y0 + 1));
       prev = Math.round(mid - ((hi + lo) / 2) * amp);
     }
+    return peak;
   }
 }

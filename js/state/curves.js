@@ -5,7 +5,7 @@
 // project.motion: they play as they did and turn into points as soon as that knob is edited or recorded.
 import { curveValues } from '../sequencer/locks.js';
 import { MAX_LOCKS, instOn, ofTrack, scoped } from './steps.js';
-import { MOTION_KEYS } from './fxdefs.js';
+import { FX_DEFS, SLOT } from './fxdefs.js';
 import { acousticKey } from './motion.js';
 import { macrosOf } from './macros.js';
 
@@ -87,11 +87,9 @@ export function curveOf(p, pid, key, inst) {
   });
 }
 
-/** Effect knobs of a track that move in a phrase, as 'A0' to 'B2' (slot and control). */
-export const fxMoves = (p, pid, tr) => MOTION_KEYS.filter((id) => {
-  const slot = 'AB'.indexOf(id[0]);
-  return moves(p, pid, `fx.${slot}.${p.fx[tr].slots[slot].type}.${id[1]}`, null);
-});
+/** Effect knobs of a track that move in a phrase, as 'A0' to 'D2' (slot and control). */
+export const fxMoves = (p, pid, tr) => p.fx[tr].slots.flatMap(({ type }, s) => FX_DEFS[type].ctrl
+  .flatMap((_, k) => (moves(p, pid, `fx.${s}.${type}.${k}`, null) ? [SLOT[s] + k] : [])));
 
 /**
  * A knob turned while recording: a point on the step that plays now (ev: a player event) on track c. prev:

@@ -1,9 +1,9 @@
-// MACROS (K, below TABLE): four sliders per track, each moves many knobs of the sound and of the track's
+// MACROS (K, right of INST): four sliders per track, each moves many knobs of the sound and of the track's
 // effects at once. macros: the sliders, to play and record. macro (EDIT on one): which knobs it moves and
 // how far, from a preset (macropre: classic filter moves by their use) or learnt. LEARN sends you to the sound: what you turn, the slider moves (app.startLearn in main.js; the
 // right panel shows it on every page, panel.js). State and rules: js/state/morph.js.
 import { Grid, CW, LH } from '../ui/grid.js';
-import { rightPanel, info, hints, title } from '../ui/panel.js';
+import { rightPanel, info, hints, title, who } from '../ui/panel.js';
 import { knobSvg } from '../ui/knob.js';
 import { hex, clamp } from '../state/notes.js';
 import { FX_DEFS } from '../state/fxdefs.js';
@@ -59,20 +59,19 @@ function padsHere(app) {
   p.phrases[ui.phraseId]?.forEach((st, r, ph) => { if (instOn(ph, r, ui.instId) === ui.instId) for (const x of [st, ...(st.notes ?? [])]) if (x.n >= 60 && x.n < 76) pads.add(x.n - 60); });
   return pads.size ? [...pads].sort((a, b) => a - b) : [0, 1, 2, 3];
 }
-const sound = (app) => `${hex(app.ui.instId)} ${app.project.instruments[app.ui.instId]?.name ?? 'EMPTY'}`;
 
 export const macros = {
   help: {
     about: 'ONE SLIDER MOVES MANY KNOBS AT ONCE: A WHOLE BREAKDOWN OR DROP IN ONE MOVE.',
-    keys: [['UP/DOWN', 'MACRO 1 TO 4'], ['A+ARROWS / FINGER', 'MOVE THE SLIDER'], ['A', 'SET IT UP'], ['REC, PLAY, MOVE', 'RECORDS IT (CURVES ON N)'],
-      ['A+B', 'CLEAR'], ['B+LEFT/RIGHT', 'TRACK'], ['SHIFT+UP', 'TABLE']],
+    keys: [['UP/DOWN', 'MACRO 1 TO 4'], ['A+ARROWS / FINGER', 'MOVE THE SLIDER'], ['A', 'SET IT UP'], ['REC, PLAY, MOVE', 'RECORDS IT (CURVES ON U)'],
+      ['A+B', 'CLEAR'], ['B+LEFT/RIGHT', 'TRACK'], ['SHIFT+LEFT', 'INSTRUMENT']],
   },
   render(app) {
     const { project: p, ui } = app;
     const { c, m, defOf } = state(app);
     const g = new Grid();
-    title(g, 'MACROS', `TRACK ${ui.track + 1}`);
-    g.put(0, 1, `${sound(app)} + ITS EFFECTS`.slice(0, 29), 'd');
+    title(g, 'MACROS');
+    who(g, app, { inst: ui.instId });
     for (let k = 0; k < MORPHS; k++) {
       const x = morphOf(p, ui.track, k), y = 3 + 3 * k, on = x.t.length > 0, cur = c.k === k;
       const v = slider(app, g, k, y + 1, 2, () => { c.k = k; });
@@ -101,7 +100,7 @@ export const macros = {
     }
     rightPanel(g, app, 'macros');
     const curve = app.knobMoves?.(ui.track, `mac.${c.k}`);
-    info(g, app, [[!m.t.length ? 'ONE SLIDER TURNS SEVERAL KNOBS AT ONCE' : curve ? 'A CURVE MOVES IT HERE. EDIT IT ON N' : 'SLIDE IT. REC + PLAY RECORDS THE MOVE', 'h']]);
+    info(g, app, [[!m.t.length ? 'ONE SLIDER TURNS SEVERAL KNOBS AT ONCE' : curve ? 'A CURVE MOVES IT HERE. EDIT IT ON U' : 'SLIDE IT. REC + PLAY RECORDS THE MOVE', 'h']]);
     hints(g, [...(m.t.length ? [['A+←→', 'SLIDE']] : []), ['A', m.t.length ? 'ITS KNOBS' : 'SET UP'], ['B+←→', 'TRACK'], ...(m.t.length ? [['A+B', 'CLEAR']] : [])]);
     return g;
   },
@@ -144,8 +143,8 @@ export const macro = {
     const { ui } = app;
     const { c, m, defOf } = state(app), n = m.t.length, g = new Grid();
     c.row = clamp(c.row, 0, LIST + n);
-    title(g, `MACROS/MACRO ${c.k + 1}`, `T${ui.track + 1}`);
-    g.put(0, 1, `${sound(app)} + ITS EFFECTS`.slice(0, 29), 'd');
+    title(g, `MACROS/MACRO ${c.k + 1}`);
+    who(g, app, { inst: ui.instId });
     const v = slider(app, g, c.k, 2, 3, () => { c.row = SLIDE; });
     g.put(0, 3, '0%', v < 128 ? 'h b' : 'd').put(24, 3, '100%', v > 127 ? 'h b' : 'd').put(14 - Math.ceil(pct(v).length / 2), 3, pct(v), c.row === SLIDE ? 'i c' : 'h');
     g.gfx(0, 4, 28, 1, sliderSvg(v, n > 0, n > 0 && c.row === SLIDE));
@@ -205,7 +204,7 @@ export const macro = {
         else { this.otherKnob(m, m.t[i], knobs(ui.instId), by, !dc, ui.instId); return true; }
         hear(app, m);
         return true;
-      case 'del': if (i >= 0 && i < n) m.t.splice(i, 1); if (i < 0 || !m.t.length) app.clearMacro(c.k); return true;
+      case 'del': if (i >= 0 && i < n) { m.t.splice(i, 1); app.trimEffects(); } if (i < 0 || !m.t.length) app.clearMacro(c.k); return true;
       default: return false;
     }
   },
@@ -226,7 +225,7 @@ export const macro = {
   load(app, x) {
     const missing = app.loadMacroPreset(app.ui.macros.k, x, padsHere(app));
     const none = !morphOf(app.project, app.ui.track, app.ui.macros.k).t.length;
-    app.msg(none ? 'IT NEEDS AN EFFECT: SWITCH A OR B OFF (E)' : missing ? 'FX A AND B ARE IN USE: ONE PART LESS' : `${x.name}. NOW MOVE THE SLIDER`);
+    app.msg(none ? 'IT NEEDS AN EFFECT. CLEAR ANOTHER MACRO' : missing ? 'EFFECTS C AND D ARE TAKEN: ONE PART LESS' : `${x.name}. NOW MOVE THE SLIDER`);
   },
   /** A knob as it stands now at the slider's end, and all the way at the other. */
   fresh(d, v, inst) {
@@ -264,13 +263,14 @@ export const macro = {
 export const macropre = {
   help: {
     about: 'CLASSIC FILTER MOVES FOR A SLIDER, NAMED FOR WHAT THEY DO IN A SONG.',
-    keys: [['UP/DOWN', 'CHOOSE'], ['A', 'TAKE IT'], ['PLAY', 'LOOP THE PHRASE'], ['EFFECTS', 'GO INTO SLOTS THAT ARE OFF'], ['B', 'BACK']],
+    keys: [['UP/DOWN', 'CHOOSE'], ['A', 'TAKE IT'], ['PLAY', 'LOOP THE PHRASE'], ['EFFECTS', 'ITS OWN: C, D ON PAGE E'], ['B', 'BACK']],
   },
   render(app) {
     const { project: p, ui } = app, { c, m, defOf } = state(app), g = new Grid();
     const list = presetsFor(p.instruments[ui.instId]);
     c.p = clamp(c.p ?? 0, 0, list.length - 1);
-    title(g, `MACRO ${c.k + 1}/PRESETS`, `T${ui.track + 1}`);
+    title(g, `MACRO ${c.k + 1}/PRESETS`);
+    who(g, app, { inst: ui.instId });
     list.forEach((x, i) => {
       g.put(0, 2 + i, m.n === x.name ? '▸' : ' ', 'a').put(1, 2 + i, x.name, i === c.p ? 'i c' : 'h').put(12, 2 + i, x.does, i === c.p ? 'h' : 'd');
       g.zone(0, 2 + i, 29, 1, x.name, `data-macro="p${i}"`);
@@ -284,7 +284,7 @@ export const macropre = {
     });
     if (more) g.put(1, 18, `+ ${got.t.length - 3} MORE`, 'd');
     rightPanel(g, app, 'macropre');
-    info(g, app, [[!got.t.length ? 'IT NEEDS AN EFFECT: SWITCH A OR B OFF (E)' : got.missing ? 'FX A AND B ARE IN USE: ONE PART LESS' : list[c.p].use, got.missing ? 'r' : 'h']]);
+    info(g, app, [[!got.t.length ? 'IT NEEDS AN EFFECT. CLEAR ANOTHER MACRO' : got.missing ? 'EFFECTS C AND D ARE TAKEN: ONE PART LESS' : list[c.p].use, got.missing ? 'r' : 'h']]);
     hints(g, [['A', 'TAKE IT'], ['↑↓', 'CHOOSE'], ['PLAY', 'LOOP']]);
     return g;
   },

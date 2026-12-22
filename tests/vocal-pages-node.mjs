@@ -17,13 +17,13 @@ const app={project,ui,player:{},engine:{hits:project.tracks.map(()=>({time:-1}))
 const obj=()=>project.instruments[1],page=()=>inst.render(app),lines=()=>page().rows.map(row=>row.map(cell=>cell[0]).join(''));
 const original=obj();
 setInstType(app,1,'acoustic');
-const panel=lines().slice(0,19).map(x=>x.slice(30));
+const panel=lines().slice(0,19).map(x=>x.slice(32));
 const event=(type,dir)=>inst.input(app,{type,dir});
 for(const type of TYPES){
   setInstType(app,1,type);
   assert.equal(obj().type,type);
   if(!['choir','vocoder'].includes(type))continue;
-  assert.deepEqual(lines().slice(0,19).map(x=>x.slice(30)),panel);
+  assert.deepEqual(lines().slice(0,19).map(x=>x.slice(32)),panel);
   assert.equal(macrosOf(obj()).length,6);
   assert.ok(!page().html().includes('DIRECT'));
   for(let i=0;i<6;i++)assert.notEqual(macroText(obj(),i),'---');
@@ -31,7 +31,7 @@ for(const type of TYPES){
   event('instView');
   if(type==='choir'){
     assert.equal(obj().p.direct,255);
-    assert.ok(lines()[7].includes('MIXED'));
+    assert.ok(lines()[8].includes('MIXED'));
     for(const n of [0,128,255]){vocalTap(app,'mix'+n);assert.equal(obj().p.balance,n);}
     for(let i=0;i<5;i++){vocalTap(app,'v'+i);assert.equal(obj().p.vowel,i);}
     const {out}=render(obj(),{note:52});
@@ -61,7 +61,7 @@ assert.ok(!page().html().includes('data-vkey="0-0"'));
 assert.equal(focuses,0);
 event('a');inst.input(app,{type:'aUp',tap:false});assert.equal(focuses,0);
 vocalTap(app,'text');assert.ok(editingSpeech(app));assert.equal(focuses,1);
-for (const rule of ['left:calc(5 * var(--cw))', 'top:calc(7 * var(--lh))',
+for (const rule of ['left:calc(6 * var(--cw))', 'top:calc(8 * var(--lh))',
   'width:calc(19 * var(--cw))', 'height:calc(4 * var(--lh))']) assert.ok(field.style.cssText.includes(rule));
 assert.ok(!lines().join('').includes(obj().text)); // no ghost text behind the native editor
 field.value='Say hello.';page();syncSpeechEditor(app);assert.equal(focuses,1);

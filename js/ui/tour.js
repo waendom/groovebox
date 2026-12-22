@@ -13,6 +13,7 @@
 // (app.setInputGate). Every such input is tested in tests/run.py.
 
 import { PIANO_CODES } from './deck.js';
+import { COLS } from './grid.js';
 
 export const TOUR_KEY = 'groovebox.tour';
 
@@ -167,7 +168,6 @@ function goTo(app, id) {
 }
 
 /* ---------- where things are ---------- */
-const COLS = 42;
 /** Screen cells [x, y, w, h] as a rectangle on the page. */
 function cellRect([x, y, w, h]) {
   const scr = document.querySelector('#screen'), lines = scr?.querySelectorAll('.ln');
@@ -180,17 +180,17 @@ const AREA_PAGE = { song: 'song', songcell: 'song', chain: 'chain', phrase: 'phr
 /** The parts of the screen a bubble can talk about (the page's own columns, without the right panel). */
 function areaCells(app, area, plan = false) {
   if (AREA_PAGE[area] && AREA_PAGE[area] !== app.ui.screen) return [];
-  if (area === 'chain') return [[0, 0, 11, 19]];
-  if (area === 'song' || area === 'phrase' || area === 'inst') return [[0, 0, 29, 19]];
+  if (area === 'chain') return [[0, 0, 12, 19]];
+  if (area === 'song' || area === 'phrase' || area === 'inst') return [[0, 0, 30, 19]];
   // the page shown now (the keys shown by themselves change it)
-  if (area === 'page') return app.ui.screen === 'chain' ? [[0, 0, 11, 19]] : [[0, 0, 29, 19]];
+  if (area === 'page') return app.ui.screen === 'chain' ? [[0, 0, 12, 19]] : [[0, 0, 30, 19]];
   // the song cell under the cursor; the phrase step under the cursor
   // (when the bubble's place is worked out, the cell below too: the cursor goes there)
-  if (area === 'songcell') { const y = 3 + app.ui.song.row - (app.ui.song.top ?? 0); return [[3 + app.ui.song.col * 3, y, 4, plan ? 2 : 1]]; }
-  if (area === 'steprow') return [[0, 3 + app.ui.phrase.row, 29, 1]];
+  if (area === 'songcell') { const y = 3 + app.ui.song.row - (app.ui.song.top ?? 0); return [[4 + app.ui.song.col * 3, y, 4, plan ? 2 : 1]]; }
+  if (area === 'steprow') return [[1, 3 + app.ui.phrase.row, 29, 1]];
   // the instrument of the step under the cursor (column I) and its name in the line above the columns
-  if (area === 'instcell') return [[9, 3 + app.ui.phrase.row, 2, 1]];
-  if (area === 'inshead') return [[9, 1, 16, 1]];
+  if (area === 'instcell') return [[10, 3 + app.ui.phrase.row, 2, 1]];
+  if (area === 'inshead') return [[8, 1, 16, 1]];
   return [];
 }
 /** The drawn part of elements: keys of the deck without their larger, invisible touch areas (.k-hit). */

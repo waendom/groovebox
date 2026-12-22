@@ -5,7 +5,7 @@
 // PITCH: the phrase keeps its rhythm and the register gives the notes; FREE: rhythm and notes.
 // With REC armed the notes are written into the phrase; WRITE prints the next 16 steps at once.
 import { Grid } from '../ui/grid.js';
-import { rightPanel, info, hints, title } from '../ui/panel.js';
+import { rightPanel, info, hints, title, who } from '../ui/panel.js';
 import { hex, clamp, noteName, NOTE_OFF } from '../state/notes.js';
 import { keyName, SCALES } from '../state/scale.js';
 import {
@@ -96,6 +96,7 @@ export function writeTuring(app) {
   return `${n} NOTES WRITTEN INTO PHRASE ${hex(ui.phraseId)}`;
 }
 
+const KNOB_X = 8; // 13 cells wide, in the middle of the page
 const pix = (x, y, cls = 'px') => `<rect class="${cls}" x="${Math.round(x / 2) * 2}" y="${Math.round(y / 2) * 2}" width="2" height="2"/>`;
 
 /** The big knob as pixel art: a ring, ticks at the marks, the pointer at the knob's angle. */
@@ -115,6 +116,8 @@ function knobSvg(k, w) {
 
 /** The last notes as a tiny roll: one bar per step, height by pitch; the loop's part bright. */
 function notesSvg(hist, len, w, h) {
+  if (!hist.length) return '';
+  const bw = Math.min(6, Math.floor(w / 16 / 2) * 2);
   let s = '';
   const n = hist.length;
   const lo = Math.min(...hist.map((o) => o.n)), hi = Math.max(...hist.map((o) => o.n));
@@ -124,7 +127,7 @@ function notesSvg(hist, len, w, h) {
     const y = Math.round(((1 - (o.n - lo) / span) * (h - 6)) / 2) * 2;
     // a note that just came in through the knob (a flipped bit) is a drop of its own colour
     const cls = o.fresh ? 'px-a' : i >= n - len ? 'px' : 'px-d';
-    for (let xx = 0; xx < 6; xx += 2) s += `<rect class="${cls}" x="${x + xx}" y="${Math.max(0, Math.min(h - 4, y))}" width="2" height="${o.gate ? 4 : 2}"/>`;
+    for (let xx = 0; xx < bw; xx += 2) s += `<rect class="${cls}" x="${x + xx}" y="${Math.max(0, Math.min(h - 4, y))}" width="2" height="${o.gate ? 4 : 2}"/>`;
   });
   return s;
 }
@@ -155,38 +158,30 @@ export const turing = {
     c.row = clamp(c.row, 0, ROWS.length - 1);
     const g = new Grid();
     const k = knobOf(tm);
-    title(g, 'TURING', `T${ui.track + 1} ${p.tracks[ui.track].name}`);
-    // the big knob (drag it to turn) with its marks
-    g.gfx(0, 1, 13, 7, knobSvg(k, 13 * 8));
-    g.put(0, 7, '7', 'd').put(5, 1, '12', 'd').put(12, 7, '5', 'd').put(0, 2, '×2', 'd').put(10, 2, 'LCK', 'd');
+    title(g, 'TURING');
+    who(g, app);
+    // the big knob in the middle (drag it to turn) with its marks; left of it the notes, right what comes in
+    g.gfx(KNOB_X, 2, 13, 7, knobSvg(k, 13 * 8));
+    g.put(KNOB_X + 4, 2, '12', 'd').put(KNOB_X, 8, '7', 'd').put(KNOB_X + 12, 8, '5', 'd').put(KNOB_X - 3, 8, '×2', 'd').put(KNOB_X + 14, 8, 'LCK', 'd');
     // swipe over the knob to turn it (up or right opens toward 5 o'clock); it is drawn on every move
-    g.enc(2, 2, 9, 5, { label: 'Big knob', get: () => knobOf(tm) + 100, set: (v) => { delete tm.prevKnob; setKnob(tm, v - 100); }, max: 200, fmt: () => knobClock(knobOf(tm)) });
-    g.put(0, 8, `${knobClock(k)} ${knobState(k)}`.padEnd(17), c.row === 0 ? 'i c' : 'h');
-    const locked = k >= 97;
-    g.put(18, 8, locked ? '[UNLOCK]' : ' [LOCK] ', locked ? 'i a' : 'a');
-    g.zone(18, 8, 8, 1, 'Lock the last notes', 'data-tmlock="1"');
-    // the length switch
-    g.put(15, 1, 'LENGTH', c.row === 1 ? 'h b' : 'd');
-    TM_LENGTHS.forEach((L, i) => {
-      const x = 15 + (i % 4) * 3, y = 3 + Math.floor(i / 4) * 2;
-      const on = tm.len === L;
-      g.put(x, y, String(L).padStart(2), on ? (c.row === 1 ? 'i c' : 'i a') : 'd');
-      g.zone(x, y, 2, 1, `Length ${L}`, `data-tmlen="${L}"`);
-    });
-    // LEDs: the register, bit 0 left; inside the length they loop
-    for (let b = 0; b < 16; b++) g.put(b, 9, (tm.reg >> b) & 1 ? '●' : '○', b < tm.len ? ((tm.reg >> b) & 1 ? 'a' : 'h') : 'd');
+    g.enc(KNOB_X + 2, 3, 9, 5, { label: 'Big knob', get: () => knobOf(tm) + 100, set: (v) => { delete tm.prevKnob; setKnob(tm, v - 100); }, max: 200, fmt: () => knobClock(knobOf(tm)) });
+    const locked = k >= 97, state = ` ${knobClock(k)} ${knobState(k)} `;
+    g.put(Math.floor((29 - state.length) / 2), 9, state, c.row === 0 ? 'i c' : 'h');
     // the last notes it played (or, when stopped, the next ones)
     const hist = app.player.playing ? app.player.tmHist?.[ui.track] ?? [] : [];
     const show = hist.length ? hist : previewTuring(tm, p.key, 16).filter((o) => o.clock);
-    g.put(17, 9, hist.length ? 'LAST NOTES' : 'NEXT NOTES', 'd');
-    g.gfx(0, 10, 16, 2, notesSvg(show.slice(-16), hist.length ? tm.len : 16, 16 * 8, 2 * 17));
-    g.put(17, 10, noteName(turingNote(tm, p.key)), 'h').put(22, 10, turingGate(tm) ? 'GATE' : '', 'a');
+    g.put(0, 3, hist.length ? 'LAST' : 'NEXT', 'd').put(0, 4, 'NOTES', 'd');
+    g.gfx(0, 5, 8, 2, notesSvg(show.slice(-16), hist.length ? tm.len : 16, 8 * 8, 2 * 17));
+    g.put(0, 7, noteName(turingNote(tm, p.key)), 'h').put(4, 7, turingGate(tm) ? 'GATE' : '', 'a');
     // FLOW: how many new notes come through the knob, like water from a tap (expected, and heard lately)
     const exp = flipChance(tm.rnd);
     const fresh = hist.filter((o) => o.fresh).length;
     const drops = Math.min(8, Math.ceil(exp * 2 * 8 - 1e-9)); // a tap opened at all shows a drop
-    g.put(17, 11, 'FLOW', 'd').put(22, 11, '▮'.repeat(drops) + '·'.repeat(8 - drops), 'a');
-    if (hist.length) g.put(17, 12, `${fresh} NEW OF ${hist.length}`, 'd');
+    g.put(21, 3, 'FLOW', 'd').put(21, 4, '▮'.repeat(drops) + '·'.repeat(8 - drops), 'a');
+    if (hist.length) g.put(21, 5, `${fresh} NEW`, 'd');
+    g.put(21, 7, locked ? '[UNLOCK]' : '[LOCK]', locked ? 'i a' : 'a').zone(21, 6, 8, 2, 'Lock the last notes', 'data-tmlock="1"');
+    // LEDs: the register, bit 0 left; inside the length they loop
+    for (let b = 0; b < 16; b++) g.put(6 + b, 10, (tm.reg >> b) & 1 ? '●' : '○', b < tm.len ? ((tm.reg >> b) & 1 ? 'a' : 'h') : 'd');
     // the other settings
     const key = tm.key ?? p.key;
     const inst = trackInst(app, ui.track);
@@ -194,9 +189,9 @@ export const turing = {
     const other = muted ? null : app.player.playing ? app.player.tmBlocked?.[ui.track] : tm.mode ? tmConflict(app, ui.track) : null;
     const plays = inst === null ? 'NO INST IN PHRASE' : muted ? `INST ${hex(inst)} MUTE`
       : other !== null && other !== undefined ? `INST ${hex(inst)}: T${other + 1} HAS IT` : `INST ${hex(inst)}`;
-    const vals = [null, null, TM_MODES[tm.mode], `${keyName(key)}${tm.key ? '' : ' (SONG)'}`, noteName(tm.low), `${tm.notes} NOTES`,
+    const vals = [null, `${tm.len} STEPS`, TM_MODES[tm.mode], `${keyName(key)}${tm.key ? '' : ' (SONG)'}`, noteName(tm.low), `${tm.notes} NOTES`,
       `EVERY ${tm.div}`, plays, `16 STEPS → PHRASE ${hex(ui.phraseId)}`];
-    for (let i = 2; i < ROWS.length; i++) {
+    for (let i = 1; i < ROWS.length; i++) {
       const y = 10 + i, cur = c.row === i;
       g.put(0, y, ROWS[i], cur ? 'h b' : 'd').put(9, y, vals[i], cur ? 'i c' : (i === 2 && tm.mode) || (i === 7 && (other != null || (muted && tm.mode))) ? 'a' : 'h');
     }

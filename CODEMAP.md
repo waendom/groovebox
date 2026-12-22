@@ -20,7 +20,7 @@ line numbers: they drift. Keep this file up to date when a file, view or concept
 ## Data (one project object, `app.project`)
 
 - Shape: `emptyProject()` in `js/state/demo.js`. Step `{ n, v, i, fx:[{c,a}|null ×3], tk? }`, chain row `{ p, t }`,
-  `song[64][8]` chain ids, `phrases{id:16 steps}`, `chains{id:16 rows}`, `instruments{id}`, `fx[ch].slots[2]`,
+  `song[64][8]` chain ids, `phrases{id:16 steps}`, `chains{id:16 rows}`, `instruments{id}`, `fx[ch].slots[2..4]` (0, 1 = A, B: the player's; 2, 3 = C, D: only while a macro moves them, `OWN` in fxdefs.js),
   `turing[8]` (`defaultTuring` in `js/state/turing.js`), `key`, `rec`, `master`, `morphs[track][0..3]` (macros, only once used),
   `motion` (knob moves recorded before 22.12.2026; new ones are points in `step.locks`).
 - Step ticks (TABLE): `st.tk = { spd, rows[6] }` → `js/screens/table.js` (`ticksOf`, `hasTicks`), played in `Player.playStep`.
@@ -38,7 +38,7 @@ line numbers: they drift. Keep this file up to date when a file, view or concept
 | `app` object (goView, togglePerf, toggleRec, skipBack, captureNotes, snapshot/undo …) | `const app = {` / method name |
 | Live recording of notes | `live recording (piano and pads)` |
 | Recording knob moves into curves, the knob in the hand (`touch`), live values for the screen | `curves: knob moves recorded` (`grab`, `curveWrite`, `letGo`, `recordTurned`, `app.liveKnob`, `app.knobMoves`, `app.setKnob`, `app.turnMacro`, `engine.knobHold`) |
-| Drawing a curve with a finger | `function drawCurve` → `SCREENS.step.draw` |
+| Drawing a curve with a finger | `function drawCurve` → `SCREENS.curves.draw` |
 | Frame loop, blink, redraw | `function frame` ; the screen keeps 21 row elements + an `.overlay` layer and replaces only changed rows: `function paintScreen` (`Grid.lines()`, `Grid.overlayHtml()`; counters `app.redrawnRows`, `app.draws`) |
 | PLAY / SHIFT+PLAY / cue / solo / mute | `function playKey` |
 | Button events → screens (global keys first) | `function onInput` |
@@ -100,26 +100,28 @@ Map (letters, positions, SHIFT+arrow neighbours, hidden views): `js/screens/map.
 | P (above S) | `project`, `projects`, `export` | `project.js`, `export.js` | name window (`openName`, `nameType`, `nameRandom`, `nameKeyboard`), names pool `js/state/names.js`; row TOUR starts the tour |
 | S | `song` | `tracker.js` (`export const song`) | perform mode inside (`ui.perf`); the cursor reaches all 64×8 cells, SHIFT+→ only from a cell with a chain (`goView`) |
 | C | `chain` | `tracker.js` | |
+| N (above P, on a note) | `step` | `step.js` | NOTE: the notes of a step, their picture (`rollOf`), chords; see Sequencer details |
+| U (above N, else above P) | `curves` | `curves.js` | CURVES: a knob over the 16 steps, RESET; see Sequencer details |
 | P | `phrase`, `fxhelp` | `tracker.js` | columns `const COLS` (3-letter commands, step = one hex digit, playhead by its colour; column 1 marks details of a step: + chord, ~ curve points, < > offset, · gate), step clear on `del`; COMMANDS list `fxhelp` (groups as accordion, scrolls; `openCommands(app, src, step, f, code)` for phrase or table, `listItems`, `targetFx`) |
 | (OPT tap in phrase) | `phtools` | `tools.js` | euclid, rotate, reverse, humanize, fit to key |
 | G (above C, on the map only while on CHAIN: `CHAIN_VIEWS` in `hiddenViews`) | `groove` | `groove.js` | groove tables `p.grooves[0..15].t` (ticks per step, 00 straight and fixed), track choice `p.tracks[t].groove`; helpers `js/state/groove.js` (`groovePos`, `trackGroove`, `defaultGrooves`); timing in `playStep` (per-track `t` and `sdT`, no swing) and `grooveLead()` (plans earlier); MIXER SW shows `G<n>` |
-| T (below P) | `turing` | `turing.js` | knob zone `g.enc(2, 2, 9, 5`, receiver `trackInst`/`nextReceiver`, mute `tmMuted` |
+| T (below P) | `turing` | `turing.js` | knob in the middle (`KNOB_X`), notes left, FLOW and LOCK right, LENGTH is the first line of the list; receiver `trackInst`/`nextReceiver`, mute `tmMuted` |
 | (EDIT+→ on a sample in SAMPLES) | `smpedit` | `smpedit.js` | sample editor: `openSampleEdit(app, id)`, `processSample(ch, sr, { from, to, fin, fout, norm, rev })` (always saved as a new sample via `samples.add`), listening via `engine.auditionChannels(ch, sr, note, root)` |
 | (A on SLICES FREE in the sampler) | `cuts` | `cuts.js` | slice editor; hit detection `js/audio/onsets.js` (`detectHits`, `evenCuts`, `cutsOf(inst, lib)` → `inst.cuts`, `inst.cutsFor`) |
 | (OPT tap or ENV zone on INST) | `env` | `envelope.js` | `envelopesOf(app, obj)`: every envelope (amp, ENV modules, FM mod env, MacrySyn decay, drum pad AMP/FILTER/PITCH, MODS envelopes) with shape, defs, values |
-| I | `inst`, `presets`, `samples`, `cables`, `module` | `instrument.js` | types `TYPES`, param-list types `PARAM_TYPES` (`renderParamInst`), sampler `renderSampler`, presets `openPresets`/`FACTORY` (synth types have a second tab CLASSIC: `CLASSIC_CATS`, `presetList(cat, 'classic')`, ←→ or `data-ptab`; a CLASSIC preset plays at its own `note` and loads as its own type); `c.row` is clamped to `rowCount(obj)` in render and input (the row stays when the instrument changes) |
+| I | `inst`, `presets`, `samples`, `cables`, `module` | `instrument.js` | types `TYPES`, param-list types `PARAM_TYPES` (`renderParamInst`), sampler `renderSampler`, presets `openPresets`/`FACTORY` (the second tab, `altTab`: CLASSIC for synth types, SOLO for CHOIR; `presetList(cat, tab)`, ←→ or `data-ptab`; a solo voice is the acoustic model VOCAL and shows as type CHOIR: `typeOf`; a CLASSIC preset plays at its own `note` and loads as its own type); `c.row` is clamped to `rowCount(obj)` in render and input (the row stays when the instrument changes) |
 | (I, CLASSIC instrument with knobs) | `inst` (view `ui.inst.view` 'knobs'/'params') | `instrument.js` (`knobView`, `renderKnobs`, `knobInput`, `turnKnob`, `toggleView`; title tap `data-instview`) | six knobs per CLASSIC preset: `js/state/macros.js` (`MACRO_SETS` by preset name; kinds bi/uni/val/vib; `setMacro`, `macroValue`, `macroText`, `macroInfo`, `initMacros` on loading a CLASSIC preset, `checkMacros` in `migrateInst`); state `inst.macros = { set, type, v, v0, base }` |
 | M (above I) | `mods` | `mods.js` | |
-| B (right of I) | `table` | `table.js` | the current instrument's table, drum kits included (`tableOf(inst, make)`: 16 rows `{ n, v, fx[3] }`, N signed hex); TABLE TIC = `inst.tic`, edited on the INST top row (`typeRow`, `c.tcol`) |
+| (TABLE ▸ on INST, only for an instrument that has one: `hasTable`) | `table` | `table.js` | off the map since 22.12.2026, songs that use it still play it; the current instrument's table, drum kits included (`tableOf(inst, make)`: 16 rows `{ n, v, fx[3] }`, N signed hex); TABLE TIC = `inst.tic`, edited on the INST top row (`typeRow`, `c.tcol`) |
 | S (below I, after skip back) | `skip` | `skipback.js` | blink flag `ui.skipNew` |
-| K (below B) | `macros` | `macros.js` | four macro sliders per track; `macro`: the knobs of one, LEARN, see Sequencer details |
-| L / D (below I, kit only) | `pads` / `voice` | `drums.js` / `instrument.js` (`export const voice`) | kit choice `padKitId` / `voiceKitId` (instId first, then `ui.voiceKit`); pad model SAMPLE: `setPadModel`, `setPadSample` (D row 1 col 2) |
+| K (right of I) | `macros` | `macros.js` | four macro sliders per track; `macro`: the knobs of one, LEARN, see Sequencer details |
+| L / D (below I, kit only) | `pads` / `voice` | `drums.js` / `instrument.js` (`export const voice`) | kit choice `padKitId` / `voiceKitId` (instId first, then `ui.voiceKit`); pad model SAMPLE: `setPadModel`, `setPadSample` (D row 0, `PAD_CELLS`: pad, sample, model, route, LOAD, SAVE) |
 | V / E (below S) | `mixer` / `fx`, `fxlist` | `fx.js` | MIXER column SW = swing per track (`t.swing`, null follows the project; `ui.mixer.col`) |
 | menu + help + manual | — | `menu.js` (`renderMenu`, `COLX` map columns, `GLOBAL` keys, `manualPages`: pages of 16 lines, whole sections per page; contents in two columns), `manual.js` (`MANUAL`; a paragraph starting `# ` is a subheading) |
 
-Shared helpers: `common.js` (wrap, STEP, new/clone ids; selection, clipboard, paste and move for SONG/CHAIN/PHRASE/TABLE: each view gives a spec `songSpec`/`chainSpec`/`phraseSpec` in tracker.js, `tableSpec` in table.js with fields and kinds; `gridEdit` (SHIFT+OPT green selection, OPT copy, EDIT+OPT cut, OPT+arrows move, SHIFT+EDIT paste) puts a waiting block in `ui.place`, drawn red with its values by `withPlacing` + `markOf`, placed by EDIT; `selLines`, `pasteHint`; the quick-second-EDIT guard `ui.placedAt` in main.js `onInput`), `js/ui/panel.js` (`title`, `rightPanel`
-mini map: letters at `mx(c)` with class `m` = half a cell left, centred under HELP, MENU; `.s-m` in screen.css), `info` line 19, `hints` line 20), `js/ui/params.js` (`paramRows`, `editParam`), `js/ui/grid.js` (42×21 cells:
-`put`, `zone`, `enc`, `gfx`), `js/ui/knob.js`, `js/ui/graphs.js`, `js/ui/deck.js` (controls, piano, wide layout,
+Shared helpers: `common.js` (wrap, STEP, new/clone ids; selection, clipboard, paste and move for SONG/CHAIN/PHRASE/TABLE: each view gives a spec `songSpec`/`chainSpec`/`phraseSpec` in tracker.js, `tableSpec` in table.js with fields and kinds; `gridEdit` (SHIFT+OPT green selection, OPT copy, EDIT+OPT cut, OPT+arrows move, SHIFT+EDIT paste) puts a waiting block in `ui.place`, drawn red with its values by `withPlacing` + `markOf`, placed by EDIT; `selLines`, `pasteHint`; the quick-second-EDIT guard `ui.placedAt` in main.js `onInput`), `js/ui/panel.js` (`title` line 0, `who` line 1: track, instrument, effects on, level; `rightPanel` with TRACK LEVEL and the
+mini map, letters at `mx(c)`; `.s-m` in screen.css; `info` line 19, `hints` line 20), `js/ui/params.js` (`paramRows`, `editParam`), `js/ui/grid.js` (44×21 cells, origin `ox`/`oy`:
+`put`, `zone`, `enc`, `gfx`, `screen`), `js/ui/knob.js`, `js/ui/graphs.js`, `js/ui/deck.js` (controls, piano, wide layout,
 `PIANO_CODES`; portrait: D-pad left side and EDIT/PLAY right side halfway between the piano row (`PIANO_X0`) and the emulated display's edges, `frameEdges`), `js/ui/scope.js`.
 
 ## Sequencer: `js/sequencer/player.js` (`class Player`)
@@ -170,7 +172,11 @@ Migration `migrate.js` (`VERSION` 6: `migrateFx` letters → 3-letter codes, ste
 
 ## Rules that bite
 - A view that throws while drawing: `safeDraw()` in main.js sends it to INST (or SONG when INST itself fails, cursor reset). A view must never trust a cursor row that was set for another instrument or phrase.
-- Screen is 42×21 cells; right panel from col 30; info line 19, hints line 20. Param labels ≤ 8 chars, values from x=9.
+- Screen is 44×21 cells, the same frame on every page: line 0 page, line 1 track (both from col 0), the page in cols 1–29,
+  lines 2–18, right panel cols 32–42 (col 43 stays free, as col 0 beside the page), info line 19, hints line 20. A page draws
+  in its own coordinates: `title()` moves the origin (`g.ox = 1`; some set `g.oy = 1`), so its x = 0 is col 1 and x ≤ 28.
+  Furniture draws inside `g.screen(() => …)`. Param labels ≤ 9 chars, values from x=9.
+- Bold: page titles strike the letters twice (`t`), words in a page a little less (`b`, `--bold` in tokens.css).
 - Pixel font `assets/fonts/unifont-subset.woff` has `±` (added), but no `»`, `☰`, umlauts (Ö/Ä fall back). Check new glyphs with fontTools.
 - Instrument names ≤ 8 chars, project names ≤ 12.
 - UI text and manual: English, upper case. Replies to the user: German.
@@ -194,12 +200,12 @@ Migration `migrate.js` (`VERSION` 6: `migrateFx` letters → 3-letter codes, ste
 
 ## Sequencer details
 
-- View `step` = NOTE, N above PHRASE on the map, only while PHRASE's cursor is on a
-  note (`onNote` in `map.js`, `hiddenViews`), opened with SHIFT+UP. On empty steps
-  through PHRASE TOOLS (→). `js/state/chords.js` holds the chord list
-  (`suggestions`, `voicing`, `chordOf`); Each `render…` returns the info line and
-  the EDIT hints of the field under the cursor; zones `data-step-tab`,
-  `data-step-cell`, `data-step-key`, `data-step-chord`, `data-curve` (draw), `data-curve-pick`, `data-curve-shape`.
+- View `step` = NOTE, N above PHRASE on the map, only while PHRASE's cursor is on a note (`onNote` in `map.js`,
+  `hiddenViews`), opened with SHIFT+UP. One page, no tabs: areas `list`, `roll` (the picture, ←→ walks through the steps),
+  `key`, `chords` in `ui.detail`. `js/state/chords.js` holds the chord list (`suggestions`, `voicing`, `chordOf`).
+  Zones `data-step-cell`, `data-step-roll`, `data-step-key`, `data-step-chord`, `data-step-hear`.
+- View `curves` (U, above N or right above P): rows KNOB, GRAPH, SHAPE, RESET in `ui.curves`; `reset(app, all)`. Zones
+  `data-curve` (draw), `data-curve-pick`, `data-curve-shape`, `data-curve-reset`.
 - CURVES: a point is `st.locks[] = { key, value, mode }`, modes LOCK, HOLD, SLIDE = ONLY HERE, STAYS, GLIDES on
   screen. Keys come from `targets(p, track, inst, pads)` in `js/state/steps.js`: `cutoff`, `pm.<name>`,
   `pad.<n>.<k>`, `fx.<slot>.<type>.<k>`, `mac.<k>`. A point belongs to the instrument in effect on its step
@@ -207,11 +213,16 @@ Migration `migrate.js` (`VERSION` 6: `migrateFx` letters → 3-letter codes, ste
   that says what points mean. It depends on the phrase alone and feeds the player and the picture (`curveOf` in
   `js/state/curves.js`), so both always agree. `ev.auto[track]` carries the values of a step to the screen.
   Editing: `setPoint`, `dropPoint`, `dropCurve`, `recordPoint`.
-- MACROS (view `macros`, K below B, and its setup `macro`): `js/screens/macros.js`, state `js/state/morph.js` (`morphable`,
+- No clicks from curves: class `Line` in `js/sequencer/locks.js` moves an audio parameter from step to step. Wide jumps
+  leave a few ms early and glide (`JUMP`, `LEAD`), small ones go on. Effects start `FX_LEAD` earlier and smooth
+  themselves; what cannot glide (delay time in sync, reverb size, slicer pattern) fades over to a second copy
+  (`k.pair`, `k.jumpDelay`, `k.verb` in fx.js). The pitch shifter reads its delay from a looped buffer.
+- MACROS (view `macros`, K right of I, and its setup `macro`): `js/screens/macros.js`, state `js/state/morph.js` (`morphable`,
   `watch`, `turned`, `learn`, `followKnobs`). Presets (view `macropre`): `js/state/macropresets.js` (`MACRO_PRESETS`, `plan` without
-  side effects, `loadPreset`, `clearMacro`; levels were measured, 0% equals the sound without it). LEARN: `app.startLearn` / `endLearn` in main.js, state `ui.learn`, shown by
+  side effects, `loadPreset`, `clearMacro`, `trimEffects`; their effects are slots C and D, shared by type among the macros
+  of a track, gone when no macro moves them: engine `addSlots`, `trimSlots`; levels were measured, 0% equals the sound without it). LEARN: `app.startLearn` / `endLearn` in main.js, state `ui.learn`, shown by
   `rightPanel` on every page. By hand `app.turnMacro` sets the real knobs. A `mac.<k>` curve is spread over its knobs in `Locks.begin`.
-- `js/screens/step.js` owns the NOTES, CURVES and TIMING editor. The optional
+- The optional
   fields on phrase rows are `notes`, `len`, `micro` and `locks`. A phrase always
   has 16 steps (`migrate.js` drops the track `length`/`speed` of 22.12.2026). Recording uses `rec.strength` with legacy
   `rec.quant` fallback. Validation and the knobs curves can move live in `js/state/steps.js`.
@@ -228,7 +239,7 @@ Migration `migrate.js` (`VERSION` 6: `migrateFx` letters → 3-letter codes, ste
 - `js/sequencer/audition.js` plays one step while stopped (`app.hearStep` in main.js, EDIT and every change
   on NOTE): a second `Player` without a clock worker on the real track, short look-ahead. `stop` takes
   curves on effects back, `clear` also drops its voices (`player.onStart`).
-- Where am I: `title()` sets the page in bold behind its path, `tabs()` the open tab, the cursor's row and column labels are
+- Where am I: `title()` sets the page in bold behind its path, `tabs()` the open tab (bold, no line under it), the cursor's row and column labels are
   `'h b'` (class `s-b`, letters struck twice). The dark field is the cursor's alone (and this page on the map). A page inside another
   has ◂ and its path before its name (`title`, a tap goes back) and OPT BACK at the end of the hint line (`hints`, so the
   pages' own lists leave it out). `▸` stands on what opens a page. The map stays plain: no bold, nothing above it.

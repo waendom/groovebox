@@ -4,7 +4,7 @@
 // song plays in a row. EXPERT (opens and closes): bit depth, sample rate, the end (ring out or seamless).
 // main.js app.exportProject / app.exportAudio do the work; ui.export keeps the choices for the session.
 import { Grid } from '../ui/grid.js';
-import { rightPanel, info, hints, title } from '../ui/panel.js';
+import { rightPanel, info, hints, title, who } from '../ui/panel.js';
 import { clamp } from '../state/notes.js';
 import { wrap } from './common.js';
 import { renderPlan, tracksInSong, heardTracks, MAX_LOOPS } from '../audio/render.js';
@@ -77,6 +77,8 @@ export const exporter = {
     s.row = clamp(s.row, 0, rows.length - 1);
     const g = new Grid();
     title(g, 'PROJECT/EXPORT');
+    who(g, app);
+    g.oy = 1;
     const plan = renderPlan(p, { loops: 1, end: ENDS[s.end] });
     const blocks = plan.blocks?.length ?? 0;
     g.put(0, 1, plan.error ? plan.error : `${p.name.slice(0, 12)}: ${mmss(plan.seconds)}, ${blocks} BLOCK${blocks === 1 ? '' : 'S'}`, plan.error ? 'r' : 'd');
@@ -125,7 +127,7 @@ export const exporter = {
     }
     if (s.as > 0 && s.end === 1) notes.push('SEAMLESS: CUT AT THE END, THE TAILS AT THE START.');
     y++;
-    for (const n of notes) for (const line of wrapText(n, NOTE_W)) { if (y < 19) g.put(0, y++, line, n.startsWith('MUTE') || n.startsWith('NO ') ? 'r' : 'd'); }
+    for (const n of notes) for (const line of wrapText(n, NOTE_W)) { if (y < 18) g.put(0, y++, line, n.startsWith('MUTE') || n.startsWith('NO ') ? 'r' : 'd'); }
     rightPanel(g, app, 'export');
     // the info line: how long and how big
     if (s.as > 0 && !plan.error) {

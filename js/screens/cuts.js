@@ -5,7 +5,7 @@
 //          EDIT+UP/DOWN a lot, EDIT twice adds a slice in the middle of it, EDIT+OPT deletes it
 // The slice on C-4 is slice 1, C#4 slice 2 and so on.
 import { Grid } from '../ui/grid.js';
-import { rightPanel, info, hints, title } from '../ui/panel.js';
+import { rightPanel, info, hints, title, who } from '../ui/panel.js';
 import { sampleGraph } from '../ui/graphs.js';
 import { hex, clamp } from '../state/notes.js';
 import { SLICE_FREE } from '../state/schema.js';
@@ -29,11 +29,12 @@ export const cuts = {
     const g = new Grid();
     if (obj?.type !== 'sampler' || obj.p.slice !== SLICE_FREE) { ui.screen = 'inst'; return g; }
     const c = (ui.cuts ??= { row: 1, sel: 0 });
-    title(g, 'INST/SLICES', `${hex(ui.instId)} ${sampleLabel(app, obj.sample).slice(0, 16)}`);
+    title(g, 'INST/SLICES', sampleLabel(app, obj.sample).slice(0, 16));
+    who(g, app, { inst: ui.instId });
     const lib = engine.samples, e = lib.info(obj.sample), list = cutsOf(obj, lib);
-    g.put(0, 2, 'FIND HITS', c.row === 0 ? 'h b' : 'd').put(12, 2, 'EDIT: SLICES AT THE HITS', c.row === 0 ? 'i c' : 'd');
+    g.put(0, 2, 'FIND HITS', c.row === 0 ? 'h b' : 'd').put(12, 2, 'EDIT STARTS OVER', c.row === 0 ? 'i c' : 'd');
     if (!list || !e?.peaks) {
-      g.put(0, 6, e?.failed ? 'SAMPLE NOT FOUND IN THIS BROWSER' : 'LOADING THE SAMPLE…', 'd');
+      g.put(0, 6, e?.failed ? 'SAMPLE NOT FOUND HERE' : 'LOADING THE SAMPLE…', 'd');
       rightPanel(g, app, 'cuts');
       hints(g, []);
       return g;

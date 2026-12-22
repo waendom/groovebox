@@ -16,11 +16,11 @@ export const GLOBAL = [
   ['REH', 'KEYS SOUND, WRITE NOTHING'],
   ['PC: Y X LSHIFT SPACE', 'OPT EDIT SHIFT PLAY'], ['PC: A-Ä, R, Q, C/V', 'PIANO, REC, REH, OCT'],
 ];
-const LABEL = { song: 'SONG', chain: 'CHAIN', phrase: 'PHRASE', inst: 'INST', project: 'PROJECT', mixer: 'MIXER', fx: 'FX', mods: 'MODS', pads: 'PADS', voice: 'DRUMSYN', turing: 'TURING', skip: 'SKIP', table: 'TABLE', groove: 'GROOVE', step: 'NOTE', macros: 'MACRO' };
+const LABEL = { song: 'SONG', chain: 'CHAIN', phrase: 'PHRASE', inst: 'INST', project: 'PROJECT', mixer: 'MIXER', fx: 'FX', mods: 'MODS', pads: 'PADS', voice: 'DRUMSYN', turing: 'TURING', skip: 'SKIP', groove: 'GROOVE', step: 'NOTE', curves: 'CURVES', macros: 'MACROS' };
 const COLX = [1, 5, 12, 20, 29, 36];
-const yOf = (r) => 4 + r * 2;
+const yOf = (r) => 6 + r * 2;
 const LIST = ['keys', 'undo', 'redo'];
-const LIST_Y = 11;
+const LIST_Y = 15;
 const HELP_KEYS = 4;
 
 function wrapText(text, width) {
@@ -58,7 +58,8 @@ export function renderMenu(app, screen, screenId) {
   const help = helpOf(app, screen);
   const perfHere = app.ui.perf && here === 'song';
   const head = m.level === 'map' || m.level === 'keys' ? ' MENU ' : ' HELP ';
-  g.put(0, 0, head, 'i').put(7, 0, perfHere ? 'SONG/PERFORM' : viewPath(screenId), 'h b');
+  g.put(0, 0, head, 'i').put(7, 0, perfHere ? 'SONG/PERFORM' : viewPath(screenId), 'h t');
+  g.ox = 1; // like the pages: one cell from the frame
   // the help window has two tabs: this page's keys, and the manual (MORE KEYS has its own line there)
   if (m.via === 'help' && m.level !== 'more') {
     const onMan = m.level === 'manual' || m.level === 'manpage';

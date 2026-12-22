@@ -2,7 +2,7 @@
 // EUCLID spreads hits evenly, ROTATE and REVERSE move steps, HUMANIZE varies velocities,
 // FIT TO KEY snaps the notes to the song's key. Every tool is one undo step.
 import { Grid } from '../ui/grid.js';
-import { rightPanel, info, hints, title } from '../ui/panel.js';
+import { rightPanel, info, hints, title, who } from '../ui/panel.js';
 import { hex, clamp, noteName, NOTE_OFF } from '../state/notes.js';
 import { keyName, quantize, rng } from '../state/scale.js';
 import { duplicatePhrase, phraseCopyTarget } from './common.js';
@@ -80,7 +80,7 @@ export function rotate(app, dir) {
 export const phtools = {
   help: {
     about: 'TOOLS FOR THE WHOLE PHRASE. EACH ONE IS A SINGLE UNDO STEP.',
-    keys: [['RIGHT', 'NOTE PAGE OF THE STEP'], ['UP/DOWN', 'CHOOSE A TOOL'], ['A', 'APPLY'], ['A+LEFT/RIGHT', 'VALUE (ROTATE: MOVE)'], ['A+UP/DOWN', 'EUCLID: TURN'], ['DUPLICATE', 'NEW PHRASE IN NEXT FREE ROW'], ['B', 'BACK TO THE PHRASE']],
+    keys: [['UP/DOWN', 'CHOOSE A TOOL'], ['A', 'APPLY'], ['A+LEFT/RIGHT', 'VALUE (ROTATE: MOVE)'], ['A+UP/DOWN', 'EUCLID: TURN'], ['DUPLICATE', 'NEW PHRASE IN NEXT FREE ROW'], ['B', 'BACK TO THE PHRASE']],
   },
   enter(app) { app.ui.tools ??= { row: 0, hits: 5, rot: 0, amount: 4 }; },
   render(app) {
@@ -88,6 +88,7 @@ export const phtools = {
     const t = ui.tools ??= { row: 0, hits: 5, rot: 0, amount: 4 };
     const g = new Grid();
     title(g, 'PHRASE/TOOLS', hex(ui.phraseId));
+    who(g, app);
     const plan = t.row === 6 ? phraseCopyTarget(app) : null;
     const dest = !plan ? 'COPY' : plan.error ?? ('TO ' + hex(plan.preview[0][0]) + ' ROW ' + plan.r.toString(16).toUpperCase());
     const vals = [`${t.hits} OF 16, TURN ${t.rot}`, '◀ ▶', 'NOW', `±${t.amount * 4}`, keyName(p.key), `${t.grid ?? 100}%`, dest];
@@ -101,7 +102,6 @@ export const phtools = {
     g.put(0, 16, 'NOW', 'd');
     ph.forEach((st, i) => g.put(5 + i, 16, st.n === NOTE_OFF ? '○' : isNote(st) ? '■' : '·', isNote(st) ? 'a' : 'd'));
     if (t.row === 0) { g.put(0, 17, 'NEW', 'd').put(22, 17, noteName(ui.last.note), 'h'); euclid(t.hits, 16, t.rot).forEach((h, i) => g.put(5 + i, 17, h ? '■' : '·', h ? 'h' : 'd')); }
-    g.put(0, 18, '→ CURVES, TIMING OF STEP ' + ui.phrase.row.toString(16).toUpperCase(), 'a').zone(0, 18, 28, 1, 'Locks and timing of this step', 'data-go="step"');
     rightPanel(g, app, 'phrase');
     info(g, app, [[ABOUT[t.row], 'd']]);
     hints(g, t.row === 6 ? [['A','DUPLICATE']] : t.row === 1 ? [['A+←→', 'ROTATE']] : t.row === 0 ? [['A', 'APPLY'], ['A+←→', 'HITS'], ['A+↑↓', 'TURN']]
@@ -112,7 +112,6 @@ export const phtools = {
     const t = app.ui.tools;
     switch (ev.type) {
       case 'move':
-        if (ev.dir === 'right') { app.goView('step'); return true; }
         if (ev.dir === 'up' || ev.dir === 'down') t.row = (t.row + (ev.dir === 'up' ? ROWS.length - 1 : 1)) % ROWS.length;
         return true;
       case 'edit': {

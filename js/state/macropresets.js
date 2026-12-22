@@ -1,11 +1,13 @@
 // Ready-made macros (PRESET on MACROS/MACRO n): classic filter moves, named for what they are for in a song.
 // At 0% the sound is as it was, at 100% the move is complete. A move uses the sound's own filter where it has
-// one. What needs an effect gets a slot that is off or has that effect already. An effect that somebody
-// uses is never replaced, so a full track gets the move without that part (plan().missing).
-import { FX_DEFS, slotValues } from './fxdefs.js';
+// one. The effects it needs are the macros' own: slots C and D of the track, which exist only while a macro
+// uses them. The player's effects A and B are never touched. Macros share an effect of the same type; with C
+// and D taken by others a move comes without that part (plan().missing).
+import { FX_DEFS, fxSlot, slotValues, OWN, SLOT } from './fxdefs.js';
 import { editMorph, morphOf, morphable } from './morph.js';
 import { ofTrack } from './steps.js';
 
+const MACRO_SLOTS = [...SLOT].map((_, i) => i).slice(OWN);
 const clamp = (v, max = 255) => Math.min(max, Math.max(0, Math.round(v)));
 // parts: close [cutoff at 100%, resonance added] low pass; open: the filter opens; bass [cutoff, resonance]
 // high pass; fx [type, controls: a number stays, a pair goes from 0% to 100%]; level x; decay x (drum pads)
@@ -27,8 +29,8 @@ export const MACRO_PRESETS = [
 export const presetsFor = (inst) => MACRO_PRESETS.filter((x) => !x.kit || inst?.type === 'kit');
 
 /**
- * What preset x makes of macro k: { t: its knobs, slots: [{ s, type, values }] effects to put in, missing:
- * parts that found no free effect }. Changes nothing. pads: the pads of a kit that play here.
+ * What preset x makes of macro k: { t: its knobs, slots: [{ s, type, values }] effects to put into C and D,
+ * missing: parts that found no room there }. Changes nothing. pads: the pads of a kit that play here.
  */
 export function plan(p, tr, k, inst, x, pads = []) {
   const m = morphOf(p, tr, k), knobs = morphable(p, tr, inst), t = [], slots = [];
@@ -37,16 +39,16 @@ export function plan(p, tr, k, inst, x, pads = []) {
   const base = (key) => m.t.find((q) => q.key === key && (ofTrack(key) || q.i === inst))?.a ?? knobs.find((d) => d.key === key)?.base;
   const move = (key, b) => { const a = base(key), max = knobs.find((d) => d.key === key)?.max ?? 255; if (a != null && clamp(b(a), max) !== a) t.push({ key, i: ofTrack(key) ? null : inst, a, b: clamp(b(a), max) }); };
   const others = p.morphs?.[tr]?.flatMap((q, i) => (i === k ? [] : q.t.map((y) => y.key))) ?? [];
-  const own = (s) => m.s?.some((q) => q.s === s);
-  const free = [0, 1].filter((s) => own(s) || (!p.fx[tr].slots[s].on && !others.some((key) => key.startsWith(`fx.${s}.`))));
+  const taken = MACRO_SLOTS.filter((s) => others.some((key) => key.startsWith(`fx.${s}.`)));
+  const free = MACRO_SLOTS.filter((s) => !taken.includes(s));
   const effect = (type, want) => {
-    // one that runs already: its settings stay, only what moves is added
-    const runs = [0, 1].find((s) => { const slot = p.fx[tr].slots[s]; return slot.on && !own(s) && slot.type === type && (type !== 'multifilter' || slotValues(slot)[0] === want[0]); });
-    if (runs !== undefined) { want.forEach((w, c) => { if (Array.isArray(w)) move(`fx.${runs}.${type}.${c}`, () => w[1]); }); return; }
-    const s = free.find((q) => p.fx[tr].slots[q].type === type) ?? free[0];
-    if (s === undefined) { missing++; return; }
-    free.splice(free.indexOf(s), 1);
-    slots.push({ s, type, values: want.map((w) => (Array.isArray(w) ? w[0] : w)) });
+    // one that another macro brought: its settings stay, this one adds what it moves
+    let s = taken.find((q) => { const slot = p.fx[tr].slots[q]; return slot?.type === type && (type !== 'multifilter' || slotValues(slot)[0] === want[0]); });
+    if (s === undefined) {
+      s = free.shift();
+      if (s === undefined) { missing++; return; }
+      slots.push({ s, type, values: want.map((w) => (Array.isArray(w) ? w[0] : w)) });
+    }
     want.forEach((w, c) => { if (Array.isArray(w)) t.push({ key: `fx.${s}.${type}.${c}`, i: null, a: w[0], b: w[1] }); });
   };
   const filter = base('cutoff') !== undefined;
@@ -67,9 +69,16 @@ export function plan(p, tr, k, inst, x, pads = []) {
   return { t, slots, missing };
 }
 
-/** Empty a macro; the effects its preset had put in go again. set(s): the slot changed. */
+/** Take away the effects in C and D that no macro of the track moves any more. set(s): the slot changed. */
+export function trimEffects(p, tr, set = () => {}) {
+  const slots = p.fx[tr].slots, keys = p.morphs?.[tr]?.flatMap((m) => m.t.map((t) => t.key)) ?? [];
+  for (const s of MACRO_SLOTS) if (slots[s]?.on && !keys.some((key) => key.startsWith(`fx.${s}.`))) { slots[s].on = false; set(s); }
+  while (slots.length > OWN && !slots.at(-1).on) { slots.pop(); set(slots.length); }
+}
+/** Empty a macro; the effects its preset had brought go again. */
 export function clearMacro(p, tr, k, set = () => {}) {
   const m = editMorph(p, tr, k);
+  // for a few hours of 22.12.2026 presets put their effects into A and B
   for (const { s, type, was, old } of m.s ?? []) {
     const slot = p.fx[tr].slots[s];
     if (slot.type !== type) continue; // another effect was chosen there since
@@ -80,19 +89,17 @@ export function clearMacro(p, tr, k, set = () => {}) {
   }
   Object.assign(m, { v: 0, t: [] });
   delete m.n; delete m.s;
+  trimEffects(p, tr, set);
 }
 
 /** Put preset x into macro k (cleared before, its slider at 0%). Returns the plan. */
 export function loadPreset(p, tr, k, inst, x, pads, set = () => {}) {
-  const got = plan(p, tr, k, inst, x, pads), m = editMorph(p, tr, k);
-  m.s = got.slots.map(({ s, type, values }) => {
-    const slot = p.fx[tr].slots[s], was = slot.type, old = slot.params[type] ? [...slot.params[type]] : null;
-    Object.assign(slot, { type, on: true });
-    slot.params[type] = [...values];
+  const got = plan(p, tr, k, inst, x, pads), m = editMorph(p, tr, k), slots = p.fx[tr].slots;
+  for (const { s, type, values } of got.slots) {
+    while (slots.length <= s) slots.push(fxSlot(type));
+    slots[s] = fxSlot(type, true, values);
     set(s);
-    return { s, type, was, ...(old ? { old } : {}) };
-  });
-  if (!m.s.length) delete m.s;
+  }
   m.t = got.t;
   if (m.t.length) m.n = x.name;
   return got;
