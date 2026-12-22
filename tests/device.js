@@ -5,7 +5,8 @@
 // it is marked "known", since that browser is not the phone).
 import { Engine, PREVIEW_TRACK as PREVIEW } from '../js/audio/engine.js';
 import { fxSlot } from '../js/state/fxdefs.js';
-import { recordKnob } from '../js/state/motion.js';
+import { recordPoint } from '../js/state/curves.js';
+import { targets } from '../js/state/steps.js';
 import { Player } from '../js/sequencer/player.js';
 import { createDemo, emptyChain, emptyPhrase } from '../js/state/demo.js';
 import { migrateProject } from '../js/state/migrate.js';
@@ -16,7 +17,7 @@ import { SampleLibrary } from '../js/audio/samples.js';
 
 const G = 'Gerät';
 /** Shown in the results, so a pasted list says which test ran (browsers may keep old files for a while). */
-export const TEST_VERSION = '22.12.2026 sequencer';
+export const TEST_VERSION = '22.12.2026 curves';
 const auto = typeof navigator !== 'undefined' && navigator.webdriver;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const db = (x) => 20 * Math.log10(Math.max(x, 1e-9));
@@ -232,7 +233,7 @@ export async function transportCheck(ctx, add) {
     };
     start();
     await sleep(350);
-    const recorded = recordKnob(song, player.eventAt(engine.heard), 0, 'A0', 121, () => {});
+    const recorded = recordPoint(song, player.eventAt(engine.heard), 0, targets(song, 0, null)[0], null, 121);
     const signal = peak();
     await sleep(1300);
     const clean = steps.length >= 17 && steps.every(([n,t],i) =>

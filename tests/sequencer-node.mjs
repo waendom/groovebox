@@ -5,7 +5,8 @@ import { migrateProject, emptyTableRow } from '../js/state/migrate.js';
 import { targets, tighten, strength, writeNote } from '../js/state/steps.js';
 import { applyTool } from '../js/screens/tools.js';
 import { CHORDS, voicing, suggestions, chordOf, chordName } from '../js/state/chords.js';
-import { lockLane } from '../js/screens/step.js';
+import { curveOf, recordPoint, setPoint, dropCurve, adopt, moves } from '../js/state/curves.js';
+import { takeSound, morphOf } from '../js/state/morph.js';
 import { Audition } from '../js/sequencer/audition.js';
 import { choirPresets, speechPresets } from '../js/state/spoken.js';
 import { ACOUSTIC_PRESETS, SAMPLER_PRESETS, fmPreset, macryPreset } from '../js/state/presets.js';
@@ -70,10 +71,10 @@ function setup() {
 {
   const {ph,p,events,run}=setup();
   for(const row of ph)Object.assign(row,{n:61,i:1});
-  ph[0].locks=[{key:'pad.tune',mode:'LOCK',value:202}];
-  ph[2].locks=[{key:'pad.tune',mode:'HOLD',value:70}];
-  ph[4].locks=[{key:'pad.tune',mode:'SLIDE',value:80}];
-  ph[6].locks=[{key:'pad.tune',mode:'HOLD',value:180}];
+  ph[0].locks=[{key:'pad.1.tune',mode:'LOCK',value:202}];
+  ph[2].locks=[{key:'pad.1.tune',mode:'HOLD',value:70}];
+  ph[4].locks=[{key:'pad.1.tune',mode:'SLIDE',value:80}];
+  ph[6].locks=[{key:'pad.1.tune',mode:'HOLD',value:180}];
   const before=JSON.stringify(p);
   run(8);
   assert.deepEqual(events.filter(x=>x.pad).map(x=>x.locks?.tune),[202,undefined,70,70,80,130,180,180]);
@@ -94,7 +95,7 @@ function setup() {
   for(const o of [p.instruments[2],fmPreset('INIT'),macryPreset('INIT'),SAMPLER_PRESETS[0](),
     ACOUSTIC_PRESETS[0](),choirPresets[0](),speechPresets[0]()]) {
     p.instruments[4]=o;
-    const keys=targets(p,0,4,60).map(x=>x.key);
+    const keys=targets(p,0,4).map(x=>x.key);
     for(const k of ['pan','vol','pitch','fx.0.filterdrive.0'])assert.ok(keys.includes(k));
     if(o.type==='choir')assert.ok(keys.includes('pm.balance'));
   }
@@ -268,16 +269,111 @@ console.log('Chain gaps, stalls, lock release, Turing chords, tools and step wri
   assert.deepEqual(inC.filter(x=>x.fits).map(x=>x.name),['ONE','5TH','MIN','SUS2','SUS4','MIN7','MIN9']);
   assert.ok(suggestions(60,{root:0,scale:0}).every((x,i)=>x.fits===null&&x.name===CHORDS[i][0]));
 }
-// The bars on LOCKS show what the player does.
+// The bars on CURVES show what the player does.
 {
-  const ph=emptyPhrase();
+  const p=emptyProject(), ph=p.phrases[0]=emptyPhrase();
+  ph[0].i=2;
   ph[0].locks=[{key:'pan',mode:'SLIDE',value:0}];
   ph[4].locks=[{key:'pan',mode:'HOLD',value:200}];
   ph[6].locks=[{key:'pan',mode:'LOCK',value:9}];
-  assert.deepEqual(lockLane(ph,'pan').slice(0,8).map(x=>x.value),[0,50,100,150,200,200,9,200]);
-  assert.ok(lockLane(ph,'vol').every(x=>x===null));
+  assert.deepEqual(curveOf(p,0,'pan',2).slice(0,8).map(x=>x.value),[0,50,100,150,200,200,9,200]);
+  assert.ok(curveOf(p,0,'vol',2).every(x=>x===null));
 }
-console.log('Chord names, inversions, suggestions and lock bars passed');
+// STAYS lasts to the end of the phrase, GLIDES goes round the loop, and one ONLY HERE ends a glide.
+{
+  const p=emptyProject(), ph=p.phrases[0]=emptyPhrase(), see=()=>curveOf(p,0,'pan',2).map(x=>x&&Math.round(x.value));
+  ph[0].i=2;
+  const at=(row,mode,value)=>{ph[row].locks=[{key:'pan',mode,value}];};
+  at(9,'HOLD',5);
+  assert.deepEqual(see(),[...Array(9).fill(null),...Array(7).fill(5)]);
+  at(9,'SLIDE',5);
+  assert.deepEqual(see(),[...Array(9).fill(null),...Array(7).fill(5)]);
+  at(9,'SLIDE',0);at(1,'SLIDE',80);
+  assert.deepEqual(see(),[70,80,70,60,50,40,30,20,10,0,10,20,30,40,50,60]);
+  at(9,'LOCK',0);
+  assert.deepEqual(see(),[null,80,70,60,50,40,30,20,10,0,...Array(6).fill(null)]);
+}
+// STAYS on the kick's knob leaves the other pads alone, and a held knob of one instrument the other one.
+{
+  const {ph,p,events,run}=setup();
+  for(let s=0;s<8;s++)Object.assign(ph[s],{n:60+s%2,i:1});
+  ph[0].locks=[{key:'pad.0.decay',mode:'HOLD',value:9}];
+  run(8);
+  assert.deepEqual(events.filter(x=>x.pad!=null).map(x=>x.locks?.decay),[9,undefined,9,undefined,9,undefined,9,undefined]);
+  // saved on 22.12.2026: a pad's knob without the pad meant the step's own pad
+  const old=structuredClone(p);
+  old.phrases[0][3].locks=[{key:'pad.decay',mode:'LOCK',value:7}];
+  assert.equal(migrateProject(old).phrases[0][3].locks[0].key,'pad.1.decay');
+}
+{
+  const {ph,events,run}=setup();
+  Object.assign(ph[0],{n:60,i:2,locks:[{key:'pan',mode:'HOLD',value:40}]});
+  Object.assign(ph[2],{n:60,i:3});
+  Object.assign(ph[4],{n:62,i:2});
+  run(6);
+  const pans=events.filter(x=>x.pan!==undefined);
+  assert.ok(pans.some(x=>x.key==='0:2:0'&&x.pan===40&&x.t>.5));
+  assert.ok(pans.every(x=>x.key!=='0:3:0'||x.pan!==40));
+}
+// Recording: every step that passes while a knob is held gets a point. The way comes back as glides, its
+// end stays, and it is heard on from there. A hand on the knob wins over its curve.
+{
+  const {ph,p,e,events,run}=setup();
+  Object.assign(ph[0],{n:60,i:2,len:640});
+  const def=targets(p,0,2).find(d=>d.key==='pan'), fx=targets(p,0,null).find(d=>d.key==='fx.0.filterdrive.0');
+  let last=null, first=0;
+  const at=(step,v,d=def)=>{last=recordPoint(p,{phrases:[0],steps:[step],step},0,d,d===def?2:null,v,last,()=>first++);};
+  at(2,10);at(2,20);at(3,60);at(4,61);
+  assert.deepEqual([2,3,4].map(s=>ph[s].locks[0]),[{key:'pan',value:20,mode:'SLIDE'},{key:'pan',value:60,mode:'SLIDE'},{key:'pan',value:61,mode:'HOLD'}]);
+  assert.equal(first,4);
+  assert.equal(recordPoint(p,{phrases:[null],steps:[0]},0,def,2,5),null);
+  assert.ok(moves(p,0,'pan',2)&&!moves(p,0,'pan',3)&&!moves(p,0,'vol',2));
+  run(5);
+  assert.equal(events.findLast(x=>x.pan!==undefined).pan,61);
+  e.knobHold=(tr,key,inst)=>key==='pan'&&inst===2?{v:111}:null;
+  run(3);
+  assert.equal(events.findLast(x=>x.pan!==undefined).pan,111);
+  last=null;at(15,30,fx);at(0,50,fx);
+  assert.deepEqual([ph[15].locks[0].mode,ph[0].locks[0].mode],['SLIDE','HOLD']);
+  assert.ok(dropCurve(p,0,'pan',2)&&!ph.some(st=>st.locks?.some(x=>x.key==='pan'))&&!dropCurve(p,0,'pan',2));
+  assert.equal(ph[2].locks,undefined);
+  for(let k=0;k<16;k++)assert.ok(setPoint(ph,7,'x'+k,2,1));
+  assert.equal(setPoint(ph,7,'pan',2,1),null);
+}
+// Lanes recorded before: the same picture before and after they become points.
+{
+  const p=emptyProject(), ph=p.phrases[0]=emptyPhrase();
+  ph[0].i=2;
+  p.motion={0:{A0:Array(16).fill(null)}};
+  p.motion[0].A0[3]=30;p.motion[0].A0[9]=90;
+  const key='fx.0.'+p.fx[0].slots[0].type+'.0', before=curveOf(p,0,key,null).map(x=>x.value);
+  assert.deepEqual(before,[90,90,90,...Array(6).fill(30),...Array(7).fill(90)]);
+  adopt(p,0,key,null,0);
+  assert.deepEqual(curveOf(p,0,key,null).map(x=>x.value),before);
+  assert.deepEqual(p.motion,{});
+}
+// A macro: two sounds taken, the knobs that differ, and a curve of it that leaves the song as it is.
+{
+  const {ph,p,events,run}=setup();
+  Object.assign(ph[0],{n:60,i:2,len:640});
+  const out=p.instruments[2].modules?.find(m=>m.type==='output')?.p ?? p.instruments[2].p;
+  out.pan=100;
+  assert.equal(takeSound(p,0,1,'a',2),null);
+  out.pan=200;p.fx[0].slots[0].params.filterdrive[0]=40;
+  assert.equal(takeSound(p,0,1,'b',2),2);
+  assert.deepEqual(morphOf(p,0,1).t.map(t=>[t.key,t.i,t.b]),[['pan',2,200],['fx.0.filterdrive.0',null,40]]);
+  assert.equal(morphOf(p,0,1).v,255);
+  ph[1].locks=[{key:'mac.1',mode:'SLIDE',value:0}];
+  ph[3].locks=[{key:'mac.1',mode:'HOLD',value:255}];
+  ph[5].locks=[{key:'pan',mode:'LOCK',value:7}];
+  const saved=JSON.stringify(migrateProject(p));
+  run(7);
+  const at=(s)=>events.findLast(x=>x.pan!==undefined&&x.t<.08+(s+.01)*.125).pan;
+  assert.deepEqual([1,2,3,5,6].map(at),[100,150,200,7,200]);
+  assert.equal(JSON.stringify(p),saved);
+  assert.deepEqual(migrateProject(structuredClone(p)).morphs,p.morphs);
+}
+console.log('Chord names, inversions, suggestions, curves, recording, old lanes and macros passed');
 
 // Hearing a step: the same notes, gates, locks and commands at the same distances as in the song, then
 // every lock on an effect is taken back, also when it is cut short.

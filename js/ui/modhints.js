@@ -11,7 +11,7 @@ import { VIEWS, home, mapViews, neighbour } from '../screens/map.js';
 
 const NAME = { select: 'SHIFT', a: 'EDIT', b: 'OPT' };
 const TOKENS = { select: /^(SHIFT|SEL)$/, a: /^(A|EDIT)$/, b: /^(B|OPT|OPTION)( ×2)?$/ };
-const PAGE = { song: 'SONG', chain: 'CHAIN', phrase: 'PHRASE', inst: 'INST', project: 'PROJECT', mixer: 'MIXER', fx: 'FX', mods: 'MODS', pads: 'PADS', voice: 'DRUMS', turing: 'TURING', groove: 'GROOVE', table: 'TABLE', skip: 'SKIP', step: 'NOTE' };
+const PAGE = { song: 'SONG', chain: 'CHAIN', phrase: 'PHRASE', inst: 'INST', project: 'PROJECT', mixer: 'MIXER', fx: 'FX', mods: 'MODS', pads: 'PADS', voice: 'DRUMS', turing: 'TURING', groove: 'GROOVE', table: 'TABLE', skip: 'SKIP', step: 'NOTE', macros: 'MACROS' };
 
 // per view; keys: 'select', 'a', 'b', and two held as 'a b' (always in the order select, a, b)
 const VIEW = {
@@ -49,7 +49,8 @@ const VIEW = {
   presets: { a: [['B', 'DEL USER']], b: [['A', 'DEL USER']] },
   samples: { a: [['→', 'EDIT COPY'], ['B', 'DELETE']], b: [['A', 'DELETE']] },
   mods: { select: [['B', 'COPY'], ['A', 'PASTE']], a: [['←→', 'CHANGE'], ['↑↓', 'x16'], ['B', 'OFF']], b: [['←→', 'INST'], ['A', 'OFF']] },
-  fx: { select: [['B', 'COPY'], ['A', 'PASTE']], a: [['←→', 'TURN'], ['↑↓', 'x16'], ['B', 'ERASE M']], b: [['←→', 'TRACK'], ['A', 'ERASE M']] },
+  fx: { select: [['B', 'COPY'], ['A', 'PASTE']], a: [['←→', 'TURN'], ['↑↓', 'x16'], ['B', 'ERASE ~']], b: [['←→', 'TRACK'], ['A', 'ERASE ~']] },
+  macros: { a: [['ARROWS', 'MOVE'], ['B', 'REMOVE']], b: [['←→', 'TRACK'], ['A', 'REMOVE']] },
   fxlist: { b: [['↑↓', 'GROUP']] },
   mixer: { a: [['←→', 'FINE'], ['↑↓', 'COARSE']] },
   project: { a: [['ARROWS', 'CHANGE']] },

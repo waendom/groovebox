@@ -1,5 +1,5 @@
 // FX (tab and below MIXER): two effect slots on every track, the master and the live input,
-// played with encoders. Knob moves can be recorded into the phrase (motion).
+// played with encoders. Knob moves can be recorded into the phrase (curves).
 // FX LIST: pick an effect for a slot.  MIXER (below SONG): track levels, master.
 import { Grid, bar } from '../ui/grid.js';
 import { rightPanel, info, hints, title } from '../ui/panel.js';
@@ -8,7 +8,8 @@ import { encoder } from '../ui/knob.js';
 import { hex, clamp } from '../state/notes.js';
 import { MASTER_PARAMS, conv } from '../state/schema.js';
 import { FX_DEFS, FX_ORDER, MASTER_CH, INPUT_CH, CHANNELS, slotValues, fxDefaults, chLabel, motionLabel } from '../state/fxdefs.js';
-import { lanesOf, eraseMotion, phraseOfChannel } from '../state/motion.js';
+import { phraseOfChannel } from '../state/motion.js';
+import { fxMoves, dropCurve } from '../state/curves.js';
 import { clone } from '../state/presets.js';
 import { wrap, STEP } from './common.js';
 
@@ -18,9 +19,10 @@ export function setFxCtrl(app, c, s, i, v) {
   const slot = app.project.fx[c].slots[s];
   const def = FX_DEFS[slot.type].ctrl[i];
   const val = clamp(Math.round(v), 0, def.max);
-  if (val === slotValues(slot)[i]) return;
+  if (val === fxNow(app, c, s, i) && val === slotValues(slot)[i]) return;
+  const was = slotValues(slot)[i];
   app.engine.setFxValue(c, s, i, val);
-  app.onFxEdit?.(c, s, i, val);
+  app.onFxEdit?.(c, s, i, val, was);
 }
 export function toggleFxSlot(app, c, s) {
   const slot = app.project.fx[c].slots[s];
@@ -41,19 +43,21 @@ export function openFxList(app, s, back = 'fx') {
   app.go('fxlist');
 }
 
+const fxKey = (app, c, s, i) => `fx.${s}.${app.project.fx[c].slots[s].type}.${i}`;
+/** Where a control stands: moved by a curve while playing, else as set. */
+export const fxNow = (app, c, s, i) => (c < 8 ? app.liveKnob?.(c, fxKey(app, c, s, i)) : null) ?? slotValues(app.project.fx[c].slots[s])[i];
 /** Encoder definition for one effect control (used here and in the pads view). */
 export function fxEncoder(app, c, s, i, active, onFocus) {
   const slot = app.project.fx[c].slots[s];
   const cd = FX_DEFS[slot.type].ctrl[i];
-  const pid = phraseOfChannel(app, c);
-  const lane = `${'AB'[s]}${i}`;
+  const key = fxKey(app, c, s, i);
   return {
     label: cd.label, max: cd.max, fmt: cd.fmt, active, dim: !slot.on, bipolar: BIPOLAR.has(slot.type),
-    mark: pid !== null && lanesOf(app.project, pid).includes(lane) ? 'M' : '',
-    get: () => slotValues(slot)[i],
+    mark: c < 8 && app.knobMoves?.(c, key) ? '~' : '',
+    get: () => fxNow(app, c, s, i),
     set: (v) => setFxCtrl(app, c, s, i, v),
     focus: onFocus,
-    touch: { c, s, i },
+    touch: { c, s, i, key, inst: null },
   };
 }
 
@@ -66,7 +70,7 @@ export const fx = {
     about: 'TWO EFFECTS PER TRACK, ON THE MASTER AND THE INPUT. DRAG A KNOB TO TURN IT.',
     keys: [['A ON A/B', 'EFFECT ON/OFF'], ['A+LEFT/RIGHT', 'NEXT EFFECT / TURN KNOB'], ['A+UP/DOWN', 'EFFECT LIST / KNOB x16'],
       ['B+LEFT/RIGHT', 'TRACK, MASTER, INPUT'], ['DRAG KNOB', 'TURN IT BY TOUCH'], ['REC + PLAY', 'KNOB MOVES ARE RECORDED'],
-      ['A+B ON KNOB', 'ERASE ITS MOTION'], ['SHIFT+B / SHIFT+A', 'COPY / PASTE SLOT']],
+      ['A+B ON KNOB', 'ERASE ITS CURVE (~)'], ['SHIFT+B / SHIFT+A', 'COPY / PASTE SLOT']],
   },
   enter(app, from) {
     if (from === 'fxlist' || from === 'fx') return;
@@ -106,12 +110,12 @@ export const fx = {
     if (c < 8) {
       const on = !!p.rec.motion;
       const sel = (k) => cur.row === 4 && cur.col === k;
-      g.put(0, 14, 'MOTION', 'd').put(7, 14, on ? ' REC ON ' : ' REC OFF', sel(0) ? 'i c' : on ? 'h' : 'd').put(17, 14, ' ERASE ', sel(1) ? 'i c' : '');
-      g.zone(7, 14, 8, 1, 'Motion recording on or off', 'data-fxmotion="0"');
-      g.zone(17, 14, 7, 1, 'Erase motion in this phrase', 'data-fxmotion="1"');
-      const lanes = pid === null ? [] : lanesOf(p, pid);
-      g.put(0, 15, pid === null ? 'NO PHRASE ON THIS TRACK HERE' : `PHRASE ${hex(pid)}: ${lanes.length ? lanes.map(motionLabel).join(' ') : 'NO MOTION'}`, lanes.length ? 'a' : 'd');
-      g.put(0, 16, app.ui.rec && app.player.playing && on ? 'RECORDING KNOB MOVES' : 'REC + START RECORDS KNOBS', app.ui.rec && app.player.playing && on ? 'r' : 'd');
+      g.put(0, 14, 'CURVES', 'd').put(7, 14, on ? ' REC ON ' : ' REC OFF', sel(0) ? 'i c' : on ? 'h' : 'd').put(17, 14, ' ERASE ', sel(1) ? 'i c' : '');
+      g.zone(7, 14, 8, 1, 'Recording knob moves on or off', 'data-fxmotion="0"');
+      g.zone(17, 14, 7, 1, 'Erase the curves of these effects', 'data-fxmotion="1"');
+      const lanes = pid === null ? [] : fxMoves(p, pid, c);
+      g.put(0, 15, pid === null ? 'NO PHRASE ON THIS TRACK HERE' : `PHRASE ${hex(pid)}: ${lanes.length ? lanes.map(motionLabel).join(' ') : 'NO CURVES'}`, lanes.length ? 'a' : 'd');
+      g.put(0, 16, app.ui.rec && app.player.playing && on ? 'RECORDING KNOB MOVES' : 'REC + PLAY RECORDS KNOBS', app.ui.rec && app.player.playing && on ? 'r' : 'd');
     } else if (c === INPUT_CH) {
       const open = app.engine.inputOpen;
       const sel = (k) => cur.row === 4 && cur.col === k;
@@ -125,15 +129,15 @@ export const fx = {
     const slot = p.fx[c].slots[s];
     const def = FX_DEFS[slot.type];
     if (cur.row === 4) {
-      info(g, app, [[c === INPUT_CH ? (cur.col ? 'HEAR THE INPUT. USE HEADPHONES' : 'ASKS FOR THE MICROPHONE / LINE IN') : (cur.col ? 'ERASE THIS TRACK\'S MOTION IN THE PHRASE' : 'RECORD KNOB MOVES WHILE REC AND PLAYING'), 'd']]);
+      info(g, app, [[c === INPUT_CH ? (cur.col ? 'HEAR THE INPUT. USE HEADPHONES' : 'ASKS FOR THE MICROPHONE / LINE IN') : (cur.col ? 'ERASE BOTH EFFECTS\' CURVES IN THE PHRASE' : 'RECORD KNOB MOVES WHILE REC AND PLAYING'), 'd']]);
       hints(g, [['A', cur.col ? (c === INPUT_CH ? 'MONITOR' : 'ERASE') : 'SWITCH'], ['←→', 'CHOOSE'], ['B+←→', 'TRACK']]);
     } else if (cur.row % 2 === 0) {
       info(g, app, [[slot.type === 'sidechain' ? `DUCKS WHEN T${slotValues(slot)[0] + 1} PLAYS A NOTE` : def.about, 'd']]);
       hints(g, [['A', slot.on ? 'OFF' : 'ON'], ['A+←→', 'FX'], ['B+←→', 'TRACK'], ['A+↑↓', 'LIST']]);
     } else {
       const cd = def.ctrl[cur.col];
-      info(g, app, [[`${'AB'[s]} ${def.name} `, 'd'], [`${cd.label} `, ''], [String(cd.fmt(slotValues(slot)[cur.col])), 'h']]);
-      hints(g, [['A+←→', 'TURN'], ['A+↑↓', 'x16'], ['A+B', 'ERASE M'], ['B+←→', 'TRACK']]);
+      info(g, app, [[`${'AB'[s]} ${def.name} `, 'd'], [`${cd.label} `, ''], [String(cd.fmt(fxNow(app, c, s, cur.col))), 'h']]);
+      hints(g, [['A+←→', 'TURN'], ['A+↑↓', 'x16'], ['A+B', 'ERASE ~'], ['B+←→', 'TRACK']]);
     }
     return g;
   },
@@ -176,14 +180,14 @@ export const fx = {
         if (knobs) {
           const cd = FX_DEFS[slot.type].ctrl[cur.col];
           const step = cd.enumLabels || cd.max < 16 ? Math.sign(STEP[ev.dir]) : STEP[ev.dir];
-          setFxCtrl(app, c, s, cur.col, slotValues(slot)[cur.col] + step);
+          setFxCtrl(app, c, s, cur.col, fxNow(app, c, s, cur.col) + step);
         }
         return true;
       case 'del':
         if (knobs) {
           const pid = phraseOfChannel(app, c);
-          if (pid !== null && eraseMotion(p, pid, `${'AB'[s]}${cur.col}`)) app.msg(`MOTION ${'AB'[s]}${cur.col + 1} ERASED IN PHRASE ${hex(pid)}`);
-          else app.msg('NO MOTION TO ERASE HERE');
+          if (c < 8 && pid !== null && dropCurve(p, pid, fxKey(app, c, s, cur.col), null)) app.msg(`CURVE ${'AB'[s]}${cur.col + 1} ERASED IN PHRASE ${hex(pid)}`);
+          else app.msg('NO CURVE TO ERASE HERE');
           return true;
         }
         if (head) {
@@ -218,10 +222,11 @@ export function bottomAction(app, c, col) {
     return;
   }
   if (c > 7) return;
-  if (col === 0) { p.rec.motion = p.rec.motion ? 0 : 1; app.msg(`MOTION REC ${p.rec.motion ? 'ON' : 'OFF'}`); return; }
+  if (col === 0) { p.rec.motion = p.rec.motion ? 0 : 1; app.msg(`KNOB RECORDING ${p.rec.motion ? 'ON' : 'OFF'}`); return; }
   const pid = phraseOfChannel(app, c);
-  if (pid !== null && lanesOf(p, pid).length) { app.snapshot(); for (const key of lanesOf(p, pid)) eraseMotion(p, pid, key); app.msg(`MOTION ERASED IN PHRASE ${hex(pid)}`); }
-  else app.msg('NO MOTION TO ERASE HERE');
+  const lanes = pid === null ? [] : fxMoves(p, pid, c);
+  if (lanes.length) { app.snapshot(); for (const id of lanes) dropCurve(p, pid, fxKey(app, c, 'AB'.indexOf(id[0]), id[1]), null); app.msg(`CURVES ERASED IN PHRASE ${hex(pid)}`); }
+  else app.msg('NO CURVES TO ERASE HERE');
 }
 
 /* ================= FX LIST ================= */

@@ -182,13 +182,12 @@ export class Player {
     return true;
   }
 
-  /** Forget gated notes and locks. stalled: playback goes on after a gap, so HOLD keeps its values. */
-  clearDetail(stalled = false) {
+  /** Forget gated notes and locks. */
+  clearDetail() {
     for (let tr = 0; tr < 8; tr++) {
       this.poly[tr].length = 0;
       this.reserved[tr].fill(0);
       this.locks[tr].release(this.e.now);
-      if (!stalled) this.locks[tr] = new Locks();
     }
     this.lastGate.fill(null);
   }
@@ -280,7 +279,7 @@ export class Player {
     this.stepIndex += missed;
     this.next += missed * sd;
     this.events = [];
-    this.clearDetail(true);
+    this.clearDetail();
     if (this.e.stopSequenced) this.e.stopSequenced();
     else this.e.allNotesOff();
     for (const voices of this.passVoices) voices.clear();
@@ -455,6 +454,7 @@ export class Player {
       (this.cue !== null && this.rowHasChains(this.cue) ? this.cue <= row : !this.rowHasChains(row + 1));
     const swingAt = (tr) => (odd ? sd * (2 * (this.p.tracks[tr]?.swing ?? this.p.swing) / 100 - 1) : 0);
     const ev = { time: t0 + (odd ? sd * (2 * this.p.swing / 100 - 1) : 0), dur: sd, mode: this.mode.mode, row, crow, step, steps: [], notes: [], phrases: [], chains: [], crows: [] };
+    ev.auto = [];
     ev.grid = []; // per track: where its step stands before the step's own offset (live recording)
     if (step % 4 === 0 && this.clickOn?.()) this.e.click(t0, step === 0);
     for (let tr = 0; tr < 8; tr++) {
@@ -491,7 +491,9 @@ export class Player {
       ev.steps[tr] = ps;
       ev.grid[tr] = { time: t, dur: sdT, step: ps, pid: at.p };
       this.finishNotes(tr, start, 0);
-      locks.begin(ph, ps, start);
+      const own = row?.i ?? this.lastInst[tr];
+      locks.begin(ph, ps, start, { inst: own, morphs: this.p.morphs?.[tr], hold: this.e.knobHold ? (key, i) => this.e.knobHold(tr, key, i) : null });
+      ev.auto[tr] = locks.values; // for the screen: knobs move with their curves
       let st = row, transpose = at.t;
       // Turing machine of this track: PITCH gives the phrase's notes its pitches, FREE plays on its own
       const tm = this.p.turing?.[tr];
@@ -665,7 +667,7 @@ export class Player {
       // the step's commands tune this hit; then the hit; then the kit's table starts with it: its rows
       // retrigger (RET), shape the kit's level (V) and tune the next hits (N)
       this.voiceCommands(tr, [kv], st.fx, time, sd, true);
-      for (let r = 0; r < retrig; r++) for (const [pad, v] of hits) this.e.drum(tr, instId, pad, time + r * Math.min(sd, this.passEnd[tr] - time) / retrig, v * (r ? 0.85 : 1), this.locks[tr].pad);
+      for (let r = 0; r < retrig; r++) for (const [pad, v] of hits) this.e.drum(tr, instId, pad, time + r * Math.min(sd, this.passEnd[tr] - time) / retrig, v * (r ? 0.85 : 1), this.locks[tr].padOf(instId, pad));
       this.startTable(tr, inst, instId, [hits[0][0] + 60], hits[0][1], [kv], time, sd, 0, hits[0][0]);
       this.ticCommand(tr, st.fx);
       return { n, vel };
@@ -920,7 +922,7 @@ export class Player {
     if (retrig) {
       for (let k = onNote ? 1 : 0; k < retrig; k++) {
         const rt = at + k * Math.min(dur, this.passEnd[tr] - at) / retrig;
-        if (T.kit) this.e.drum(tr, T.instId, T.pad, rt, T.vel * 0.85, this.locks[tr]?.pad);
+        if (T.kit) this.e.drum(tr, T.instId, T.pad, rt, T.vel * 0.85, this.locks[tr]?.padOf(T.instId, T.pad));
         // after its gate a note stays off: nothing would end the new one
         else if (T.gated) for (const x of T.gated) { if (x.voice.gatedNote === x && rt < x.end - 1e-6) { x.voice.noteOff(rt - 0.004); x.voice.noteOn(x.note, x.vel, rt, { glide: 0, offset: T.offset }); } }
         else voices.forEach((x, i) => { x.noteOff(rt - 0.004); x.noteOn(T.notes[i] ?? T.base, T.vel, rt, { glide: 0, offset: T.offset }); });

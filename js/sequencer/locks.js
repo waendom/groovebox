@@ -2,55 +2,93 @@ import { conv, ACOUSTIC_KNOBS, DRUM_PARAMS } from '../state/schema.js';
 import { sourceGain } from '../state/levels.js';
 import { acousticKey, acousticValue } from '../state/motion.js';
 import { macrosOf } from '../state/macros.js';
-import { targets } from '../state/steps.js';
+import { targets, instOn, ofTrack, scoped } from '../state/steps.js';
+import { between } from '../state/morph.js';
 
-// One state per track, never stored on a shared instrument or phrase.
-// LOCK temporarily masks HOLD. SLIDE is a held value interpolated toward
-// the next matching point in this phrase, wrapping at its end.
+/**
+ * What the points of a phrase make of its knobs on one step: scoped key -> { value, delta (over the step) }.
+ * It depends on the phrase alone, so what the editor draws is what plays, wherever playback comes from:
+ *   LOCK (ONLY HERE)  counts on its own step and lies over the others
+ *   HOLD (STAYS)      counts up to the next point or the end of the phrase; every pass starts normal
+ *   SLIDE (GLIDES)    moves in a line to the next point, round the loop too; without one it stays
+ * inst: the instrument when no step names one.
+ */
+export function curveValues(phrase, step, inst = null) {
+  const knobs = new Map(); // scoped key -> its points in order
+  for (let row = 0; row < 16; row++) {
+    const points = phrase?.[row]?.locks;
+    if (!points?.length) continue;
+    const owner = instOn(phrase, row, inst);
+    for (const { key, mode, value } of points) {
+      const id = scoped(key, owner);
+      if (!knobs.has(id)) knobs.set(id, []);
+      knobs.get(id).push({ row, mode, value });
+    }
+  }
+  const values = new Map();
+  for (const [id, points] of knobs) {
+    const here = points.find((x) => x.row === step);
+    if (here?.mode === 'LOCK') { values.set(id, { value: here.value, delta: 0 }); continue; }
+    const from = points.findLast((x) => x.row <= step && x.mode !== 'LOCK') ?? points.findLast((x) => x.mode === 'SLIDE' && x === points.findLast((q) => q.mode !== 'LOCK'));
+    if (!from) continue;
+    const to = from.mode === 'SLIDE' && points.length > 1 ? points[(points.indexOf(from) + 1) % points.length] : null;
+    if (!to) { if (from.row <= step) values.set(id, { value: from.value, delta: 0 }); continue; }
+    const span = (to.row - from.row + 16) % 16, gone = (step - from.row + 16) % 16;
+    // past the point it glided to: that was ONLY HERE, so the knob is normal again
+    if (gone >= span) continue;
+    const delta = (to.value - from.value) / span;
+    values.set(id, { value: from.value + delta * gone, delta });
+  }
+  return values;
+}
+
+// The curves of one track while it plays, never stored on a shared instrument or phrase.
 export class Locks {
   constructor() {
-    this.held = new Map();
     this.restore = [];
-    this.pad = null;
+    this.pads = null;
+    this.values = null; // this step: scoped key -> { value, delta (over the step) }
   }
 
   release(time) {
     for (const reset of this.restore) reset(time);
     this.restore.length = 0;
-    this.pad = null;
+    this.pads = null;
   }
 
-  begin(phrase, step, time) {
+  /** inst: the instrument in effect; morphs: the track's macros; hold(key, inst): { v } while a hand is on that knob. */
+  begin(phrase, step, time, { inst = null, morphs = null, hold = null } = {}) {
     this.release(time);
-    const points = phrase?.[step]?.locks;
     this.values = null;
-    if (!points?.length && !this.held.size) return;
-    const values = new Map();
-    for (const point of points ?? []) {
-      const { key, mode, value } = point;
-      if (mode === 'LOCK') { values.set(key, { value, delta: 0 }); continue; }
-      let end = value, span = 1;
-      if (mode === 'SLIDE') for (let d = 1; d < 16; d++) {
-        const next = phrase[(step + d) % 16]?.locks?.find(x => x.key === key);
-        if (next) { end = next.value; span = d; break; }
-      }
-      this.held.set(key, { value, delta: (end - value) / span, remaining: span });
+    if (!phrase?.some((st) => st.locks?.length)) return;
+    const values = curveValues(phrase, step, inst);
+    if (hold) for (const id of [...values.keys()]) {
+      const cut = id.indexOf(':');
+      const hand = cut < 0 ? hold(id, null) : hold(id.slice(cut + 1), Number(id.slice(0, cut)));
+      if (hand?.v != null) values.set(id, { value: hand.v, delta: 0 }); else if (hand) values.delete(id);
     }
-    for (const [k, h] of this.held) {
-      if (!values.has(k)) values.set(k, { value: h.value, delta: h.delta });
-      if (h.remaining > 0) {
-        h.value += h.delta;
-        if (--h.remaining === 0) h.delta = 0;
+    // a macro's curve moves its knobs, except those with a curve of their own
+    morphs?.forEach((m, k) => {
+      const at = values.get('mac.' + k);
+      if (at) for (const t of m?.t ?? []) {
+        const id = scoped(t.key, t.i);
+        if (!values.has(id)) values.set(id, { value: between(t, at.value), delta: (t.b - t.a) * at.delta / 255 });
       }
-    }
+    });
+    if (!values.size) return;
     this.values = values;
-    for (const d of DRUM_PARAMS) {
-      const h = values.get('pad.' + d.k);
-      if (!h) continue;
-      this.pad ??= {};
-      this.pad[d.k] = Math.min(d.max, Math.max(0, Math.round(h.value)));
+    for (const [id, h] of values) {
+      const [, owner, k] = /^(\w+:pad\.\d+)\.(\w+)$/.exec(id) ?? [];
+      if (!owner) continue;
+      this.pads ??= new Map();
+      if (!this.pads.has(owner)) this.pads.set(owner, {});
+      const max = DRUM_PARAMS.find(d => d.k === k)?.max ?? 255;
+      this.pads.get(owner)[k] = Math.min(max, Math.max(0, Math.round(h.value)));
     }
   }
+
+  /** What the curves make of one drum pad on this step, or null. */
+  padOf(inst, pad) { return this.pads?.get(inst + ':pad.' + pad) ?? null; }
 
   // Write after commands and motion. Restore before the next row processes
   // its commands. FX values here go to DSP only, never slot.params.
@@ -59,8 +97,9 @@ export class Locks {
     const { p, e } = player;
     // The unlocked value is read when the lock ends: a knob turned meanwhile keeps its new value.
     const unlocked = (def, id) => (def.moved ? null : targets(p, tr, id).find(d => d.key === def.key)?.base) ?? def.base;
+    const at = (key, id) => this.values.get(scoped(key, id));
     const apply = (def, set, id = null) => {
-      const data = this.values.get(def.key);
+      const data = at(def.key, id);
       if (!data) return;
       const count = data.delta ? Math.min(96, Math.max(2, Math.ceil(duration * 400))) : 1;
       for (let i = 0; i < count; i++) {
@@ -72,7 +111,7 @@ export class Locks {
     // between tracker ticks. FX setters use their own smoothing and clock.
     const ramp = (def, param, convert, id, lead = 0, base = () => convert(unlocked(def, id))) => {
       if (!param) return;
-      const { value, delta } = this.values.get(def.key);
+      const { value, delta } = at(def.key, id);
       const start = Math.max(0, time - lead);
       const to = v => convert(Math.max(0, Math.min(def.max, v)));
       param.setValueAtTime(to(value), start);
@@ -87,10 +126,10 @@ export class Locks {
       });
     };
     for (const d of targets(p, tr, null)) {
-      if (!this.values.has(d.key)) continue;
+      if (d.group === 'MACRO' || !at(d.key, null)) continue;
       const [, i, type, k] = d.key.split('.');
       const slot = e.ch?.[tr]?.slots[i];
-      if (!slot?.fx || slot.type !== type || e.motionHold?.(tr, +i, +k)) continue;
+      if (!slot?.fx || slot.type !== type) continue;
       const fx = slot.fx;
       apply(d, (v, t) => { if (slot.fx === fx) fx.set(+k, v, t); });
     }
@@ -99,12 +138,11 @@ export class Locks {
       if (!inst || inst.type === 'kit' || voice.asleep) continue;
       for (const d of targets(p, tr, voice.instId)) {
         const k = d.key;
-        if (k.startsWith('fx.') || !this.values.has(k)) continue;
+        if (ofTrack(k) || !at(k, id)) continue;
         const name = k.startsWith('pm.') ? k.slice(3) : k;
         const knob = inst.type === 'acoustic' ? macrosOf(inst)?.findIndex(m => m.path === 'p.' + name) : -1;
         if (knob >= 0) {
           const key = acousticKey(voice.instId, voice.model, knob);
-          if (e.acousticHold?.(tr, key)) continue;
           const val = acousticValue(motion?.[key], step);
           if (val != null) { d.base = Math.round(val * d.max / 255); d.moved = true; }
         }

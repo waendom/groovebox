@@ -3,6 +3,98 @@ from playwright.sync_api import sync_playwright
 from run import CHROME, serve
 
 
+def curves(page,js,key):
+    mouse=page.mouse
+    def drag(sel,points,steps=6,wait=0):
+        page.wait_for_timeout(200)
+        z=page.locator(sel).first.bounding_box()
+        at=lambda q:(z['x']+z['width']*q[0],z['y']+z['height']*q[1])
+        mouse.move(*at(points[0]));mouse.down()
+        for a,b in zip(points,points[1:]):
+            for i in range(1,steps+1):
+                mouse.move(*at((a[0]+(b[0]-a[0])*i/steps,a[1]+(b[1]-a[1])*i/steps)))
+                if wait: page.wait_for_timeout(wait)
+        mouse.up()
+    # One stroke of a finger draws all 16 steps, also those between two touch events, and is one undo.
+    js("()=>{p.phrases[44]=demo.emptyPhrase();Object.assign(row(),{n:48,v:100,i:2});a.go('phrase');Object.assign(u.phrase,{row:0,col:0});a.dirty();}")
+    key('Shift+ArrowUp')
+    page.locator('[data-step-tab="1"]').tap()
+    page.wait_for_selector('[data-curve]')
+    drag('[data-curve]',[(.02,.02),(.5,.85),(.98,.02)],steps=3)
+    drawn=js("p.phrases[44].map(st=>st.locks?.[0]?.value)")
+    print('Drawn',drawn)
+    assert None not in drawn and drawn[0]==255 and drawn[15]==255 and drawn[8]<20
+    assert drawn[:9]==sorted(drawn[:9],reverse=True) and drawn[8:]==sorted(drawn[8:])
+    page.locator('[data-curve-shape="2"]').tap()
+    key('x+ArrowUp')
+    js('a.undo()');js('a.undo()');js('a.undo()')
+    assert js("p.phrases[44].every(st=>!st.locks)")
+    # On a kit the curve is the pad's under the cursor. STAYS on the kick never reaches the snare.
+    js("()=>{for(let s=0;s<16;s+=4)Object.assign(p.phrases[44][s],{n:60+(s%8?1:0),v:100,i:1});a.go('phrase');u.phrase.row=8;a.dirty();}")
+    key('Shift+ArrowUp')
+    page.locator('[data-step-tab="1"]').tap()
+    page.locator('[data-curve-shape="1"]').tap()
+    key('ArrowUp')
+    key('x+ArrowDown')
+    assert js("JSON.stringify(p.phrases[44][8].locks[0])==='{\"key\":\"pad.0.decay\",\"value\":'+(p.instruments[1].pads[0].p.decay-16)+',\"mode\":\"HOLD\"}'")
+    assert 'KICK DECAY' in page.inner_text('#screen')
+    # A knob turned while the phrase is recorded becomes a curve. The sound keeps its own value.
+    js("()=>{p.phrases[44]=demo.emptyPhrase();Object.assign(row(),{n:48,v:100,i:2});p.fx[3].slots[0].on=true;p.rec.motion=true;p.rec.countIn=0;p.bpm=140;u.phraseId=44;a.setTrack(3);u.fxCh=3;u.phraseId=44;u.instId=2;a.go('phrase');u.phrase.row=0;a.dirty();}")
+    page.wait_for_timeout(1000)
+    fx=js("[...p.fx[3].slots[0].params[p.fx[3].slots[0].type]]")
+    cutoff=js("p.instruments[2].modules.find(m=>m.type==='filter').p.cutoff")
+    key('Space')
+    js("()=>{u.rec=true;a.go('fx');a.dirty();}")
+    page.wait_for_selector('[data-enc="0"]')
+    page.wait_for_timeout(200)
+    drag('[data-enc="0"]',[(.5,.5),(.5,-1.5)],steps=20,wait=40)
+    js("()=>{u.moduleId=p.instruments[2].modules.find(m=>m.type==='filter').id;a.go('module');u.module.row=1;a.dirty();}")
+    page.keyboard.down('x')
+    for _ in range(6):
+        key('ArrowDown')
+        page.wait_for_timeout(120)
+    page.keyboard.up('x')
+    page.wait_for_timeout(700)
+    key('Space')
+    js("u.rec=false")
+    page.wait_for_timeout(100)
+    take=js("['fx.0.'+p.fx[3].slots[0].type+'.0','cutoff'].map(k=>p.phrases[44].flatMap((st,i)=>(st.locks??[]).filter(x=>x.key===k).map(x=>[i,x.value,x.mode])))")
+    print('Recorded',take)
+    assert len(take[0])>=5 and len(take[1])>=4 and any(x[2]=='SLIDE' for x in take[0])
+    assert js("[...p.fx[3].slots[0].params[p.fx[3].slots[0].type]]")==fx
+    assert js("p.instruments[2].modules.find(m=>m.type==='filter').p.cutoff")==cutoff
+    # (the effect and the filter are two steps back)
+    js('a.undo()')
+    assert js("p.phrases[44].every(st=>!st.locks?.some(x=>x.key==='cutoff')) && p.phrases[44].some(st=>st.locks)")
+    js('a.undo()')
+    assert js("p.phrases[44].every(st=>!st.locks)") and js("p.instruments[2].modules.find(m=>m.type==='filter').p.cutoff")==cutoff
+    # MACROS below TABLE: two sounds taken, the slider goes from one to the other. OPTION stays on the page.
+    js("()=>{p.phrases[44]=demo.emptyPhrase();Object.assign(row(),{n:48,v:100,i:2});u.instId=2;a.go('table');a.dirty();}")
+    key('Shift+ArrowDown')
+    assert js("u.screen==='macros'")
+    page.wait_for_selector('[data-macro="b0"]')
+    page.locator('[data-macro="b0"]').tap()
+    js("p.instruments[2].modules.find(m=>m.type==='filter').p.cutoff=250;p.fx[3].slots[0].params[p.fx[3].slots[0].type][0]=7")
+    page.locator('[data-macro="b1"]').tap()
+    assert js("p.morphs[3][0].t.map(t=>[t.key,t.b])")==[['cutoff',250],[js("'fx.0.'+p.fx[3].slots[0].type+'.0'"),7]]
+    drag('[data-enc="0"]',[(.99,.5),(.01,.5)])
+    assert js("p.instruments[2].modules.find(m=>m.type==='filter').p.cutoff")==cutoff and js("p.fx[3].slots[0].params[p.fx[3].slots[0].type][0]")==fx[0]
+    js('a.undo()')
+    assert js("p.instruments[2].modules.find(m=>m.type==='filter').p.cutoff")==250
+    key('z')
+    assert js("u.screen==='macros'")
+    key('Shift+ArrowUp')
+    assert js("u.screen==='table'")
+    # DRUM SYNTH is on the map: OPTION stays, SHIFT + up goes to the pads.
+    js("()=>{u.instId=1;a.goView('voice');}")
+    key('z')
+    assert js("u.screen==='voice'")
+    key('Shift+ArrowUp')
+    assert js("u.screen==='pads'")
+    js("()=>{a.go('phrase');u.phraseId=44;}")
+    print('Curves drawn, recorded and undone, one pad, macros and the map passed')
+
+
 def run(browser, url):
     page = browser.new_page(viewport={'width':390,'height':844},has_touch=True,is_mobile=True)
     errors = []
@@ -59,13 +151,12 @@ def run(browser, url):
     key('x+ArrowUp')
     assert js("row().notes[0].v===99 && row().notes[0].len===272 && row().len===16")
     js("row().notes[0].len=32")
+    # CURVES opens on the bars of a useful knob: EDIT + up sets a point, below it is its shape.
     key('z+ArrowRight')
-    key('x')
-    key('ArrowRight')
-    key('x+ArrowLeft')
-    key('ArrowRight')
+    key('x+ArrowUp')
+    key('ArrowDown')
     key('x+ArrowRight')
-    assert js("row().locks[0].mode==='HOLD' && row().fx.filter(Boolean).length===3")
+    assert js("row().locks[0].mode==='HOLD' && row().locks[0].key==='cutoff' && row().fx.filter(Boolean).length===3")
     # TIMING: the start of the step and the end of each note. SHIFT+down leaves, OPTION alone does not.
     key('z+ArrowRight')
     key('x+ArrowDown')
@@ -90,7 +181,7 @@ def run(browser, url):
     assert js("row().micro===-6")
     key('z')
     print('Step editor, three free FX slots, timing, undo and redo passed')
-    # EDIT plays the step on its own track, a change plays it again, OPTION on LOCKS plays it without them.
+    # EDIT plays the step on its own track, a change plays it again, OPTION on CURVES plays it without them.
     js("()=>{Object.assign(p.tracks[3],{mute:false});p.tracks.forEach(t=>t.solo=false);p.phrases[44]=demo.emptyPhrase();Object.assign(row(),{n:48,v:100,i:2,locks:[{key:'vol',mode:'HOLD',value:0}]});p.phrases[44][6].n=-1;a.go('phrase');Object.assign(u.phrase,{row:0,col:0});}")
     key('Shift+ArrowUp')
     js("""()=>{const e=a.engine;e.unlock();window.an=e.ctx.createAnalyser();an.fftSize=2048;e.recordSource(3).connect(an);
@@ -106,7 +197,7 @@ def run(browser, url):
     key('z+ArrowRight')
     locked2=heard(lambda: page.locator('[data-step-hear]').tap())
     plain=heard(lambda: key('z'))
-    changed=heard(lambda: [key('ArrowRight'),key('x+ArrowUp'),key('x+ArrowUp'),key('x+ArrowUp'),key('x+ArrowUp'),key('x+ArrowUp'),key('x+ArrowUp'),key('x+ArrowUp'),key('x+ArrowUp')])
+    changed=heard(lambda: [key('x+ArrowUp'),key('x+ArrowUp'),key('x+ArrowUp'),key('x+ArrowUp'),key('x+ArrowUp'),key('x+ArrowUp'),key('x+ArrowUp'),key('x+ArrowUp')])
     print('Heard: locked',locked,locked2,'without',plain,'after a change',changed)
     assert plain>.02 and max(locked,locked2)<plain*.1 and changed>plain*.05
     assert not js('a.player.playing')
@@ -180,13 +271,13 @@ def run(browser, url):
     key('x+ArrowUp')
     assert js("p.key.scale===3")
     js("a.undo();a.go('phrase')")
-    # A lock without a note: OPTION, then right. EDIT twice on a note stays in PHRASE.
+    # A curve point without a note: OPTION, then right. EDIT twice on a note stays in PHRASE.
     js("Object.assign(u.phrase,{row:2,col:0})")
     key('z')
     key('ArrowRight')
     assert js("u.screen==='step'")
     key('z+ArrowRight')
-    key('x')
+    key('x+ArrowUp')
     assert js("p.phrases[44][2].locks.length===1 && p.phrases[44][2].n===null")
     key('Shift+ArrowDown')
     js("Object.assign(u.phrase,{row:0,col:0})")
@@ -194,7 +285,8 @@ def run(browser, url):
     key('x')
     assert js("u.screen==='phrase'")
     js("p.key={root:0,scale:0}")
-    print('Map letter, chord list, key, inversions and locks on empty steps passed')
+    print('Map letter, chord list, key, inversions and curve points on empty steps passed')
+    curves(page,js,key)
     # Compare one tune lock to an otherwise identical kick at the next step.
     for rate in [44100,48000]:
         result=js("""async sr=>{
@@ -207,7 +299,7 @@ def run(browser, url):
           };
           for(const j of [0,8])Object.assign(ph[j],{n:61,i:1,v:100});
           const normal=await wav();
-          ph[0].locks=[{key:'pad.tune',mode:'LOCK',value:150}];
+          ph[0].locks=[{key:'pad.1.tune',mode:'LOCK',value:150}];
           const locked=await wav();
           function diff(from,to){
             let err=0;for(let i=from;i<to;i++)err+=Math.abs(locked[i]-normal[i]);

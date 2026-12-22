@@ -101,7 +101,7 @@ export const phtools = {
     g.put(0, 16, 'NOW', 'd');
     ph.forEach((st, i) => g.put(5 + i, 16, st.n === NOTE_OFF ? '○' : isNote(st) ? '■' : '·', isNote(st) ? 'a' : 'd'));
     if (t.row === 0) { g.put(0, 17, 'NEW', 'd').put(22, 17, noteName(ui.last.note), 'h'); euclid(t.hits, 16, t.rot).forEach((h, i) => g.put(5 + i, 17, h ? '■' : '·', h ? 'h' : 'd')); }
-    g.put(0, 18, '→ LOCKS AND TIMING OF STEP ' + ui.phrase.row.toString(16).toUpperCase(), 'a').zone(0, 18, 28, 1, 'Locks and timing of this step', 'data-go="step"');
+    g.put(0, 18, '→ CURVES, TIMING OF STEP ' + ui.phrase.row.toString(16).toUpperCase(), 'a').zone(0, 18, 28, 1, 'Locks and timing of this step', 'data-go="step"');
     rightPanel(g, app, 'phrase');
     info(g, app, [[ABOUT[t.row], 'd']]);
     hints(g, t.row === 6 ? [['A','DUPLICATE'],['B','BACK']] : t.row === 1 ? [['A+←→', 'ROTATE'], ['B', 'BACK']] : t.row === 0 ? [['A', 'APPLY'], ['A+←→', 'HITS'], ['A+↑↓', 'TURN']]

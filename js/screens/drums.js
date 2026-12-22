@@ -4,7 +4,7 @@ import { rightPanel, info, hints, title } from '../ui/panel.js';
 import { hex, clamp } from '../state/notes.js';
 import { DRUM_MODELS } from '../state/schema.js';
 import { FX_DEFS, slotValues } from '../state/fxdefs.js';
-import { fxEncoder, setFxCtrl, toggleFxSlot, openFxList } from './fx.js';
+import { fxEncoder, fxNow, setFxCtrl, toggleFxSlot, openFxList } from './fx.js';
 import { encoderCompact } from '../ui/knob.js';
 import { STEP } from './common.js';
 import { chainLength } from '../sequencer/player.js';
@@ -175,7 +175,7 @@ function fxStripInput(app, ev) {
       }
       {
         const cd = FX_DEFS[slot.type].ctrl[knob];
-        setFxCtrl(app, ch, s, knob, slotValues(slot)[knob] + (cd.enumLabels || cd.max < 16 ? Math.sign(STEP[ev.dir]) : STEP[ev.dir]));
+        setFxCtrl(app, ch, s, knob, fxNow(app, ch, s, knob) + (cd.enumLabels || cd.max < 16 ? Math.sign(STEP[ev.dir]) : STEP[ev.dir]));
       }
       return true;
     default: return false;

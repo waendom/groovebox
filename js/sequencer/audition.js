@@ -36,9 +36,6 @@ export class Audition {
     const pl = new Player(p, e, { clock: false });
     pl.mode = { mode: 'phrase', track, phraseId };
     pl.lastInst[track] = inst;
-    // HOLD and SLIDE set on the steps before reach this one, as they do in the loop
-    const locks = pl.locks[track];
-    for (let d = 15; d > 0; d--) locks.begin(rows, (step + 16 - d) % 16, 0);
     const sd = e.stepDur();
     const lead = rows.some((r) => r.micro < 0) ? sd / 2 : 0;
     const t0 = Math.max(e.now + 0.02, this.free) + lead;

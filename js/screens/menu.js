@@ -16,7 +16,7 @@ export const GLOBAL = [
   ['REH', 'KEYS SOUND, WRITE NOTHING'],
   ['PC: Y X LSHIFT SPACE', 'OPT EDIT SHIFT PLAY'], ['PC: A-Ä, R, Q, C/V', 'PIANO, REC, REH, OCT'],
 ];
-const LABEL = { song: 'SONG', chain: 'CHAIN', phrase: 'PHRASE', inst: 'INST', project: 'PROJECT', mixer: 'MIXER', fx: 'FX', mods: 'MODS', pads: 'PADS', voice: 'DRUMSYN', turing: 'TURING', skip: 'SKIP', table: 'TABLE', groove: 'GROOVE', step: 'NOTE' };
+const LABEL = { song: 'SONG', chain: 'CHAIN', phrase: 'PHRASE', inst: 'INST', project: 'PROJECT', mixer: 'MIXER', fx: 'FX', mods: 'MODS', pads: 'PADS', voice: 'DRUMSYN', turing: 'TURING', skip: 'SKIP', table: 'TABLE', groove: 'GROOVE', step: 'NOTE', macros: 'MACRO' };
 const COLX = [1, 5, 12, 20, 29, 36];
 const yOf = (r) => 4 + r * 2;
 const LIST = ['keys', 'undo', 'redo'];

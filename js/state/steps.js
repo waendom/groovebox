@@ -6,7 +6,7 @@ import { FX_DEFS } from './fxdefs.js';
 import { macrosOf } from './macros.js';
 
 export const MODES = ['LOCK', 'HOLD', 'SLIDE'];
-export const MAX_NOTES = 8, MAX_LOCKS = 8;
+export const MAX_NOTES = 8, MAX_LOCKS = 16; // MAX_LOCKS: knobs with a point on one step
 export const strength = rec => rec.strength ?? (rec.quant ? 0 : 100);
 /** How long an AUTO note of this step rings, in steps: until the next note or OFF, at most once round. */
 export function ringSteps(ph, row) {
@@ -48,6 +48,11 @@ export function sanitizeStep(st) {
   }
   if (st.locks !== undefined) {
     const seen = new Set();
+    // a pad's knob names its pad since a held one belongs to that pad alone (before: the step's own pad)
+    const pad = clamp((st.n ?? 60) - 60, 0, 15);
+    for (const x of Array.isArray(st.locks) ? st.locks : []) {
+      if (typeof x?.key === 'string') x.key = x.key.replace(/^pad\.([a-z]+)$/i, (_, k) => 'pad.' + pad + '.' + k);
+    }
     st.locks = (Array.isArray(st.locks) ? st.locks : []).slice(0, MAX_LOCKS)
       .filter(x => typeof x?.key === 'string' && /^[a-zA-Z0-9.]{1,48}$/.test(x.key)
         && MODES.includes(x.mode) && !seen.has(x.key) && seen.add(x.key))
@@ -56,40 +61,63 @@ export function sanitizeStep(st) {
   }
 }
 
-// Only controls that can be changed without rebuilding the patch. Each
-// target also supplies the unmodified value to restore after a one-shot lock.
-export function targets(p, tr, id, note) {
+/** The instrument in effect at a step: its own, else the last one above it, round the loop. */
+export function instOn(ph, row, fallback = null) {
+  for (let d = 0; d < 16; d++) { const i = ph?.[(row - d) & 15]?.i; if (i != null) return i; }
+  return fallback;
+}
+// A point on a step belongs to the instrument in effect there (a pad's knob to that pad as well), so a
+// held CUTOFF of the bass never reaches the stab on the same track. Effects and macros belong to the track.
+export const ofTrack = (key) => key.startsWith('fx.') || key.startsWith('mac.');
+export const scoped = (key, inst) => (ofTrack(key) ? key : inst + ':' + key);
+
+const pct = (b) => Math.round(b / 2.55) + '%';
+const freq = (b) => { const f = conv.cutoff(b); return f < 1000 ? Math.round(f) + 'HZ' : (f / 1000).toFixed(1) + 'K'; };
+const side = (b) => (b === 128 ? 'MIDDLE' : (b < 128 ? 'L' : 'R') + Math.round(Math.abs(b - 128) / 1.28));
+
+/**
+ * The knobs a curve or a macro can move: only what changes without rebuilding the sound. id: instrument or
+ * null (the track's effects and macros alone); pads: on a drum kit, the pads wanted. Each: { key, label,
+ * group, base (the value without a curve), max, fmt (as on the sound's own page), mid (bars start there) }.
+ */
+export function targets(p, tr, id, pads = []) {
   const list = [];
-  // fmt: the value as you read it on the sound's own page
-  const add = (key, label, base, max = 255, fmt = null) => list.push({ key, label, base: base ?? 0, max, fmt });
+  let group = 'INST';
+  const add = (key, label, base, max = 255, fmt = null, mid = 0) => list.push({ key, label, group, base: base ?? mid, max, fmt, mid });
   const inst = p.instruments[id], b = inst?.p ?? {};
   if (inst?.type === 'kit') {
-    const pad = inst.pads[clamp((note ?? 60) - 60, 0, 15)];
-    if (pad) for (const d of DRUM_PARAMS) add('pad.' + d.k, 'PAD ' + d.label, pad.p[d.k] ?? d.def, d.max, d.fmt);
+    for (const n of pads) {
+      const pad = inst.pads[n];
+      if (!pad) continue;
+      group = 'PAD ' + (n + 1);
+      for (const d of DRUM_PARAMS) add('pad.' + n + '.' + d.k, pad.name + ' ' + d.label, pad.p[d.k] ?? d.def, d.max, d.fmt, d.k === 'pan' ? 128 : 0);
+    }
   } else if (inst) {
     const out = inst.modules?.find(m => m.type === 'output')?.p ?? b;
     const filter = inst.modules?.find(m => m.type === 'filter')?.p ?? b;
     add('vol', 'LEVEL', out.vol ?? 255, 255, conv.db);
-    add('pan', 'PAN', out.pan ?? 128, 255, b => b === 128 ? 'MIDDLE' : (b < 128 ? 'L' : 'R') + Math.round(Math.abs(b - 128) / 1.28));
-    add('pitch', 'TUNE', 24, 48);
+    add('pan', 'PAN', out.pan, 255, side, 128);
+    add('pitch', 'TUNE', 24, 48, v => (v > 24 ? '+' : '') + (v - 24), 24);
     if ((inst.type !== 'synth' || filter.cutoff != null) &&
         !(['sampler','vocoder'].includes(inst.type) && !b.fmode)) {
-      add('cutoff', 'CUTOFF', filter.cutoff ?? 255, 255, b => { const f = conv.cutoff(b); return f < 1000 ? Math.round(f) + 'HZ' : (f / 1000).toFixed(1) + 'K'; });
-      add('reso', 'RESO', filter.reso, 255, b => Math.round(b / 2.55) + '%');
+      add('cutoff', 'CUTOFF', filter.cutoff ?? 255, 255, freq);
+      add('reso', 'RESO', filter.reso, 255, pct);
     }
     if (inst.type === 'acoustic' || inst.type === 'choir') {
       for (const m of macrosOf(inst) ?? []) {
         const name = m.path?.slice(2);
         if (!name || ['vol','cutoff','pan','reso'].includes(name) || b[name] == null) continue;
-        add('pm.' + name, m.label ?? name.toUpperCase(), b[name], m.hi);
+        add('pm.' + name, m.label ?? name.toUpperCase(), b[name], m.hi, m.hi === 255 ? pct : null);
       }
     }
   }
   p.fx?.[tr]?.slots?.forEach((slot, i) => {
+    group = 'FX ' + 'AB'[i];
     FX_DEFS[slot.type]?.ctrl.forEach((d, k) => {
-      add('fx.' + i + '.' + slot.type + '.' + k, 'FX ' + 'AB'[i] + ' ' + d.label,
-        slot.params[slot.type]?.[k] ?? d.def, d.max, d.fmt);
+      add('fx.' + i + '.' + slot.type + '.' + k, 'FX ' + 'AB'[i] + ' ' + d.label, slot.params[slot.type]?.[k] ?? d.def, d.max, d.fmt);
     });
   });
+  group = 'MACRO';
+  p.morphs?.[tr]?.forEach((m, k) => { if (m?.t.length) add('mac.' + k, 'MACRO ' + (k + 1), m.v, 255, pct); });
   return list;
 }

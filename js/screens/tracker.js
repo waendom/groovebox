@@ -377,7 +377,7 @@ export const phrase = {
     about: '16 STEPS OF ONE TRACK: NOTE, VOLUME, INSTRUMENT AND 3 FX COMMANDS.',
     keys: [['A', 'INSERT LAST VALUE'], ['A A', 'NEW INSTRUMENT (I COLUMN)'], ['A+LEFT/RIGHT', 'NOTE ±1, VALUE ±1'],
       ['A+UP/DOWN', 'OCTAVE, VALUE ±10, FX LIST'], ['A+B', 'DELETE (ON EMPTY NOTE: OFF)'], ['B+UP/DOWN', 'PREV/NEXT PHRASE IN CHAIN'],
-      ['B+LEFT/RIGHT', 'PREV/NEXT TRACK'], ['PIANO / PLAY', 'WRITE NOTE / LOOP PHRASE'], ['SHIFT+UP', 'ON A NOTE: CHORDS, LOCKS'], ['B (TAP)', 'TOOLS AND DUPLICATE'],
+      ['B+LEFT/RIGHT', 'PREV/NEXT TRACK'], ['PIANO / PLAY', 'WRITE NOTE / LOOP PHRASE'], ['SHIFT+UP', 'ON A NOTE: CHORDS, CURVES'], ['B (TAP)', 'TOOLS AND DUPLICATE'],
       ['SHIFT+B', 'SELECT (GREEN), B COPY'], ['B+ARROWS', 'MOVE THE SELECTION'], ['SHIFT+A', 'PASTE, AGAIN FOR COPY'], ['SAME INST', 'PASTE TO DUPLICATE']],
   },
   helpFor(app) {
@@ -417,7 +417,7 @@ export const phrase = {
       const y = 3 + s;
       const st = ph[s];
       const moved = stepHasMotion(p, ui.phraseId, s);
-      const markStep = st.notes?.length ? '+' : st.locks?.length ? 'L' : st.micro ? (st.micro < 0 ? '<' : '>') : st.len ? '·' : '';
+      const markStep = st.notes?.length ? '+' : st.locks?.length ? '~' : st.micro ? (st.micro < 0 ? '<' : '>') : st.len ? '·' : '';
       if (markStep) g.put(1, y, markStep, 'a');
       g.put(0, y, s.toString(16).toUpperCase(), s === play ? (moved ? 'i a' : 'i') : moved ? 'a' : s % 4 ? 'd' : '');
       COLS.forEach((d, col) => {

@@ -21,7 +21,8 @@ line numbers: they drift. Keep this file up to date when a file, view or concept
 
 - Shape: `emptyProject()` in `js/state/demo.js`. Step `{ n, v, i, fx:[{c,a}|null ×3], tk? }`, chain row `{ p, t }`,
   `song[64][8]` chain ids, `phrases{id:16 steps}`, `chains{id:16 rows}`, `instruments{id}`, `fx[ch].slots[2]`,
-  `turing[8]` (`defaultTuring` in `js/state/turing.js`), `key`, `rec`, `master`, `motion`.
+  `turing[8]` (`defaultTuring` in `js/state/turing.js`), `key`, `rec`, `master`, `morphs[track][0..3]` (macros, only once used),
+  `motion` (knob moves recorded before 22.12.2026; new ones are points in `step.locks`).
 - Step ticks (TABLE): `st.tk = { spd, rows[6] }` → `js/screens/table.js` (`ticksOf`, `hasTicks`), played in `Player.playStep`.
 - Migration of stored projects: `js/state/migrate.js` (`migrateProject`, `migrateInst`). Add every new field there.
 - Storage: `js/state/storage.js` (localStorage autosave + IndexedDB `js/state/idb.js`), files: `js/state/transfer.js`.
@@ -35,7 +36,9 @@ line numbers: they drift. Keep this file up to date when a file, view or concept
 | First-visit tour (14 speech bubbles, about 2 minutes, PROJECT > TOUR, `?tour`; started by itself it asks first: `ASK`, phase `ask`, YES = bubble 1, NO = end; from PROJECT no question) | `js/ui/tour.js`: `TOUR` (per bubble: page, text in short lines (`\n`, at most four lines with a task, five without; `[KEY]` = key picture; `*WORD*` bold (`.tour-b`); `{...}` a block that stands out (`.tour-fact`, the key sentence on the last page); a function of `{ fromProject }` for the last one), `group` (a chapter: one shared place), `look` = what is lit while you read (areas only on their own page: `AREA_PAGE`), `setup` (`s.remember(key, fn)`: what to put back when the tour ends), `act` = your turn: say, result (a quiet check `✓` + `chime`; none where you see and hear it, e.g. PLAY; then NEXT fills up in `FILL_MS` = 10 s, `.tour-fill`, and goes on by itself), `spots` (keys, live, hands), `watch`, codes, allow/done, `page` (your SHIFT + arrow opened it: straight on to the next bubble, no check), `nav` (SHIFT + that arrow, `SHIFT_TO`: a small hand on the map slides from this page's letter to the next, `placeMapHand`, `.tour-maphand`), `play` (PLAY, the very first task), `gesture` 2 (undo: fingers tapped twice anywhere, the whole screen lit, big fingertips `.tour-taps` in its middle, `gxDown`/`gxUp`; or Ctrl+Z), `free` (piano: NEXT open, no fill); `edit` start/keep shares one empty step, put back after; before the instrument page the cursor stands on the first note's I, lit with the name above (`instcell`, `inshead`); `last`: the closing page with the recap, one button LET'S GO); one thread along `tourTrack(p)`; phases `look` → `act` → `done` (or `read` without a task); NEXT (or a tap in the dark or on the bubble, not with two fingers) opens only after your turn, never by itself; SKIP (quiet) always; `frame` (every frame: done?, the right page (`goTo`), the edit step, anything moved → `place` at once and again when drawn); lights (`setLights`: at once to a new page, 110 ms after the cursor, 300 ms between bubbles; when done after a page change: that page and the map); the input gate (`app.setInputGate`: nothing but your turn's input, once, re-armed after 400 ms); `type` (letter by letter, a tap shows all), `pieces` / `keyHtml`, `HANDS` / `handFor` (`.small` for the map); `sizeNow(vw)` (one bubble size for the whole tour: the narrowest of 230/270/300 px that keeps every line whole, the height of the tallest text with its tallest line under it; grid: text on top, the line under it just above the buttons, buttons at the bottom); `chapter` + `layoutNow(vw, vh, members)` (one place per chapter over every light of all its phases, each light once; small lights weigh more; keys and the map clear; `M` = 20 px from the window's edges, near a corner costs a lot, off the middle a little; the last place unless clearly worse; else one place per bubble; the bubble glides: `.is-placed`); `place` (soft rounded holes: SVG mask `#tour-mask`, invisible `.tour-hit` path for taps, blocks, hands, `placeTaps`, `placeMapHand`); styles `.tour` in `css/device.css`. `app.startTour(fromProject)` in main.js: runs on a demo (`useProject`), holds the autosave (`tourHold`), gives song, pages and undo back (from PROJECT); the first visit keeps the demo; seen flag `groovebox.tour` in localStorage. `onInput` asks `inputGate` first |
 | Window fit, landscape zoom | `function fitWindow` |
 | `app` object (goView, togglePerf, toggleRec, skipBack, captureNotes, snapshot/undo …) | `const app = {` / method name |
-| Live recording of notes / motion | `live recording (piano and pads)`, `function motionWrite` |
+| Live recording of notes | `live recording (piano and pads)` |
+| Recording knob moves into curves, the knob in the hand (`touch`), live values for the screen | `curves: knob moves recorded` (`grab`, `curveWrite`, `letGo`, `recordTurned`, `app.liveKnob`, `app.knobMoves`, `app.setKnob`, `app.turnMacro`, `engine.knobHold`) |
+| Drawing a curve with a finger | `function drawCurve` → `SCREENS.step.draw` |
 | Frame loop, blink, redraw | `function frame` ; the screen keeps 21 row elements + an `.overlay` layer and replaces only changed rows: `function paintScreen` (`Grid.lines()`, `Grid.overlayHtml()`; counters `app.redrawnRows`, `app.draws`) |
 | PLAY / SHIFT+PLAY / cue / solo / mute | `function playKey` |
 | Button events → screens (global keys first) | `function onInput` |
@@ -97,7 +100,7 @@ Map (letters, positions, SHIFT+arrow neighbours, hidden views): `js/screens/map.
 | P (above S) | `project`, `projects`, `export` | `project.js`, `export.js` | name window (`openName`, `nameType`, `nameRandom`, `nameKeyboard`), names pool `js/state/names.js`; row TOUR starts the tour |
 | S | `song` | `tracker.js` (`export const song`) | perform mode inside (`ui.perf`); the cursor reaches all 64×8 cells, SHIFT+→ only from a cell with a chain (`goView`) |
 | C | `chain` | `tracker.js` | |
-| P | `phrase`, `fxhelp` | `tracker.js` | columns `const COLS` (3-letter commands, step = one hex digit, playhead/motion by its colour), step clear on `del`; COMMANDS list `fxhelp` (groups as accordion, scrolls; `openCommands(app, src, step, f, code)` for phrase or table, `listItems`, `targetFx`) |
+| P | `phrase`, `fxhelp` | `tracker.js` | columns `const COLS` (3-letter commands, step = one hex digit, playhead by its colour; column 1 marks details of a step: + chord, ~ curve points, < > offset, · gate), step clear on `del`; COMMANDS list `fxhelp` (groups as accordion, scrolls; `openCommands(app, src, step, f, code)` for phrase or table, `listItems`, `targetFx`) |
 | (OPT tap in phrase) | `phtools` | `tools.js` | euclid, rotate, reverse, humanize, fit to key |
 | G (above C, on the map only while on CHAIN: `CHAIN_VIEWS` in `hiddenViews`) | `groove` | `groove.js` | groove tables `p.grooves[0..15].t` (ticks per step, 00 straight and fixed), track choice `p.tracks[t].groove`; helpers `js/state/groove.js` (`groovePos`, `trackGroove`, `defaultGrooves`); timing in `playStep` (per-track `t` and `sdT`, no swing) and `grooveLead()` (plans earlier); MIXER SW shows `G<n>` |
 | T (below P) | `turing` | `turing.js` | knob zone `g.enc(2, 2, 9, 5`, receiver `trackInst`/`nextReceiver`, mute `tmMuted` |
@@ -109,6 +112,7 @@ Map (letters, positions, SHIFT+arrow neighbours, hidden views): `js/screens/map.
 | M (above I) | `mods` | `mods.js` | |
 | B (right of I) | `table` | `table.js` | the current instrument's table, drum kits included (`tableOf(inst, make)`: 16 rows `{ n, v, fx[3] }`, N signed hex); TABLE TIC = `inst.tic`, edited on the INST top row (`typeRow`, `c.tcol`) |
 | S (below I, after skip back) | `skip` | `skipback.js` | blink flag `ui.skipNew` |
+| K (below B) | `macros` | `macros.js` | four macro sliders per track, setup and morph, see Sequencer details |
 | L / D (below I, kit only) | `pads` / `voice` | `drums.js` / `instrument.js` (`export const voice`) | kit choice `padKitId` / `voiceKitId` (instId first, then `ui.voiceKit`); pad model SAMPLE: `setPadModel`, `setPadSample` (D row 1 col 2) |
 | V / E (below S) | `mixer` / `fx`, `fxlist` | `fx.js` | MIXER column SW = swing per track (`t.swing`, null follows the project; `ui.mixer.col`) |
 | menu + help + manual | — | `menu.js` (`renderMenu`, `COLX` map columns, `GLOBAL` keys, `manualPages`: pages of 16 lines, whole sections per page; contents in two columns), `manual.js` (`MANUAL`; a paragraph starting `# ` is a subheading) |
@@ -178,7 +182,7 @@ Migration `migrate.js` (`VERSION` 6: `migrateFx` letters → 3-letter codes, ste
 - `js/screens/common.js` plans matching-reference copies before placement. Check the three views with `node tests/duplicate-node.mjs`.
 - `js/sequencer/player.js` marks a wrap in advance() and retires the previous pass at the next playStep(). The worklet uses the flush counter so a simultaneous downbeat can open a new note. Check with `node tests/song-pass-node.mjs`.
 - Fixed output trims live in `js/state/levels.js`. Synth and FM patches retain their initial trim through a rename. Factory sample generation and the original fingerprint pass use the authored levels. The second pass renders through the calibrated mix.
-- Acoustic knob moves use `project.motion[phraseId]` with a key per instrument, model and knob. The player schedules them on each sounding PmVoice. `js/state/motion.js` handles recording, lookup and reset. Run `node tests/acoustic-motion-node.mjs`, `node tests/levels-node.mjs` and `node tests/transport-node.mjs`.
+- Acoustic knob moves recorded before 22.12.2026 use `project.motion[phraseId]` with a key per instrument, model and knob. The player schedules them on each sounding PmVoice. `js/state/motion.js` reads and writes these lanes, `adopt` in `js/state/curves.js` turns one into points. Run `node tests/acoustic-motion-node.mjs`, `node tests/levels-node.mjs` and `node tests/transport-node.mjs`.
 
 ## Foundation
 
@@ -193,14 +197,22 @@ Migration `migrate.js` (`VERSION` 6: `migrateFx` letters → 3-letter codes, ste
 - View `step` = NOTE, N above PHRASE on the map, only while PHRASE's cursor is on a
   note (`onNote` in `map.js`, `hiddenViews`), opened with SHIFT+UP. On empty steps
   through PHRASE TOOLS (→). `js/state/chords.js` holds the chord list
-  (`suggestions`, `voicing`, `chordOf`); `lockLane` runs the player's own `Locks`
-  over the phrase for the bars on LOCKS. Each `render…` returns the info line and
+  (`suggestions`, `voicing`, `chordOf`); Each `render…` returns the info line and
   the EDIT hints of the field under the cursor; zones `data-step-tab`,
-  `data-step-cell`, `data-step-key`, `data-step-chord`.
-- `js/screens/step.js` owns the NOTES, LOCKS and TIMING editor. The optional
+  `data-step-cell`, `data-step-key`, `data-step-chord`, `data-curve` (draw), `data-curve-pick`, `data-curve-shape`.
+- CURVES: a point is `st.locks[] = { key, value, mode }`, modes LOCK, HOLD, SLIDE = ONLY HERE, STAYS, GLIDES on
+  screen. Keys come from `targets(p, track, inst, pads)` in `js/state/steps.js`: `cutoff`, `pm.<name>`,
+  `pad.<n>.<k>`, `fx.<slot>.<type>.<k>`, `mac.<k>`. A point belongs to the instrument in effect on its step
+  (`instOn`, `scoped`), effects and macros to the track. `curveValues` in `js/sequencer/locks.js` is the one place
+  that says what points mean. It depends on the phrase alone and feeds the player and the picture (`curveOf` in
+  `js/state/curves.js`), so both always agree. `ev.auto[track]` carries the values of a step to the screen.
+  Editing: `setPoint`, `dropPoint`, `dropCurve`, `recordPoint`.
+- MACROS (view `macros`, K below B): `js/screens/macros.js`, state and morph `js/state/morph.js` (`takeSound`, `morphable`,
+  `between`). By hand `app.turnMacro` sets the real knobs. A `mac.<k>` curve is spread over its knobs in `Locks.begin`.
+- `js/screens/step.js` owns the NOTES, CURVES and TIMING editor. The optional
   fields on phrase rows are `notes`, `len`, `micro` and `locks`. A phrase always
   has 16 steps (`migrate.js` drops the track `length`/`speed` of 22.12.2026). Recording uses `rec.strength` with legacy
-  `rec.quant` fallback. Validation and lock targets live in `js/state/steps.js`.
+  `rec.quant` fallback. Validation and the knobs curves can move live in `js/state/steps.js`.
 - `Player.playStep` leaves the straight place of each track's step in `ev.grid[tr]` (for recording).
   Live playback and WAV rendering share the same scheduler. `timedNote`
   allocates slots after CHD and marks its voice with `voice.gatedNote`, so
@@ -213,8 +225,8 @@ Migration `migrate.js` (`VERSION` 6: `migrateFx` letters → 3-letter codes, ste
   capture write into a step. Tools that change notes must also handle `st.notes`.
 - `js/sequencer/audition.js` plays one step while stopped (`app.hearStep` in main.js, EDIT and every change
   on NOTE): a second `Player` without a clock worker on the real track, short look-ahead. `stop` takes
-  effect locks back, `clear` also drops its voices (`player.onStart`).
-- OPT alone never leaves a page that stands on the map. SHIFT + arrows do. (D, DRUM SYNTH, still returns with OPT.)
+  curves on effects back, `clear` also drops its voices (`player.onStart`).
+- OPT alone never leaves a page that stands on the map. SHIFT + arrows do.
 - `step.edits` tells main.js which events need an undo snapshot: only an EDIT
   pressed on this page counts as a tap.
 - `restoreDisplay` invalidates cached text and graphics on tab restore.

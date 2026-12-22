@@ -1,7 +1,7 @@
 // View map, laid out like the M8: the main row is SONG - CHAIN - PHRASE - INSTRUMENT.
 // PROJECT sits above SONG, MIXER and the track FX below it. The instrument has a column of its
 // own: MODS above it, the LIVE PADS below it (they play the instrument you just saw) and the
-// DRUM SYNTH below the pads. NOTE sits above PHRASE while its cursor is on a note. GROOVE sits above CHAIN and is on the map only while you are on CHAIN. The performance mode is not a view of its own: SELECT+LEFT on SONG
+// DRUM SYNTH below the pads. TABLE is right of INST, MACROS (knobs moved together) below it. NOTE sits above PHRASE while its cursor is on a note. GROOVE sits above CHAIN and is on the map only while you are on CHAIN. The performance mode is not a view of its own: SELECT+LEFT on SONG
 // switches the song view into it, and only then the maps show a blinking F in column 0.
 export const VIEWS = {
   song: { r: 0, c: 1, code: 'S', name: 'SONG' },
@@ -18,6 +18,7 @@ export const VIEWS = {
   groove: { r: -1, c: 2, code: 'G', name: 'GROOVE' },
   table: { r: 0, c: 5, code: 'B', name: 'TABLE' },
   step: { r: -1, c: 3, code: 'N', name: 'NOTE' },
+  macros: { r: 1, c: 5, code: 'K', name: 'MACROS' },
 };
 
 /** Sub-views are opened with EDIT and closed with OPT; the mini-map shows their parent. */
