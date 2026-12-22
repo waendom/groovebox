@@ -1,3 +1,4 @@
+import { SPEEDS, sanitizeStep } from './steps.js';
 import { pinLevel } from './levels.js';
 import {restoreVocalPage} from './spoken.js';
 import { ARTICULATORS } from '../audio/pm/articulators.js';
@@ -97,6 +98,11 @@ export function migrateProject(p) {
   for (const inst of Object.values(p.instruments ?? {})) migrateInst(inst);
   p.rec = { click: 1, countIn: 1, quant: 0, motion: 1, launch: 0, ...(p.rec ?? {}) };
   p.key = { root: 0, scale: 0, ...(p.key ?? {}) };
+  if (p.rec.strength != null) p.rec.strength = Math.min(100, Math.max(0, p.rec.strength | 0));
+  for (const track of p.tracks ?? []) {
+    if (track.length != null) track.length = Math.min(16, Math.max(1, track.length | 0));
+    if (track.speed != null && !SPEEDS.includes(track.speed)) track.speed = 1;
+  }
   if (!Number.isInteger(p.seed)) p.seed = 1;
   p.turing = Array.from({ length: 8 }, (_, i) => ({ ...defaultTuring(i), ...(p.turing?.[i] ?? {}) }));
   // RANGE counts notes now (from 2); older songs had octaves
@@ -109,6 +115,7 @@ export function migrateProject(p) {
   for (const ph of Object.values(p.phrases ?? {})) for (const st of ph ?? []) {
     if (!st) continue;
     if (Array.isArray(st.fx)) st.fx = [0, 1, 2].map((k) => migrateFx(st.fx[k]));
+    sanitizeStep(st);
     delete st.tk;
   }
   // grooves (GROOVE page) last: a project gets its fields in the same order however often it is migrated

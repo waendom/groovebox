@@ -231,6 +231,7 @@ export class SynthVoice {
         const modVca = this.gain(1);
         merge.connect(pan).connect(vol).connect(velG).connect(modVca);
         this.outPan = pan;
+        this.vol = vol;
         this.velGain = velG;
         this.modVca = modVca;
         const x = io({ L: { targets: [L], scale: 1 }, R: { targets: [R], scale: 1 } }, {}, () => {

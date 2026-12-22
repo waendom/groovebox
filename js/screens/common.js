@@ -8,7 +8,7 @@ export const STEP = { left: -1, right: 1, up: 16, down: -16 };
 export const MOVE = { up: [-1, 0], down: [1, 0], left: [0, -1], right: [0, 1] };
 
 const chainEmpty = (ch) => !ch || ch.every((r) => r.p === null);
-const phraseEmpty = (ph) => !ph || ph.every((s) => s.n === null && s.v === null && s.i === null && s.fx.every((f) => !f));
+const phraseEmpty = (ph) => !ph || ph.every((s) => s.n === null && s.v === null && s.i === null && !s.locks?.length && !s.micro && !s.notes?.length && s.fx.every((f) => !f));
 
 export function usedChains(p) {
   const s = new Set();

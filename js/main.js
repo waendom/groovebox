@@ -14,6 +14,7 @@ import { migrateProject } from './state/migrate.js';
 import { hex, clamp, noteName, NOTE_OFF } from './state/notes.js';
 import { FX_DEFS, slotValues } from './state/fxdefs.js';
 import { recordKnob, acousticKey, phraseOfChannel } from './state/motion.js';
+import { strength, tighten, MAX_NOTES } from './state/steps.js';
 import { checkpoint } from './state/history.js';
 import { openVersions, versionError } from './screens/versions.js';
 import { storage, setStorageReadonly } from './state/storage.js';
@@ -123,13 +124,14 @@ function alignScreen() {
   const dpr = window.devicePixelRatio || 1;
   const r = screenEl.getBoundingClientRect();
   const zoom = r.width / (screenEl.offsetWidth || 1); // zoom of the window or the head, as drawn
+  if (!(zoom > 0)) return;
   const to = (v) => (Math.round(v * dpr - 0.1) + 0.1 - v * dpr) / dpr / zoom;
   const dx = to(r.left), dy = to(r.top);
   if (Math.abs(dx) > 0.001) screenEl.style.left = `${dx}px`;
   if (Math.abs(dy) > 0.001) screenEl.style.top = `${dy}px`;
 }
 function fitWindow() {
-  if (!windowEl) return;
+  if (!windowEl || !window.innerWidth || !window.innerHeight) return;
   const wide = isWide();
   const dpr = window.devicePixelRatio || 1;
   document.documentElement.classList.toggle('wide', wide);
@@ -517,7 +519,7 @@ const app = {
         const st = project.phrases[x.pos.pid]?.[x.pos.step];
         if (!st) continue;
         st.n = x.n; st.i = x.inst; st.v = x.vol;
-        if (project.rec.quant) setCmd(st, 'DEL', x.pos.delay || null);
+        st.micro = x.pos.micro;
         n++;
       }
     } else {
@@ -636,7 +638,7 @@ const app = {
   /** Snapshot before each edit; a held A+arrow (repeats, or edits in quick succession) is one step. */
   snapshot(ev = null) {
     const now = performance.now();
-    const merge = ev && (ev.repeat || (ev.type === 'edit' && lastSnapType === 'edit' && now - lastSnap < 800));
+    const merge = ev && (ev.repeat || (ui.screen !== 'step' && ev.type === 'edit' && lastSnapType === 'edit' && now - lastSnap < 800));
     const snap = merge ? null : JSON.stringify(project);
     if (snap && snap !== undoStack[undoStack.length - 1]) { undoStack.push(snap); if (undoStack.length > 40) undoStack.shift(); }
     lastSnap = now;
@@ -677,6 +679,7 @@ window.groovebox = app; // handy in the browser console
 
 engine.samples.onChange = () => { needsDraw = true; };
 engine.onFxChange = () => { needsDraw = true; scheduleAutosave(); };
+player.recordingTrack = () => ui.rec ? ui.track : null;
 player.clickOn = () => project.rec.click === 2 || (project.rec.click === 1 && ui.rec);
 
 engine.onSpeechError = e => app.msg(String(e.message || e).toUpperCase().slice(0,41));
@@ -687,36 +690,22 @@ function preloadSamples() {
 
 /* ---------- live recording (piano and pads) ---------- */
 let recTake = false;   // one undo step per take
-let lastRec = null;    // newest recorded note: only its release may write a note off
+let lastRec = null;
 
-/** Where a note played now belongs: phrase, step and (FINE) delay in 1/16 step. */
+// Use the nearest actual local grid point, including a future row across
+// a bar boundary. Keep the signed residual instead of spending a DEL slot.
 function recPosition() {
-  const t = engine.heard;
-  let ev = player.eventAt(t);
-  if (!ev) {
-    // a note just before the very first step (after a count-in) belongs to that step
-    const first = player.events[0];
-    if (first && first.time - t < first.dur / 2) ev = first; else return null;
+  const time = engine.heard, tr = ui.track;
+  const ev = player.eventAt(time);
+  if (ev && ev.phrases[tr] == null) return { missing: true };
+  let best = null;
+  for (const event of player.events) for (const point of event.grid?.[tr] ?? []) {
+    if (!best || Math.abs(point.time-time) < Math.abs(best.time-time)) best = point;
   }
-  let delay = 0;
-  let stepTime = ev.time;
-  if (project.rec.quant === 0) {
-    if (t - ev.time > ev.dur / 2) {
-      const nx = player.eventAfter(ev);
-      ev = nx ?? { ...ev, step: (ev.step + 1) % 16 };
-      stepTime = nx ? nx.time : ev.time + ev.dur;
-    }
-  } else delay = clamp(Math.floor(((t - ev.time) / ev.dur) * 16), 0, 15);
-  const pid = ev.phrases[ui.track];
-  if (pid === undefined || pid === null) return { missing: true };
-  return { pid, step: ev.step, delay, time: t, stepTime };
-}
-
-function setCmd(st, c, a) {
-  const k = st.fx.findIndex((f) => f?.c === c);
-  const slot = k >= 0 ? k : st.fx.findIndex((f) => !f);
-  if (a === null) { if (k >= 0) st.fx[k] = null; return; }
-  if (slot >= 0) st.fx[slot] = { c, a };
+  if (!best || Math.abs(best.time-time) > best.dur) return null;
+  const off = clamp((time-best.time) / best.dur * 96, -48, 48);
+  return { pid: best.pid, step: best.step, stepTime: best.time, time, dur: best.dur,
+    micro: tighten(off, strength(project.rec)) };
 }
 
 const noteLog = [];
@@ -735,10 +724,18 @@ function recordNote(instId, n, vol, kind) {
   if (pos.missing) { app.msg(`TRACK ${ui.track + 1} PLAYS NO PHRASE HERE`); return null; }
   if (!recTake) { app.snapshot(); recTake = true; }
   const st = project.phrases[pos.pid][pos.step];
-  st.n = n; st.i = instId; st.v = vol;
-  setCmd(st, 'KIL', null);
-  if (project.rec.quant) setCmd(st, 'DEL', pos.delay || null);
-  const rec = { ...pos, kind, n };
+  let target = st;
+  if (lastRec?.stepTime === pos.stepTime && lastRec.st === st && st.i === instId) {
+    if ((st.notes?.length ?? 0) >= MAX_NOTES-1) { app.msg('STEP HAS EIGHT NOTES'); return null; }
+    target = { n, v: vol, len: 16 };
+    (st.notes ??= []).push(target);
+  } else {
+    delete st.notes;
+    delete st.len;
+    Object.assign(st, { n, i: instId, v: vol, micro: pos.micro });
+    if (kind !== 'kit') st.len = 16;
+  }
+  const rec = { ...pos, kind, n, target, st };
   lastRec = rec;
   app.msg(`REC ${noteName(n)} → PHRASE ${hex(pos.pid)} STEP ${hex(pos.step)}`);
   scheduleAutosave();
@@ -757,18 +754,9 @@ player.onTuring = (x) => {
 };
 
 function recordRelease(rec) {
-  if (!rec || rec.kind === 'kit' || rec !== lastRec || !ui.rec || !player.playing) return;
-  const pos = recPosition();
-  if (!pos || pos.missing) return;
-  if (pos.pid === rec.pid && pos.step === rec.step) {
-    // let go inside the same step: a K command cuts the note after x/16 of the step
-    const st = project.phrases[rec.pid][rec.step];
-    setCmd(st, 'KIL', clamp(Math.round(((pos.time - rec.stepTime) / engine.stepDur()) * 16), 1, 15));
-  } else {
-    const st = project.phrases[pos.pid][pos.step];
-    if (st.n === null) st.n = NOTE_OFF;
-  }
-  lastRec = null;
+  if (!rec || rec.kind === 'kit' || !ui.rec || !player.playing) return;
+  if (project.phrases[rec.pid]?.[rec.step] !== rec.st || rec.target.n !== rec.n) return;
+  rec.target.len = clamp(Math.round((engine.heard-rec.time) * 16 / rec.dur),1,1024);
   scheduleAutosave();
 }
 
@@ -777,7 +765,7 @@ let touch = null;       // the FX or acoustic knob being turned now
 let dragging = false;
 const motionRecording = () => ui.rec && player.playing && !!project.rec.motion;
 
-function motionWrite(c, s, i, v, ev = player.eventAt(engine.heard)) {
+function motionWrite(c, s, i, v, ev = player.frameAt(engine.heard)) {
   const wrote = recordKnob(project, ev, c, typeof s === 'string' ? s : `${'AB'[s]}${i}`, v, () => {
     if (!recTake) { app.snapshot(); recTake = true; }
   });
@@ -805,11 +793,11 @@ app.onFxEdit = (c, s, i, v) => {
 /** Switching an effect while recording writes an FXO command, the tracker way. */
 app.onFxToggle = (c, s, on) => {
   if (c > 7 || !motionRecording()) return;
-  const ev = player.eventAt(engine.heard);
+  const ev = player.frameAt(engine.heard);
   const pid = ev?.phrases[c];
   if (pid === undefined || pid === null) return;
   if (!recTake) { app.snapshot(); recTake = true; }
-  const st = project.phrases[pid][ev.step];
+  const st = project.phrases[pid][ev.steps?.[c] ?? ev.step];
   const k = st.fx.findIndex((f) => f?.c === 'FXO' && ((f.a >> 4) & 1) === s);
   const slot = k >= 0 ? k : st.fx.findIndex((f) => !f);
   if (slot >= 0) st.fx[slot] = { c: 'FXO', a: (s << 4) | (on ? 1 : 0) };
@@ -898,7 +886,9 @@ const shownRows = [];
 let shownOverlay = null;
 app.redrawnRows = 0; app.draws = 0; // rows replaced and redraws since the start, for the tests
 function paintScreen(g) {
-  if (!rowEls) {
+  if (!rowEls || rowEls.some(el => el.parentNode !== screenEl) || overlayEl.parentNode !== screenEl) {
+    shownRows.length = 0;
+    shownOverlay = null;
     screenEl.textContent = '';
     // each row placed on its own (top: row x --lh, screen.css), so the rounding of --lh does not add up down the screen
     rowEls = Array.from({ length: ROWS }, (_, i) => { const el = screenEl.appendChild(Object.assign(document.createElement('div'), { className: 'ln' })); el.style.setProperty('--row', i); return el; });
@@ -961,8 +951,9 @@ function pianoKeyFor(n) {
   const base = ui.kbdBase;
   return n >= base && n < base + 12 ? n : base + ((((n - base) % 12) + 12) % 12);
 }
+let frameId;
 function frame(now) {
-  requestAnimationFrame(frame);
+  frameId = requestAnimationFrame(frame);
   pollGamepad(now);
   // a drum kit view whose kit is gone (type changed to sampler or synth) falls back to INST
   if (KIT_VIEWS.includes(home(ui.screen)) && hiddenViews(app).includes(home(ui.screen)) && padKitId(app) === null) { app.go('inst'); needsDraw = true; }
@@ -1035,6 +1026,7 @@ let lastRecTap = 0;
 function startPlayback(opts, label) {
   const countIn = ui.rec ? (forceCountIn ? Math.max(1, project.rec.countIn) : project.rec.countIn) : 0;
   recTake = false;
+  lastRec = null;
   touch = null;
   if (player.start(opts, countIn)) app.msg(countIn ? `COUNT-IN, THEN ${label}` : label); else app.msg('NOTHING TO PLAY HERE');
 }
@@ -1133,7 +1125,7 @@ function onInput(ev) {
   }
   // a quick second EDIT right after placing a pasted or moved block (common.js gridEdit) is not a new
   // chain or phrase on top of it, and no extra undo step either
-  if (ev.type === 'aDouble' && performance.now() - (ui.placedAt ?? 0) < 500) { needsDraw = true; return; }
+  if (ev.type === 'aDouble' && ui.placedAt && performance.now() - ui.placedAt < 500) { needsDraw = true; return; }
   // Version browsing and naming use a separate draft. Neither should
   // create undo states or overwrite a damaged autosave with a demo.
   if (ui.screen === 'project' && ui.versions) {
@@ -1141,7 +1133,10 @@ function onInput(ev) {
     needsDraw = true;
     return;
   }
-  if (EDIT_EVENTS.includes(ev.type) || (ui.sel && ev.type === 'b')) app.snapshot(ev);
+  // The detail editor commits a tap on release so a chord cannot add a row.
+  if (ui.screen === 'step') {
+    if (ev.type === 'edit' || ev.type === 'del' || (ev.type === 'aUp' && ev.tap)) app.snapshot(ev);
+  } else if (EDIT_EVENTS.includes(ev.type) || (ui.sel && ev.type === 'b')) app.snapshot(ev);
   // a second quick A where a view has no double-tap meaning is just another A
   if (screen.input?.(app, ev) || (ev.type === 'aDouble' && screen.input?.(app, { ...ev, type: 'a' }))) {
     needsDraw = true;
@@ -1204,11 +1199,10 @@ app.heldKeys = () => [...input.held]; // the keys held right now (tests, console
 function redrawDeck() {
   paintedRange = null;
   needsDraw = true;
-  renderDeck(deckEl, ui.kbdBase, ui.rec, ui.rehearse);
+  renderDeck(deckEl, ui.kbdBase, ui.rec, ui.rehearse, padLabels);
   input.remark();
   for (const n of pianoFingers.values()) setNoteDown(deckEl, n, true);
   for (const n of kbdHeld.values()) setNoteDown(deckEl, n, true);
-  markPadPiano();
 }
 
 /* ---------- computer keyboard: piano by position like the DAWs, R = REC, C/V = octave, Esc = close ---------- */
@@ -1365,12 +1359,14 @@ function pianoDown(n) {
     const i = n - 60;
     if (i >= 0 && i < 16) app.hitPad(id, i, null, false, true);
   } else if (inst) {
-    const v = engine.voice(PREVIEW_TRACK, id);
+    let slot = 0;
+    while (pianoHeld.some(key => key.slot === slot)) slot++;
+    const v = engine.voice(PREVIEW_TRACK, id, slot);
     const vel = ui.last.vol / 0x7f;
     v.noteOn(n, vel, engine.now + 0.005, { glide: pianoHeld.length ? null : 0 });
     player.liveNote(id, n, vel, engine.now + 0.005, v); // the instrument's table runs with live notes too
     engine.hit(PREVIEW_TRACK, engine.now, vel);
-    held = { n, v, rec: null };
+    held = { n, v, slot, rec: null };
     pianoHeld.push(held);
   }
   if (enter) { app.snapshot(); if (SCREENS[ui.screen].pianoNote(app, n)) scheduleAutosave(); }
@@ -1424,52 +1420,18 @@ const pianoAllUp = () => { for (const id of [...pianoFingers.keys()]) pianoRelea
 document.addEventListener('visibilitychange', () => { if (document.hidden) { pianoAllUp(); flushPending(); } });
 window.addEventListener('blur', pianoAllUp);
 
-// The right stick chooses a visible key without writing a step. Remember
-// the sounding note independently of the cursor and later range changes.
-let padOnline = false, padOffset = 0, padNote = null;
-function markPadPiano() {
-  deckEl.querySelector('.pad-cursor')?.classList.remove('pad-cursor');
-  if (padOnline) deckEl.querySelector(`[data-note="${ui.kbdBase + padOffset}"]`)?.classList.add('pad-cursor');
-  if (padNote !== null) setNoteDown(deckEl, padNote, true);
-}
+let padLabels = null;
 const pollGamepad = gamepadInput(input, {
-  status(state) {
-    padOnline = state === 'online';
-    markPadPiano();
+  status(state, labels = null) {
+    padLabels = labels;
+    deckEl.classList.toggle('has-gamepad', !!labels);
+    redrawDeck();
     if (tourHold || damagedSession) return;
     if (state === 'unknown') app.msg('GAMEPAD NEEDS STANDARD MAPPING');
-    else if (!padOnline) app.msg('GAMEPAD DISCONNECTED');
-    else app.msg(engine.running ? 'GAMEPAD ON   L3 HELP   R3 MENU' : 'GAMEPAD ON   TAP SCREEN FOR AUDIO');
+    else if (!labels) app.msg('GAMEPAD DISCONNECTED');
+    else app.msg(engine.running ? 'GAMEPAD ON   L EDIT   R SHIFT STICK' : 'GAMEPAD ON   TAP SCREEN FOR AUDIO');
   },
   gesture() { if (!engine.running) engine.unlock(); },
-  action(key, down) {
-    if (!down) {
-      if (key === 'note' && padNote !== null) {
-        setNoteDown(deckEl, padNote, false);
-        pianoUp(padNote);
-        padNote = null;
-      }
-      return;
-    }
-    if (tourHold) return;
-    switch (key) {
-      case 'rec': recordKey(); break;
-      case 'reh': app.toggleRehearsal(); break;
-      case 'menu': togglePanel(false); break;
-      case 'help': togglePanel(true); break;
-      case 'minus': shiftPiano(-6); break;
-      case 'plus': shiftPiano(6); break;
-      case 'prev': case 'next':
-        padOffset = clamp(padOffset + (key === 'next' ? 1 : -1), 0, 11);
-        markPadPiano();
-        break;
-      case 'note':
-        padNote = ui.kbdBase + padOffset;
-        markPadPiano();
-        pianoDown(padNote);
-        break;
-    }
-  },
 });
 
 /* ---------- undo and redo gestures: two (undo) or three (redo) fingers, tapped twice quickly ---------- */
@@ -1571,6 +1533,14 @@ screenEl.addEventListener('pointerdown', (e) => {
     // skip back page: a tap chooses a row, a second tap on it acts
     const s = ui.skip, r = +d.skiprow;
     if (s.row === r) SCREENS.skip.input(app, { type: 'a' }); else s.row = r;
+  } else if (d.stepTab !== undefined && ui.screen === 'step') {
+    Object.assign(ui.detail, { tab: +d.stepTab, row: 0, col: 0 });
+  } else if (d.stepCell !== undefined && ui.screen === 'step') {
+    const [row, col] = d.stepCell.split(',').map(Number);
+    if (ui.detail.row === row && ui.detail.col === col) {
+      app.snapshot();
+      SCREENS.step.input(app, { type: 'aUp', tap: true });
+    } else Object.assign(ui.detail, { row, col });
   } else if (d.tool !== undefined) {
     // phrase tools: a tap chooses a tool, a second tap on it applies it
     const t = ui.tools, r = +d.tool;
@@ -1733,7 +1703,32 @@ Promise.allSettled([storage.init(), engine.samples.syncMetadata()]).then(() => {
   root.dataset.storage = 'ready';
 });
 document.fonts.ready.then(() => { needsDraw = true; root.dataset.ready = 'true'; });
-requestAnimationFrame(frame);
+// A restored Safari tab may have lost its painted layers while the HTML
+// cache still looks current. Rebuild once after the viewport is visible.
+let wakeFrame = 0;
+function restoreDisplay() {
+  cancelAnimationFrame(wakeFrame);
+  if (document.hidden) return;
+  wakeFrame = requestAnimationFrame(() => {
+    wakeFrame = 0;
+    if (document.hidden) return;
+    // A discarded animation callback must not also strand gamepad polling.
+    cancelAnimationFrame(frameId);
+    frameId = requestAnimationFrame(frame);
+    shownRows.length = 0;
+    shownOverlay = null;
+    fitWindow();
+    redrawDeck();
+    alignScreen();
+    safeDraw();
+  });
+}
+window.addEventListener('pageshow', restoreDisplay);
+window.addEventListener('focus', restoreDisplay);
+document.addEventListener('visibilitychange', restoreDisplay);
+document.addEventListener('resume', restoreDisplay);
+safeDraw();
+frameId = requestAnimationFrame(frame);
 // the first visit (no autosave yet, not a test page) opens the tour; ?tour opens it always
 // (with a session of your own, ?tour runs on a demo and gives your song back afterwards)
 if (params.has('tour') || (!restored && !damagedSession && !params.has('test') && !params.has('demo') && !tourSeen())) document.fonts.ready.then(() => app.startTour(restored));

@@ -35,7 +35,7 @@ export function applyTool(app, row) {
     const pat = euclid(t.hits, 16, t.rot);
     ph.forEach((st, i) => {
       if (pat[i]) { if (!isNote(st)) { st.n = ui.last.note; st.i = ui.last.inst; } }
-      else if (isNote(st)) { st.n = null; st.v = null; st.i = null; }
+      else if (isNote(st)) { st.n = null; st.v = null; st.i = null; delete st.len; delete st.notes; }
     });
     return `EUCLID ${t.hits} OF 16${t.rot ? `, TURNED ${t.rot}` : ''}`;
   }
@@ -69,7 +69,7 @@ export function rotate(app, dir) {
 export const phtools = {
   help: {
     about: 'TOOLS FOR THE WHOLE PHRASE. EACH ONE IS A SINGLE UNDO STEP.',
-    keys: [['UP/DOWN', 'CHOOSE A TOOL'], ['A', 'APPLY'], ['A+LEFT/RIGHT', 'VALUE (ROTATE: MOVE)'], ['A+UP/DOWN', 'EUCLID: TURN'], ['DUPLICATE', 'NEW PHRASE IN NEXT FREE ROW'], ['B', 'BACK TO THE PHRASE']],
+    keys: [['RIGHT', 'STEP DETAILS'], ['UP/DOWN', 'CHOOSE A TOOL'], ['A', 'APPLY'], ['A+LEFT/RIGHT', 'VALUE (ROTATE: MOVE)'], ['A+UP/DOWN', 'EUCLID: TURN'], ['DUPLICATE', 'NEW PHRASE IN NEXT FREE ROW'], ['B', 'BACK TO THE PHRASE']],
   },
   enter(app) { app.ui.tools ??= { row: 0, hits: 5, rot: 0, amount: 4 }; },
   render(app) {
@@ -91,6 +91,7 @@ export const phtools = {
     ph.forEach((st, i) => g.put(5 + i, 13, st.n === NOTE_OFF ? '○' : isNote(st) ? '■' : '·', isNote(st) ? 'a' : 'd'));
     if (t.row === 0) { g.put(0, 14, 'NEW', 'd'); euclid(t.hits, 16, t.rot).forEach((h, i) => g.put(5 + i, 14, h ? '■' : '·', h ? 'h' : 'd')); }
     const first = ph.find(isNote);
+    g.put(0, 15, '→ STEP DETAILS', 'a').zone(0, 15, 20, 1, 'Step details', 'data-go="step"');
     g.put(0, 16, 'FILLS WITH', 'd').put(11, 16, `${noteName(ui.last.note)} INST ${hex(ui.last.inst)}`, 'h');
     if (first) g.put(0, 17, 'FIRST NOTE', 'd').put(11, 17, noteName(first.n), 'h');
     rightPanel(g, app, 'phrase');
@@ -103,6 +104,7 @@ export const phtools = {
     const t = app.ui.tools;
     switch (ev.type) {
       case 'move':
+        if (ev.dir === 'right') { app.goView('step'); return true; }
         if (ev.dir === 'up' || ev.dir === 'down') t.row = (t.row + (ev.dir === 'up' ? ROWS.length - 1 : 1)) % ROWS.length;
         return true;
       case 'edit': {

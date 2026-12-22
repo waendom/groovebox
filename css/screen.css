@@ -12,6 +12,8 @@
 .ln { position: absolute; left: 0; right: 0; top: calc(var(--row, 0) * var(--lh)); height: var(--lh); }
 /* graphics and touch targets keep their cell coordinates relative to the screen */
 .overlay { display: contents; }
+/* A row of chain numbers is tracker data, even when iOS recognizes a phone number. */
+.screen .ln a { color: inherit !important; text-decoration: none !important; pointer-events: none; }
 
 .s-d { color: var(--dim); }
 .s-h { color: var(--hi); }

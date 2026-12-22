@@ -61,9 +61,10 @@ export class KitVoice {
     });
   }
 
-  hit(padIdx, t, vel, chokes) {
-    const pad = this.inst.pads?.[padIdx];
+  hit(padIdx, t, vel, chokes, locks = null) {
+    let pad = this.inst.pads?.[padIdx];
     if (!pad) return;
+    if (locks) pad = { ...pad, p: { ...pad.p, ...locks } };
     const bank = this.modBank;
     this.modBank.noteOn(t, 60 + padIdx, vel);
     // a level changed by VOL or VSL goes back to full with the next hit

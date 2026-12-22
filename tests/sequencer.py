@@ -1,0 +1,149 @@
+"""Run CHROME=/path/to/chrome python3 tests/sequencer.py with Playwright installed."""
+from playwright.sync_api import sync_playwright
+from run import CHROME, serve
+
+
+def run(browser, url):
+    page = browser.new_page(viewport={'width':390,'height':844},has_touch=True,is_mobile=True)
+    errors = []
+    page.on('pageerror',lambda e: errors.append(str(e)))
+    page.on('console',lambda msg: errors.append(msg.text) if msg.type=='error' else None)
+    page.goto(url+'/index.html?demo&test#phrase')
+    page.wait_for_selector('html[data-ready=true]')
+    js = page.evaluate
+    js("""async () => {
+      window.a=groovebox;window.u=a.ui;window.p=a.project;
+      window.demo=await import('./js/state/demo.js');
+      window.render=(await import('./js/audio/render.js')).renderAudio;
+      window.migrate=(await import('./js/state/migrate.js')).migrateProject;
+      u.phraseId=44; u.track=3; p.phrases[44]=demo.emptyPhrase();
+      window.row=()=>p.phrases[44][0];
+      Object.assign(row(),{n:60,v:100,i:2,fx:[{c:'PAN',a:72},{c:'CUT',a:140},{c:'RES',a:40}]});
+      a.dirty();
+    }""")
+    page.locator('[data-go=step]').tap()
+    page.wait_for_selector('[data-step-tab]')
+    assert js("u.screen==='step'")
+    def key(k):
+        page.keyboard.press(k)
+    key('ArrowDown')
+    key('x')
+    assert js("row().notes[0].n===64 && row().len===16")
+    key('ArrowRight')
+    key('x+ArrowLeft')
+    key('ArrowRight')
+    key('x+ArrowUp')
+    assert js("row().notes[0].v===99 && row().notes[0].len===32")
+    key('z+ArrowRight')
+    key('x')
+    key('ArrowRight')
+    key('x+ArrowLeft')
+    key('ArrowRight')
+    key('x+ArrowRight')
+    assert js("row().locks[0].mode==='HOLD' && row().fx.filter(Boolean).length===3")
+    key('z+ArrowRight')
+    key('x+ArrowDown')
+    key('ArrowDown')
+    key('x+ArrowLeft')
+    key('ArrowDown')
+    key('x+ArrowRight')
+    key('ArrowDown')
+    for _ in range(5): key('x+ArrowDown')
+    key('ArrowDown')
+    key('x')
+    assert js("row().micro===-8 && p.tracks[3].length===15 && p.tracks[3].speed===2")
+    js('a.undo()')
+    assert js("row().micro===-16")
+    js('a.redo()')
+    assert js("row().micro===-8")
+    key('z')
+    assert js("u.screen==='phrase'")
+    print('Step editor, three free FX slots, timing, undo and redo passed')
+    # Deterministic recording through the real keyboard and release path.
+    result=js("""() => {
+      const e=a.engine, pl=a.player;
+      p.tracks[3].speed=1; p.rec.strength=50; p.rec.countIn=0;
+      u.rec=true; u.instId=2; p.phrases[44]=demo.emptyPhrase();
+      p.phrases[44][0].i=2;
+      pl.start({mode:'phrase',phraseId:44,track:3});pl.stopClock();
+      let t=pl.events[0].time+pl.events[0].dur*.25;
+      const sd=pl.events[0].dur;
+      Object.defineProperty(e,'heard',{get:()=>t,configurable:true});
+      a.pianoDown(60);a.pianoDown(67);
+      t+=sd/2;a.pianoUp(67);
+      t+=sd*1.5;a.pianoUp(60);
+      delete e.heard;
+      u.rec=false;pl.stop();
+      return row();
+    }""")
+    print('Live chord',result)
+    assert result['len']==32 and result['notes'][0]['len']==8 and result['micro']==12
+    assert not any(result['fx'])
+    # Compare one tune lock to an otherwise identical kick at the next step.
+    for rate in [44100,48000]:
+        result=js("""async sr=>{
+          const song=migrate(demo.emptyProject()), ph=song.phrases[0];
+          song.song[0][0]=0; song.chains[0]=demo.chain(0);
+          const wav=async()=> {
+            const r=await render(song,{sampleRate:sr,stem:0,end:'seamless'});
+            const x=r.channels[0];if(!x.every(Number.isFinite))throw Error('bad audio');
+            return x;
+          };
+          for(const j of [0,8])Object.assign(ph[j],{n:61,i:1,v:100});
+          const normal=await wav();
+          ph[0].locks=[{key:'pad.tune',mode:'LOCK',value:150}];
+          const locked=await wav();
+          function diff(from,to){
+            let err=0;for(let i=from;i<to;i++)err+=Math.abs(locked[i]-normal[i]);
+            return err/(to-from);
+          }
+          const first=diff(0,sr/8),second=diff(sr,sr+sr/8);
+          song.phrases[0]=demo.emptyPhrase();
+          Object.assign(song.phrases[0][0],{n:60,v:95,i:2,len:64,notes:[{n:64,v:80,len:64},{n:67,v:110,len:8}],
+            locks:[{key:'pan',mode:'SLIDE',value:96},{key:'fx.0.filterdrive.0',mode:'LOCK',value:128}]});
+          Object.assign(song.phrases[0][2],{n:72,v:80,i:2,micro:-24,locks:[{key:'pan',mode:'HOLD',value:184}]});
+          song.fx[0].slots[0].on=true;
+          const chord=await wav();
+          return {first,second,frames:chord.length,peak:chord.reduce((a,b)=>Math.max(a,Math.abs(b)),0)};
+        }""",rate)
+        print(rate,result)
+        assert result['frames']==rate*2 and result['peak']>.001 and result['first']>.00001 and result['second'] < result['first']*.01
+    # Actual OfflineAudioContext, the same LEVEL lock on each engine.
+    levels = js("""async () => {
+      const presets=await import('./js/state/presets.js');
+      const vocal=await import('./js/state/spoken.js');
+      const song=demo.emptyProject();
+      const instruments=[song.instruments[2],presets.fmPreset('INIT'),presets.macryPreset('INIT'),
+        presets.SAMPLER_PRESETS[4](),presets.ACOUSTIC_PRESETS[0](),vocal.choirPresets[0](),vocal.speechPresets[0]()];
+      song.bpm=180;
+      song.song[0][0]=0;
+      song.chains[0]=demo.chain(...instruments.map((_,i)=>i));
+      instruments.forEach((v,i)=>{
+        song.instruments[i+2]=v;
+        const ph=song.phrases[i]=demo.emptyPhrase();
+        Object.assign(ph[0],{n:60,v:100,i:i+2,len:48,locks:[{key:'vol',mode:'LOCK',value:0}]});
+        Object.assign(ph[6],{n:60,v:100,i:i+2,len:48});
+      });
+      const r=await render(migrate(song),{sampleRate:48000,stem:0,samples:a.engine.samples,end:'ring'});
+      const x=r.channels[0];
+      if (!x.every(Number.isFinite)) throw Error('non-finite sample');
+      function peak(j) {
+        const offset=j*4000;
+        return x.subarray(offset,offset+3950).reduce((a,b)=>Math.max(a,Math.abs(b)),0);
+      }
+      return instruments.map((v,i)=>[v.type,peak(i*16),peak(i*16+6)]);
+    }""")
+    print("LOCK then restore by engine",levels)
+    for name,locked,normal in levels:
+        assert normal>.00001 and locked<normal*.1,(name,locked,normal)
+    assert not errors,errors
+    page.close()
+
+
+if __name__=='__main__':
+    server,base=serve()
+    with sync_playwright() as pw:
+        browser=pw.chromium.launch(executable_path=CHROME,args=['--autoplay-policy=no-user-gesture-required'])
+        run(browser,base)
+        browser.close()
+    server.shutdown()

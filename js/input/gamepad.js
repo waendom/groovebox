@@ -1,44 +1,52 @@
 // Standard Gamepad layout. Pairing is handled by the OS. Use positions, not
 // vendor-specific labels. Read the current object each frame, never a cached pad.
-const deck = { select: 4, b: 1, a: 0, up: 12, down: 13, left: 14, right: 15, start: 9 };
-const buttons = { ...deck, rec: 2, reh: 3, minus: 6, plus: 7, help: 10, menu: 11 };
-const digital = Object.keys(buttons);
-const keys = [...digital, 'prev', 'next', 'note'];
+// Standard face buttons are south, east, west, north. Labels never decide
+// the action. The order here is also the press order for simultaneous chords.
+const keys = ['select', 'b', 'a', 'up', 'down', 'left', 'right', 'start'];
 const bit = Object.fromEntries(keys.map((key, i) => [key, 1 << i]));
 const directions = bit.up | bit.down | bit.left | bit.right;
-const piano = bit.prev | bit.next;
 const source = Symbol('gamepad');
+
+function labels(id) {
+  // Order: OPTION, EDIT, SHIFT, PLAY.
+  if (/nintendo|switch|pro controller|057e/i.test(id)) return ['X / R', 'Y / ZR', 'B / ZL', 'A / L'];
+  if (/xbox|xinput|045e/i.test(id)) return ['Y / RB', 'X / RT', 'A / LT', 'B / LB'];
+  if (/054c|playstation|dualshock|dualsense|sony/i.test(id)) return ['△ / R1', '□ / R2', '× / L2', '○ / L1'];
+  return ['↑ / R1', '← / R2', '↓ / L2', '→ / L1'];
+}
+
+function stick(x = 0, y = 0, previous) {
+  const horizontal = Math.abs(x) > Math.abs(y);
+  const dir = horizontal ? (x < 0 ? bit.left : bit.right) : (y < 0 ? bit.up : bit.down);
+  return Math.max(Math.abs(x), Math.abs(y)) >= (previous & dir ? .38 : .62) ? dir : 0;
+}
 
 function read(pad, previous) {
   const b = pad.buttons, a = pad.axes;
-  let mask = b[8]?.pressed ? bit.select : 0;
-  for (const key of digital) {
-    if (b[buttons[key]]?.pressed) mask |= bit[key];
-  }
-  // Hysteresis avoids repeated steps near the threshold. D-pad wins over
-  // the stick. Choose one direction at a time on the tracker grid.
-  const threshold = dir => previous & dir ? 0.38 : 0.62;
+  let mask = 0;
+  if (b[0]?.pressed || b[6]?.pressed) mask |= bit.select;
+  if (b[1]?.pressed || b[4]?.pressed) mask |= bit.start;
+  if (b[2]?.pressed || b[7]?.pressed) mask |= bit.a;
+  if (b[3]?.pressed || b[5]?.pressed) mask |= bit.b;
+  for (let i = 0; i < 4; i++) if (b[12+i]?.pressed) mask |= 1 << (3+i);
+  // One direction source at a time. Never combine two sticks into a paste.
   if (!(mask & directions)) {
-    const x = a[0] || 0, y = a[1] || 0;
-    const dir = Math.abs(x) > Math.abs(y) ? (x < 0 ? bit.left : bit.right) : (y < 0 ? bit.up : bit.down);
-    if (Math.max(Math.abs(x), Math.abs(y)) >= threshold(dir)) mask |= dir;
+    const left = stick(a[0], a[1], previous), right = stick(a[2], a[3], previous);
+    if (left && !(mask & (bit.select | bit.b))) mask |= left | bit.a;
+    else if (right && !(mask & (bit.a | bit.b))) mask |= right | bit.select;
   }
-  if (b[5]?.pressed) mask |= bit.note;
-  if (a[2] <= -threshold(bit.prev)) mask |= bit.prev;
-  if (a[2] >= threshold(bit.next)) mask |= bit.next;
   return mask;
 }
 
-export function gamepadInput(input, { action, status, gesture }) {
+export function gamepadInput(input, { status, gesture }) {
   if (typeof navigator.getGamepads !== 'function') return () => {};
   let index = -1, previous = 0, blocked = false, blurred = false;
-  let scanAt = 0, repeatAt = 0, unsupported = false;
+  let scanAt = 0, unsupported = false;
 
-  function change(i, down, cancel = false) {
+  function change(i, down, silent = false) {
     const key = keys[i];
-    if (!(key in deck)) action(key, down);
-    else if (down) input.press(key, source);
-    else input.release(key, source, cancel);
+    if (down) input.press(key, source, silent);
+    else input.release(key, source, silent);
   }
   function reset() {
     for (let i = keys.length - 1; i >= 0; i--) {
@@ -89,28 +97,28 @@ export function gamepadInput(input, { action, status, gesture }) {
       }
       unsupported = false;
       index = pad.index;
-      status('online');
+      status('online', labels(pad.id));
     }
     const mask = read(pad, previous);
     if (blocked) { blocked = mask !== 0; return; }
     if (mask !== previous) {
       // Modifiers before directions and PLAY. Release in reverse order.
-      const old = previous;
+      // Switching from left stick to right with the same direction must
+      // restart that arrow under the new modifier, including its repeat.
+      const changingStick = ((mask ^ previous) & (bit.a | bit.select)) === (bit.a | bit.select);
+      const rearm = changingStick ? mask & previous & directions : 0;
+      const up = (previous & ~mask) | rearm;
+      const down = (mask & ~previous) | rearm;
       previous = mask;
       for (let i = keys.length - 1; i >= 0; i--) {
-        if ((old & ~mask) & (1 << i)) change(i, false);
+        if (up & (1 << i)) change(i, false);
       }
-      if (mask & ~old) gesture();
+      if (down) gesture();
       for (let i = 0; i < keys.length; i++) {
-        if ((mask & ~old) & (1 << i)) {
-          change(i, true);
-          if (bit[keys[i]] & piano) repeatAt = now + 350;
-        }
+        // The stick edits directly, without first inserting a note.
+        const implicit = keys[i] === 'a' && !pad.buttons[2]?.pressed && !pad.buttons[7]?.pressed;
+        if (down & (1 << i)) change(i, true, implicit);
       }
-    }
-    if (now >= repeatAt && (mask & piano)) {
-      action(mask & bit.prev ? 'prev' : 'next', true);
-      repeatAt = now + 110;
     }
   };
 }

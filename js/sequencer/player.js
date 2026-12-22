@@ -6,6 +6,8 @@
 // Performance (a mode of the song view): each track can leave the lockstep and loop a chain of
 // its own, or stop, and join the song again. Every such change waits for the next bar (the start
 // of the next phrase), or for the end of the track's chain, and lands on the same clock as notes.
+import { Locks } from './locks.js';
+import { SPEEDS } from '../state/steps.js';
 import { MOTION_KEYS } from '../state/fxdefs.js';
 import { pluckedStrings } from '../state/acoustic.js';
 import { NOTE_OFF } from '../state/notes.js';
@@ -44,6 +46,12 @@ export class Player {
     this.events = [];
     this.cue = null;
     // index 8 (LIVE) is the mini piano and the live pads: their notes run instrument tables too
+    this.poly = Array.from({length: 8}, () => []);
+    // A scheduled gate-off can still be in the future when the next
+    // microtimed row starts early. Reserve its slot until that exact time.
+    this.reserved = Array.from({length: 8}, () => new Float64Array(20));
+    this.locks = Array.from({length: 8}, () => new Locks());
+    this.lastLocal = Array(8).fill(null);
     this.passVoices = Array.from({length: 8}, () => new Set());
     this.passEnd = Array(9).fill(Infinity);
     this.wrapPending = false;
@@ -138,6 +146,9 @@ export class Player {
     for (let b = 0; b < countIn * 4; b++) this.e.click(start + b * 4 * sd, b % 4 === 0);
     this.countInEnd = this.next;
     this.stepIndex = 0;
+    this.lastLocal.fill(null);
+    this.early = this.earlyLead();
+    this.earlyCheck = this.e.now;
     this.e.grid = { time: this.next, step: 0 };
     this.e.resyncFx();
     this.e.fxTransport?.(true);
@@ -164,6 +175,16 @@ export class Player {
     return true;
   }
 
+  clearDetail() {
+    for (let tr = 0; tr < 8; tr++) {
+      this.poly[tr].length = 0;
+      this.reserved[tr].fill(0);
+      this.locks[tr].release(this.e.now);
+      this.locks[tr] = new Locks();
+    }
+    this.lastLocal.fill(null);
+  }
+
   stop() {
     this.stopClock();
     this.playing = false;
@@ -173,6 +194,7 @@ export class Player {
     this.liveCue.fill(null);
     this.jump = null;
     this.outAt = null;
+    this.clearDetail();
     if (this.e.stopSequenced) this.e.stopSequenced();
     else this.e.allNotesOff();
     this.curVoice.fill(null); this.chordV.fill(null); this.tails.fill(null);
@@ -201,7 +223,10 @@ export class Player {
       this.liveLead = Math.min(0.30, Math.max(LOOKAHEAD, gap * 1.8, this.liveLead - gap * 0.02));
       this.lastTick = now;
     }
-    const lead = (this.lookahead ?? (hidden ? LOOKAHEAD_HIDDEN : this.liveLead)) + this.grooveLead();
+    if (now - this.earlyCheck >= .5) { this.early = this.earlyLead(); this.earlyCheck = now; }
+    const recTrack = this.recordingTrack?.();
+    const recLead = recTrack != null ? this.e.stepDur() / (2 * (this.p.tracks[recTrack]?.speed || 1)) : 0;
+    const lead = Math.max(recLead, this.early * this.e.stepDur()) + (this.lookahead ?? (hidden ? LOOKAHEAD_HIDDEN : this.liveLead)) + this.grooveLead();
     let horizon = now + lead;
     let refreshed = false;
     let guard = 0;
@@ -247,6 +272,7 @@ export class Player {
     this.stepIndex += missed;
     this.next += missed * sd;
     this.events = [];
+    this.clearDetail();
     if (this.e.stopSequenced) this.e.stopSequenced();
     else this.e.allNotesOff();
     for (const voices of this.passVoices) voices.clear();
@@ -305,6 +331,7 @@ export class Player {
       if (v.started) v.started = false;
     }
     this.passVoices[tr].clear();
+    this.poly[tr].length = 0;
     this.tails[tr] = this.nextGlide[tr] = null;
     this.curVoice[tr] = this.chordV[tr] = this.tbl[tr] = this.arp[tr] = this.lastInst[tr] = null;
     Object.assign(this.bend[tr], { pit: 0, fin: 0, tbl: 0 });
@@ -359,6 +386,11 @@ export class Player {
   }
 
   /** How far before the straight grid any track's groove puts a step (seconds, 0 without grooves). */
+  earlyLead() {
+    if (!Object.values(this.p.phrases ?? {}).some(ph => ph?.some(st => st?.micro < 0))) return 0;
+    return .5 / Math.min(1, ...this.p.tracks.map(tr => tr.speed || 1));
+  }
+
   grooveLead() {
     let lead = 0;
     for (let tr = 0; tr < 8; tr++) {
@@ -413,7 +445,9 @@ export class Player {
     const ending = this.mode.mode === 'song' && crow + 1 >= this.rowLength(row) &&
       (this.cue !== null && this.rowHasChains(this.cue) ? this.cue <= row : !this.rowHasChains(row + 1));
     const swingAt = (tr) => (odd ? sd * (2 * (this.p.tracks[tr]?.swing ?? this.p.swing) / 100 - 1) : 0);
-    const ev = { time: t0 + (odd ? sd * (2 * this.p.swing / 100 - 1) : 0), dur: sd, mode: this.mode.mode, row, crow, step, steps: [], notes: [], phrases: [], chains: [], crows: [] };
+    const fast = this.p.tracks.some(tr => tr.speed > 1);
+    const ev = { time: t0 + (odd && !fast ? sd * (2 * this.p.swing / 100 - 1) : 0), dur: sd, mode: this.mode.mode, row, crow, step, steps: [], notes: [], phrases: [], chains: [], crows: [] };
+    ev.grid = [];
     if (step % 4 === 0 && this.clickOn?.()) this.e.click(t0, step === 0);
     for (let tr = 0; tr < 8; tr++) {
       // a track with a groove: its step starts where the groove puts it and lasts as long as the
@@ -426,39 +460,119 @@ export class Player {
       this.passEnd[tr] = ending && !this.live[tr] ? t0 + (16 - step) * sd : Infinity;
       const sdT = Math.min(gp ? (gp[step + 1] - gp[step]) * sd : sd, this.passEnd[tr] - t);
       const at = this.phraseAt(tr);
-      if (!at) { this.knobStep(tr, null, 0, t); this.arp[tr] = null; this.tbl[tr] = null; continue; }
-      if (step === 0) { this.passes[tr].set(at.p, (this.passes[tr].get(at.p) ?? 0) + 1); this.hopOff[tr] = 0; this.hopDone[tr] = 0; }
+      const locks = this.locks[tr];
+      if (!at) {
+        locks.release(t);
+        this.knobStep(tr, null, 0, t);
+        this.arp[tr] = this.tbl[tr] = this.lastLocal[tr] = null;
+        this.finishNotes(tr, t, Infinity);
+        continue;
+      }
       ev.phrases[tr] = at.p;
       ev.chains[tr] = at.cid;
       ev.crows[tr] = at.crow;
       const ph = this.p.phrases[at.p];
-      const ps = (step + this.hopOff[tr]) % 16; // the phrase step this track plays (H moves it)
-      ev.steps[tr] = ps;
-      let st = ph?.[ps], transpose = at.t;
-      // Turing machine of this track: PITCH gives the phrase's notes its pitches, FREE plays on its own
-      const tm = this.p.turing?.[tr];
-      if (tm?.mode) ({ st, transpose } = this.turingStep(tr, tm, st, ps, at, t));
-      this.tblFrom = null;
-      this.stepT = t;
-      if (st) ev.notes[tr] = this.trigger(tr, st, transpose, t, sdT, at.p);
-      // HOP: the next step of this track is another step of the phrase; high digit = how often
-      const hop = ph?.[ps]?.fx.find((f) => f?.c === 'HOP');
-      if (hop && (!(hop.a >> 4) || this.hopDone[tr] < hop.a >> 4)) { this.hopDone[tr]++; this.hopOff[tr] = ((hop.a & 15) - ((step + 1) % 16) + 32) % 16; }
-      // the instrument's table runs on, at its TABLE TIC (from the tick after a note that started it)
-      if (this.tbl[tr]) this.runTable(tr, t, sdT, this.tblFrom ?? 0);
-      if (this.arp[tr]) this.runArp(tr, t, sdT);
-      // recorded knob movements (motion lanes) of this phrase, applied to this track's effects
-      const mo = this.p.motion?.[at.p];
-      if (mo) for (const k of MOTION_KEYS) {
-        const v = mo[k]?.[ps];
-        if (v != null) this.e.motionValue(tr, k, v, t);
+      const track = this.p.tracks[tr];
+      const len = track?.length ?? 16;
+      const rate = SPEEDS.includes(track?.speed) ? track.speed : 1;
+      // The arrangement stays on its 16-step clock. The local counter never
+      // restarts at a song wrap: 15 against 16 meets again after 240 ticks.
+      const clock = rate === 1 && len === 16 ? step : this.stepIndex * rate;
+      if (!Number.isInteger(clock)) { ev.steps[tr] = this.lastLocal[tr]; continue; }
+      const grid = ev.grid[tr] = [];
+      const period = rate === 1 ? sdT : sd / rate;
+      for (let sub = 0; sub < rate; sub++) {
+        const pos = (clock + sub) % len;
+        if (pos === 0) {
+          this.passes[tr].set(at.p, (this.passes[tr].get(at.p) ?? 0) + 1);
+          this.hopOff[tr] = this.hopDone[tr] = 0;
+        }
+        const ps = (pos + this.hopOff[tr]) % len;
+        const row = ph?.[ps];
+        const base = rate === 1 ? t : t0 + sub * period;
+        const shift = (row?.micro ?? 0) / 96 * period;
+        const start = Math.max(this.countInEnd ?? 0, this.wrapPending ? t0 : 0, base + shift);
+        const dur = Math.max(.001, Math.min(period, this.passEnd[tr] - start));
+        const point = { time: base, dur: period, step: ps, pid: at.p, len };
+        grid.push(point);
+        this.lastLocal[tr] = ps;
+        if (!sub) ev.steps[tr] = ps;
+        this.finishNotes(tr, start, 0);
+        locks.begin(ph, ps, len, start);
+        let st = row, transpose = at.t;
+        const tm = this.p.turing?.[tr];
+        if (tm?.mode) ({ st, transpose } = this.turingStep(tr, tm, st, ps, at, start));
+        this.tblFrom = null;
+        this.stepT = start;
+        if (st) point.note = this.trigger(tr, st, transpose, start, dur, at.p);
+        if (!sub) ev.notes[tr] = point.note;
+        const hop = row?.fx.find(f => f?.c === 'HOP');
+        if (hop && (!(hop.a >> 4) || this.hopDone[tr] < hop.a >> 4)) {
+          this.hopDone[tr]++;
+          this.hopOff[tr] = ((hop.a & 15) - (pos + 1) + 2 * len) % len;
+        }
+        if (this.tbl[tr]) this.runTable(tr, start, dur, this.tblFrom ?? 0);
+        if (this.arp[tr]) this.runArp(tr, start, dur);
+        const mo = this.p.motion?.[at.p];
+        if (mo) for (const k of MOTION_KEYS) {
+          const v = mo[k]?.[ps];
+          if (v != null) this.e.motionValue(tr, k, v, start);
+        }
+        this.knobStep(tr, mo, ps, start);
+        const notes = this.poly[tr];
+        for (const x of notes) x.voice.knobStep?.(mo, ps, start);
+        if (locks.values) {
+          const voices = new Set([this.curVoice[tr], ...(this.chordV[tr] ?? []), ...notes.map(x => x.voice)]);
+          voices.delete(null);
+          locks.apply(this, tr, voices, start, dur, mo, ps);
+        }
+        this.finishNotes(tr, start, dur);
       }
-      this.knobStep(tr, mo, ps, t);
     }
     // a table started on the mini piano or the pads runs on the song's grid while the song plays
     if (this.tbl[LIVE]) this.runTable(LIVE, t0, sd, 0);
     this.wrapPending = false;
     this.events.push(ev);
+  }
+
+  // Reserve slots 0..3 for the legacy mono/CHD path. A timed note owns
+  // its slot across later rows. Only schedule releases inside this window
+  // so an OFF, loop or stop cannot leave a future cut on a reused voice.
+  finishNotes(tr, time, window) {
+    const notes = this.poly[tr];
+    for (let i = notes.length - 1; i >= 0; i--) {
+      const x = notes[i];
+      if (x.end > time + window + 1e-8) continue;
+      const end = window === Infinity ? time : Math.max(time, x.end);
+      this.reserved[tr][x.slot] = end;
+      x.voice.noteOff(end);
+      notes.splice(i, 1);
+    }
+  }
+
+  timedNote(tr, id, note, velocity, len, time, sd, offset, fx) {
+    const notes = this.poly[tr];
+    let slot = 4;
+    while (this.reserved[tr][slot] > time + 1e-8 || notes.some(x => x.slot === slot)) slot++;
+    if (slot >= 20) {
+      const oldest = notes.shift();
+      if (!oldest) return;
+      oldest.voice.noteOff(time);
+      slot = oldest.slot;
+    }
+    const voice = this.e.voice(tr, id, slot);
+    this.passVoices[tr].add(voice);
+    voice.vibrato(0, time);
+    voice.setBreath?.(null,time);
+    voice.setDamping?.(0,time);
+    const repeats = Math.max(1,(fx.find(f => f?.c === 'RET')?.a ?? 0) & 15);
+    const span = Math.min(sd, len * sd / 16) / repeats;
+    for (let r = 0; r < repeats; r++) {
+      if (r) voice.noteOff(time + r*span - Math.min(.004,span*.4));
+      voice.noteOn(note, velocity, time + r*span, { glide: 0, offset });
+    }
+    this.voiceCommands(tr, [voice], fx, time, sd, true);
+    notes.push({ slot, voice, end: time + len * sd / 16 });
   }
 
   /** Play one phrase step on one track. Returns {n, vel} for the monitor, or undefined. */
@@ -505,6 +619,7 @@ export class Player {
     const sounding = cur ? [cur, ...(this.chordV[tr] ?? [])] : [];
 
     if (st.n === NOTE_OFF) {
+      this.finishNotes(tr, time, Infinity);
       this.tails[tr] ??= sounding;
       this.voiceCommands(tr, this.tails[tr], st.fx, time, sd, false);
       sounding.forEach(x => x.noteOff(time));
@@ -519,7 +634,7 @@ export class Player {
       // No new trigger. A GLD without a destination arms the next
       // pitched note. The other voice commands act on the ringing chord.
       if (glide !== null && !kit) this.nextGlide[tr] = glide;
-      const active = kit ?? this.tails[tr] ?? sounding;
+      const active = [...(kit ?? this.tails[tr] ?? sounding), ...this.poly[tr].map(x => x.voice)];
       this.voiceCommands(tr, active, st.fx, time, sd, false);
       return undefined;
     }
@@ -530,6 +645,10 @@ export class Player {
     // RND: random note, ± high digit steps of the song's key (drum kits keep their pad)
     if (rnd >> 4 && inst.type !== 'kit') n = shiftDegrees(n, Math.floor(this.rand() * ((rnd >> 4) * 2 + 1)) - (rnd >> 4), this.p.key);
     if (inst.type === 'kit') {
+      for (const x of st.notes ?? []) {
+        const pad = x.n + transpose - 60;
+        if (pad >= 0 && pad < 16) this.e.drum(tr, instId, pad, time, x.v / 127, this.locks[tr].pad);
+      }
       const padIdx = n - 60;
       if (padIdx < 0 || padIdx > 15) return undefined;
       // instrument and mod commands reach the kit's bus and the tuning of this hit
@@ -539,12 +658,25 @@ export class Player {
       // the step's commands tune this hit; then the hit; then the kit's table starts with it: its rows
       // retrigger (RET), shape the kit's level (V) and tune the next hits (N)
       this.voiceCommands(tr, [kv], st.fx, time, sd, true);
-      for (let r = 0; r < retrig; r++) this.e.drum(tr, instId, padIdx, time + r * Math.min(sd, this.passEnd[tr] - time) / retrig, vel * (r ? 0.85 : 1));
+      for (let r = 0; r < retrig; r++) this.e.drum(tr, instId, padIdx, time + r * Math.min(sd, this.passEnd[tr] - time) / retrig, vel * (r ? 0.85 : 1), this.locks[tr].pad);
       this.startTable(tr, inst, instId, [n], vel, [kv], time, sd, 0, padIdx);
       this.ticCommand(tr, st.fx);
       return { n, vel };
     }
 
+    if (st.notes?.length || st.len) {
+      Object.assign(this.bend[tr], { pit: 0, fin: 0, tbl: 0 });
+      for (const x of st.notes ?? []) this.timedNote(tr, instId, x.n + transpose, x.v / 127, x.len, time, sd, offset, st.fx);
+      if (st.len) {
+        for (const x of sounding) x.noteOff(time);
+        this.curVoice[tr] = this.chordV[tr] = this.arp[tr] = this.tbl[tr] = null;
+        for (const pitch of chord === null ? [n] : this.chordNotes(n, chord)) {
+          this.timedNote(tr, instId, pitch, vel, st.len, time, sd, offset, st.fx);
+        }
+        this.e.hit(tr, time, vel);
+        return { n, vel };
+      }
+    }
     const v = this.e.voice(tr, instId);
     if (cur && cur !== v) cur.noteOff(time);
     this.curVoice[tr] = v;
@@ -765,7 +897,7 @@ export class Player {
     if (retrig) {
       for (let k = onNote ? 1 : 0; k < retrig; k++) {
         const rt = at + k * Math.min(dur, this.passEnd[tr] - at) / retrig;
-        if (T.kit) this.e.drum(tr, T.instId, T.pad, rt, T.vel * 0.85);
+        if (T.kit) this.e.drum(tr, T.instId, T.pad, rt, T.vel * 0.85, this.locks[tr]?.pad);
         else voices.forEach((x, i) => { x.noteOff(rt - 0.004); x.noteOn(T.notes[i] ?? T.base, T.vel, rt, { glide: 0, offset: T.offset }); });
       }
     }
@@ -851,7 +983,28 @@ export class Player {
   currentEvent() {
     const now = this.e.now;
     while (this.events.length > 2 && this.events[1].time < now - 1) this.events.shift();
-    return this.eventAt(now + 0.005);
+    return this.frameAt(now + .005);
+  }
+
+  frameAt(time) {
+    const ev = this.eventAt(time);
+    if (!ev?.grid) return ev;
+    // Faster tracks can cross several rows inside one arrangement tick.
+    const sub = Math.min(3, ev.grid.reduce((k, rows) => Math.max(k, rows.length > 1 ?
+      Math.floor((time - rows[0].time) / rows[0].dur * (4 / rows.length)) : 0), 0));
+    if (!sub) return ev;
+    ev.frames ??= new Map();
+    if (!ev.frames.has(sub)) {
+      const frame = { ...ev, steps: [...ev.steps], notes: [] };
+      delete frame.frames;
+      ev.grid.forEach((rows, tr) => {
+        const point = rows[Math.min(rows.length-1, Math.floor(sub * rows.length / 4))];
+        frame.steps[tr] = point.step;
+        frame.notes[tr] = point.note;
+      });
+      ev.frames.set(sub, frame);
+    }
+    return ev.frames.get(sub);
   }
 
   /** The step that was playing at time t (for live recording), and the one after it. */

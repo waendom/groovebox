@@ -51,7 +51,20 @@ const chainSpec = (app, ch) => ({
 const PH_KIND = ['n', 'v', 'i', 'fx', 'fx', 'fx'];
 const phraseSpec = (app, ph) => ({
   view: 'phrase', rows: 16, fields: 6, field: (c) => (c < 3 ? c : 3 + ((c - 3) >> 1)), colOf: (f) => (f < 3 ? f : 3 + (f - 3) * 2), kind: (f) => PH_KIND[f],
-  get: (r, f) => (f < 3 ? ph[r][PH_KIND[f]] : ph[r].fx[f - 3]), set: (r, f, v) => { if (f < 3) ph[r][PH_KIND[f]] = v; else ph[r].fx[f - 3] = v; },
+  get(r, f) {
+    const { n, notes, len, micro, locks } = ph[r];
+    if (!f && (notes || len || micro || locks)) return { n, notes, len, micro, locks };
+    return f < 3 ? ph[r][PH_KIND[f]] : ph[r].fx[f - 3];
+  },
+  set(r, f, v) {
+    if (!f) {
+      const row = ph[r];
+      for (const k of ['notes','len','micro','locks']) delete row[k];
+      if (v && typeof v === 'object') Object.assign(row, v);
+      else row.n = v;
+    } else if (f < 3) ph[r][PH_KIND[f]] = v;
+    else ph[r].fx[f - 3] = v;
+  },
   cur: () => ({ r: app.ui.phrase.row, c: app.ui.phrase.col }), goto: (r, c) => { app.ui.phrase.row = r; app.ui.phrase.col = c; },
 });
 
@@ -362,7 +375,7 @@ export function instAt(app, ph, row) {
 export const phrase = {
   help: {
     about: '16 STEPS OF ONE TRACK: NOTE, VOLUME, INSTRUMENT AND 3 FX COMMANDS.',
-    keys: [['A', 'INSERT LAST VALUE'], ['A A', 'NEW INSTRUMENT (I COLUMN)'], ['A+LEFT/RIGHT', 'NOTE ±1, VALUE ±1'],
+    keys: [['A', 'INSERT LAST VALUE'], ['A A', 'STEP DETAILS ON NOTE / NEW INST ON I'], ['A+LEFT/RIGHT', 'NOTE ±1, VALUE ±1'],
       ['A+UP/DOWN', 'OCTAVE, VALUE ±10, FX LIST'], ['A+B', 'DELETE (ON EMPTY NOTE: OFF)'], ['B+UP/DOWN', 'PREV/NEXT PHRASE IN CHAIN'],
       ['B+LEFT/RIGHT', 'PREV/NEXT TRACK'], ['PIANO / PLAY', 'WRITE NOTE / LOOP PHRASE'], ['B (TAP)', 'TOOLS AND DUPLICATE'],
       ['SHIFT+B', 'SELECT (GREEN), B COPY'], ['B+ARROWS', 'MOVE THE SELECTION'], ['SHIFT+A', 'PASTE, AGAIN FOR COPY'], ['SAME INST', 'PASTE TO DUPLICATE']],
@@ -396,6 +409,8 @@ export const phrase = {
     const mark = markOf(app, spec), lines = selLines(app, spec);
     const g = new Grid();
     title(g, 'PHRASE', hex(ui.phraseId));
+    g.put(13, 0, 'EDIT×2  STEP ' + hex(c.row), 'a');
+    g.zone(12, 0, 17, 1, 'Step details', 'data-go="step"');
     g.put(0, 1, 'TRACK', 'd').put(6, 1, String(ui.track + 1)).put(9, 1, 'INS', 'd').put(13, 1, instLabel(p, instAt(app, ph, c.row)));
     g.put(2, 2, 'N', 'd').put(6, 2, 'V', 'd').put(9, 2, 'I', 'd').put(12, 2, 'FX1', 'd').put(18, 2, 'FX2', 'd').put(24, 2, 'FX3', 'd');
     const e = ui.play;
@@ -404,6 +419,8 @@ export const phrase = {
       const y = 3 + s;
       const st = ph[s];
       const moved = stepHasMotion(p, ui.phraseId, s);
+      const markStep = st.notes?.length ? '+' : st.locks?.length ? 'L' : st.micro ? (st.micro < 0 ? '<' : '>') : st.len ? '·' : '';
+      if (markStep) g.put(1, y, markStep, 'a');
       g.put(0, y, s.toString(16).toUpperCase(), s === play ? (moved ? 'i a' : 'i') : moved ? 'a' : s % 4 ? 'd' : '');
       COLS.forEach((d, col) => {
         let text, cls;
@@ -502,6 +519,7 @@ export const phrase = {
         else if (!st.fx[d.f]) st.fx[d.f] = { ...ui.last.fx }; else ui.last.fx = { ...st.fx[d.f] };
         return true;
       case 'aDouble':
+        if (d.k === 'n') { app.goView('step'); return true; }
         if (d.k === 'i') {
           const id = newInstrumentId(p);
           if (id === null) { app.msg('NO FREE INSTRUMENTS'); return true; }
@@ -533,7 +551,9 @@ export const phrase = {
         // the note column clears the whole step (volume, instrument, commands); on an empty step
         // a single delete writes OFF, a sweep (EDIT+OPT held + arrows) never does
         if (d.k === 'n') {
-          if (st.n === null && !st.v && st.i === null && !st.fx.some(Boolean)) { if (!ev.sweep) st.n = NOTE_OFF; }
+          const details = st.notes || st.len || st.micro || st.locks;
+          delete st.notes; delete st.len; delete st.micro; delete st.locks;
+          if (!details && st.n === null && !st.v && st.i === null && !st.fx.some(Boolean)) { if (!ev.sweep) st.n = NOTE_OFF; }
           else { if (st.v !== null) ui.last.vol = st.v; st.n = null; st.v = null; st.i = null; st.fx = [null, null, null]; }
         } else if (d.k) { if (d.k === 'v' && st.v !== null) ui.last.vol = st.v; st[d.k] = null; }
         else { if (st.fx[d.f]) ui.last.fx = { ...st.fx[d.f] }; st.fx[d.f] = null; }

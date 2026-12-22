@@ -52,7 +52,7 @@ export function createInput(deckEl, emit, onGesture, onMods = () => {}) {
 
   // A finger, keyboard and gamepad can hold the same key at once.
   const owners = new Map();
-  function press(key, source = 'keyboard') {
+  function press(key, source = 'keyboard', implicit = false) {
     if (!owners.has(key)) owners.set(key, new Set());
     owners.get(key).add(source);
     if (held.has(key)) return;
@@ -60,6 +60,7 @@ export function createInput(deckEl, emit, onGesture, onMods = () => {}) {
     used[key] = false;
     setKeyDown(deckEl, key, true);
     if (MODS.has(key)) onMods(held, null);
+    if (implicit) { used[key] = true; lastKey = null; return; }
     const prev = lastKey;
     lastKey = key;
 

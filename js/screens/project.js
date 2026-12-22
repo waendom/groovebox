@@ -11,11 +11,12 @@ import { randomName } from '../state/names.js';
 
 const SKINS = ['lcd', 'vfd', 'crt'];
 const CHARS = ' ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.#';
+import { strength } from '../state/steps.js';
 const ROWS = ['NAME', 'TEMPO', 'SWING', 'CLICK', 'COUNT-IN', 'QUANTIZE', 'LAUNCH', 'KEY', 'DISPLAY', 'VIBRATE', 'SAVE', 'LOAD', 'EXPORT', 'IMPORT', 'NEW', 'DEMO', 'TOUR', 'STORAGE', 'AUDIO', 'SELF TEST', 'VERSIONS'];
 const ABOUT = [
   'NAME OF THE SONG (USED WHEN SAVING)', 'TEMPO IN BPM', 'SHIFTS EVERY SECOND STEP',
   'CLICK: OFF, WHILE REC IS ARMED, OR ALWAYS', 'BARS OF CLICKS FIRST. REC×2 STARTS WITH IT',
-  'STEP SNAPS NOTES. FINE KEEPS FEEL (D CMD)', 'PERFORM: START AT NEXT BAR OR CHAIN END',
+  '0% FREE TIMING. 100% SNAPS TO THE GRID', 'PERFORM: START AT NEXT BAR OR CHAIN END',
   'SONG KEY: EDIT+←→ ROOT, EDIT+↑↓ SCALE', 'LCD, VFD OR AMBER CRT', 'SHORT BUZZ ON EACH KEY (THIS DEVICE)',
   'SAVE THIS PROJECT IN THE BROWSER', 'OPEN A SAVED PROJECT',
   'AS A FILE, A WAV OR SINGLE CHANNELS', 'OPENS A SONG FILE, ADDS IT TO YOUR LIST',
@@ -168,7 +169,7 @@ export const project = {
       hints(g, [['ARROWS', 'MOVE'], ['A', ui.nameKb.focus === 1 ? 'NEW NAME' : 'TYPE'], ['B', 'CLOSE']]);
       return g;
     }
-    const vals = [null, p.bpm.toFixed(1), `${p.swing}%`, CLICK[p.rec.click], ['OFF', '1 BAR', '2 BARS'][p.rec.countIn] ?? 'OFF', p.rec.quant ? 'FINE' : 'STEP',
+    const vals = [null, p.bpm.toFixed(1), `${p.swing}%`, CLICK[p.rec.click], ['OFF', '1 BAR', '2 BARS'][p.rec.countIn] ?? 'OFF', strength(p.rec) + '%',
       p.rec.launch ? 'CHAIN END' : 'NEXT BAR', keyName(p.key), p.skin.toUpperCase(), app.vibrateSupported?.() ? (app.vibrateOn() ? 'ON' : 'OFF') : 'NOT ON THIS DEVICE', 'SAVE NOW', `${storage.projects().length} SAVED + DEMOS`, 'OPENS A WINDOW', 'OPEN A FILE', 'EMPTY SONG', 'RANDOM', 'START',
       storageLabel(), 'RESTART ENGINE', 'EDIT OPENS', 'SAVE / RESTORE'];
     // 21 rows, 18 lines: the list scrolls with the cursor
@@ -227,7 +228,7 @@ export const project = {
       if (c.row === R.SWING) p.swing = clamp(p.swing + Math.sign(d) * (Math.abs(d) > 1 ? 5 : 1), 50, 75);
       if (c.row === R.CLICK) p.rec.click = clamp(p.rec.click + Math.sign(d), 0, 2);
       if (c.row === R['COUNT-IN']) p.rec.countIn = clamp(p.rec.countIn + Math.sign(d), 0, 2);
-      if (c.row === R.QUANTIZE) p.rec.quant = p.rec.quant ? 0 : 1;
+      if (c.row === R.QUANTIZE) p.rec.strength = clamp(strength(p.rec) + d, 0, 100);
       if (c.row === R.LAUNCH) p.rec.launch = p.rec.launch ? 0 : 1;
       if (c.row === R.KEY) {
         if (ev.dir === 'left' || ev.dir === 'right') p.key.root = wrap(p.key.root + d, 12);

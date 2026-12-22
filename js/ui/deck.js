@@ -115,7 +115,7 @@ function blockKey(key, x, y, w, h, label, sub = '') {
       ${rect(x - 4, y - 4, w + 8, h + 8, 'k-hit')}
       ${pixelBox(x, y, w, h)}
       <text x="${x + w / 2}" y="${y + h / 2 + (sub ? 0 : 6)}" text-anchor="middle" font-size="16">${label}</text>
-      ${sub ? `<text class="k-sub" x="${x + w / 2}" y="${y + h / 2 + 20}" text-anchor="middle" font-size="16">${sub}</text>` : ''}
+      ${sub ? `<text class="k-sub" x="${x + w / 2}" y="${y + h / 2 + 20}" text-anchor="middle" font-size="${sub.includes('/') ? 15 : 16}">${sub}</text>` : ''}
     </g>`;
 }
 
@@ -202,17 +202,18 @@ function piano(y0, base, rec, W = WIDTH, letters = false, reh = false) {
 /** Landscape on a tablet or computer: D-pad left, keys right, a wider piano under the screen. */
 export const isWide = () => window.innerWidth > window.innerHeight && window.innerWidth >= 700;
 
-function renderWide(el, base, rec, reh) {
+function renderWide(el, base, rec, reh, pad) {
+  const labels = pad ?? ['Y', 'X', '⇧', 'SPACE'];
   el.dataset.mode = 'wide';
   const svg = (cls, w, h, body) => `<svg class="deck-part ${cls}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="xMidYMid meet">${body}</svg>`;
   el.innerHTML = svg('deck-dpad', 172, 172, dpad(86, 86, 26, 74))
-    + svg('deck-keys', 212, 176, blockKey('b', 40, 10, 76, 74, 'OPTION', 'Y') + blockKey('a', 124, 10, 78, 74, 'EDIT', 'X')
-      + chordBridge(112, 30, 16, 34) + blockKey('select', 8, 98, 90, 70, 'SHIFT', '⇧') + blockKey('start', 106, 98, 96, 70, 'PLAY', 'SPACE'))
-    + svg('deck-piano', 620, 86, piano(4, base, rec, 620, true, reh));
+    + svg('deck-keys', 212, 176, blockKey('b', 40, 10, 76, 74, 'OPTION', labels[0]) + blockKey('a', 124, 10, 78, 74, 'EDIT', labels[1])
+      + chordBridge(112, 30, 16, 34) + blockKey('select', 8, 98, 90, 70, 'SHIFT', labels[2]) + blockKey('start', 106, 98, 96, 70, 'PLAY', labels[3]))
+    + svg('deck-piano', 620, 86, piano(4, base, rec, 620, !pad, reh));
 }
 
-export function renderDeck(el, base = HOME, rec = false, reh = false) {
-  if (isWide()) { renderWide(el, base, rec, reh); return; }
+export function renderDeck(el, base = HOME, rec = false, reh = false, pad = null) {
+  if (isWide()) { renderWide(el, base, rec, reh, pad); return; }
   el.dataset.mode = 'tall';
   const L = layout(deckHeight(el));
   const { row1: r1, row2: r2 } = L;
@@ -225,11 +226,11 @@ export function renderDeck(el, base = HOME, rec = false, reh = false) {
   const R = Math.round((W - PIANO_X0 + fR) / 2);
   el.innerHTML = `<svg viewBox="0 0 ${W} ${L.H}" width="${W}" height="${L.H}" preserveAspectRatio="xMidYMid meet" style="max-width:100%;max-height:100%;margin:auto">
     ${dpad(cx, L.dpad.cy, 26, L.dpad.r)}
-    ${blockKey('b', R - 162, r1.y, 76, r1.h, 'OPTION')}
-    ${blockKey('a', R - 78, r1.y, 78, r1.h, 'EDIT')}
+    ${blockKey('b', R - 162, r1.y, 76, r1.h, 'OPTION', pad?.[0])}
+    ${blockKey('a', R - 78, r1.y, 78, r1.h, 'EDIT', pad?.[1])}
     ${chordBridge(R - 90, r1.y + Math.round((r1.h - 34) / 2), 16, 34)}
-    ${blockKey('select', R - 194, r2.y, 90, r2.h, 'SHIFT')}
-    ${blockKey('start', R - 96, r2.y, 96, r2.h, 'PLAY')}
+    ${blockKey('select', R - 194, r2.y, 90, r2.h, 'SHIFT', pad?.[2])}
+    ${blockKey('start', R - 96, r2.y, 96, r2.h, 'PLAY', pad?.[3])}
     ${piano(L.pianoY, base, rec, WIDTH, false, reh)}
   </svg>`;
 }
