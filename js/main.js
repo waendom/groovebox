@@ -22,6 +22,7 @@ import { usedUserSamples, makeProjectFile, readProjectFile, remapSamples, freeNa
 import { Engine, PREVIEW_TRACK, SKIP_SECONDS } from './audio/engine.js';
 import { SKIP_ID } from './audio/samples.js';
 import { Player } from './sequencer/player.js';
+import { Audition } from './sequencer/audition.js';
 import { createInput } from './input/buttons.js';
 import { gamepadInput } from './input/gamepad.js';
 import { renderDeck, deckNeedsLayout, setNoteDown, setNotePlaying, HOME, isWide, PIANO_CODES, keyboardC } from './ui/deck.js';
@@ -62,6 +63,8 @@ if (['lcd', 'vfd', 'crt'].includes(params.get('skin'))) project.skin = params.ge
 
 const engine = new Engine(project);
 const player = new Player(project, engine);
+const audition = new Audition(engine); // NOTE page: one step heard on its own (app.hearStep)
+let hearTimer = 0, hearNext = 0;
 
 function initialUi() {
   return {
@@ -364,7 +367,24 @@ const app = {
     if (fromPads) { logNote(kitId, 60 + i, Math.round(v * 0x7f), 'kit'); if (!ui.rehearse) recordNote(kitId, 60 + i, Math.round(v * 0x7f), 'kit'); }
     needsDraw = true;
   },
+  /**
+   * NOTE page: play the step under the cursor as the song does (its notes, locks and commands, the track's
+   * effects), up to the next note. plain: without its locks. click: with a click on the grid, to judge an
+   * offset. Silent while the song plays: it is heard there. Quick changes in a row are heard once each 0.12 s.
+   */
+  hearStep(opts = {}) {
+    if (player.playing) return;
+    const t = project.tracks[ui.track];
+    if (t.mute || (!t.solo && project.tracks.some((x) => x.solo))) { app.msg(`TRACK ${ui.track + 1} IS MUTED`); return; }
+    clearTimeout(hearTimer);
+    const wait = hearNext - performance.now();
+    if (wait > 0) { hearTimer = setTimeout(() => app.hearStep(opts), wait); return; }
+    hearNext = performance.now() + 120;
+    const ph = project.phrases[ui.phraseId];
+    audition.play(project, { track: ui.track, phraseId: ui.phraseId, step: ui.phrase.row, inst: instAt(app, ph, ui.phrase.row), ...opts });
+  },
   audioReset() {
+    audition.stop();
     player.stop();
     stopRoll(app);
     engine.restart();
@@ -682,7 +702,8 @@ window.groovebox = app; // handy in the browser console
 
 engine.samples.onChange = () => { needsDraw = true; };
 engine.onFxChange = () => { needsDraw = true; scheduleAutosave(); };
-player.recordingTrack = () => ui.rec ? ui.track : null;
+player.recording = () => ui.rec;
+player.onStart = () => { clearTimeout(hearTimer); audition.clear(); };
 player.clickOn = () => project.rec.click === 2 || (project.rec.click === 1 && ui.rec);
 
 engine.onSpeechError = e => app.msg(String(e.message || e).toUpperCase().slice(0,41));
@@ -702,7 +723,9 @@ function recPosition() {
   const ev = player.eventAt(time);
   if (ev && ev.phrases[tr] == null) return { missing: true };
   let best = null;
-  for (const event of player.events) for (const point of event.grid?.[tr] ?? []) {
+  for (const { grid } of player.events) {
+    const point = grid?.[tr];
+    if (!point) continue;
     if (!best || Math.abs(point.time-time) < Math.abs(best.time-time)) best = point;
   }
   if (!best || Math.abs(best.time-time) > best.dur) return null;
@@ -766,7 +789,7 @@ let touch = null;       // the FX or acoustic knob being turned now
 let dragging = false;
 const motionRecording = () => ui.rec && player.playing && !!project.rec.motion;
 
-function motionWrite(c, s, i, v, ev = player.frameAt(engine.heard)) {
+function motionWrite(c, s, i, v, ev = player.eventAt(engine.heard)) {
   const wrote = recordKnob(project, ev, c, typeof s === 'string' ? s : `${'AB'[s]}${i}`, v, () => {
     if (!recTake) { app.snapshot(); recTake = true; }
   });
@@ -794,7 +817,7 @@ app.onFxEdit = (c, s, i, v) => {
 /** Switching an effect while recording writes an FXO command, the tracker way. */
 app.onFxToggle = (c, s, on) => {
   if (c > 7 || !motionRecording()) return;
-  const ev = player.frameAt(engine.heard);
+  const ev = player.eventAt(engine.heard);
   const pid = ev?.phrases[c];
   if (pid === undefined || pid === null) return;
   if (!recTake) { app.snapshot(); recTake = true; }
@@ -1088,6 +1111,7 @@ function playKey(type) {
     case 'mute': t.mute = !t.mute; engine.updateTracks(); app.msg(`TRACK ${ui.track + 1} ${t.mute ? 'MUTED' : 'UNMUTED'}`); return;
     case 'clearMS': project.tracks.forEach((x) => { x.mute = false; x.solo = false; }); engine.updateTracks(); app.msg('MUTES AND SOLOS CLEARED'); return;
     case 'preview': {
+      if (ui.screen === 'step') { app.hearStep(); return; }
       const inst = project.instruments[ui.instId];
       if (inst?.type === 'kit') app.hitPad(ui.instId, ui.pad);
       else if (inst) engine.preview(ui.instId, auditionKey(inst, inst.type === 'sampler' ? 60 : (ui.last.note < 60 ? ui.last.note : 45)));
@@ -1538,6 +1562,7 @@ screenEl.addEventListener('pointerdown', (e) => {
     if (s.row === r) SCREENS.skip.input(app, { type: 'a' }); else s.row = r;
   } else if (d.stepTab !== undefined && ui.screen === 'step') {
     Object.assign(ui.detail, { tab: +d.stepTab, row: 0, col: 0, area: 'list' });
+  } else if (d.stepHear !== undefined && ui.screen === 'step') { SCREENS.step.hear(app);
   } else if (d.stepKey !== undefined && ui.screen === 'step') { ui.detail.area = 'key';
   } else if (d.stepChord !== undefined && ui.screen === 'step') {
     app.snapshot();
@@ -1662,6 +1687,7 @@ function goToSleep() {
   flushPending();
   const was = player.playing;
   player.stop();
+  audition.stop();
   stopRoll(app);
   ui.mon.fill(null);
   engine.sleep();

@@ -66,28 +66,66 @@ def run(browser, url):
     key('ArrowRight')
     key('x+ArrowRight')
     assert js("row().locks[0].mode==='HOLD' && row().fx.filter(Boolean).length===3")
+    # TIMING: the start of the step and the end of each note. SHIFT+down leaves, OPTION alone does not.
     key('z+ArrowRight')
     key('x+ArrowDown')
-    key('ArrowDown')
     key('x+ArrowLeft')
+    assert js("row().micro===-13")
+    js('a.undo()')
+    assert js("row().micro===-12")
+    js('a.redo()')
+    assert js("row().micro===-13")
+    key('ArrowDown')
+    key('x+ArrowUp')
     key('ArrowDown')
     key('x+ArrowRight')
-    key('ArrowDown')
-    for _ in range(5): key('x+ArrowDown')
-    key('ArrowDown')
-    key('x')
-    assert js("row().micro===-8 && p.tracks[3].length===15 && p.tracks[3].speed===2")
-    js('a.undo()')
-    assert js("row().micro===-16")
-    js('a.redo()')
-    assert js("row().micro===-8")
+    assert js("row().len===32 && row().notes[0].len===33 && row().micro===-13")
     key('z')
+    assert js("u.screen==='step'")
+    key('Shift+ArrowDown')
     assert js("u.screen==='phrase'")
+    # TO GRID in PHRASE TOOLS
+    js("a.goView('phtools');u.tools.row=5;u.tools.grid=50")
+    key('x')
+    assert js("row().micro===-6")
+    key('z')
     print('Step editor, three free FX slots, timing, undo and redo passed')
+    # EDIT plays the step on its own track, a change plays it again, OPTION on LOCKS plays it without them.
+    js("()=>{Object.assign(p.tracks[3],{mute:false});p.tracks.forEach(t=>t.solo=false);p.phrases[44]=demo.emptyPhrase();Object.assign(row(),{n:48,v:100,i:2,locks:[{key:'vol',mode:'HOLD',value:0}]});p.phrases[44][6].n=-1;a.go('phrase');Object.assign(u.phrase,{row:0,col:0});}")
+    key('Shift+ArrowUp')
+    js("""()=>{const e=a.engine;e.unlock();window.an=e.ctx.createAnalyser();an.fftSize=2048;e.recordSource(3).connect(an);
+      window.peak=async ms=>{const x=new Float32Array(2048),end=performance.now()+ms;let m=0;while(performance.now()<end){an.getFloatTimeDomainData(x);for(const v of x)m=Math.max(m,Math.abs(v));await new Promise(r=>setTimeout(r,20));}return m;};}""")
+    page.wait_for_function("a.engine.running")
+    undo=js('a.undoCount()')
+    def heard(action):
+        page.wait_for_timeout(500)
+        action()
+        return js('peak(450)')
+    locked=heard(lambda: key('x'))
+    assert js('a.undoCount()')==undo and js("u.screen==='step'")
+    key('z+ArrowRight')
+    locked2=heard(lambda: page.locator('[data-step-hear]').tap())
+    plain=heard(lambda: key('z'))
+    changed=heard(lambda: [key('ArrowRight'),key('x+ArrowUp'),key('x+ArrowUp'),key('x+ArrowUp'),key('x+ArrowUp'),key('x+ArrowUp'),key('x+ArrowUp'),key('x+ArrowUp'),key('x+ArrowUp')])
+    print('Heard: locked',locked,locked2,'without',plain,'after a change',changed)
+    assert plain>.02 and max(locked,locked2)<plain*.1 and changed>plain*.05
+    assert not js('a.player.playing')
+    js("p.tracks[3].mute=true;a.engine.updateTracks()")
+    key('x')
+    assert 'MUTED' in js("u.msg.text")
+    js("p.tracks[3].mute=false;a.engine.updateTracks()")
+    # PLAY right after it: the loop starts clean
+    key('x')
+    js("a.screenInput({type:'move',dir:'down'})")
+    key('Space')
+    assert js('a.player.playing')
+    key('Space')
+    page.wait_for_timeout(100)
+    key('Shift+ArrowDown')
     # Deterministic recording through the real keyboard and release path.
     result=js("""() => {
       const e=a.engine, pl=a.player;
-      p.tracks[3].speed=1; p.rec.strength=50; p.rec.countIn=0;
+      p.rec.strength=50; p.rec.countIn=0;
       u.rec=true; u.instId=2; p.phrases[44]=demo.emptyPhrase();
       p.phrases[44][0].i=2;
       pl.start({mode:'phrase',phraseId:44,track:3});pl.stopClock();
@@ -150,7 +188,7 @@ def run(browser, url):
     key('z+ArrowRight')
     key('x')
     assert js("p.phrases[44][2].locks.length===1 && p.phrases[44][2].n===null")
-    key('z')
+    key('Shift+ArrowDown')
     js("Object.assign(u.phrase,{row:0,col:0})")
     key('x')
     key('x')

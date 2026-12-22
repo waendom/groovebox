@@ -6,7 +6,7 @@ import { targets } from '../state/steps.js';
 
 // One state per track, never stored on a shared instrument or phrase.
 // LOCK temporarily masks HOLD. SLIDE is a held value interpolated toward
-// the next matching point in this phrase, wrapping at the local length.
+// the next matching point in this phrase, wrapping at its end.
 export class Locks {
   constructor() {
     this.held = new Map();
@@ -20,7 +20,7 @@ export class Locks {
     this.pad = null;
   }
 
-  begin(phrase, step, len, time) {
+  begin(phrase, step, time) {
     this.release(time);
     const points = phrase?.[step]?.locks;
     this.values = null;
@@ -30,8 +30,8 @@ export class Locks {
       const { key, mode, value } = point;
       if (mode === 'LOCK') { values.set(key, { value, delta: 0 }); continue; }
       let end = value, span = 1;
-      if (mode === 'SLIDE') for (let d = 1; d < len; d++) {
-        const next = phrase[(step + d) % len]?.locks?.find(x => x.key === key);
+      if (mode === 'SLIDE') for (let d = 1; d < 16; d++) {
+        const next = phrase[(step + d) % 16]?.locks?.find(x => x.key === key);
         if (next) { end = next.value; span = d; break; }
       }
       this.held.set(key, { value, delta: (end - value) / span, remaining: span });

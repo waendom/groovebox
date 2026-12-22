@@ -1,15 +1,18 @@
 // Optional extensions. Old rows with no 'len' still use the mono tracker gate.
-// len is in sixteenths of a local step; micro is in 96ths of a local step.
+// len is in sixteenths of a step; micro is in 96ths of a step.
 import { clamp, NOTE_MIN, NOTE_MAX } from './notes.js';
 import { DRUM_PARAMS, conv } from './schema.js';
 import { FX_DEFS } from './fxdefs.js';
 import { macrosOf } from './macros.js';
 
-export const SPEEDS = [.25, .5, 1, 2, 4];
-export const RATES = ['1/4', '1/2', '1', '2', '4'];
 export const MODES = ['LOCK', 'HOLD', 'SLIDE'];
 export const MAX_NOTES = 8, MAX_LOCKS = 8;
 export const strength = rec => rec.strength ?? (rec.quant ? 0 : 100);
+/** How long an AUTO note of this step rings, in steps: until the next note or OFF, at most once round. */
+export function ringSteps(ph, row) {
+  for (let d = 1; d < 16; d++) if (ph[(row + d) % 16].n !== null) return d;
+  return 16;
+}
 export const tighten = (ticks, amount) => Math.round(ticks * (100 - amount) / 100) || 0;
 
 /**

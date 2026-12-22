@@ -6,6 +6,7 @@ import { targets, tighten, strength, writeNote } from '../js/state/steps.js';
 import { applyTool } from '../js/screens/tools.js';
 import { CHORDS, voicing, suggestions, chordOf, chordName } from '../js/state/chords.js';
 import { lockLane } from '../js/screens/step.js';
+import { Audition } from '../js/sequencer/audition.js';
 import { choirPresets, speechPresets } from '../js/state/spoken.js';
 import { ACOUSTIC_PRESETS, SAMPLER_PRESETS, fmPreset, macryPreset } from '../js/state/presets.js';
 
@@ -39,27 +40,15 @@ function setup() {
   }
   return {p,e,pl,run,events,ph:p.phrases[0]};
 }
+// A phrase always has 16 steps. Songs saved on 22.12.2026 may carry a track length or speed.
 {
-  const {p,pl,run}=setup();
-  p.song[0][1]=0;
-  p.tracks[0].length=15;
-  const meet=[];
-  for(let i=0;i<=240;i++){
-    run(1);
-    const [a,b]=pl.events.at(-1).steps;
-    assert.equal(a,i%15);assert.equal(b,i%16);
-    if(a===0&&b===0)meet.push(i);
-  }
-  assert.deepEqual(meet,[0,240]);
-  console.log('15 vs 16 over 15 song wraps',meet);
-}
-for (const speed of [.25,.5,1,2,4]) {
-  const {p,pl,run}=setup();
-  p.tracks[0].speed=speed;
-  run(16);
-  const grid=pl.events.flatMap(ev=>ev.grid[0]??[]);
-  assert.equal(grid.length,speed*16);
-  grid.forEach(({step,time},i)=>{assert.equal(step,i%16);close(time,.08+i*.125/speed);});
+  const p=emptyProject();
+  Object.assign(p.tracks[0],{length:15,speed:2});
+  assert.ok(!('length' in migrateProject(p).tracks[0]) && !('speed' in p.tracks[0]));
+  const {pl,run}=setup();
+  run(33);
+  assert.deepEqual(pl.events.map(ev=>ev.steps[0]),pl.events.map((_,i)=>i%16));
+  pl.events.forEach((ev,i)=>close(ev.grid[0].time,.08+i*.125));
 }
 {
   const {ph,events,run}=setup();
@@ -129,13 +118,7 @@ for (const speed of [.25,.5,1,2,4]) {
   run(3);
   assert.notEqual(events.find(x=>x.n===60).key,events.find(x=>x.n===67).key);
 }
-{
-  const {pl,p,run}=setup();
-  p.tracks[0].speed=4;
-  run(2);
-  assert.deepEqual([0,1,2,3].map(i=>pl.frameAt(.081+i*.125/4).steps[0]),[0,1,2,3]);
-  console.log('Overlapping releases and sub-step playheads passed');
-}
+console.log('Overlapping releases passed');
 
 /* ---------- integration with recording, commands, tables and tools ---------- */
 const steps = (t) => (t-.08)/.125;
@@ -291,7 +274,60 @@ console.log('Chain gaps, stalls, lock release, Turing chords, tools and step wri
   ph[0].locks=[{key:'pan',mode:'SLIDE',value:0}];
   ph[4].locks=[{key:'pan',mode:'HOLD',value:200}];
   ph[6].locks=[{key:'pan',mode:'LOCK',value:9}];
-  assert.deepEqual(lockLane(ph,16,'pan').slice(0,8).map(x=>x.value),[0,50,100,150,200,200,9,200]);
-  assert.ok(lockLane(ph,16,'vol').every(x=>x===null));
+  assert.deepEqual(lockLane(ph,'pan').slice(0,8).map(x=>x.value),[0,50,100,150,200,200,9,200]);
+  assert.ok(lockLane(ph,'vol').every(x=>x===null));
 }
 console.log('Chord names, inversions, suggestions and lock bars passed');
+
+// Hearing a step: the same notes, gates, locks and commands at the same distances as in the song, then
+// every lock on an effect is taken back, also when it is cut short.
+{
+  const build=()=>{
+    const x=setup();
+    x.pl.stop();
+    Object.assign(x.ph[2],{i:2,n:50,locks:[{key:'pan',mode:'HOLD',value:30}]});
+    Object.assign(x.ph[4],{n:60,v:90,len:40,micro:20,notes:[{n:67,v:70,len:16}],fx:[{c:'PIT',a:2},{c:'CHA',a:0},null],
+      locks:[{key:'fx.0.filterdrive.0',mode:'LOCK',value:88}]});
+    x.ph[5].locks=[{key:'fx.0.filterdrive.0',mode:'LOCK',value:99}];
+    Object.assign(x.ph[9],{i:2,n:72});
+    x.p.instruments[2].name='X';
+    x.events.length=0;
+    x.e.now=5;
+    return x;
+  };
+  const x=build(), before=JSON.stringify(x.p), au=new Audition(x.e);
+  const at={track:0,phraseId:0,step:4,inst:2};
+  const roll=(until)=>{while(au.run&&x.e.now<until){x.e.now+=.01;au.tick();}};
+  au.play(x.p,at);
+  clearInterval(au.run.timer);
+  roll(9);
+  assert.equal(au.run,null);
+  const on=x.events.filter(q=>q.n);
+  assert.deepEqual(on.map(q=>q.n),[60,67],'this step only, although its chance is 0');
+  const t0=on[0].t;
+  for(const [n,steps] of [[60,2.5],[67,1]]) {
+    const q=on.find(y=>y.n===n);
+    close(x.events.filter(y=>y.off&&y.key===q.key).at(-1).t-q.t,steps*.125);
+  }
+  assert.ok(x.events.some(q=>q.pan===30),'a HOLD from a step before counts');
+  assert.ok(x.events.some(q=>q.bend===200));
+  const fx=x.events.filter(q=>q.fx!=null);
+  assert.deepEqual(fx.map(q=>q.fx),[88,170,99,170]);
+  close(fx[2].t-t0,.125);
+  assert.equal(JSON.stringify(x.p),before,'the song is untouched');
+  // cut short right after it started: the last value on the clock is the effect's own
+  x.events.length=0;
+  au.play(x.p,at);
+  clearInterval(au.run.timer);
+  au.clear();
+  const cut=x.events.filter(q=>q.fx!=null);
+  assert.equal(cut.at(-1).fx,170);
+  assert.ok(cut.every(q=>q.t<=cut.at(-1).t));
+  // without its locks, and a changed step is heard after what is planned already
+  x.events.length=0;
+  au.play(x.p,{...at,plain:true});
+  clearInterval(au.run.timer);
+  roll(20);
+  assert.ok(x.events.some(q=>q.n===60)&&!x.events.some(q=>q.fx!=null||q.pan===30));
+}
+console.log('Hearing one step: notes, gates, locks and clean-up passed');

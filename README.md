@@ -43,7 +43,7 @@ See **? → MANUAL → GAMEPAD**.
 Put the cursor on a note in PHRASE. N appears above P on the map. Press
 SHIFT + up or tap N. For a lock on an empty row tap OPTION, then press
 right. Use OPTION + left/right for tabs, OPTION + up/down for adjacent
-steps and OPTION alone (or SHIFT + down) to return. EDIT + arrows changes a field.
+steps and SHIFT + down to return. EDIT + arrows changes a field.
 Tap EDIT on a plus row to add an entry. OPTION + EDIT clears a field or
 deletes the entry at its first column.
 
@@ -75,15 +75,17 @@ deletes the entry at its first column.
   run first, followed by recorded motion and locks. A touched motion knob
   takes priority. The previous row's overrides are removed before the next
   row runs. Preset and FX slot data stay unchanged by locks.
-- **TIMING** sets the row offset from −48 to +48 ticks (96 per step), the
-  track cycle from 1 to 16 steps, and the track speed from 1/4 to 4×.
-  Arrangement and performance launches keep their 16-step bar. Short cycles
-  keep their phase across bars. At non-default speeds the local grid is
-  straight. Playback starts at the transport boundary. QUANTIZE controls
-  recording strength from 0% (free) to 100% (grid). TIGHTEN applies this
-  strength to the current phrase's offsets with one undo. The same setting
-  is available in PROJECT. At 1/2 or 1/4 speed a phrase needs 2 or 4 bars,
-  so put it in 2 or 4 chain rows in a row to hear all 16 steps. Existing DEL and KIL commands remain playable.
+- **TIMING** shows the step as a timeline. START moves the whole step from
+  -48 to +48 ticks (96 per step). The bars are its notes. EDIT + left/right
+  moves the end of the selected one. A phrase always has 16 steps.
+
+EDIT plays the step as the song does, with its locks, commands, table and
+the track's effects, up to the next note. Every change plays it again. On
+LOCKS a tap of OPTION plays it without them. TIMING adds a click on the
+grid. Chance, HOP, tempo and effect commands and recorded motion are left
+out. PLAY loops the phrase with everything. QUANTIZE in PROJECT controls
+the recording strength from 0% (free) to 100% (grid). TO GRID in PHRASE
+TOOLS pulls a recorded phrase to the grid afterwards.
 
 Live recording and capture (OPTION + REC) write chords and gates. Keys
 played together on one step share it, and the same key twice in one step

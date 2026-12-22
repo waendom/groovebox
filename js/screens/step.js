@@ -1,10 +1,11 @@
 // NOTE (N above P on the map, there while PHRASE's cursor is on a note; SHIFT+UP opens it): one step in
 // depth. NOTES: up to eight notes with their own volume and gate, and chords to pick from. LOCKS: knobs
-// this step turns. TIMING: when it plays. Every tab says what it acts on, every field what EDIT does there.
+// this step turns. TIMING: a picture of where its notes start and end. EDIT and every change play the step
+// as the song does (app.hearStep); OPT+arrows change tab and step, SHIFT+arrows leave, as on every map page.
 import { Grid, CW, LH } from '../ui/grid.js';
 import { rightPanel, info, hints, title, putArrows } from '../ui/panel.js';
 import { hex, clamp, noteName, NOTE_MIN, NOTE_MAX } from '../state/notes.js';
-import { targets, MAX_NOTES, MAX_LOCKS, SPEEDS, RATES, MODES, strength, tighten } from '../state/steps.js';
+import { targets, MAX_NOTES, MAX_LOCKS, MODES, ringSteps } from '../state/steps.js';
 import { suggestions, voicing, chordOf, chordName } from '../state/chords.js';
 import { keyName, SCALES, NOTE_NAMES } from '../state/scale.js';
 import { FX_DEFS } from '../state/fxdefs.js';
@@ -18,22 +19,22 @@ const TABS = ['NOTES', 'LOCKS', 'TIMING'];
 const NOTE_X = [2, 10, 16], LOCK_X = [2, 17, 22];
 const PER_ROW = 5; // chords on a line
 const CHORD_Y = 15, LANE_Y = 14;
-// TIMING: the fields with their lines; each group says what it acts on
-const FIELDS = [['OFFSET', 5], ['LENGTH', 9], ['SPEED', 11], ['QUANTIZE', 14], ['TIGHTEN', 17]];
+const TIME_X = 4, TIME_W = 25, TIME_Y = 8; // TIMING: the timeline's cells, the first note's line
+const step1 = (n) => (n & 15).toString(16).toUpperCase();
 const gate = (len) => (len ? String(Math.floor(len / 16)) + (len % 16 ? `+${len % 16}/16` : '') : 'AUTO');
 
 function state(app) {
   const { project: p, ui } = app;
   const c = ui.detail ??= { tab: 0, row: 0, col: 0, area: 'list' };
   app.ensurePhrase(ui.phraseId);
-  const ph = p.phrases[ui.phraseId], st = ph[ui.phrase.row], tr = p.tracks[ui.track];
+  const ph = p.phrases[ui.phraseId], st = ph[ui.phrase.row];
   const id = instAt(app, ph, ui.phrase.row), inst = p.instruments[id];
   const notes = st.n != null && st.n >= 0 ? [st, ...(st.notes ?? [])] : [];
   const locks = st.locks ?? [];
   const choices = targets(p, ui.track, id, st.n);
-  const rows = c.tab === 2 ? FIELDS.length : c.tab ? Math.min(MAX_LOCKS, locks.length + 1) : Math.min(MAX_NOTES, notes.length + 1);
   // drum pads and slices are different sounds, not pitches: no chords there
   const kit = inst?.type === 'kit';
+  const rows = c.tab === 2 ? 1 + (kit ? 0 : notes.length) : c.tab ? Math.min(MAX_LOCKS, locks.length + 1) : Math.min(MAX_NOTES, notes.length + 1);
   const melodic = !!inst && !kit && !sliceCountOf(inst);
   if (c.tab || !melodic) c.area = 'list';
   c.area ??= 'list';
@@ -46,30 +47,24 @@ function state(app) {
   const root = now?.root ?? pitches[0] ?? ui.last.note;
   const list = suggestions(root, p.key);
   c.pick = clamp(c.pick ?? 0, 0, list.length - 1);
-  return { c, ph, st, tr, id, inst, notes, locks, choices, rows, kit, melodic, now, root, list };
-}
-
-/** How long an AUTO note of this step rings, in steps: until the next note or OFF, at most one round. */
-function ringSteps(ph, row, len) {
-  for (let d = 1; d < len; d++) if (ph[(row + d) % len].n !== null) return d;
-  return len;
+  return { c, ph, st, id, inst, notes, locks, choices, rows, kit, melodic, now, root, list };
 }
 
 /** What the player makes of a lock over the phrase: per step its value (or null: normal) and slope. */
-export function lockLane(ph, len, key) {
+export function lockLane(ph, key) {
   const run = new Locks(), out = [];
   // twice round: HOLD and SLIDE reach over the loop
-  for (let i = 0; i < 2 * len; i++) { run.begin(ph, i % len, len, 0); if (i >= len) out.push(run.values?.get(key) ?? null); }
+  for (let i = 0; i < 32; i++) { run.begin(ph, i % 16, 0); if (i > 15) out.push(run.values?.get(key) ?? null); }
   return out;
 }
 
-function laneGraph(ph, len, def, at) {
+function laneGraph(ph, def, at) {
   const w = 28 * CW, h = 3 * LH, sw = w / 16, top = 4, foot = h - 8;
   const yOf = (v) => Math.round((foot - (clamp(v, 0, def.max) / def.max) * (foot - top)) / 2) * 2;
   const box = (cls, x, y, bw, bh) => `<rect class="${cls}" x="${x}" y="${y}" width="${bw}" height="${bh}"/>`;
   const base = yOf(def.base);
   let out = '';
-  lockLane(ph, len, def.key).forEach((v, s) => {
+  lockLane(ph, def.key).forEach((v, s) => {
     const x = s * sw, own = ph[s].locks?.some((l) => l.key === def.key);
     if (!v) { for (let k = 0; k < 12; k += 4) out += box('px-d', x + k, base, 2, 2); }
     else for (let k = 0; k < 12; k += 2) { const y = yOf(v.value + v.delta * k / 12); out += box(own ? 'px-a' : 'px', x + k, y, 2, Math.max(2, foot - y)); }
@@ -89,22 +84,29 @@ function lockOwner(app, key, id, inst, n) {
 export const step = {
   help: {
     about: 'ONE STEP IN DEPTH. NOTES: WHAT IT PLAYS. LOCKS: KNOBS IT TURNS. TIMING: WHEN IT PLAYS.',
-    keys: [['B+LEFT/RIGHT', 'NOTES, LOCKS, TIMING'], ['A+ARROWS', 'CHANGE THE VALUE'], ['A', 'ADD AT + / USE A CHORD'], ['A+B', 'REMOVE OR RESET'],
-      ['B+UP/DOWN', 'STEP BEFORE / NEXT STEP'], ['B, SHIFT+DOWN', 'BACK TO THE PHRASE'],
+    keys: [['A', 'HEAR THE STEP / ADD AT +'], ['A+ARROWS', 'CHANGE THE VALUE'], ['B+LEFT/RIGHT', 'NOTES, LOCKS, TIMING'], ['SHIFT+DOWN', 'BACK TO THE PHRASE'],
+      ['B+UP/DOWN', 'STEP BEFORE / NEXT STEP'], ['A+B', 'REMOVE OR RESET'], ['PLAY', 'LOOP THE PHRASE'], ['B', 'LOCKS: HEAR IT WITHOUT'],
       ['CHORDS', 'WRITES REAL NOTES'], ['CHD IN FX', 'BUILT WHILE PLAYING'],
       ['GATE', 'STEPS + SIXTEENTHS'], ['AUTO', 'UNTIL NEXT NOTE OR OFF'],
-      ['LOCK', 'THIS STEP ONLY'], ['HOLD', 'STAYS UNTIL CHANGED'], ['SLIDE', 'GLIDES TO THE NEXT LOCK'],
-      ['LENGTH, SPEED', 'THE WHOLE TRACK'], ['QUANTIZE', 'THE WHOLE SONG']],
+      ['LOCK', 'THIS STEP ONLY'], ['HOLD', 'STAYS UNTIL CHANGED'], ['SLIDE', 'GLIDES TO THE NEXT LOCK']],
   },
   enter(app) { app.ui.detail = { tab: 0, row: 0, col: 0, area: 'list' }; },
-  /** Does this event change the step (undo)? Only an EDIT pressed on this page counts as a tap. */
-  edits(app, ev) { return ev.type === 'edit' || ev.type === 'del' || (ev.type === 'aUp' && ev.tap && !!app.ui.detail?.pressed); },
+  /** Does this event change the step (undo)? A tap of EDIT only at + and on a chord; elsewhere it plays the step. */
+  edits(app, ev) {
+    if (ev.type === 'edit' || ev.type === 'del') return true;
+    if (ev.type !== 'aUp' || !ev.tap || !app.ui.detail?.pressed) return false;
+    const { c, notes, locks } = state(app);
+    return c.area === 'chords' || (c.area === 'list' && c.tab < 2 && !(c.tab ? locks : notes)[c.row]);
+  },
+  /** Play the step (EDIT, EDIT+PLAY, a tap on HEAR); TIMING adds a click on the grid. */
+  hear(app, opts = {}) { app.hearStep?.({ click: app.ui.detail?.tab === 2, ...opts }); },
 
   render(app) {
     const { ui } = app;
     const S = state(app), { c } = S;
     const g = new Grid();
-    title(g, 'NOTE', `STEP ${ui.phrase.row.toString(16).toUpperCase()} OF PHRASE ${hex(ui.phraseId)}`);
+    title(g, 'NOTE', `STEP ${step1(ui.phrase.row)} OF PHRASE ${hex(ui.phraseId)}`);
+    g.put(0, 1, app.player.playing ? '▶' : '▸', 'a').put(1, 1, app.player.playing ? ' CHANGES SOUND IN THE LOOP' : ' EDIT: HEAR IT  PLAY: LOOP', 'd').zone(0, 1, 27, 1, 'Hear this step', 'data-step-hear="1"');
     TABS.forEach((name, i) => {
       g.put(7 * i, 2, name, i === c.tab ? 'i' : 'd');
       g.zone(7 * i, 2, 7, 1, name, `data-step-tab="${i}"`);
@@ -113,7 +115,7 @@ export const step = {
     const say = [renderNotes, renderLocks, renderTiming][c.tab](app, g, S);
     rightPanel(g, app, 'step');
     info(g, app, [[say.tip, say.warn ? 'r' : 'h']]);
-    hints(g, [...say.keys, ['B', 'BACK'], ['B+↑↓', 'STEP'], ['B+←→', 'TAB']]);
+    hints(g, [...say.keys, ['SHIFT+↓', 'PHRASE'], ['B+↑↓', 'STEP'], ['B+←→', 'TAB']]);
     return g;
   },
 
@@ -124,7 +126,8 @@ export const step = {
     const tap = ev.type === 'aUp' && ev.tap && !!c.pressed;
     if (ev.type === 'aUp') c.pressed = false;
     const [dr, dc] = MOVE[ev.dir] ?? [0, 0];
-    if (ev.type === 'b') { app.go('phrase'); return true; }
+    // OPT alone never leaves a page of the map. On LOCKS it plays the step without them, to compare.
+    if (ev.type === 'b') { if (c.tab === 1 && S.locks.length) this.hear(app, { plain: true }); return true; }
     if (ev.type === 'opt') {
       if (dc) Object.assign(c, { tab: wrap(c.tab + dc, 3), row: 0, col: 0, area: 'list' });
       if (dr) ui.phrase.row = wrap(ui.phrase.row + dr, 16);
@@ -148,7 +151,10 @@ export const step = {
     }
     const act = { tap, reset: ev.type === 'del', d: STEP[ev.dir] ?? 0, dr, dc };
     if (!tap && !act.reset && ev.type !== 'edit') return ['aUp', 'erase'].includes(ev.type);
-    [editNotes, editLocks, editTiming][c.tab](app, S, act);
+    if (c.area !== 'key') {
+      [editNotes, editLocks, editTiming][c.tab](app, S, act);
+      this.hear(app);
+    } else if (!tap) editKey(app, act);
     return true;
   },
   /** A touch on a chord: use it at once (main.js). */
@@ -156,6 +162,7 @@ export const step = {
     const { c } = state(app);
     Object.assign(c, { area: 'chords', pick: i });
     editNotes(app, state(app), { tap: true, d: 0, dr: 0, dc: 0 });
+    this.hear(app);
   },
 };
 
@@ -207,24 +214,21 @@ function renderNotes(app, g, S) {
     keys: [['A+←→', kit ? 'PAD' : 'SEMI'], ['A+↑↓', kit ? '±12' : 'OCT'], ['A+B', 'DEL']] };
 }
 
+/** The song's key (the same as PROJECT > KEY): it only sorts the chords here. */
+function editKey(app, { reset, dr, dc }) {
+  const { key } = app.project;
+  if (reset) Object.assign(key, { root: 0, scale: 0 });
+  else if (dc) key.root = wrap(key.root + dc, 12);
+  else key.scale = wrap(key.scale - dr, SCALES.length);
+}
+
 function editNotes(app, S, { tap, reset, d, dr, dc }) {
-  const { project: p, ui } = app;
-  const { c, ph, st, tr, id, inst, notes, now, root, list } = S;
+  const { ui } = app;
+  const { c, ph, st, id, inst, notes, now, root, list } = S;
   const inRange = (n) => limitKey(inst, clamp(n, NOTE_MIN, NOTE_MAX));
   // a second note needs gates: as long as the AUTO note rang
-  const setGate = () => { if (st.len == null) { st.len = 16 * ringSteps(ph, ui.phrase.row, tr.length ?? 16); c.auto = st; } };
+  const setGate = () => { if (st.len == null) { st.len = 16 * ringSteps(ph, ui.phrase.row); c.auto = st; } };
   const single = () => { delete st.notes; if (c.auto === st) { delete st.len; c.auto = null; } };
-  const hear = (pitches) => {
-    if (app.player.playing) return;
-    pitches.forEach((n, i) => app.engine.preview(id, n, 0.9 / Math.sqrt(pitches.length), undefined, i));
-  };
-  if (c.area === 'key') {
-    if (tap) return;
-    if (reset) p.key = { root: 0, scale: 0 };
-    else if (dc) p.key.root = wrap(p.key.root + dc, 12);
-    else p.key.scale = wrap(p.key.scale - dr, SCALES.length);
-    return;
-  }
   if (c.area === 'chords') {
     const name = reset ? 'ONE' : list[c.pick].name, same = now?.name === name;
     const base = clamp(root - dr * 12, NOTE_MIN, NOTE_MAX);
@@ -239,17 +243,15 @@ function editNotes(app, S, { tap, reset, d, dr, dc }) {
       st.notes = pitches.slice(1).map((n, k) => ({ n, v: notes[k + 1]?.v ?? st.v ?? 127, len: notes[k + 1]?.len ?? st.len }));
     }
     c.chord = { name, root: base, inv, of: pitches.join() };
-    hear(pitches);
     return;
   }
   const x = notes[c.row];
-  let heard = null;
   if (!x) {
     if (!tap || notes.length >= MAX_NOTES) return;
-    if (!notes.length) Object.assign(st, { n: heard = inRange(ui.last.note), v: ui.last.vol, i: st.i ?? id });
+    if (!notes.length) Object.assign(st, { n: inRange(ui.last.note), v: ui.last.vol, i: st.i ?? id });
     else {
       setGate();
-      (st.notes ??= []).push({ n: heard = inRange(notes.at(-1).n + (notes.length % 2 ? 4 : 3)), v: st.v ?? 127, len: st.len });
+      (st.notes ??= []).push({ n: inRange(notes.at(-1).n + (notes.length % 2 ? 4 : 3)), v: st.v ?? 127, len: st.len });
     }
   } else if (reset) {
     if (c.col === 2) { if (x === st) delete st.len; else x.len = 16; }
@@ -259,17 +261,16 @@ function editNotes(app, S, { tap, reset, d, dr, dc }) {
     else { st.n = st.v = null; delete st.len; }
     if (!st.notes?.length) { if (notes.length > 1) single(); else delete st.notes; }
   } else if (!tap) {
-    if (c.col === 0) x.n = heard = inRange(x.n + (dc || -dr * 12));
+    if (c.col === 0) x.n = inRange(x.n + (dc || -dr * 12));
     if (c.col === 1) x.v = clamp((x.v ?? 127) + d, 0, 127);
-    if (c.col === 2) { x.len = clamp((x.len ?? 16) + d, 1, 1024); if (x === st) c.auto = null; }
+    if (c.col === 2) { x.len = clamp((x.len ?? 16 * ringSteps(ph, ui.phrase.row)) + d, 1, 1024); if (x === st) c.auto = null; }
   }
-  if (heard !== null) hear([heard]);
 }
 
 /* ---------- LOCKS ---------- */
 function renderLocks(app, g, S) {
   const { ui } = app;
-  const { c, ph, st, tr, id, inst, locks, choices, rows } = S;
+  const { c, ph, st, id, inst, locks, choices, rows } = S;
   g.put(0, 3, 'KNOBS TURNED BY THIS STEP', 'd');
   if (locks.length) ['KNOB', 'VAL', 'MODE'].forEach((label, i) => g.put(LOCK_X[i], 4, label, 'd'));
   for (let r = 0; r < rows; r++) {
@@ -292,18 +293,17 @@ function renderLocks(app, g, S) {
   if (!x) return { tip: 'EDIT LOCKS ONE MORE KNOB ON THIS STEP', keys: [['A', 'ADD LOCK']] };
   const owner = lockOwner(app, x.key, id, inst, st.n);
   if (def) {
-    const len = tr.length ?? 16;
     g.put(0, LANE_Y, `${def.label} IN PHRASE ${hex(ui.phraseId)}`.slice(0, 29), 'd');
-    g.gfx(0, LANE_Y + 1, 28, 3, laneGraph(ph, len, def, ui.phrase.row));
+    g.gfx(0, LANE_Y + 1, 28, 3, laneGraph(ph, def, ui.phrase.row));
   }
   const show = (v) => def?.fmt?.(v) ?? (x.key === 'pitch' ? String(v - 24) : hex(v));
-  const later = ph.some((s, i) => i !== ui.phrase.row && i < (tr.length ?? 16) && s.locks?.some((l) => l.key === x.key));
+  const later = ph.some((s, i) => i !== ui.phrase.row && s.locks?.some((l) => l.key === x.key));
   const tips = [`TURNS A KNOB OF ${owner.name}`.slice(0, 41),
     !def ? '' : x.value === def.base ? 'SAME AS NORMAL. TURN IT TO HEAR A CHANGE' : `NORMALLY ${show(def.base)}, ON THIS STEP ${show(x.value)}`,
     { LOCK: 'THIS STEP ONLY, THEN BACK TO NORMAL', HOLD: 'STAYS UNTIL ANOTHER LOCK, OR STOP', SLIDE: later ? 'GLIDES TO THE NEXT LOCK OF THIS KNOB' : 'LOCK IT ON A LATER STEP TOO, TO GLIDE' }[x.mode]];
   const warn = !def ? 'THIS KNOB IS NOT ON THIS SOUND. PICK ONE' : owner.off;
   return { tip: warn ?? tips[c.col], warn: !!warn,
-    keys: [[['A+←→', 'KNOB'], ['A+↑↓', 'INST, FX A, FX B']], [['A+←→', '±1'], ['A+↑↓', '±10']], [['A+←→', 'LOCK, HOLD, SLIDE']]][c.col].concat([['A+B', 'DEL']]) };
+    keys: [[['A+←→', 'KNOB'], ['A+↑↓', 'INST, FX A, FX B']], [['A+←→', '±1'], ['A+↑↓', '±10']], [['A+←→', 'LOCK, HOLD, SLIDE']]][c.col].concat([['B', 'WITHOUT LOCKS'], ['A+B', 'DEL']]) };
 }
 
 function editLocks(app, S, { tap, reset, d, dc }) {
@@ -335,44 +335,67 @@ function editLocks(app, S, { tap, reset, d, dc }) {
 }
 
 /* ---------- TIMING ---------- */
-function renderTiming(app, g, S) {
-  const { project: p, ui } = app;
-  const { c, ph, st, tr } = S;
-  const m = st.micro ?? 0, len = tr.length ?? 16, speed = tr.speed ?? 1, q = strength(p.rec);
-  const off = ph.filter((s) => s.micro).length;
-  const rate = RATES[SPEEDS.indexOf(speed)] ?? '1';
-  [['THIS STEP', 4], [`TRACK ${ui.track + 1}, IN EVERY PHRASE`, 8], ['RECORDING, WHOLE SONG', 13], [`ALL OF PHRASE ${hex(ui.phraseId)}`, 16]].forEach(([t, y]) => g.put(0, y, t, 'd'));
-  const values = [m ? `${m > 0 ? '+' : ''}${m}  ${m > 0 ? 'LATE' : 'EARLY'}` : '0  ON THE GRID', `${len} STEPS`, `${rate}X`, `${q}%`, 'PRESS EDIT'];
-  FIELDS.forEach(([name, y], i) => {
-    g.put(1, y, name).put(11, y, values[i], i === c.row ? 'i c' : 'h');
-    g.zone(0, y, 29, 1, name, `data-step-cell="${i},0"`);
+/**
+ * The timeline as pixels, 8 x 17 a cell. On a note: this step up to the end of the longest note, the steps
+ * always on whole cells (3 cells for one of 8, two of 16 ...). On START: close up, half a step before the
+ * grid to one and a half after it, so a few milliseconds show.
+ */
+function timeline(S, row, sel) {
+  const { ph, st, notes, kit } = S;
+  const w = TIME_W * CW, close = sel === 0;
+  const ends = notes.map((x) => (kit ? 0.25 : x.len ? x.len / 16 : ringSteps(ph, row)));
+  const span = close ? 1.5 : [2, 4, 8, 16, 32, 64].find((n) => n >= Math.max(1, ...ends)) ?? 64;
+  const unit = close ? 12 * CW : 24 * CW / span, lead = close ? 7 * CW : CW, every = Math.max(1, span / 8);
+  const xOf = (steps) => clamp(Math.round((lead + steps * unit) / 2) * 2, 0, w);
+  const box = (cls, x, y, bw, bh) => `<rect class="${cls}" x="${x}" y="${y}" width="${Math.max(2, bw)}" height="${bh}"/>`;
+  const h = Math.max(1, notes.length) * LH, from = (st.micro ?? 0) / 96;
+  let out = '';
+  // the grid: this step's line in full, the others dotted
+  for (let k = 0; k <= span; k += every) for (let y = 0; y < h; y += k ? 6 : 2) out += box(k ? 'px-d' : 'px', xOf(k), y, 2, k ? 2 : 2);
+  notes.forEach((x, i) => {
+    const y = i * LH + 4, cls = close || sel === i + 1 ? 'px-a' : 'px', x0 = xOf(from);
+    if (x.len || kit) out += box(cls, x0, y, xOf(from + ends[i]) - x0, 10);
+    else { // AUTO: open at the end, up to the next note
+      out += box(cls, x0, y, 4, 10);
+      for (const dy of [0, 8]) out += box(cls, x0, y + dy, xOf(ends[i]) - x0, 2);
+    }
   });
-  // where the note stands between the step before and the next one, and the steps that play
-  const at = 8 + Math.round(m / 6);
-  g.put(1, 6, 'EARLY', 'd').put(7, 6, '·'.repeat(17), 'd').put(15, 6, '│', 'd').put(7 + at, 6, '■', 'a').put(25, 6, 'LATE', 'd');
-  for (let s = 0; s < 16; s++) g.put(11 + s, 10, s < len ? '■' : '·', s === ui.phrase.row && s < len ? 'a' : s < len ? '' : 'd');
-  const msec = Math.round(Math.abs(m) / 96 * 60000 / p.bpm / 4 / speed);
-  const tips = [
-    m ? `PLAYS ${msec} MS ${m > 0 ? 'LATER' : 'EARLIER'} THAN THE GRID` : 'MOVES ONLY THIS STEP, UP TO HALF A STEP',
-    len === 16 ? 'FEWER STEPS: THE TRACK LOOPS ON ITS OWN' : `STARTS OVER AFTER ${len}, DRIFTS AGAINST 16`,
-    speed === 1 ? 'AS FAST AS THE SONG' : speed > 1 ? `${speed} STEPS IN THE TIME OF ONE` : `ONE STEP LASTS ${1 / speed}. ONLY ${16 * speed} PLAY PER BAR`,
-    q === 100 ? 'NOTES YOU RECORD LAND ON THE GRID' : q ? `RECORDED NOTES MOVE ${q}% TO THE GRID` : 'NOTES YOU RECORD STAY AS PLAYED',
-    !off ? 'EVERY NOTE IS ON THE GRID ALREADY' : q ? `MOVES ${off} NOTE${off > 1 ? 'S' : ''} ${q}% TO THE GRID` : 'SET QUANTIZE ABOVE 0% FIRST'];
-  const keys = [[['A+←→', '±1'], ['A+↑↓', '±16'], ['A+B', 'GRID']], [['A+←→', '±1'], ['A+B', '16']], [['A+←→', 'SLOWER, FASTER'], ['A+B', '1X']],
-    [['A+←→', '±1%'], ['A+↑↓', '±10%'], ['A+B', '100%']], [['A', 'TIGHTEN NOW']]];
-  return { tip: tips[c.row], keys: keys[c.row] };
+  const marks = [];
+  for (let k = 0; k <= span; k += every) marks.push([xOf(k) / CW, step1(row + k)]);
+  return { svg: out, marks, lines: Math.max(1, notes.length) };
 }
 
-function editTiming(app, S, { tap, reset, d, dr, dc }) {
-  const { project: p } = app;
-  const { c, ph, st, tr } = S;
-  if (c.row === 4 && tap) {
-    for (const row of ph) if (row.micro) row.micro = tighten(row.micro, strength(p.rec));
-    app.msg('PHRASE TIMING TIGHTENED');
+function renderTiming(app, g, S) {
+  const { project: p, ui } = app;
+  const { c, ph, st, notes, rows, kit } = S;
+  const m = st.micro ?? 0, ms = Math.round(Math.abs(m) / 96 * 60000 / p.bpm / 4), row = ui.phrase.row;
+  g.put(0, 3, 'WHERE ITS NOTES START AND END', 'd');
+  const start = !m ? 'ON THE GRID' : `${ms} MS ${m > 0 ? 'LATE' : 'EARLY'}`;
+  g.put(0, 5, 'START').put(6, 5, start, c.row === 0 ? 'i c' : 'h').zone(0, 5, 29, 1, 'Start', 'data-step-cell="0,0"');
+  const T = timeline(S, row, c.row);
+  T.marks.forEach(([x, t], k) => { if (x < TIME_W) g.put(TIME_X + x, TIME_Y - 1, t, k ? 'd' : 'a'); });
+  g.gfx(TIME_X, TIME_Y, TIME_W, T.lines, T.svg);
+  notes.forEach((x, i) => {
+    g.put(0, TIME_Y + i, noteName(x.n), c.row === i + 1 ? 'i c' : 'h');
+    if (!kit) g.zone(0, TIME_Y + i, 29, 1, `Length of ${noteName(x.n)}`, `data-step-cell="${i + 1},0"`);
+  });
+  if (!notes.length) g.put(0, TIME_Y + 2, 'NO NOTE HERE, ONLY LOCKS MOVE', 'd');
+  if (c.row === 0) {
+    return { tip: m ? `STEP ${step1(row)} PLAYS ${ms} MS ${m > 0 ? 'AFTER' : 'BEFORE'} THE CLICK` : 'PLAY THE WHOLE STEP A LITTLE EARLY OR LATE',
+      keys: [['A+←→', 'EARLIER, LATER'], ['A+B', 'ON THE GRID']] };
   }
+  const x = notes[c.row - 1], name = noteName(x.n);
+  return { tip: x.len ? `${name} ENDS AFTER ${gate(x.len)} STEP${x.len === 16 ? '' : 'S'}` : `${name} RINGS TO THE NEXT NOTE (STEP ${step1(row + ringSteps(ph, row))})`,
+    keys: [['A+←→', 'SHORTER, LONGER'], ['A+↑↓', '1 STEP'], ['A+B', x === st ? 'AUTO' : 'RESET']] };
+}
+
+function editTiming(app, S, { tap, reset, d, dc, dr }) {
+  const { c, ph, st, notes } = S;
   if (tap) return;
-  if (c.row === 0) st.micro = reset ? 0 : clamp((st.micro ?? 0) + d, -48, 48);
-  if (c.row === 1) tr.length = reset ? 16 : clamp((tr.length ?? 16) + d, 1, 16);
-  if (c.row === 2) tr.speed = reset ? 1 : SPEEDS[clamp(SPEEDS.indexOf(tr.speed ?? 1) + Math.sign(d), 0, SPEEDS.length - 1)];
-  if (c.row === 3) p.rec.strength = reset ? 100 : clamp(strength(p.rec) + (dc || -dr * 10), 0, 100);
+  if (c.row === 0) { st.micro = reset ? 0 : clamp((st.micro ?? 0) + (dc || -dr * 12), -48, 48); return; }
+  const x = notes[c.row - 1];
+  if (reset) { if (x === st) delete st.len; else x.len = 16; return; }
+  // from AUTO on: as long as it rang
+  x.len = clamp((x.len ?? 16 * ringSteps(ph, app.ui.phrase.row)) + d, 1, 1024);
+  if (x === st) c.auto = null;
 }

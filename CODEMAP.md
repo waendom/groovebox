@@ -198,10 +198,10 @@ Migration `migrate.js` (`VERSION` 6: `migrateFx` letters → 3-letter codes, ste
   the EDIT hints of the field under the cursor; zones `data-step-tab`,
   `data-step-cell`, `data-step-key`, `data-step-chord`.
 - `js/screens/step.js` owns the NOTES, LOCKS and TIMING editor. The optional
-  fields on phrase rows are `notes`, `len`, `micro` and `locks`. Track fields
-  are `length` and `speed`. Recording uses `rec.strength` with legacy
+  fields on phrase rows are `notes`, `len`, `micro` and `locks`. A phrase always
+  has 16 steps (`migrate.js` drops the track `length`/`speed` of 22.12.2026). Recording uses `rec.strength` with legacy
   `rec.quant` fallback. Validation and lock targets live in `js/state/steps.js`.
-- `Player.playStep` maps each master tick to local steps in `ev.grid[tr]`.
+- `Player.playStep` leaves the straight place of each track's step in `ev.grid[tr]` (for recording).
   Live playback and WAV rendering share the same scheduler. `timedNote`
   allocates slots after CHD and marks its voice with `voice.gatedNote`, so
   tables (`T.gated`), ARP (`A.gate`) and glides (`lastGate`) see when a slot
@@ -211,6 +211,10 @@ Migration `migrate.js` (`VERSION` 6: `migrateFx` letters → 3-letter codes, ste
   a run. `countInEnd` also moves while playing (REC twice).
 - `writeNote` in `js/state/steps.js` is the one place where live recording and
   capture write into a step. Tools that change notes must also handle `st.notes`.
+- `js/sequencer/audition.js` plays one step while stopped (`app.hearStep` in main.js, EDIT and every change
+  on NOTE): a second `Player` without a clock worker on the real track, short look-ahead. `stop` takes
+  effect locks back, `clear` also drops its voices (`player.onStart`).
+- OPT alone never leaves a page that stands on the map. SHIFT + arrows do. (D, DRUM SYNTH, still returns with OPT.)
 - `step.edits` tells main.js which events need an undo snapshot: only an EDIT
   pressed on this page counts as a tap.
 - `restoreDisplay` invalidates cached text and graphics on tab restore.
