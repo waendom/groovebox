@@ -14,7 +14,7 @@ import { migrateProject } from './state/migrate.js';
 import { hex, clamp, noteName, NOTE_OFF } from './state/notes.js';
 import { FX_DEFS, slotValues } from './state/fxdefs.js';
 import { recordKnob, acousticKey, phraseOfChannel } from './state/motion.js';
-import { strength, tighten, MAX_NOTES } from './state/steps.js';
+import { strength, tighten, writeNote } from './state/steps.js';
 import { checkpoint } from './state/history.js';
 import { openVersions, versionError } from './screens/versions.js';
 import { storage, setStorageReadonly } from './state/storage.js';
@@ -361,7 +361,7 @@ const app = {
     // played live (pads, mini piano): the kit's table runs with the hit
     if (live) player.liveNote(kitId, 60 + i, v, t, engine.voice(PREVIEW_TRACK, kitId), i);
     ui.flash[i] = performance.now();
-    if (fromPads) { if (ui.rehearse) logNote(kitId, 60 + i, Math.round(v * 0x7f)); else recordNote(kitId, 60 + i, Math.round(v * 0x7f), 'kit'); }
+    if (fromPads) { logNote(kitId, 60 + i, Math.round(v * 0x7f), 'kit'); if (!ui.rehearse) recordNote(kitId, 60 + i, Math.round(v * 0x7f), 'kit'); }
     needsDraw = true;
   },
   audioReset() {
@@ -515,12 +515,14 @@ const app = {
     const timed = notes.filter((x) => x.pos && !x.pos.missing);
     if (timed.length) {
       // played along with the song: each note goes where it was played
+      let last = null;
       for (const x of timed) {
         const st = project.phrases[x.pos.pid]?.[x.pos.step];
         if (!st) continue;
-        st.n = x.n; st.i = x.inst; st.v = x.vol;
-        st.micro = x.pos.micro;
-        n++;
+        // keys played together on one step make a chord
+        const chord = last?.st === st && last.time === x.pos.stepTime;
+        if (writeNote(st, { n: x.n, i: x.inst, v: x.vol, micro: x.pos.micro, len: x.len }, chord)) n++;
+        last = { st, time: x.pos.stepTime };
       }
     } else {
       // played while stopped: the last run of notes (gaps under 2 s), timed in steps from step 00
@@ -530,11 +532,12 @@ const app = {
       app.ensurePhrase(ui.phraseId);
       const ph = project.phrases[ui.phraseId];
       const sd = engine.stepDur() * 1000;
+      let last = null;
       for (const x of run) {
         const step = Math.round((x.wall - run[0].wall) / sd);
         if (step > 15) break;
-        Object.assign(ph[step], { n: x.n, i: x.inst, v: x.vol });
-        n++;
+        if (writeNote(ph[step], { n: x.n, i: x.inst, v: x.vol, len: x.len }, last === step)) n++;
+        last = step;
       }
     }
     noteLog.length = 0;
@@ -709,14 +712,16 @@ function recPosition() {
 }
 
 const noteLog = [];
-function logNote(instId, n, vol) {
+function logNote(instId, n, vol, kind) {
   const now = performance.now();
-  noteLog.push({ n, inst: instId, vol, wall: now, pos: player.playing ? recPosition() : null });
+  // len: the gate in 1/16 step, set when the key comes up (drums are one-shots)
+  const x = { n, inst: instId, vol, wall: now, len: kind === 'kit' ? null : 16, pos: player.playing ? recPosition() : null };
+  noteLog.push(x);
   while (noteLog.length && now - noteLog[0].wall > SKIP_SECONDS * 1000) noteLog.shift();
+  return x;
 }
 
 function recordNote(instId, n, vol, kind) {
-  logNote(instId, n, vol);
   if (!ui.rec || !player.playing) return null;
   if (engine.heard < (player.countInEnd ?? 0) - engine.stepDur() / 2) return null;
   const pos = recPosition();
@@ -724,17 +729,9 @@ function recordNote(instId, n, vol, kind) {
   if (pos.missing) { app.msg(`TRACK ${ui.track + 1} PLAYS NO PHRASE HERE`); return null; }
   if (!recTake) { app.snapshot(); recTake = true; }
   const st = project.phrases[pos.pid][pos.step];
-  let target = st;
-  if (lastRec?.stepTime === pos.stepTime && lastRec.st === st && st.i === instId) {
-    if ((st.notes?.length ?? 0) >= MAX_NOTES-1) { app.msg('STEP HAS EIGHT NOTES'); return null; }
-    target = { n, v: vol, len: 16 };
-    (st.notes ??= []).push(target);
-  } else {
-    delete st.notes;
-    delete st.len;
-    Object.assign(st, { n, i: instId, v: vol, micro: pos.micro });
-    if (kind !== 'kit') st.len = 16;
-  }
+  const chord = lastRec?.stepTime === pos.stepTime && lastRec.st === st;
+  const target = writeNote(st, { n, i: instId, v: vol, micro: pos.micro, len: kind === 'kit' ? null : 16 }, chord);
+  if (!target) { app.msg('STEP HAS EIGHT NOTES'); return null; }
   const rec = { ...pos, kind, n, target, st };
   lastRec = rec;
   app.msg(`REC ${noteName(n)} → PHRASE ${hex(pos.pid)} STEP ${hex(pos.step)}`);
@@ -748,8 +745,12 @@ player.onTuring = (x) => {
   const st = project.phrases[x.pid]?.[x.step];
   if (!st) return;
   if (!recTake) { app.snapshot(); recTake = true; }
-  if (x.mode === 1) st.n = x.n;
-  else if (x.n === NOTE_OFF) { st.n = NOTE_OFF; st.v = null; st.i = null; } else { st.n = x.n; st.v = x.v; st.i = x.inst ?? ui.last.inst; }
+  if (x.mode === 1) { st.n = x.n; if (x.notes) st.notes = x.notes.map((y) => ({ ...y })); }
+  else {
+    // FREE writes one AUTO note per step: a chord or gate that was there goes
+    delete st.notes; delete st.len; delete st.micro;
+    if (x.n === NOTE_OFF) { st.n = NOTE_OFF; st.v = null; st.i = null; } else { st.n = x.n; st.v = x.v; st.i = x.inst ?? ui.last.inst; }
+  }
   scheduleAutosave();
 };
 
@@ -1135,7 +1136,7 @@ function onInput(ev) {
   }
   // The detail editor commits a tap on release so a chord cannot add a row.
   if (ui.screen === 'step') {
-    if (ev.type === 'edit' || ev.type === 'del' || (ev.type === 'aUp' && ev.tap)) app.snapshot(ev);
+    if (screen.edits(app, ev)) app.snapshot(ev);
   } else if (EDIT_EVENTS.includes(ev.type) || (ui.sel && ev.type === 'b')) app.snapshot(ev);
   // a second quick A where a view has no double-tap meaning is just another A
   if (screen.input?.(app, ev) || (ev.type === 'aDouble' && screen.input?.(app, { ...ev, type: 'a' }))) {
@@ -1363,28 +1364,29 @@ function pianoDown(n) {
     while (pianoHeld.some(key => key.slot === slot)) slot++;
     const v = engine.voice(PREVIEW_TRACK, id, slot);
     const vel = ui.last.vol / 0x7f;
-    v.noteOn(n, vel, engine.now + 0.005, { glide: pianoHeld.length ? null : 0 });
+    v.noteOn(n, vel, engine.now + 0.005, { glide: 0 }); // held keys sound together, each on a voice of its own
     player.liveNote(id, n, vel, engine.now + 0.005, v); // the instrument's table runs with live notes too
     engine.hit(PREVIEW_TRACK, engine.now, vel);
-    held = { n, v, slot, rec: null };
+    held = { n, v, slot, rec: null, log: null };
     pianoHeld.push(held);
   }
   if (enter) { app.snapshot(); if (SCREENS[ui.screen].pianoNote(app, n)) scheduleAutosave(); }
   if (!inst) return;
   if (inst.type === 'kit') {
-    if (n - 60 >= 0 && n - 60 < 16) { if (live) recordNote(id, n, ui.last.vol, 'kit'); else logNote(id, n, ui.last.vol); }
+    if (n - 60 >= 0 && n - 60 < 16) { logNote(id, n, ui.last.vol, 'kit'); if (live) recordNote(id, n, ui.last.vol, 'kit'); }
     return;
   }
-  if (live) held.rec = recordNote(id, n, ui.last.vol, inst.type); else logNote(id, n, ui.last.vol);
+  held.log = logNote(id, n, ui.last.vol, inst.type);
+  if (live) held.rec = recordNote(id, n, ui.last.vol, inst.type);
   needsDraw = true;
 }
 function pianoUp(n) {
   const i = pianoHeld.findIndex((x) => x.n === n);
   if (i < 0) return;
-  const [{ v, rec }] = pianoHeld.splice(i, 1);
-  const prev = pianoHeld[pianoHeld.length - 1];
-  if (prev && prev.v === v) v.noteOn(prev.n, ui.last.vol / 0x7f, engine.now + 0.005);
-  else { v.noteOff(engine.now + 0.005); if (!pianoHeld.length) player.liveRelease(engine.now + 0.005, v.releaseTime?.() ?? 0.5); }
+  const [{ v, rec, log }] = pianoHeld.splice(i, 1);
+  v.noteOff(engine.now + 0.005);
+  if (!pianoHeld.length) player.liveRelease(engine.now + 0.005, v.releaseTime?.() ?? 0.5);
+  if (log) log.len = clamp(Math.round((performance.now() - log.wall) / 1000 / (log.pos?.dur ?? engine.stepDur()) * 16), 1, 1024);
   recordRelease(rec);
 }
 deckEl.addEventListener('pointerdown', (e) => {
@@ -1539,6 +1541,7 @@ screenEl.addEventListener('pointerdown', (e) => {
     const [row, col] = d.stepCell.split(',').map(Number);
     if (ui.detail.row === row && ui.detail.col === col) {
       app.snapshot();
+      SCREENS.step.input(app, { type: 'a' });
       SCREENS.step.input(app, { type: 'aUp', tap: true });
     } else Object.assign(ui.detail, { row, col });
   } else if (d.tool !== undefined) {

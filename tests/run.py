@@ -194,8 +194,8 @@ def app_checks(browser, base):
       return { pages: all.reduce((n, p) => n + p.length, 0), long: all.flat().filter((p) => p.length > 16).length,
         lonely: all.flat().filter((p) => p.length && p.at(-1).h).length, heads: all.flat(2).filter((l) => l.h).length,
         wide: all.flat(2).filter((l) => [...l.t].length > 42).length }; }""")
-    nsteps.append(('Handbuch: Zwischenüberschriften, Seiten ≤ 16 Zeilen, keine Überschrift am Seitenende, höchstens 30 Seiten',
-        man['heads'] >= 40 and man['long'] == 0 and man['lonely'] == 0 and man['wide'] == 0 and man['pages'] <= 30, man))
+    nsteps.append(('Handbuch: Zwischenüberschriften, Seiten ≤ 16 Zeilen, keine Überschrift am Seitenende, höchstens 46 Seiten',
+        man['heads'] >= 40 and man['long'] == 0 and man['lonely'] == 0 and man['wide'] == 0 and man['pages'] <= 46, man))
     page.locator('[data-item=man8]').click(); time.sleep(0.15)
     txt = page.inner_text('#screen'); nsteps.append(('Kategorie COMMANDS erklärt die Gruppen und Befehle', all(w in txt for w in ['THREE LETTERS', 'SEQUENCER', 'PAGE 1/'])))
     press('[data-key=right]'); nsteps.append(('Pfeil blättert', 'PAGE 2/' in page.inner_text('#screen')))

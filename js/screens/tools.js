@@ -46,15 +46,20 @@ export function applyTool(app, row) {
     ph.forEach((st) => {
       if (!isNote(st)) return;
       const v = st.v ?? 0x7f;
-      st.v = clamp(Math.round(v + (r() * 2 - 1) * t.amount * 4), 1, 0x7f);
+      const vary = (x) => clamp(Math.round(x + (r() * 2 - 1) * t.amount * 4), 1, 0x7f);
+      st.v = vary(v);
       n++;
+      for (const x of st.notes ?? []) { x.v = vary(x.v ?? 0x7f); n++; }
     });
     return `${n} VOLUMES VARIED ±${t.amount * 4}`;
   }
   if (row === 4) {
     if (!p.key?.scale) return 'SET A KEY IN PROJECT FIRST';
     let n = 0;
-    ph.forEach((st) => { if (isNote(st)) { const q = quantize(st.n, p.key); if (q !== st.n) { st.n = q; n++; } } });
+    ph.forEach((st) => {
+      if (!isNote(st)) return;
+      for (const x of [st, ...(st.notes ?? [])]) { const q = quantize(x.n, p.key); if (q !== x.n) { x.n = q; n++; } }
+    });
     return `${n} NOTES MOVED INTO ${keyName(p.key)}`;
   }
   return '';

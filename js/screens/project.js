@@ -8,10 +8,10 @@ import { clamp } from '../state/notes.js';
 import { storage } from '../state/storage.js';
 import { wrap } from './common.js';
 import { randomName } from '../state/names.js';
+import { strength } from '../state/steps.js';
 
 const SKINS = ['lcd', 'vfd', 'crt'];
 const CHARS = ' ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.#';
-import { strength } from '../state/steps.js';
 const ROWS = ['NAME', 'TEMPO', 'SWING', 'CLICK', 'COUNT-IN', 'QUANTIZE', 'LAUNCH', 'KEY', 'DISPLAY', 'VIBRATE', 'SAVE', 'LOAD', 'EXPORT', 'IMPORT', 'NEW', 'DEMO', 'TOUR', 'STORAGE', 'AUDIO', 'SELF TEST', 'VERSIONS'];
 const ABOUT = [
   'NAME OF THE SONG (USED WHEN SAVING)', 'TEMPO IN BPM', 'SHIFTS EVERY SECOND STEP',
@@ -228,7 +228,7 @@ export const project = {
       if (c.row === R.SWING) p.swing = clamp(p.swing + Math.sign(d) * (Math.abs(d) > 1 ? 5 : 1), 50, 75);
       if (c.row === R.CLICK) p.rec.click = clamp(p.rec.click + Math.sign(d), 0, 2);
       if (c.row === R['COUNT-IN']) p.rec.countIn = clamp(p.rec.countIn + Math.sign(d), 0, 2);
-      if (c.row === R.QUANTIZE) p.rec.strength = clamp(strength(p.rec) + d, 0, 100);
+      if (c.row === R.QUANTIZE) p.rec.strength = clamp(strength(p.rec) + (Math.abs(d) > 1 ? Math.sign(d) * 10 : d), 0, 100);
       if (c.row === R.LAUNCH) p.rec.launch = p.rec.launch ? 0 : 1;
       if (c.row === R.KEY) {
         if (ev.dir === 'left' || ev.dir === 'right') p.key.root = wrap(p.key.root + d, 12);

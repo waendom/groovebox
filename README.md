@@ -54,7 +54,11 @@ deletes the entry at its first column.
   2 and a new note on the next step. OFF cuts all voices. Sixteen timed
   slots per track overlap before the oldest is reused. Original CHD rows
   retain their mono and chord slots. Drums are one-shots with their own
-  decay controls.
+  decay controls. The instrument's table acts on every gated note of the
+  step, ARP on the first one, and both end with the gate. GLD slides a
+  single gated note from the last one. The instrument's own GLIDE does so
+  only where the last single note ends, so a held chord keeps ringing
+  under a melody. STR needs CHD with an AUTO gate.
 - **LOCKS** holds up to eight independent targets without occupying any
   command columns. Targets depend on the instrument, pad and current FX
   types. Only controls that can change during playback are listed. A
@@ -73,7 +77,12 @@ deletes the entry at its first column.
   straight. Playback starts at the transport boundary. QUANTIZE controls
   recording strength from 0% (free) to 100% (grid). TIGHTEN applies this
   strength to the current phrase's offsets with one undo. The same setting
-  is available in PROJECT. Existing DEL and KIL commands remain playable.
+  is available in PROJECT. At 1/2 or 1/4 speed a phrase needs 2 or 4 bars,
+  so put it in 2 or 4 chain rows in a row to hear all 16 steps. Existing DEL and KIL commands remain playable.
+
+Live recording and capture (OPTION + REC) write chords and gates. Keys
+played together on one step share it, and the same key twice in one step
+only updates its velocity. A single note replaces what the step held.
 
 Run `node tests/sequencer-node.mjs`, `python3 tests/sequencer.py` and
 `python3 tests/gamepad.py`. The two browser tests use Playwright and

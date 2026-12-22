@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { Player } from '../js/sequencer/player.js';
-import { emptyProject, emptyPhrase, chain } from '../js/state/demo.js';
-import { migrateProject } from '../js/state/migrate.js';
-import { targets, tighten, strength } from '../js/state/steps.js';
+import { emptyProject, emptyPhrase, emptyStep, chain } from '../js/state/demo.js';
+import { migrateProject, emptyTableRow } from '../js/state/migrate.js';
+import { targets, tighten, strength, writeNote } from '../js/state/steps.js';
+import { applyTool } from '../js/screens/tools.js';
 import { choirPresets, speechPresets } from '../js/state/spoken.js';
 import { ACOUSTIC_PRESETS, SAMPLER_PRESETS, fmPreset, macryPreset } from '../js/state/presets.js';
 
@@ -15,14 +16,14 @@ function setup() {
     voice(tr, id, slot=0) {
       const key = [tr,id,slot].join(':');
       if (!voices.has(key)) voices.set(key,{
-        inst:p.instruments[id], instId:id, vibrato(){}, setBend(){},
-        noteOn(n,v,t){events.push({key,n,v,t});},
+        inst:p.instruments[id], instId:id, vibrato(){}, setBend(c,t){this.bent=c;events.push({key,bend:c,t});},
+        noteOn(n,v,t,o){events.push({key,n,v,t,glide:o?.glide});},
         noteOff(t){events.push({key,off:true,t});},
         pan(v,t){events.push({key,pan:v,t});},
       });
       return voices.get(key);
     },
-    drum(tr,id,pad,t,v,locks){events.push({pad,t,locks});},
+    drum(tr,id,pad,t,v,locks){events.push({pad,t,v,locks,bend:voices.get([tr,id,0].join(':'))?.bent??0});},
     ch:[{slots:[{type:'filterdrive',fx:{set(k,v,t){events.push({fx:v,t});}}}]}],
   };
   p.song[0][0]=0;
@@ -133,3 +134,134 @@ for (const speed of [.25,.5,1,2,4]) {
   assert.deepEqual([0,1,2,3].map(i=>pl.frameAt(.081+i*.125/4).steps[0]),[0,1,2,3]);
   console.log('Overlapping releases and sub-step playheads passed');
 }
+
+/* ---------- integration with recording, commands, tables and tools ---------- */
+const steps = (t) => (t-.08)/.125;
+// REC twice while the song plays moves countInEnd to the next bar. The
+// notes before that bar keep their own times.
+{
+  const {ph,pl,run,events}=setup();
+  for(const i of [2,6,10,14])Object.assign(ph[i],{n:60+i,i:2,len:8});
+  run(1);
+  pl.countInEnd=pl.next+15*.125;
+  run(15);
+  assert.deepEqual(events.filter(x=>x.n).map(x=>Math.round(steps(x.t)*1000)/1000),[2,6,10,14]);
+}
+// Every pad of a step is tuned by the commands of that step, not the one before.
+{
+  const {ph,run,events}=setup();
+  const notes=[{n:62,v:64,len:16}];
+  Object.assign(ph[0],{n:60,i:1,v:127,notes,fx:[{c:'PIT',a:12},{c:'RET',a:2},null]});
+  Object.assign(ph[1],{n:60,i:1,v:127,notes});
+  run(2);
+  const hits=events.filter(x=>x.pad!==undefined);
+  assert.deepEqual(hits.map(x=>[x.pad,x.bend]),[[0,1200],[2,1200],[0,1200],[2,1200],[0,0],[2,0]]);
+  close(hits[1].v,64/127);
+}
+// A gate does not switch off the instrument's table, ARP or GLD.
+{
+  const {p,ph,run,events}=setup();
+  const rows=Array.from({length:16},emptyTableRow);
+  rows[1].n=12;
+  rows[2].fx[0]={c:'RET',a:3};
+  Object.assign(p.instruments[2],{table:{rows},tic:3});
+  Object.assign(ph[0],{n:60,i:2,len:18,notes:[{n:67,v:100,len:18}]});
+  run(4);
+  assert.equal(events.filter(x=>x.bend===1200).length,2,'both notes follow the table');
+  for (const n of [60,67]) {
+    const on=events.filter(x=>x.n===n), off=events.filter(x=>x.off&&x.key===on[0].key);
+    assert.ok(on.length>1,'RET in the table repeats the note');
+    assert.ok(on.every(x=>steps(x.t)<18/16),'and never after its gate');
+    assert.ok(Math.max(...off.map(x=>x.t))>=Math.max(...on.map(x=>x.t)),'no note hangs');
+  }
+}
+{
+  const {ph,run,events}=setup();
+  Object.assign(ph[0],{n:60,i:2,len:24,fx:[{c:'ARP',a:0x12},null,null]});
+  run(4);
+  const on=events.filter(x=>x.n);
+  assert.deepEqual(on.map(x=>x.n),[60,64,67,60,64]);
+  assert.ok(on.every(x=>steps(x.t)<1.5));
+  close(steps(events.filter(x=>x.off&&x.key===on[0].key).at(-1).t),1.5);
+}
+{
+  const {p,ph,run,events}=setup();
+  const own=p.instruments[2].modules?.find(m=>m.type==='note').p ?? p.instruments[2].p;
+  own.glide=0;
+  Object.assign(ph[0],{n:60,i:2,len:16});
+  Object.assign(ph[1],{n:72,i:2,len:16,fx:[{c:'GLD',a:0x18},null,null]});
+  // the instrument's own GLIDE slides a line, and leaves a held chord alone
+  Object.assign(ph[4],{n:60,i:2,len:64,notes:[{n:67,v:100,len:64}]});
+  Object.assign(ph[5],{n:74,i:2,len:16});
+  Object.assign(ph[6],{n:76,i:2,len:16});
+  run(2);
+  const [a,b]=events.filter(x=>x.n);
+  assert.equal(a.key,b.key);
+  close(b.glide,.096);
+  own.glide=50;
+  run(7);
+  const at=n=>events.find(x=>x.n===n&&steps(x.t)>3);
+  for(const n of [60,67])close(steps(events.find(x=>x.off&&x.key===at(n).key&&x.t>at(n).t).t),8);
+  assert.equal(at(74).glide,0);
+  assert.equal(at(76).key,at(74).key);
+  close(at(76).glide,.2);
+}
+console.log('Count-in while playing, drum chords, tables, ARP and GLD with gates passed');
+// A gate runs on through an empty chain row.
+{
+  const {p,ph,run,events}=setup();
+  p.chains[0][2].p=0;
+  Object.assign(ph[15],{n:60,i:2,len:64});
+  run(22);
+  const on=events.find(x=>x.n);
+  close(events.find(x=>x.off&&x.key===on.key&&x.t>on.t).t-on.t,.5);
+}
+// HOLD stays through a stall of the clock.
+{
+  const {ph,e,pl,run,events}=setup();
+  Object.assign(ph[0],{n:60,i:2,len:256,locks:[{key:'pan',mode:'HOLD',value:10}]});
+  Object.assign(ph[8],{n:62,i:2,len:16});
+  run(3);
+  e.now=pl.next+.4;pl.schedule();
+  events.length=0;
+  run(8);
+  assert.ok(events.some(x=>x.pan===10));
+}
+// A knob turned during a lock keeps its new value when the lock ends.
+{
+  const {p,ph,run,events}=setup();
+  Object.assign(ph[0],{n:60,i:2,len:64,locks:[{key:'pan',mode:'LOCK',value:10}]});
+  run(1);
+  (p.instruments[2].modules?.find(m=>m.type==='output')?.p ?? p.instruments[2].p).pan=222;
+  run(1);
+  assert.deepEqual(events.filter(x=>x.pan!==undefined).map(x=>x.pan),[10,222]);
+}
+// The Turing machine moves a chord as a whole, FIT TO KEY and HUMANIZE reach all its notes.
+{
+  const {p,ph,run,events}=setup();
+  Object.assign(ph[0],{n:60,i:2,len:16,notes:[{n:64,v:100,len:16}]});
+  Object.assign(p.turing[0],{mode:1,recv:2});
+  run(1);
+  const [a,b]=events.filter(x=>x.n).map(x=>x.n);
+  assert.equal(b-a,4);
+  Object.assign(ph[1],{n:61,v:100,i:2,notes:[{n:66,v:100,len:16}]});
+  p.key={root:0,scale:1};
+  const app={project:p,ui:{phraseId:0,tools:{amount:16},last:{}}};
+  applyTool(app,4);
+  assert.deepEqual([ph[1].n,ph[1].notes[0].n],[60,65]);
+  applyTool(app,3);
+  assert.notEqual(ph[1].notes[0].v,100);
+}
+// Playing a note into a step: a chord grows, the same key does not double, a new take replaces all.
+{
+  const st=emptyStep();
+  writeNote(st,{n:60,i:2,v:90,micro:5});
+  assert.equal(writeNote(st,{n:64,i:2,v:80,len:8},true),st.notes[0]);
+  writeNote(st,{n:64,i:2,v:70},true);
+  assert.deepEqual(st.notes,[{n:64,v:70,len:8}]);
+  for(let n=65;n<=70;n++)assert.ok(writeNote(st,{n,i:2,v:80},true));
+  assert.equal(writeNote(st,{n:71,i:2,v:80},true),null);
+  writeNote(st,{n:62,i:1,v:80,len:null});
+  assert.ok(!('notes' in st)&&!('len' in st)&&st.n===62&&st.micro===0);
+}
+console.log('Chain gaps, stalls, lock release, Turing chords, tools and step writing passed');

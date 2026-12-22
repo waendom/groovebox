@@ -12,13 +12,35 @@ export const MAX_NOTES = 8, MAX_LOCKS = 8;
 export const strength = rec => rec.strength ?? (rec.quant ? 0 : 100);
 export const tighten = (ticks, amount) => Math.round(ticks * (100 - amount) / 100) || 0;
 
+/**
+ * Write a played note into a step. chord: it joins the note that is there (same instrument, played at
+ * the same moment); the same key again only takes its new velocity. Otherwise the note replaces what the
+ * step held, its chord and gate too. len: its gate, null for AUTO (drums: one-shots).
+ * Returns the note's own { n, v, len } (the step itself for its first note), or null when it is full.
+ */
+export function writeNote(st, { n, i, v, micro = 0, len = 16 }, chord = false) {
+  if (chord && st.i === i && st.n != null && st.n >= 0) {
+    const same = [st, ...(st.notes ?? [])].find(x => x.n === n);
+    if (same) { same.v = v; return same; }
+    if ((st.notes?.length ?? 0) >= MAX_NOTES - 1) return null;
+    const x = { n, v, len: len ?? 16 };
+    (st.notes ??= []).push(x);
+    return x;
+  }
+  delete st.notes;
+  delete st.len;
+  Object.assign(st, { n, i, v, micro });
+  if (len != null) st.len = len;
+  return st;
+}
+
 export function sanitizeStep(st) {
   if (st.micro != null) st.micro = clamp(st.micro | 0, -48, 48);
   if (st.len != null) st.len = clamp(st.len | 0, 1, 1024);
   if (st.notes !== undefined) {
     st.notes = (Array.isArray(st.notes) ? st.notes : []).slice(0, MAX_NOTES - 1)
       .filter(x => Number.isInteger(x?.n) && x.n >= NOTE_MIN && x.n <= NOTE_MAX)
-      .map(x => ({ n: x.n, v: clamp(x.v | 0, 0, 127), len: clamp(x.len | 0, 1, 1024) }));
+      .map(x => ({ n: x.n, v: clamp((x.v ?? 127) | 0, 0, 127), len: clamp((x.len ?? 16) | 0, 1, 1024) }));
     if (!st.notes.length || st.n == null || st.n < 0) delete st.notes;
   }
   if (st.locks !== undefined) {

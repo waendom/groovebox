@@ -196,7 +196,15 @@ Migration `migrate.js` (`VERSION` 6: `migrateFx` letters → 3-letter codes, ste
   `rec.quant` fallback. Validation and lock targets live in `js/state/steps.js`.
 - `Player.playStep` maps each master tick to local steps in `ev.grid[tr]`.
   Live playback and WAV rendering share the same scheduler. `timedNote`
-  allocates slots after CHD. `js/sequencer/locks.js` owns per-track state
-  and schedules overrides independently of saved patch data.
+  allocates slots after CHD and marks its voice with `voice.gatedNote`, so
+  tables (`T.gated`), ARP (`A.gate`) and glides (`lastGate`) see when a slot
+  goes to another note. (`voice.gate` is an audio parameter, do not reuse it.)
+  `js/sequencer/locks.js` owns per-track state and schedules overrides
+  independently of saved patch data. `firstTime` is the earliest note time of
+  a run. `countInEnd` also moves while playing (REC twice).
+- `writeNote` in `js/state/steps.js` is the one place where live recording and
+  capture write into a step. Tools that change notes must also handle `st.notes`.
+- `step.edits` tells main.js which events need an undo snapshot. The second tap
+  of EDIT, EDIT that opened the page does not count.
 - `restoreDisplay` invalidates cached text and graphics on tab restore.
   The viewport is measured after visibility returns.

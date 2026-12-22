@@ -79,6 +79,33 @@ def run(browser, url):
     print('Live chord',result)
     assert result['len']==32 and result['notes'][0]['len']==8 and result['micro']==12
     assert not any(result['fx'])
+    # Capture keeps chords and gates, and replaces what the step held before.
+    result=js("""() => {
+      const e=a.engine, pl=a.player;
+      a.forgetCapture();
+      p.phrases[44]=demo.emptyPhrase();
+      Object.assign(row(),{n:40,i:2,v:9,len:200,micro:-40,notes:[{n:41,v:9,len:9}]});
+      pl.start({mode:'phrase',phraseId:44,track:3});pl.stopClock();
+      const t=pl.events[0].time;
+      Object.defineProperty(e,'heard',{get:()=>t,configurable:true});
+      a.pianoDown(60);a.pianoDown(64);a.pianoDown(67);
+      [60,64,67].forEach(n=>a.pianoUp(n));
+      delete e.heard;pl.stop();
+      return [a.captureNotes(),row()];
+    }""")
+    print('Captured chord',result)
+    assert result[0]==3 and [result[1]['n']]+[x['n'] for x in result[1]['notes']]==[60,64,67]
+    assert result[1]['micro']==0 and result[1]['len']<200
+    # The second tap of EDIT, EDIT opens the details. It must not press there too.
+    js("()=>{p.phrases[44]=demo.emptyPhrase();row().n=-1;a.go('phrase');Object.assign(u.phrase,{row:0,col:0});}")
+    count=js('a.undoCount()')
+    key('x')
+    key('x')
+    assert js("u.screen==='step' && row().n===-1"), js('[u.screen,row()]')
+    assert js('a.undoCount()')<=count+1
+    key('x')
+    assert js('row().n>=0')
+    print('Capture and opening the details from OFF passed')
     # Compare one tune lock to an otherwise identical kick at the next step.
     for rate in [44100,48000]:
         result=js("""async sr=>{

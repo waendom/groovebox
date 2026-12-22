@@ -4,6 +4,7 @@ import { hex, clamp, noteName, NOTE_MIN, NOTE_MAX } from '../state/notes.js';
 import { targets, MAX_NOTES, MAX_LOCKS, SPEEDS, RATES, MODES, strength, tighten } from '../state/steps.js';
 import { MOVE, STEP, wrap } from './common.js';
 import { instAt } from './tracker.js';
+import { limitKey } from '../state/acoustic.js';
 
 const tabs = ['NOTES', 'LOCKS', 'TIMING'];
 const names = ['OFFSET', 'LENGTH', 'SPEED', 'QUANTIZE', 'TIGHTEN'];
@@ -35,6 +36,8 @@ export const step = {
       ['LOCK','ONE STEP'], ['HOLD','UNTIL CHANGED'], ['SLIDE','TO NEXT POINT'], ['TIMING','TRACK CLOCK AND QUANTIZE']],
   },
   enter(app) { app.ui.detail = { tab: 0, row: 0, col: 0 }; },
+  /** Does this event change the step? Only an EDIT pressed here counts, not the second tap that opened the page. */
+  edits(app, ev) { return ev.type === 'edit' || ev.type === 'del' || (ev.type === 'aUp' && ev.tap && !!app.ui.detail?.pressed); },
   render(app) {
     const { ui, project: p } = app;
     const { c, st, tr, id, notes, locks, choices, rows } = state(app);
@@ -87,7 +90,9 @@ export const step = {
     const [dr, dc] = MOVE[ev.dir] ?? [0,0];
     const d = STEP[ev.dir];
     const reset = ev.type === 'del';
-    const tap = ev.type === 'aUp' && ev.tap;
+    if (ev.type === 'a' || ev.type === 'aDouble') { c.pressed = true; return true; }
+    const tap = ev.type === 'aUp' && ev.tap && c.pressed;
+    if (ev.type === 'aUp') c.pressed = false;
     if (ev.type === 'b') { app.go('phrase'); return true; }
     if (ev.type === 'opt') {
       if (dc) Object.assign(c, { tab: wrap(c.tab+dc,3), row:0, col:0 });
@@ -99,7 +104,7 @@ export const step = {
       c.col = clamp(c.col+dc,0,2);
       return true;
     }
-    if (!tap && !reset && ev.type !== 'edit') return ['a','aDouble','aUp','erase'].includes(ev.type);
+    if (!tap && !reset && ev.type !== 'edit') return ['aUp','erase'].includes(ev.type);
     if (c.tab === 2) {
       if (c.row === 4 && tap) {
         for (const row of ph) if (row.micro) row.micro = tighten(row.micro, strength(p.rec));
@@ -114,11 +119,13 @@ export const step = {
     }
     if (c.tab === 0) {
       const x = notes[c.row];
+      const inRange = n => limitKey(p.instruments[id], clamp(n, NOTE_MIN, NOTE_MAX));
+      let heard = null;
       if (!x && tap && notes.length < MAX_NOTES) {
-        if (!notes.length) Object.assign(st, { n: ui.last.note, v: ui.last.vol, i: id });
+        if (!notes.length) Object.assign(st, { n: heard = inRange(ui.last.note), v: ui.last.vol, i: id });
         else {
           st.len ??= 16;
-          (st.notes ??= []).push({ n: clamp(notes.at(-1).n+4,NOTE_MIN,NOTE_MAX), v: st.v ?? 127, len: st.len });
+          (st.notes ??= []).push({ n: heard = inRange(notes.at(-1).n + (notes.length % 2 ? 4 : 3)), v: st.v ?? 127, len: st.len });
         }
       } else if (x && reset) {
         if (c.col === 2) { if (x === st) delete st.len; else x.len = 16; }
@@ -128,10 +135,11 @@ export const step = {
         else { st.n = st.v = null; delete st.len; }
         if (!st.notes?.length) delete st.notes;
       } else if (x && !tap) {
-        if (c.col === 0) x.n = clamp(x.n+(dc || -dr*12),NOTE_MIN,NOTE_MAX);
+        if (c.col === 0) x.n = heard = inRange(x.n+(dc || -dr*12));
         if (c.col === 1) x.v = clamp((x.v ?? 127)+d,0,127);
         if (c.col === 2) x.len = clamp((x.len ?? 16)+d,1,1024);
       }
+      if (heard !== null && !app.player.playing) app.engine.preview(id, heard); // as in PHRASE
     } else {
       const x = locks[c.row];
       const available = choices.filter(def => !locks.some(y => x !== y && def.key === y.key));

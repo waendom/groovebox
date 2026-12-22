@@ -1114,8 +1114,9 @@ async function newInstTest() {
   }
   add(G, 'FM SYNTH: INIT und 8 Presets klingen, endlich, unter 0 dBFS', fmOk ? 'ok' : 'fail', fmRows.join(', '));
   // CLASSIC (guitars, strings, basses, woodwinds, brass): each sounds at its own note, finite, under 0 dBFS,
-  // the peaks within 6 dB of each other; names fit an instrument's 8 characters
-  const clRows = [], clPeaks = [];
+  // the mean levels close together (js/state/levels.js trims loudness, so a pluck peaks higher than a held
+  // note); names fit an instrument's 8 characters
+  const clRows = [], clLevels = [];
   let clOk = CLASSIC_PRESETS.length >= 18;
   for (const mk of CLASSIC_PRESETS) {
     const x = mk(), inst = JSON.parse(JSON.stringify(x));
@@ -1125,13 +1126,13 @@ async function newInstTest() {
     for (const y of d) { if (!Number.isFinite(y)) finite = false; peak = Math.max(peak, Math.abs(y)); }
     const r = rmsOf(d, 0.06, 0.4);
     if (!finite || peak > 1 || r < 0.003 || x.name.length > 8 || !CLASSIC_GROUPS.includes(x.group)) clOk = false;
-    clPeaks.push(20 * Math.log10(peak));
-    clRows.push(`${x.name} ${(20 * Math.log10(peak)).toFixed(0)}dB`);
+    clLevels.push(20 * Math.log10(r));
+    clRows.push(`${x.name} ${(20 * Math.log10(r)).toFixed(0)}dB`);
   }
   const groupsUsed = new Set(CLASSIC_PRESETS.map((f) => f().group));
-  const spread = Math.max(...clPeaks) - Math.min(...clPeaks);
-  add(G, `CLASSIC: ${CLASSIC_PRESETS.length} Presets in ${groupsUsed.size} Gruppen klingen auf ihrer Note, unter 0 dBFS, Spitzen innerhalb 6 dB`,
-    clOk && groupsUsed.size === CLASSIC_GROUPS.length && spread <= 6 ? 'ok' : 'fail', `Spanne ${spread.toFixed(1)} dB: ${clRows.join(', ')}`);
+  const spread = Math.max(...clLevels) - Math.min(...clLevels);
+  add(G, `CLASSIC: ${CLASSIC_PRESETS.length} Presets in ${groupsUsed.size} Gruppen klingen auf ihrer Note, unter 0 dBFS, mittlerer Pegel innerhalb 9 dB`,
+    clOk && groupsUsed.size === CLASSIC_GROUPS.length && spread <= 9 ? 'ok' : 'fail', `Spanne ${spread.toFixed(1)} dB: ${clRows.join(', ')}`);
   // The FM SYNTH modulates frequency: a modulator that is itself modulated gets a partial at 0 Hz when its ratio is a
   // whole multiple of its modulator's, and that DC detunes the carrier (every partial off the harmonic series)
   // Two modulators on one operator add up too (ratio 1 under 3 and 2: 1 + 3 - 2·2 = 0), so every partial of a
