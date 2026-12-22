@@ -4,6 +4,8 @@ import { emptyProject, emptyPhrase, emptyStep, chain } from '../js/state/demo.js
 import { migrateProject, emptyTableRow } from '../js/state/migrate.js';
 import { targets, tighten, strength, writeNote } from '../js/state/steps.js';
 import { applyTool } from '../js/screens/tools.js';
+import { CHORDS, voicing, suggestions, chordOf, chordName } from '../js/state/chords.js';
+import { lockLane } from '../js/screens/step.js';
 import { choirPresets, speechPresets } from '../js/state/spoken.js';
 import { ACOUSTIC_PRESETS, SAMPLER_PRESETS, fmPreset, macryPreset } from '../js/state/presets.js';
 
@@ -265,3 +267,31 @@ console.log('Count-in while playing, drum chords, tables, ARP and GLD with gates
   assert.ok(!('notes' in st)&&!('len' in st)&&st.n===62&&st.micro===0);
 }
 console.log('Chain gaps, stalls, lock release, Turing chords, tools and step writing passed');
+
+// Chord suggestions of the NOTE page.
+{
+  for(const [name,offs] of CHORDS) for(let inv=0;inv<offs.length;inv++) {
+    const notes=voicing(name,60,inv);
+    assert.equal(new Set(notes).size,offs.length);
+    assert.deepEqual(notes,[...notes].sort((a,b)=>a-b));
+    // the same notes may have two names (C 6TH is A MIN7): the name must give the notes back
+    const c=chordOf(notes);
+    assert.deepEqual(voicing(c.name,c.root,c.inv),notes);
+    if(!inv)assert.deepEqual([c.name,c.root,c.inv],[name,60,0]);
+  }
+  assert.equal(chordOf([60,61,62]),null);
+  assert.equal(chordName({name:'MAJ7',root:69,inv:1}),'A MAJ7 /1');
+  const inC=suggestions(62,{root:0,scale:1});
+  assert.deepEqual(inC.filter(x=>x.fits).map(x=>x.name),['ONE','5TH','MIN','SUS2','SUS4','MIN7','MIN9']);
+  assert.ok(suggestions(60,{root:0,scale:0}).every((x,i)=>x.fits===null&&x.name===CHORDS[i][0]));
+}
+// The bars on LOCKS show what the player does.
+{
+  const ph=emptyPhrase();
+  ph[0].locks=[{key:'pan',mode:'SLIDE',value:0}];
+  ph[4].locks=[{key:'pan',mode:'HOLD',value:200}];
+  ph[6].locks=[{key:'pan',mode:'LOCK',value:9}];
+  assert.deepEqual(lockLane(ph,16,'pan').slice(0,8).map(x=>x.value),[0,50,100,150,200,200,9,200]);
+  assert.ok(lockLane(ph,16,'vol').every(x=>x===null));
+}
+console.log('Chord names, inversions, suggestions and lock bars passed');

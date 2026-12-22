@@ -190,6 +190,13 @@ Migration `migrate.js` (`VERSION` 6: `migrateFx` letters → 3-letter codes, ste
 
 ## Sequencer details
 
+- View `step` = NOTE, N above PHRASE on the map, only while PHRASE's cursor is on a
+  note (`onNote` in `map.js`, `hiddenViews`), opened with SHIFT+UP. On empty steps
+  through PHRASE TOOLS (→). `js/state/chords.js` holds the chord list
+  (`suggestions`, `voicing`, `chordOf`); `lockLane` runs the player's own `Locks`
+  over the phrase for the bars on LOCKS. Each `render…` returns the info line and
+  the EDIT hints of the field under the cursor; zones `data-step-tab`,
+  `data-step-cell`, `data-step-key`, `data-step-chord`.
 - `js/screens/step.js` owns the NOTES, LOCKS and TIMING editor. The optional
   fields on phrase rows are `notes`, `len`, `micro` and `locks`. Track fields
   are `length` and `speed`. Recording uses `rec.strength` with legacy
@@ -204,7 +211,7 @@ Migration `migrate.js` (`VERSION` 6: `migrateFx` letters → 3-letter codes, ste
   a run. `countInEnd` also moves while playing (REC twice).
 - `writeNote` in `js/state/steps.js` is the one place where live recording and
   capture write into a step. Tools that change notes must also handle `st.notes`.
-- `step.edits` tells main.js which events need an undo snapshot. The second tap
-  of EDIT, EDIT that opened the page does not count.
+- `step.edits` tells main.js which events need an undo snapshot: only an EDIT
+  pressed on this page counts as a tap.
 - `restoreDisplay` invalidates cached text and graphics on tab restore.
   The viewport is measured after visibility returns.

@@ -21,19 +21,44 @@ def run(browser, url):
       Object.assign(row(),{n:60,v:100,i:2,fx:[{c:'PAN',a:72},{c:'CUT',a:140},{c:'RES',a:40}]});
       a.dirty();
     }""")
+    def key(k):
+        page.keyboard.press(k)
+    # N is on the map only while the cursor is on a note.
+    seen=lambda: page.locator('#screen [data-go=step]').count()
+    js("Object.assign(u.phrase,{row:0,col:0});a.dirty()")
+    page.wait_for_selector('[data-go=step]')
+    for col,row in [(1,0),(0,3)]:
+        js("([col,row])=>{Object.assign(u.phrase,{row,col});a.dirty()}",[col,row])
+        page.wait_for_function("!document.querySelector('#screen [data-go=step]')")
+        key('Shift+ArrowUp')
+        assert js("u.screen==='phrase'")
+    js("Object.assign(u.phrase,{row:0,col:0});a.dirty()")
+    page.wait_for_selector('[data-go=step]')
+    key('Shift+ArrowUp')
+    page.wait_for_selector('[data-step-tab]')
+    assert js("u.screen==='step'")
+    key('Shift+ArrowDown')
+    assert js("u.screen==='phrase'")
+    page.wait_for_selector('[data-go=step]')
     page.locator('[data-go=step]').tap()
     page.wait_for_selector('[data-step-tab]')
     assert js("u.screen==='step'")
-    def key(k):
-        page.keyboard.press(k)
     key('ArrowDown')
     key('x')
-    assert js("row().notes[0].n===64 && row().len===16")
+    assert js("row().notes[0].n===64 && row().len===256 && row().notes[0].len===256")
+    key('ArrowUp')
+    key('ArrowRight')
+    key('ArrowRight')
+    for _ in range(15): key('x+ArrowDown')
+    key('ArrowLeft')
+    key('ArrowLeft')
+    key('ArrowDown')
     key('ArrowRight')
     key('x+ArrowLeft')
     key('ArrowRight')
     key('x+ArrowUp')
-    assert js("row().notes[0].v===99 && row().notes[0].len===32")
+    assert js("row().notes[0].v===99 && row().notes[0].len===272 && row().len===16")
+    js("row().notes[0].len=32")
     key('z+ArrowRight')
     key('x')
     key('ArrowRight')
@@ -96,16 +121,42 @@ def run(browser, url):
     print('Captured chord',result)
     assert result[0]==3 and [result[1]['n']]+[x['n'] for x in result[1]['notes']]==[60,64,67]
     assert result[1]['micro']==0 and result[1]['len']<200
-    # The second tap of EDIT, EDIT opens the details. It must not press there too.
-    js("()=>{p.phrases[44]=demo.emptyPhrase();row().n=-1;a.go('phrase');Object.assign(u.phrase,{row:0,col:0});}")
-    count=js('a.undoCount()')
+    # Chord list: fitting chords first, one tap writes them, EDIT+arrows invert, ONE brings AUTO back.
+    js("()=>{p.phrases[44]=demo.emptyPhrase();Object.assign(row(),{n:60,v:90,i:2});p.phrases[44][4].n=-1;p.key={root:0,scale:2};a.go('phrase');Object.assign(u.phrase,{row:0,col:0});a.dirty();}")
+    key('Shift+ArrowUp')
+    page.wait_for_selector('[data-step-chord]')
+    names=page.locator('[data-step-chord]').evaluate_all("x=>x.map(y=>y.getAttribute('aria-label').slice(6))")
+    assert names[:7]==['ONE','5TH','MIN','SUS2','SUS4','MIN7','MIN9'] and len(names)==15, names
+    pitches=lambda: js("[row().n,...(row().notes??[]).map(x=>x.n)]")
+    page.locator('[data-step-chord="5"]').tap()
+    assert pitches()==[60,63,67,70] and js("row().len===64 && row().notes.every(x=>x.len===64&&x.v===90)")
+    key('x+ArrowRight')
+    assert pitches()==[63,67,70,72]
+    key('x+ArrowLeft')
+    key('x+ArrowUp')
+    assert pitches()==[72,75,79,82]
+    key('x+ArrowDown')
+    page.locator('[data-step-chord="0"]').tap()
+    assert pitches()==[60] and js("row().len===undefined && row().notes===undefined")
+    page.locator('[data-step-key]').tap()
+    key('x+ArrowUp')
+    assert js("p.key.scale===3")
+    js("a.undo();a.go('phrase')")
+    # A lock without a note: OPTION, then right. EDIT twice on a note stays in PHRASE.
+    js("Object.assign(u.phrase,{row:2,col:0})")
+    key('z')
+    key('ArrowRight')
+    assert js("u.screen==='step'")
+    key('z+ArrowRight')
+    key('x')
+    assert js("p.phrases[44][2].locks.length===1 && p.phrases[44][2].n===null")
+    key('z')
+    js("Object.assign(u.phrase,{row:0,col:0})")
     key('x')
     key('x')
-    assert js("u.screen==='step' && row().n===-1"), js('[u.screen,row()]')
-    assert js('a.undoCount()')<=count+1
-    key('x')
-    assert js('row().n>=0')
-    print('Capture and opening the details from OFF passed')
+    assert js("u.screen==='phrase'")
+    js("p.key={root:0,scale:0}")
+    print('Map letter, chord list, key, inversions and locks on empty steps passed')
     # Compare one tune lock to an otherwise identical kick at the next step.
     for rate in [44100,48000]:
         result=js("""async sr=>{

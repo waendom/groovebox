@@ -1,7 +1,7 @@
 // View map, laid out like the M8: the main row is SONG - CHAIN - PHRASE - INSTRUMENT.
 // PROJECT sits above SONG, MIXER and the track FX below it. The instrument has a column of its
 // own: MODS above it, the LIVE PADS below it (they play the instrument you just saw) and the
-// DRUM SYNTH below the pads. GROOVE sits above CHAIN and is on the map only while you are on CHAIN. The performance mode is not a view of its own: SELECT+LEFT on SONG
+// DRUM SYNTH below the pads. NOTE sits above PHRASE while its cursor is on a note. GROOVE sits above CHAIN and is on the map only while you are on CHAIN. The performance mode is not a view of its own: SELECT+LEFT on SONG
 // switches the song view into it, and only then the maps show a blinking F in column 0.
 export const VIEWS = {
   song: { r: 0, c: 1, code: 'S', name: 'SONG' },
@@ -17,20 +17,27 @@ export const VIEWS = {
   turing: { r: 1, c: 3, code: 'T', name: 'TURING' },
   groove: { r: -1, c: 2, code: 'G', name: 'GROOVE' },
   table: { r: 0, c: 5, code: 'B', name: 'TABLE' },
+  step: { r: -1, c: 3, code: 'N', name: 'NOTE' },
 };
 
 /** Sub-views are opened with EDIT and closed with OPT; the mini-map shows their parent. */
-export const PARENT = { step: 'phrase', smpedit: 'samples', cuts: 'inst', env: 'inst', module: 'inst', cables: 'inst', presets: 'inst', samples: 'inst', fxhelp: 'phrase', projects: 'project', export: 'project', fxlist: 'fx', phtools: 'phrase' };
+export const PARENT = { smpedit: 'samples', cuts: 'inst', env: 'inst', module: 'inst', cables: 'inst', presets: 'inst', samples: 'inst', fxhelp: 'phrase', projects: 'project', export: 'project', fxlist: 'fx', phtools: 'phrase' };
 /** The map view a page belongs to (a sub-view of a sub-view, like SAMPLES/EDIT, goes up twice). */
 export const home = (id) => { let v = id; for (let k = 0; k < 3 && PARENT[v]; k++) v = PARENT[v]; return v; };
 /** LIVE PADS and DRUM SYNTH belong to a drum kit: without one on INST they leave the map. */
 export const KIT_VIEWS = ['pads', 'voice'];
 /** GROOVE (G above CHAIN) shows only on CHAIN, on GROOVE itself, or with the menu's cursor on one of them. */
 export const CHAIN_VIEWS = ['chain', 'groove'];
+/** NOTE (N above PHRASE): only while PHRASE's cursor is on a note, on NOTE itself, or with the menu's cursor on it. */
+export const onNote = (app) => {
+  const { ui, project } = app;
+  return ui.screen === 'phrase' && ui.phrase?.col === 0 && (project.phrases?.[ui.phraseId]?.[ui.phrase.row]?.n ?? -1) >= 0;
+};
 export const hiddenViews = (app, at = null) => [
   ...(app.project.instruments[app.ui.instId]?.type === 'kit' ? [] : KIT_VIEWS),
   ...(app.engine?.samples?.hasSkip?.() ? [] : ['skip']),
   ...(CHAIN_VIEWS.includes(home(app.ui.screen)) || CHAIN_VIEWS.includes(at) ? [] : ['groove']),
+  ...(app.ui.screen === 'step' || at === 'step' || onNote(app) ? [] : ['step']),
 ];
 /** SKIP BACK (S): under INST while a skip back recording exists; the kit views move one row down. */
 export const SKIP_VIEW = { r: 1, c: 4, code: 'S', name: 'SKIP BACK' };
@@ -48,7 +55,7 @@ export function mapViews(app, at = null) {
 }
 
 /** Title of a view; a sub-view shows its path, like INST/MODULE. */
-const SUB_NAMES = { step: 'STEP', smpedit: 'EDIT', cuts: 'SLICES', env: 'ENVELOPES', module: 'MODULE', cables: 'CABLES', presets: 'PRESETS', samples: 'SAMPLES', fxhelp: 'COMMANDS', projects: 'PROJECTS', export: 'EXPORT', fxlist: 'FX LIST', phtools: 'TOOLS' };
+const SUB_NAMES = { smpedit: 'EDIT', cuts: 'SLICES', env: 'ENVELOPES', module: 'MODULE', cables: 'CABLES', presets: 'PRESETS', samples: 'SAMPLES', fxhelp: 'COMMANDS', projects: 'PROJECTS', export: 'EXPORT', fxlist: 'FX LIST', phtools: 'TOOLS' };
 const SHORT = { inst: 'INST', phrase: 'PHRASE', project: 'PROJECT', fx: 'FX', samples: 'SAMPLES' };
 export function viewPath(id) {
   const parent = PARENT[id];

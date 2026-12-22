@@ -11,7 +11,7 @@ import { VIEWS, home, mapViews, neighbour } from '../screens/map.js';
 
 const NAME = { select: 'SHIFT', a: 'EDIT', b: 'OPT' };
 const TOKENS = { select: /^(SHIFT|SEL)$/, a: /^(A|EDIT)$/, b: /^(B|OPT|OPTION)( ×2)?$/ };
-const PAGE = { song: 'SONG', chain: 'CHAIN', phrase: 'PHRASE', inst: 'INST', project: 'PROJECT', mixer: 'MIXER', fx: 'FX', mods: 'MODS', pads: 'PADS', voice: 'DRUMS', turing: 'TURING', groove: 'GROOVE', table: 'TABLE', skip: 'SKIP' };
+const PAGE = { song: 'SONG', chain: 'CHAIN', phrase: 'PHRASE', inst: 'INST', project: 'PROJECT', mixer: 'MIXER', fx: 'FX', mods: 'MODS', pads: 'PADS', voice: 'DRUMS', turing: 'TURING', groove: 'GROOVE', table: 'TABLE', skip: 'SKIP', step: 'NOTE' };
 
 // per view; keys: 'select', 'a', 'b', and two held as 'a b' (always in the order select, a, b)
 const VIEW = {
@@ -55,6 +55,7 @@ const VIEW = {
   project: { a: [['ARROWS', 'CHANGE']] },
   projects: { a: [['B ×2', 'DELETE']], b: [['A', 'DELETE']] },
   phtools: { a: [['←→', 'VALUE'], ['↑↓', 'TURN']] },
+  step: { a: [['ARROWS', 'CHANGE'], ['B', 'RESET']], b: [['←→', 'TAB'], ['↑↓', 'STEP'], ['A', 'RESET']] },
   turing: { a: [['←→', 'TURN'], ['↑↓', 'NEXT MARK'], ['B', 'SONG KEY']], b: [['←→', 'TRACK']] },
   skip: { a: [['←→', 'FINE'], ['↑↓', 'COARSE']] },
   smpedit: { a: [['←→', 'FINE'], ['↑↓', 'COARSE']] },

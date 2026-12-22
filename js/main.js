@@ -1065,7 +1065,7 @@ function playKey(type) {
       if (v === 'song' && ui.perf) { perfPlay(); return; }
       if (player.playing) { player.stop(); ui.mon.fill(null); app.msg('STOPPED'); return; }
       if (v === 'chain' && ui.chainId !== null && ui.chainId !== undefined) startPlayback({ mode: 'chain', track: ui.track, chainId: ui.chainId }, `LOOPING CHAIN ${hex(ui.chainId)}`);
-      else if (v === 'phrase' || v === 'inst' || v === 'mods' || v === 'table') startPlayback({ mode: 'phrase', track: ui.track, phraseId: ui.phraseId }, `LOOPING PHRASE ${hex(ui.phraseId)}`);
+      else if (v === 'phrase' || v === 'step' || v === 'inst' || v === 'mods' || v === 'table') startPlayback({ mode: 'phrase', track: ui.track, phraseId: ui.phraseId }, `LOOPING PHRASE ${hex(ui.phraseId)}`);
       else startPlayback({ mode: 'song', row: ui.song.row }, `PLAYING SONG FROM ROW ${hex(ui.song.row)}`);
       return;
     case 'playSong':
@@ -1111,6 +1111,7 @@ function onInput(ev) {
     // while PERFORM is on, its F is the leftmost column: PROJECT, MIXER and FX reach it with LEFT
     if (!target && ui.perf && ev.dir === 'left' && VIEWS[home(ui.screen)]?.c === 1) target = 'song';
     if (target) app.goView(target);
+    else if (ui.screen === 'phrase' && ev.dir === 'up') app.msg('PUT THE CURSOR ON A NOTE TO OPEN IT');
     return;
   }
   const screen = SCREENS[ui.screen];
@@ -1338,7 +1339,7 @@ function pianoInstrument() {
   if (ui.screen === 'pads') return padKitId(app);
   if (ui.screen === 'voice') return padKitId(app);
   if (v === 'inst' || v === 'mods') return ui.instId;
-  if (v === 'phrase') { const ph = project.phrases[ui.phraseId]; return ph ? instAt(app, ph, ui.phrase.row) : ui.last.inst; }
+  if (v === 'phrase' || v === 'step') { const ph = project.phrases[ui.phraseId]; return ph ? instAt(app, ph, ui.phrase.row) : ui.last.inst; }
   // elsewhere: the first instrument in the phrase the current track plays, so you hear its FX on it
   const pid = phraseOfChannel(app, ui.track);
   const first = pid === null ? null : project.phrases[pid]?.find((st) => st.i !== null)?.i;
@@ -1536,14 +1537,18 @@ screenEl.addEventListener('pointerdown', (e) => {
     const s = ui.skip, r = +d.skiprow;
     if (s.row === r) SCREENS.skip.input(app, { type: 'a' }); else s.row = r;
   } else if (d.stepTab !== undefined && ui.screen === 'step') {
-    Object.assign(ui.detail, { tab: +d.stepTab, row: 0, col: 0 });
+    Object.assign(ui.detail, { tab: +d.stepTab, row: 0, col: 0, area: 'list' });
+  } else if (d.stepKey !== undefined && ui.screen === 'step') { ui.detail.area = 'key';
+  } else if (d.stepChord !== undefined && ui.screen === 'step') {
+    app.snapshot();
+    SCREENS.step.tapChord(app, +d.stepChord);
   } else if (d.stepCell !== undefined && ui.screen === 'step') {
     const [row, col] = d.stepCell.split(',').map(Number);
-    if (ui.detail.row === row && ui.detail.col === col) {
+    if (ui.detail.area === 'list' && ui.detail.row === row && ui.detail.col === col) {
       app.snapshot();
       SCREENS.step.input(app, { type: 'a' });
       SCREENS.step.input(app, { type: 'aUp', tap: true });
-    } else Object.assign(ui.detail, { row, col });
+    } else Object.assign(ui.detail, { row, col, area: 'list' });
   } else if (d.tool !== undefined) {
     // phrase tools: a tap chooses a tool, a second tap on it applies it
     const t = ui.tools, r = +d.tool;

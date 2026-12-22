@@ -1,7 +1,7 @@
 // Optional extensions. Old rows with no 'len' still use the mono tracker gate.
 // len is in sixteenths of a local step; micro is in 96ths of a local step.
 import { clamp, NOTE_MIN, NOTE_MAX } from './notes.js';
-import { DRUM_PARAMS } from './schema.js';
+import { DRUM_PARAMS, conv } from './schema.js';
 import { FX_DEFS } from './fxdefs.js';
 import { macrosOf } from './macros.js';
 
@@ -57,21 +57,22 @@ export function sanitizeStep(st) {
 // target also supplies the unmodified value to restore after a one-shot lock.
 export function targets(p, tr, id, note) {
   const list = [];
-  const add = (key, label, base, max = 255) => list.push({ key, label, base: base ?? 0, max });
+  // fmt: the value as you read it on the sound's own page
+  const add = (key, label, base, max = 255, fmt = null) => list.push({ key, label, base: base ?? 0, max, fmt });
   const inst = p.instruments[id], b = inst?.p ?? {};
   if (inst?.type === 'kit') {
     const pad = inst.pads[clamp((note ?? 60) - 60, 0, 15)];
-    if (pad) for (const d of DRUM_PARAMS) add('pad.' + d.k, 'PAD ' + d.label, pad.p[d.k] ?? d.def, d.max);
+    if (pad) for (const d of DRUM_PARAMS) add('pad.' + d.k, 'PAD ' + d.label, pad.p[d.k] ?? d.def, d.max, d.fmt);
   } else if (inst) {
     const out = inst.modules?.find(m => m.type === 'output')?.p ?? b;
     const filter = inst.modules?.find(m => m.type === 'filter')?.p ?? b;
-    add('vol', 'LEVEL', out.vol ?? 255);
-    add('pan', 'PAN', out.pan ?? 128);
+    add('vol', 'LEVEL', out.vol ?? 255, 255, conv.db);
+    add('pan', 'PAN', out.pan ?? 128, 255, b => b === 128 ? 'MIDDLE' : (b < 128 ? 'L' : 'R') + Math.round(Math.abs(b - 128) / 1.28));
     add('pitch', 'TUNE', 24, 48);
     if ((inst.type !== 'synth' || filter.cutoff != null) &&
         !(['sampler','vocoder'].includes(inst.type) && !b.fmode)) {
-      add('cutoff', 'CUTOFF', filter.cutoff ?? 255);
-      add('reso', 'RESO', filter.reso);
+      add('cutoff', 'CUTOFF', filter.cutoff ?? 255, 255, b => { const f = conv.cutoff(b); return f < 1000 ? Math.round(f) + 'HZ' : (f / 1000).toFixed(1) + 'K'; });
+      add('reso', 'RESO', filter.reso, 255, b => Math.round(b / 2.55) + '%');
     }
     if (inst.type === 'acoustic' || inst.type === 'choir') {
       for (const m of macrosOf(inst) ?? []) {
@@ -84,7 +85,7 @@ export function targets(p, tr, id, note) {
   p.fx?.[tr]?.slots?.forEach((slot, i) => {
     FX_DEFS[slot.type]?.ctrl.forEach((d, k) => {
       add('fx.' + i + '.' + slot.type + '.' + k, 'FX ' + 'AB'[i] + ' ' + d.label,
-        slot.params[slot.type]?.[k] ?? d.def, d.max);
+        slot.params[slot.type]?.[k] ?? d.def, d.max, d.fmt);
     });
   });
   return list;

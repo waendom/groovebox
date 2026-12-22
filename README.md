@@ -40,17 +40,22 @@ See **? → MANUAL → GAMEPAD**.
 
 ## Step details
 
-In PHRASE tap STEP in the title or double-tap EDIT on a note. To set a
-lock on an empty row without inserting a note, use the title or tap OPTION
-then press right. Use OPTION + left/right for tabs, OPTION + up/down for
-adjacent steps and OPTION alone to return. EDIT + arrows changes a field.
+Put the cursor on a note in PHRASE. N appears above P on the map. Press
+SHIFT + up or tap N. For a lock on an empty row tap OPTION, then press
+right. Use OPTION + left/right for tabs, OPTION + up/down for adjacent
+steps and OPTION alone (or SHIFT + down) to return. EDIT + arrows changes a field.
 Tap EDIT on a plus row to add an entry. OPTION + EDIT clears a field or
 deletes the entry at its first column.
 
 - **NOTES** holds up to eight notes sharing an instrument and step offset.
   Velocity is hexadecimal. Gate is in local steps plus sixteenths. AUTO
   keeps the original tracker behaviour. Adding a second pitch gives both
-  notes a one-step gate. For a held chord try C4, E4, G4 with gates 4, 4,
+  notes a gate up to the next note, as long as AUTO rang. The chord list
+  writes real notes. With a song key the chords made of its notes come
+  first. EDIT + left/right inverts, EDIT + up/down moves an octave. ONE
+  goes back to a single note. The CHD command is separate: it builds up
+  to four notes while playing, uses an FX column, and CHD70 follows the
+  song key. Both follow the chain's transpose. For a held chord try C4, E4, G4 with gates 4, 4,
   2 and a new note on the next step. OFF cuts all voices. Sixteen timed
   slots per track overlap before the oldest is reused. Original CHD rows
   retain their mono and chord slots. Drums are one-shots with their own
