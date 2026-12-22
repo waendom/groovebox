@@ -55,7 +55,7 @@ export function renderVersions(g, app) {
   info(g, app, [[s.error || (s.busy ? 'WORKING...' : sel
     ? '#' + sel.id + '  ' + new Date(sel.saved).toLocaleString('de-DE') + '  COPY'
     : '10 AUTO PER SONG. NAMED COPIES STAY'), s.error ? 'r' : 'd']]);
-  hints(g, [['←→', 'FILTER'], ['A', sel ? 'COPY' : 'NAME'], ...(sel ? [['A+B', 'DEL']] : []), ['B', 'BACK']]);
+  hints(g, [['←→', 'FILTER'], ['A', sel ? 'COPY' : 'NAME'], ...(sel ? [['A+B', 'DEL']] : [])]);
   return g;
 }
 

@@ -87,13 +87,13 @@ export const phtools = {
     const { project: p, ui } = app;
     const t = ui.tools ??= { row: 0, hits: 5, rot: 0, amount: 4 };
     const g = new Grid();
-    title(g, 'PHRASE TOOLS', hex(ui.phraseId));
+    title(g, 'PHRASE/TOOLS', hex(ui.phraseId));
     const plan = t.row === 6 ? phraseCopyTarget(app) : null;
     const dest = !plan ? 'COPY' : plan.error ?? ('TO ' + hex(plan.preview[0][0]) + ' ROW ' + plan.r.toString(16).toUpperCase());
     const vals = [`${t.hits} OF 16, TURN ${t.rot}`, '◀ ▶', 'NOW', `±${t.amount * 4}`, keyName(p.key), `${t.grid ?? 100}%`, dest];
     ROWS.forEach((label, i) => {
       const y = 2 + i * 2, cur = t.row === i;
-      g.put(0, y, label, cur ? 'h' : 'd').put(11, y, vals[i], cur ? 'i c' : 'h');
+      g.put(0, y, label, cur ? 'h b' : 'd').put(11, y, vals[i], cur ? 'i c' : 'h');
       g.zone(0, y, 28, 1, label, `data-tool="${i}"`);
     });
     // the phrase as it is now: ■ note, · empty, ○ off; EUCLID shows its pattern under it
@@ -104,8 +104,8 @@ export const phtools = {
     g.put(0, 18, '→ CURVES, TIMING OF STEP ' + ui.phrase.row.toString(16).toUpperCase(), 'a').zone(0, 18, 28, 1, 'Locks and timing of this step', 'data-go="step"');
     rightPanel(g, app, 'phrase');
     info(g, app, [[ABOUT[t.row], 'd']]);
-    hints(g, t.row === 6 ? [['A','DUPLICATE'],['B','BACK']] : t.row === 1 ? [['A+←→', 'ROTATE'], ['B', 'BACK']] : t.row === 0 ? [['A', 'APPLY'], ['A+←→', 'HITS'], ['A+↑↓', 'TURN']]
-      : t.row === 3 || t.row === 5 ? [['A', 'APPLY'], ['A+←→', 'AMOUNT'], ['B', 'BACK']] : [['A', 'APPLY'], ['B', 'BACK']]);
+    hints(g, t.row === 6 ? [['A','DUPLICATE']] : t.row === 1 ? [['A+←→', 'ROTATE']] : t.row === 0 ? [['A', 'APPLY'], ['A+←→', 'HITS'], ['A+↑↓', 'TURN']]
+      : t.row === 3 || t.row === 5 ? [['A', 'APPLY'], ['A+←→', 'AMOUNT']] : [['A', 'APPLY']]);
     return g;
   },
   input(app, ev) {

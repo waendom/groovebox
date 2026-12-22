@@ -55,7 +55,7 @@ export const skip = {
       const vals = [t(s.from), t(s.to), `${((s.to - s.from) * secs).toFixed(2)} S`, 'AS A NEW SAMPLE', s.confirm && performance.now() < s.until ? 'EDIT AGAIN!' : 'RECORDING'];
       ROWS.forEach((label, i) => {
         const y = 8 + i * 2, cur = s.row === i;
-        g.put(0, y, label, cur ? 'h' : 'd').put(9, y, vals[i], cur ? 'i c' : 'h');
+        g.put(0, y, label, cur ? 'h b' : 'd').put(9, y, vals[i], cur ? 'i c' : 'h');
         g.zone(0, y, 28, 1, label, `data-skiprow="${i}"`);
       });
       if (s.saved) g.put(0, 18, `SAVED AS ${s.saved}: SAMPLE LIST`, 'a');

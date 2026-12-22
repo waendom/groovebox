@@ -173,12 +173,26 @@ the next attack. Body and breath can change while a note sounds.
 Moves recorded before 22.12.2026 (motion lanes) play as they did. They show
 up on CURVES and turn into points when you edit or record that knob.
 
-### Macros and morphing
+### Macros
 
-Page K (MACROS, below TABLE) has four sliders per track. Each moves any
-number of knobs between an end A and an end B. TAKE A and TAKE B keep the
-sound and the track's effects as they stand: every knob that differs then
-moves, which morphs one sound into the other. + KNOB adds single ones.
+Page K (MACROS, below TABLE) has four sliders per track. Each turns several
+knobs of the sound and of the track's effects at once, for example filter
+down, resonance up and delay in for a breakdown.
+
+EDIT opens a macro. LEARN leads to the sound: turn knobs there, on E or on
+D to where they should be at 100 %, then go back to K. The turned knobs now
+belong to the slider, from the sound as it was (0 %) to the learnt one. The
+list shows both values of every knob. + ADD KNOB picks one knob by name. LEARN on a macro with knobs starts at
+100 % and adds to it. At 0 % and 100 % a knob changed by hand moves that end
+along.
+
+PRESET lists classic filter moves by what they are for: LOW PASS, BREAKDOWN,
+BUILD UP, BASS KILL, ACID, UNDERWATER, RADIO, DUB ECHO, WASH OUT, LO-FI,
+FADE OUT and, for drum kits, TIGHT. They use the sound's own filter where it
+has one. Effects they need go into a slot that is off, and out again when
+the macro is cleared (EDIT + OPTION) or gets another preset. Effects in use
+are never replaced.
+
 Level, pan, filter, acoustic knobs, pad knobs and effects can move. Waves,
 envelopes, models and modulators cannot. Turning a slider while recording
 writes a curve for the macro. In playback it moves its knobs only while the

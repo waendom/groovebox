@@ -96,7 +96,7 @@ export const fx = {
       const def = FX_DEFS[slot.type];
       const head = cur.row === s * 2;
       g.put(0, y, 'AB'[s], head ? 'i c' : 'h').put(2, y, slot.on ? '●' : '○', slot.on ? 'h' : 'd');
-      g.put(4, y, def.name, head ? 'i c' : slot.on ? 'h' : '');
+      g.put(4, y, def.name, head ? 'i c' : cur.row === s * 2 + 1 ? 'h b' : slot.on ? 'h' : '');
       g.put(25, y, slot.on ? ' ON' : 'OFF', slot.on ? 'i' : 'd');
       g.zone(0, y, 4, 1, `Slot ${'AB'[s]} on or off`, `data-fxslot="${s}" data-fxc="${c}"`);
       g.zone(4, y, 20, 1, `Choose effect for slot ${'AB'[s]}`, `data-fxlist="${s}" data-fxc="${c}"`);
@@ -259,7 +259,7 @@ export const fxlist = {
     if (L.top + 16 < FX_ORDER.length) g.put(8, 18, `▼ ${FX_ORDER.length - L.top - 16} MORE`, 'd');
     rightPanel(g, app, 'fxlist');
     info(g, app, [[FX_DEFS[FX_ORDER[L.row]].about, 'd']]);
-    hints(g, [['↑↓', 'PICK'], ['A', 'USE'], ['B', 'BACK'], ['B+↑↓', 'GROUP']]);
+    hints(g, [['↑↓', 'PICK'], ['A', 'USE'], ['B+↑↓', 'GROUP']]);
     return g;
   },
   input(app, ev) {
@@ -304,22 +304,22 @@ export const mixer = {
     const g = new Grid();
     title(g, 'MIXER');
     const col = ui.mixer.col ?? 0;
-    g.put(2, 1, 'TRACK', 'd').put(9, 1, 'VOL', 'd').put(21, 1, 'FX', 'd').put(24, 1, 'M', 'd').put(26, 1, 'S', 'd').put(28, 1, 'SW', 'd');
+    g.put(2, 1, 'TRACK', 'd').put(9, 1, 'VOL', row < 8 && !col ? 'h b' : 'd').put(20, 1, 'FX', 'd').put(23, 1, 'M', 'd').put(25, 1, 'S', 'd').put(27, 1, 'SW', row < 8 && col ? 'h b' : 'd');
     p.tracks.forEach((t, i) => {
       const y = 2 + i;
       const cur = row === i;
-      g.put(0, y, String(i + 1), 'd').put(2, y, t.name.slice(0, 6).padEnd(6), cur && col === 0 ? 'i c' : 'h');
+      g.put(0, y, String(i + 1), cur ? 'h b' : 'd').put(2, y, t.name.slice(0, 6).padEnd(6), cur && col === 0 ? 'i c' : 'h');
       g.put(9, y, hex(t.vol), cur ? 'h' : '');
       // SW: the track's own swing; dim = it follows the project's SWING; G = a groove plays instead (GROOVE page)
-      if (t.groove) g.put(28, y, 'G' + (t.groove ?? 0).toString(16).toUpperCase(), cur && col === 1 ? 'i c' : 'a');
-      else g.put(28, y, String(t.swing ?? p.swing).padStart(2), cur && col === 1 ? 'i c' : t.swing === null || t.swing === undefined ? 'd' : 'h');
-      const [on, off] = bar(t.vol / 255, 8);
+      if (t.groove) g.put(27, y, 'G' + (t.groove ?? 0).toString(16).toUpperCase(), cur && col === 1 ? 'i c' : 'a');
+      else g.put(27, y, String(t.swing ?? p.swing).padStart(2), cur && col === 1 ? 'i c' : t.swing === null || t.swing === undefined ? 'd' : 'h');
+      const [on, off] = bar(t.vol / 255, 7);
       g.put(12, y, on, cur ? 'h' : '').put(12 + on.length, y, off, 'd');
-      p.fx[i].slots.forEach((s, k) => g.put(21 + k, y, s.on ? '●' : '○', s.on ? 'h' : 'd'));
-      g.put(24, y, 'M', t.mute ? 'i r' : 'd').put(26, y, 'S', t.solo ? 'i' : 'd');
+      p.fx[i].slots.forEach((s, k) => g.put(20 + k, y, s.on ? '●' : '○', s.on ? 'h' : 'd'));
+      g.put(23, y, 'M', t.mute ? 'i r' : 'd').put(25, y, 'S', t.solo ? 'i' : 'd');
     });
     g.put(0, 11, 'MASTER', 'd');
-    p.fx[MASTER_CH].slots.forEach((s, k) => g.put(21 + k, 11, s.on ? '●' : '○', s.on ? 'h' : 'd'));
+    p.fx[MASTER_CH].slots.forEach((s, k) => g.put(20 + k, 11, s.on ? '●' : '○', s.on ? 'h' : 'd'));
     paramRows(g, 12, MASTER_PARAMS, p.master, row - 8);
     rightPanel(g, app, 'mixer');
     const tsw = row < 8 ? p.tracks[row].swing ?? null : null;

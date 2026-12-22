@@ -4,7 +4,7 @@
 // where its notes start and end. EDIT and every change play the step as the song does (app.hearStep);
 // OPT+arrows change tab and step, SHIFT+arrows leave, as on every map page.
 import { Grid, CW, LH } from '../ui/grid.js';
-import { rightPanel, info, hints, title, putArrows } from '../ui/panel.js';
+import { rightPanel, info, hints, title, tabs, putArrows } from '../ui/panel.js';
 import { hex, clamp, noteName, NOTE_MIN, NOTE_MAX } from '../state/notes.js';
 import { targets, MAX_NOTES, MODES, ringSteps, instOn, ofTrack, scoped } from '../state/steps.js';
 import { curveOf, pointAt, setPoint, dropPoint, dropCurve, adopt, moves } from '../state/curves.js';
@@ -137,11 +137,8 @@ export const step = {
     const g = new Grid();
     title(g, 'NOTE', `STEP ${step1(ui.phrase.row)} OF PHRASE ${hex(ui.phraseId)}`);
     g.put(0, 1, app.player.playing ? '▶' : '▸', 'a').put(1, 1, app.player.playing ? ' CHANGES SOUND IN THE LOOP' : ' EDIT: HEAR IT  PLAY: LOOP', 'd').zone(0, 1, 27, 1, 'Hear this step', 'data-step-hear="1"');
-    TABS.forEach((name, i) => {
-      g.put(7 * i, 2, name, i === c.tab ? 'i' : 'd');
-      g.zone(7 * i, 2, 7, 1, name, `data-step-tab="${i}"`);
-    });
-    putArrows(g, 23, 2, 'OPT+←→', 'd');
+    tabs(g, 2, TABS.map((name, i) => [[0, 7, 15][i], name, `data-step-tab="${i}"`]), c.tab);
+    putArrows(g, 23, 2, 'OPT+←→', 'a');
     const say = [renderNotes, renderCurves, renderTiming][c.tab](app, g, S);
     rightPanel(g, app, 'step');
     info(g, app, [[say.tip, say.warn ? 'r' : 'h']]);
@@ -233,10 +230,10 @@ function renderNotes(app, g, S) {
   const { c, st, id, inst, notes, rows, kit, melodic, now, root, list } = S;
   const here = c.area === 'list';
   g.put(0, 3, `INSTRUMENT ${hex(id)} ${inst?.name ?? 'EMPTY'}`.slice(0, 29), 'd');
-  ['PITCH', 'VOL', kit ? 'PAD' : 'GATE'].forEach((label, i) => g.put(NOTE_X[i], 4, label, 'd'));
+  ['PITCH', 'VOL', kit ? 'PAD' : 'GATE'].forEach((label, i) => g.put(NOTE_X[i], 4, label, here && c.col === i && notes[c.row] ? 'h b' : 'd'));
   for (let r = 0; r < rows; r++) {
     const y = 5 + r, x = notes[r];
-    g.put(0, y, String(r + 1), 'd');
+    g.put(0, y, String(r + 1), here && c.row === r ? 'h b' : 'd');
     const vals = x ? [noteName(x.n), hex(x.v ?? 127), kit ? (inst.pads[x.n - 60]?.name ?? '-').slice(0, 12) : gate(x.len)] : ['+ ADD NOTE'];
     vals.forEach((text, i) => {
       const on = here && c.row === r && c.col === i;
@@ -246,7 +243,7 @@ function renderNotes(app, g, S) {
   }
   if (melodic) {
     // the chords on this step's root; with a song key the fitting ones first, in the accent colour
-    g.put(0, CHORD_Y - 1, 'CHORDS', 'd').put(8, CHORD_Y - 1, 'KEY', 'd').put(12, CHORD_Y - 1, keyName(p.key), c.area === 'key' ? 'i c' : 'h');
+    g.put(0, CHORD_Y - 1, 'CHORDS', c.area === 'chords' ? 'h b' : '').put(8, CHORD_Y - 1, 'KEY', c.area === 'key' ? 'h b' : 'd').put(12, CHORD_Y - 1, keyName(p.key), c.area === 'key' ? 'i c' : 'h');
     g.zone(8, CHORD_Y - 1, 21, 1, 'Song key', 'data-step-key="1"');
     list.forEach(({ name, fits }, i) => {
       const x = 1 + 6 * (i % PER_ROW), y = CHORD_Y + Math.floor(i / PER_ROW);
@@ -366,7 +363,7 @@ function renderCurves(app, g, S) {
   const row = ui.phrase.row, pid = ui.phraseId, at = step1(row), show = (v) => String(d.fmt?.(Math.round(v)) ?? hex(Math.round(v))).trim();
   const lane = curveOf(p, pid, d.key, d.inst), here = lane[row], point = pointAt(ph, row, d.key, d.inst), who = knobOwner(app, d);
   const own = (s) => d.inst === null || instOn(ph, s, d.inst) === d.inst;
-  g.put(0, 3, d.label, c.row === KNOB ? 'i c' : 'h');
+  g.put(0, 3, d.label, c.row === KNOB ? 'i c' : 'h b');
   g.put(d.label.length + 1, 3, `OF ${who.name}`.slice(0, 28 - d.label.length), 'd').zone(0, 3, 29, 1, 'Next knob', 'data-curve-pick="next"');
   g.put(0, 4, `STEP ${at}`, 'd').put(7, 4, here ? show(here.value) : '-', here ? 'a' : 'd');
   // (the patterns of SLICER are wide: there the value alone)
@@ -381,7 +378,7 @@ function renderCurves(app, g, S) {
   const mode = MODES.indexOf(point?.mode ?? (old ? 'HOLD' : c.shape ?? 'LOCK'));
   SHAPES.forEach((name, i) => {
     g.gfx(SHAPE_X[i] + (i ? 0.5 : 1), 14, 7, 1, shapePic(i, i === mode));
-    g.put(SHAPE_X[i], 15, name, i !== mode ? 'd' : c.row === SHAPE ? 'i c' : point ? 'a' : 'h');
+    g.put(SHAPE_X[i], 15, name, i !== mode ? 'd' : c.row === SHAPE ? 'i c' : point || old ? 'h b' : 'h');
     g.zone(SHAPE_X[i], 14, SHAPE_W[i] + 1, 2, name, `data-curve-shape="${i}"`);
   });
   if (moving.length) {
@@ -390,7 +387,7 @@ function renderCurves(app, g, S) {
     const some = moving.length > 4 ? moving.slice(0, 3) : moving;
     some.forEach((m, i) => g.put(14 * (i % 2), 17 + (i >> 1), m.label.slice(0, 13), m === d ? 'a' : 'h').zone(14 * (i % 2), 17 + (i >> 1), 14, 1, m.label, `data-curve-pick="${i}"`));
     if (moving.length > 4) g.put(14, 18, `+ ${moving.length - 3} MORE`, 'd').zone(14, 18, 14, 1, 'Next knob that moves', 'data-curve-pick="next"');
-  } else ['DRAW WITH A FINGER, OR HOLD', 'EDIT + ↑. OR PRESS REC, PLAY', 'AND TURN A KNOB OF THE SOUND'].forEach((l, i) => g.put(0, 16 + i, l, 'd'));
+  } else ['DRAW HERE WITH A FINGER, OR', 'REC + PLAY AND TURN A KNOB'].forEach((l, i) => g.put(0, 17 + i, l, 'd'));
 
   if (who.off) return { tip: who.off, warn: true, keys: d.gone ? [['A+B', 'ERASE'], ['A+←→', 'KNOB']] : [['A+←→', c.row === KNOB ? 'KNOB' : '±1']] };
   if (c.row === KNOB) {
@@ -493,7 +490,7 @@ function renderTiming(app, g, S) {
   const m = st.micro ?? 0, ms = Math.round(Math.abs(m) / 96 * 60000 / p.bpm / 4), row = ui.phrase.row;
   g.put(0, 3, 'WHERE ITS NOTES START AND END', 'd');
   const start = !m ? 'ON THE GRID' : `${ms} MS ${m > 0 ? 'LATE' : 'EARLY'}`;
-  g.put(0, 5, 'START').put(6, 5, start, c.row === 0 ? 'i c' : 'h').zone(0, 5, 29, 1, 'Start', 'data-step-cell="0,0"');
+  g.put(0, 5, 'START', c.row === 0 ? 'h b' : '').put(6, 5, start, c.row === 0 ? 'i c' : 'h').zone(0, 5, 29, 1, 'Start', 'data-step-cell="0,0"');
   const T = timeline(S, row, c.row);
   T.marks.forEach(([x, t], k) => { if (x < TIME_W) g.put(TIME_X + x, TIME_Y - 1, t, k ? 'd' : 'a'); });
   g.gfx(TIME_X, TIME_Y, TIME_W, T.lines, T.svg);

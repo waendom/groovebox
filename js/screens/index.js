@@ -1,5 +1,5 @@
 import { step } from './step.js';
-import { macros } from './macros.js';
+import { macros, macro, macropre } from './macros.js';
 import { song, chain, phrase, fxhelp } from './tracker.js';
 import { inst, cables, module, voice, presets, samples } from './instrument.js';
 import { pads } from './drums.js';
@@ -16,4 +16,4 @@ import { env } from './envelope.js';
 import { cuts } from './cuts.js';
 import { smpedit } from './smpedit.js';
 import { groove } from './groove.js';
-export const SCREENS = { step, macros, cuts, smpedit, groove, env, pads, song, chain, phrase, fxhelp, inst, cables, module, voice, presets, samples, mods, fx, fxlist, mixer, project, projects, export: exporter, phtools, turing, skip, table };
+export const SCREENS = { step, macros, macro, macropre, cuts, smpedit, groove, env, pads, song, chain, phrase, fxhelp, inst, cables, module, voice, presets, samples, mods, fx, fxlist, mixer, project, projects, export: exporter, phtools, turing, skip, table };

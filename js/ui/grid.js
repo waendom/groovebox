@@ -1,5 +1,5 @@
 // Text-mode canvas: 42 x 21 character cells. Each cell holds a char and a style code.
-// Style codes: '' normal, d dim, h bright, a accent, r alert, i inverse, c the cursor (with i: it shows the held SHIFT, EDIT, OPTION), combinable: 'i a'.
+// Style codes: '' normal, d dim, e empty (put() uses it for dim -- and ·), h bright, b bold (where you are), a accent, r alert, i inverse, c the cursor (with i: it shows the held SHIFT, EDIT, OPTION), combinable: 'i a'.
 
 export const COLS = 42;
 export const ROWS = 21;
@@ -27,6 +27,7 @@ export class Grid {
 
   put(x, y, text, cls = '') {
     if (y < 0 || y >= ROWS) return this;
+    if (cls === 'd' && /^[-·░ ]+$/.test(text)) cls = 'e';
     [...String(text)].forEach((ch, i) => {
       const cx = x + i;
       if (cx >= 0 && cx < COLS) this.rows[y][cx] = [ch, cls];

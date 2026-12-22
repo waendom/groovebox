@@ -130,7 +130,7 @@ export const env = {
       g.put(0, 2, 'NO ENVELOPE HERE YET.', 'h');
       g.put(0, 4, obj.type === 'synth' ? 'ADD AN ENV MODULE TO THE PATCH,' : '', 'd').put(0, 5, 'OR AN AHD OR ADSR ON THE MODS PAGE.', 'd');
       rightPanel(g, app, 'env');
-      hints(g, [['OPT', 'BACK']]);
+      hints(g, []);
       return g;
     }
     c.k = clamp(c.k, 0, list.length - 1);
@@ -150,13 +150,13 @@ export const env = {
     let y = 11;
     if (e.pad) {
       const pad = obj.pads[ui.pad ?? 0];
-      g.put(0, y, 'PAD', c.row === 1 ? 'h' : 'd').put(9, y, `${hex((ui.pad ?? 0) + 1)} ${pad.name}`, c.row === 1 ? 'i c' : 'h');
+      g.put(0, y, 'PAD', c.row === 1 ? 'h b' : 'd').put(9, y, `${hex((ui.pad ?? 0) + 1)} ${pad.name}`, c.row === 1 ? 'i c' : 'h');
       y++;
     }
     paramRows(g, y, e.defs, v, c.row - first);
     rightPanel(g, app, 'env');
     info(g, app, [[e.about, 'd']]);
-    hints(g, c.row === 0 ? [['←→', 'ENVELOPE'], ['A', 'PLAY'], ['OPT', 'BACK']] : e.pad && c.row === 1 ? [['←→', 'PAD'], ['A', 'PLAY'], ['OPT', 'BACK']] : [['A+ARROWS', 'CHANGE'], ['A', 'PLAY'], ['OPT', 'BACK']]);
+    hints(g, c.row === 0 ? [['←→', 'ENVELOPE'], ['A', 'PLAY']] : e.pad && c.row === 1 ? [['←→', 'PAD'], ['A', 'PLAY']] : [['A+ARROWS', 'CHANGE'], ['A', 'PLAY']]);
     return g;
   },
   input(app, ev) {

@@ -88,13 +88,13 @@ export const smpedit = {
     if (!e) {
       g.put(0, 2, 'NO SAMPLE. IN THE SAMPLE LIST, EDIT+→', 'd').put(0, 3, 'ON A SAMPLE OPENS IT HERE.', 'd');
       rightPanel(g, app, 'smpedit');
-      hints(g, [['B', 'BACK']]);
+      hints(g, []);
       return g;
     }
     if (!e.ch) {
       g.put(0, 2, e.failed ? 'SAMPLE NOT FOUND IN THIS BROWSER' : 'LOADING THE SAMPLE…', 'd');
       rightPanel(g, app, 'smpedit');
-      hints(g, [['B', 'BACK']]);
+      hints(g, []);
       return g;
     }
     const secs = e.ch[0].length / e.sr;
@@ -105,14 +105,14 @@ export const smpedit = {
     ROWS.forEach((label, i) => {
       const y = 8 + i * 1 + (i >= 4 ? 1 : 0) + (i === 6 ? 1 : 0);
       const cur = s.row === i;
-      g.put(0, y, label, cur ? 'h' : 'd').put(10, y, vals[i], cur ? 'i c' : (i === 4 && s.norm) || (i === 5 && s.rev) || ((i === 2 || i === 3) && vals[i] !== 'OFF') ? 'a' : 'h');
+      g.put(0, y, label, cur ? 'h b' : 'd').put(10, y, vals[i], cur ? 'i c' : (i === 4 && s.norm) || (i === 5 && s.rev) || ((i === 2 || i === 3) && vals[i] !== 'OFF') ? 'a' : 'h');
       g.zone(0, y, 28, 1, label, `data-smprow="${i}"`);
     });
     g.put(0, 17, `LENGTH ${((s.to - s.from) * secs).toFixed(3)} S OF ${secs.toFixed(2)} S`, 'd');
     if (s.saved) g.put(0, 18, `SAVED AS ${s.saved}`, 'a');
     rightPanel(g, app, 'smpedit');
     info(g, app, [[ABOUT[s.row], 'd']]);
-    hints(g, s.row < 4 ? [['A+←→', 'FINE'], ['A+↑↓', 'COARSE'], ['PLAY', 'LISTEN']] : s.row < 6 ? [['A', 'ON/OFF'], ['PLAY', 'LISTEN'], ['B', 'BACK']] : [['A', 'SAVE'], ['PLAY', 'LISTEN'], ['B', 'BACK']]);
+    hints(g, s.row < 4 ? [['A+←→', 'FINE'], ['A+↑↓', 'COARSE'], ['PLAY', 'LISTEN']] : s.row < 6 ? [['A', 'ON/OFF'], ['PLAY', 'LISTEN']] : [['A', 'SAVE'], ['PLAY', 'LISTEN']]);
     return g;
   },
   input(app, ev) {

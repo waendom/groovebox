@@ -166,7 +166,7 @@ export const turing = {
     g.put(18, 8, locked ? '[UNLOCK]' : ' [LOCK] ', locked ? 'i a' : 'a');
     g.zone(18, 8, 8, 1, 'Lock the last notes', 'data-tmlock="1"');
     // the length switch
-    g.put(15, 1, 'LENGTH', c.row === 1 ? 'h' : 'd');
+    g.put(15, 1, 'LENGTH', c.row === 1 ? 'h b' : 'd');
     TM_LENGTHS.forEach((L, i) => {
       const x = 15 + (i % 4) * 3, y = 3 + Math.floor(i / 4) * 2;
       const on = tm.len === L;
@@ -198,7 +198,7 @@ export const turing = {
       `EVERY ${tm.div}`, plays, `16 STEPS → PHRASE ${hex(ui.phraseId)}`];
     for (let i = 2; i < ROWS.length; i++) {
       const y = 10 + i, cur = c.row === i;
-      g.put(0, y, ROWS[i], cur ? 'h' : 'd').put(9, y, vals[i], cur ? 'i c' : (i === 2 && tm.mode) || (i === 7 && (other != null || (muted && tm.mode))) ? 'a' : 'h');
+      g.put(0, y, ROWS[i], cur ? 'h b' : 'd').put(9, y, vals[i], cur ? 'i c' : (i === 2 && tm.mode) || (i === 7 && (other != null || (muted && tm.mode))) ? 'a' : 'h');
     }
     rightPanel(g, app, 'turing');
     const pid = trackPhrase(app, ui.track);

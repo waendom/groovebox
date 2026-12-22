@@ -16,7 +16,8 @@ import { slotValues } from './state/fxdefs.js';
 import { acousticKey, phraseOfChannel } from './state/motion.js';
 import { recordPoint, moves } from './state/curves.js';
 import { targets, scoped, ofTrack } from './state/steps.js';
-import { editMorph, between } from './state/morph.js';
+import { morphOf, editMorph, between, watch, turned, learn, followKnobs } from './state/morph.js';
+import { clearMacro, loadPreset } from './state/macropresets.js';
 import { macrosOf } from './state/macros.js';
 import { strength, tighten, writeNote } from './state/steps.js';
 import { checkpoint } from './state/history.js';
@@ -273,7 +274,7 @@ const app = {
     flushPending();
     lastAuto = 0;
     undoStack.length = redoStack.length = 0;
-    lastSnapType = lastRec = touch = null;
+    lastSnapType = lastRec = touch = ui.learn = null;
     recTake = false;
     fresh.skin = project.skin;
     useProject(fresh);
@@ -806,7 +807,7 @@ function recordRelease(rec) {
 // before: the curve alone holds the move, and the knob is normal where no curve moves it.
 let touch = null;
 let dragging = false;
-const motionRecording = () => ui.rec && player.playing && !!project.rec.motion;
+const motionRecording = () => ui.rec && player.playing && !!project.rec.motion && !ui.learn;
 const onKnob = () => !!touch && performance.now() < touch.until;
 const defOf = (c, key, inst) => targets(project, c, ofTrack(key) ? null : inst, key.startsWith('pad.') ? [Number(key.split('.')[1])] : []).find((d) => d.key === key);
 
@@ -877,6 +878,32 @@ app.setKnob = (c, key, inst, v) => {
   cell[0][cell[1]] = v;
   return kind !== 'pad';
 };
+/**
+ * LEARN of macro k: off to the sound (DRUM SYNTH for a kit). Every knob turned from now on belongs to the
+ * macro once one is back on K (endLearn, in the frame loop). A macro that has knobs starts at 100%, the end that is learnt.
+ */
+app.startLearn = (k) => {
+  const tr = ui.track, m = editMorph(project, tr, k);
+  if (m.t.length) app.turnMacro(tr, k, 255, false);
+  ui.learn = { tr, k, was: watch(project, tr, [ui.instId]) };
+  app.goView(project.instruments[ui.instId]?.type === 'kit' ? 'voice' : 'inst');
+  app.msg('TURN KNOBS HERE OR ON E, THEN BACK TO K');
+};
+function endLearn() {
+  const { tr, k, was } = ui.learn, list = turned(project, tr, was);
+  ui.learn = null;
+  // back to the sound before, so one undo takes the macro's new knobs away and 0% is the sound as it was
+  const put = (end) => { for (const i of new Set(list.map((t) => (app.setKnob(tr, t.key, t.i, t[end]) ? t.i : null)))) if (i !== null) engine.paramChanged(i); };
+  put('a');
+  app.snapshot();
+  const n = learn(project, tr, k, list);
+  if (n) app.turnMacro(tr, k, 0, false);
+  if (ui.track !== tr) app.setTrack(tr);
+  Object.assign(ui.macros, { k, row: n ? 0 : 2, col: 0 });
+  app.go('macro');
+  app.msg(n ? `LEARNT ${n} KNOB${n > 1 ? 'S' : ''}. NOW MOVE THE SLIDER` : 'NO KNOB TURNED THAT A MACRO CAN MOVE');
+  scheduleAutosave();
+}
 /** Turn macro k of track c to v: every knob it holds goes along. record: false while the macro is set up. */
 app.turnMacro = (c, k, v, record = true) => {
   const m = editMorph(project, c, k), changed = new Set();
@@ -885,6 +912,16 @@ app.turnMacro = (c, k, v, record = true) => {
   for (const t of m.t) if (app.setKnob(c, t.key, t.i, Math.round(between(t, m.v)))) changed.add(t.i);
   for (const i of changed) engine.paramChanged(i);
   if (record && m.t.length) grab(c, `mac.${k}`, null, m.v, { back });
+};
+/** Macro k of this track back to nothing: the sound as at 0%, without the effects a preset had put in. */
+app.clearMacro = (k) => {
+  if (morphOf(project, ui.track, k).t.length) app.turnMacro(ui.track, k, 0, false);
+  clearMacro(project, ui.track, k, (s) => engine.applySlot(ui.track, s));
+};
+/** A preset of macropresets.js into macro k. Returns how many of its parts found no free effect. */
+app.loadMacroPreset = (k, x, pads) => {
+  app.clearMacro(k);
+  return loadPreset(project, ui.track, k, ui.instId, x, pads, (s) => engine.applySlot(ui.track, s)).missing;
 };
 /** Where a knob stands in what is heard now, when a curve moves it, else null. */
 app.liveKnob = (c, key, inst = null) => {
@@ -938,6 +975,10 @@ app.onFxToggle = (c, s, on) => {
 
 function scheduleAutosave() {
   engine.refreshCmdUse(); // a new MA, CUT or RES command may need nodes the voices do not have yet
+  // a macro at 0% or 100% goes along with its knobs (not with values that a take or an old lane moves)
+  if (!touch?.back && !ui.learn && !(player.playing && Object.keys(project.motion ?? {}).length)) {
+    followKnobs(project, (tr, key, inst) => { const cell = cellOf(tr, key, inst); return cell?.[0][cell[1]]; });
+  }
   scheduleSession();
 }
 
@@ -1096,10 +1137,11 @@ function frame(now) {
   // the F of the performance mode blinks on the maps
   const phase = Math.floor(now / 420) % 2;
   if (ui.skipNew && ui.screen === 'skip') ui.skipNew = false; // seen, however the page was reached
+  if (ui.learn && home(ui.screen) === 'macros') endLearn(); // likewise
   if (player.playing !== wakeWanted) holdScreen(player.playing); // screen stays on while playing
   // the drum kit the cursor highlights is the one L and D show, until another kit is highlighted
   if (project.instruments[ui.instId]?.type === 'kit') ui.voiceKit = ui.instId;
-  if ((ui.perf || ui.skipNew) && phase !== blinkPhase) needsDraw = true;
+  if ((ui.perf || ui.skipNew || ui.learn) && phase !== blinkPhase) needsDraw = true;
   blinkPhase = phase;
   ui.blink = phase === 0;
   if (pianoNote !== null && now > pianoUntil) showPianoNote(null);
@@ -1692,7 +1734,8 @@ screenEl.addEventListener('pointerdown', (e) => {
     drawCurve(e);
   } else if (d.curvePick !== undefined && ui.screen === 'step') { SCREENS.step.pick(app, d.curvePick);
   } else if (d.curveShape !== undefined && ui.screen === 'step') { app.snapshot(); SCREENS.step.shape(app, +d.curveShape);
-  } else if (d.macro !== undefined) { SCREENS.macros.tap(app, d.macro);
+  } else if (d.macro !== undefined) { SCREENS[ui.screen].tap?.(app, d.macro);
+  } else if (d.back !== undefined) { onInput({ type: 'b' });
   } else if (d.stepHear !== undefined && ui.screen === 'step') { SCREENS.step.hear(app);
   } else if (d.stepKey !== undefined && ui.screen === 'step') { ui.detail.area = 'key';
   } else if (d.stepChord !== undefined && ui.screen === 'step') {

@@ -1,6 +1,7 @@
 // Shared screen furniture: right status column (cols 30-41), info line (19), key hints (20).
 import { VIEWS, home, mapViews } from '../screens/map.js';
 import { hex, noteName } from '../state/notes.js';
+import { watch, turned } from '../state/morph.js';
 import { heldPairs } from './modhints.js';
 
 const X = 30;
@@ -75,7 +76,13 @@ export function rightPanel(g, app, screenId) {
   // menu hint, or CLIP while the mix goes over 0 dBFS, or NOT SAVED when the autosave failed
   if (ui.clipUntil > performance.now()) g.put(X, 12, 'CLIP >0 DB', 'i r');
   else if (ui.saveError) g.put(X, 12, 'NOT SAVED!', 'i r');
-  else g.put(X, 12, 'HELP, MENU ↗', 'd');
+  else if (!ui.learn) g.put(X, 12, 'HELP, MENU ↗', 'd');
+  // LEARN of a macro (macros.js) runs over the pages until one goes back to K
+  if (ui.learn) {
+    const n = turned(p, ui.learn.tr, watch(p, ui.learn.tr, [ui.instId], ui.learn.was)).length;
+    g.put(X, 11, ` LEARN ${ui.learn.k + 1} `, ui.blink ? 'i a' : 'a b').put(X, 12, `${n} KNOB${n === 1 ? '' : 'S'}`, 'h').put(X + 9, 12, n ? '▸ K' : '', 'a b');
+    g.zone(X, 11, 12, 2, 'Learning done', 'data-go="macros"');
+  }
 
   // mini-map: single letters like the M8 (rows -1..2, columns 0..5); the view you are in is inverse.
   // Columns 1..5 sit centred under HELP, MENU (12 cells): two cells apart, moved half a cell left
@@ -86,9 +93,11 @@ export function rightPanel(g, app, screenId) {
   const views = mapViews(app);
   if (!views[here] && VIEWS[here]) views[here] = VIEWS[here];
   for (const [id, v] of Object.entries(views)) {
-    const cls = id === here && !perfHere ? 'i' : v.soon ? 'd' : v.r === views[here]?.r ? '' : 'd';
+    const cls = id === here && !perfHere ? 'i' : v.r === views[here]?.r ? '' : 'd';
+    // while a macro learns, the way back to it blinks
+    if (id === 'macros' && ui.learn) { if (ui.blink) g.put(mx(v.c), 15 + v.r, 'K', 'a m'); }
     // a new skip back recording: its S blinks until you go there
-    if (id === 'skip' && ui.skipNew && id !== here) { if (ui.blink) g.put(mx(v.c), 15 + v.r, 'S', 'a m'); }
+    else if (id === 'skip' && ui.skipNew && id !== here) { if (ui.blink) g.put(mx(v.c), 15 + v.r, 'S', 'a m'); }
     else g.put(mx(v.c), 15 + v.r, v.code, cls ? `${cls} m` : 'm');
     // the map can be tapped to go there, like the menu's list of views (S also ends PERFORM)
     if (id !== here || perfHere) g.zone(mx(v.c) - 1, 15 + v.r, 2, 1, `Go to ${v.name}`, `data-go="${id}"`);
@@ -116,6 +125,8 @@ export function setHintMods(app, keys) { hintApp = app; held = keys; }
 /** The hint line (line 20): the page's pairs [key spec, label]; while SHIFT, EDIT or OPTION is held, what
  *  that key does here instead (modhints.js), after the held key(s): "SHIFT+ → CHAIN  ↑ PROJECT ...". */
 export function hints(g, pairs) {
+  const wide = g.back && !held.length ? 33 : 42;
+  if (wide < 42) g.put(34, 20, 'OPT', 'a').put(38, 20, 'BACK', 'd');
   let x = 0;
   let list = pairs;
   if (held.length && hintApp) {
@@ -126,7 +137,7 @@ export function hints(g, pairs) {
   }
   list.forEach(([key, l]) => {
     const k = keyText(key);
-    if (x + [...k].length + [...l].length + 1 > 42) return;
+    if (x + [...k].length + [...l].length + 1 > wide) return;
     putArrows(g, x, 20, k, 'a');
     x += [...k].length + 1;
     putArrows(g, x, 20, l, 'd');
@@ -134,7 +145,24 @@ export function hints(g, pairs) {
   });
 }
 
+/**
+ * Line 0: the page in bold, after it what it shows. A page inside another has the way to it before its name
+ * (◂INST/FILTER, a tap goes back), and the hint line ends in OPT BACK.
+ */
 export function title(g, text, sub) {
-  g.put(0, 0, text, 'h');
-  if (sub) g.put([...text].length + 1, 0, sub, 'h');
+  const at = text.lastIndexOf('/') + 1, x = at ? 1 : 0;
+  g.back = !!at;
+  if (at) g.put(0, 0, '◂', 'a').put(x, 0, text.slice(0, at), 'd').zone(0, 0, at + 1, 1, `Back to ${text.slice(0, at - 1)}`, 'data-back="1"');
+  g.put(x + at, 0, text.slice(at), 'h b');
+  if (sub) g.put(x + [...text].length + 1, 0, [...sub].slice(0, 28 - x - [...text].length).join(''));
+}
+/** Tabs of a page: the open one bold on a thick line, the others tappable on a thin one. cells: [x, name, zone data]. */
+export function tabs(g, y, cells, open) {
+  const end = Math.max(...cells.map(([x, name]) => x + name.length));
+  let line = `<rect class="px-d" x="0" y="16" width="${end * 8}" height="1"/>`;
+  cells.forEach(([x, name, data], i) => {
+    g.put(x, y, name, i === open ? 'h b' : 'd').zone(x, y, name.length + 1, 1, name, data);
+    if (i === open) line += `<rect class="px" x="${x * 8}" y="15" width="${name.length * 8}" height="3"/>`;
+  });
+  g.gfx(0, y, end, 1, line);
 }

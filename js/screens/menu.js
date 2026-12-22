@@ -58,7 +58,7 @@ export function renderMenu(app, screen, screenId) {
   const help = helpOf(app, screen);
   const perfHere = app.ui.perf && here === 'song';
   const head = m.level === 'map' || m.level === 'keys' ? ' MENU ' : ' HELP ';
-  g.put(0, 0, head, 'i').put(7, 0, perfHere ? 'SONG/PERFORM' : viewPath(screenId), 'h');
+  g.put(0, 0, head, 'i').put(7, 0, perfHere ? 'SONG/PERFORM' : viewPath(screenId), 'h b');
   // the help window has two tabs: this page's keys, and the manual (MORE KEYS has its own line there)
   if (m.via === 'help' && m.level !== 'more') {
     const onMan = m.level === 'manual' || m.level === 'manpage';

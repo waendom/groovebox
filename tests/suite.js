@@ -329,7 +329,7 @@ async function migrationTests() {
 // lists that drop their last, least important item on purpose (checked 12/2026)
 const KNOWN_DROPS = new Set([
   'fx.js|EDIT+↑↓ LIST', 'fx.js|EDIT+OPT ERASE ~', 'instrument.js|EDIT+PLAY PLAY', 'instrument.js|OPT+←→ MODULE',
-  'instrument.js|EDIT PLAY', 'instrument.js|OPT BACK', 'mods.js|EDIT+OPT OFF',
+  'instrument.js|EDIT PLAY', 'mods.js|EDIT+OPT OFF',
   // more than fits, on purpose: shown while EDIT is held (modhints.js)
   'tracker.js|EDIT+↑↓ ±16', 'tracker.js|EDIT+←→ ±1',
 ]);
