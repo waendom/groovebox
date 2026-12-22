@@ -3,7 +3,7 @@
 // Here it is a small sampler: trim START and END, listen with PLAY or the piano (at its note),
 // SAVE keeps the trimmed part as a sample of its own (for every sampler), DELETE throws it away.
 import { Grid } from '../ui/grid.js';
-import { rightPanel, info, hints, title } from '../ui/panel.js';
+import { rightPanel, info, hints, title, who } from '../ui/panel.js';
 import { clamp } from '../state/notes.js';
 import { SKIP_ID } from '../audio/samples.js';
 
@@ -48,9 +48,10 @@ export const skip = {
     if (e && !e.ch) engine.samples.ensure(SKIP_ID).then(() => app.dirty());
     const secs = e?.ch ? e.ch[0].length / e.sr : 0;
     title(g, 'SKIP BACK', e?.ch ? `${secs.toFixed(1)} S` : '');
-    if (!e) { g.put(0, 2, 'NO RECORDING. SHIFT+REC TAKES THE', 'd').put(0, 3, 'LAST 20 SECONDS OF THE MIX.', 'd'); }
+    who(g, app);
+    if (!e) { g.put(0, 3, 'NO RECORDING. SHIFT+REC TAKES', 'd').put(0, 4, 'THE LAST 20 SECONDS.', 'd'); }
     else {
-      g.gfx(0, 2, 29, 5, waveSvg(e.peaks, s.from, s.to, 29 * 8, 5 * 17));
+      g.gfx(0, 2 + 4 / 17, 29, 5, waveSvg(e.peaks, s.from, s.to, 29 * 8, 5 * 17));
       const t = (f) => `${(f * secs).toFixed(2)} S`;
       const vals = [t(s.from), t(s.to), `${((s.to - s.from) * secs).toFixed(2)} S`, 'AS A NEW SAMPLE', s.confirm && performance.now() < s.until ? 'EDIT AGAIN!' : 'RECORDING'];
       ROWS.forEach((label, i) => {

@@ -3,7 +3,7 @@ import { openVersions, renderVersions, versionInput } from './versions.js';
 import { Grid } from '../ui/grid.js';
 import { keyName, SCALES } from '../state/scale.js';
 import { DEMOS } from '../state/demos.js';
-import { rightPanel, info, hints, title } from '../ui/panel.js';
+import { rightPanel, info, hints, title, who } from '../ui/panel.js';
 import { clamp } from '../state/notes.js';
 import { storage } from '../state/storage.js';
 import { wrap } from './common.js';
@@ -162,6 +162,8 @@ export const project = {
     const g = new Grid();
     if (ui.versions && !ui.nameKb) return renderVersions(g, app);
     title(g, 'PROJECT');
+    who(g, app);
+    g.oy = 1;
     if (ui.nameKb) {
       renderName(g, app);
       rightPanel(g, app, 'project');
@@ -172,8 +174,8 @@ export const project = {
     const vals = [null, p.bpm.toFixed(1), `${p.swing}%`, CLICK[p.rec.click], ['OFF', '1 BAR', '2 BARS'][p.rec.countIn] ?? 'OFF', strength(p.rec) + '%',
       p.rec.launch ? 'CHAIN END' : 'NEXT BAR', keyName(p.key), p.skin.toUpperCase(), app.vibrateSupported?.() ? (app.vibrateOn() ? 'ON' : 'OFF') : 'NOT ON THIS DEVICE', 'SAVE NOW', `${storage.projects().length} SAVED + DEMOS ▸`, 'FILE OR WAV ▸', 'OPEN A FILE', 'EMPTY SONG', 'RANDOM', 'START',
       storageLabel(), 'RESTART ENGINE', 'EDIT OPENS', 'SAVE / RESTORE'];
-    // 21 rows, 18 lines: the list scrolls with the cursor
-    const VIS = 18;
+    // 21 rows, 17 lines: the list scrolls with the cursor
+    const VIS = 17;
     c.top = clamp(c.top ?? 0, Math.max(0, c.row - VIS + 1), Math.min(c.row, ROWS.length - VIS));
     ROWS.forEach((label, i) => {
       if (i < c.top || i >= c.top + VIS) return;
@@ -280,6 +282,7 @@ export const projects = {
     s.row = clamp(s.row, 0, Math.max(0, list.length - 1));
     const g = new Grid();
     title(g, 'PROJECT/LOAD');
+    who(g, app);
     s.top ??= 0;
     if (s.row < s.top) s.top = s.row;
     if (s.row > s.top + 15) s.top = s.row - 15;

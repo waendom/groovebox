@@ -14,7 +14,7 @@ import { PmVoice } from './pmvoice.js';
 import { SampleLibrary } from './samples.js';
 import { createFx, FX_TRIGGERED } from './fx.js';
 import { VOCAL_MODEL, conv } from '../state/schema.js';
-import { slotValues, MASTER_CH, INPUT_CH, CHANNELS, FX_DEFS } from '../state/fxdefs.js';
+import { OWN, slotValues, MASTER_CH, INPUT_CH, CHANNELS, FX_DEFS } from '../state/fxdefs.js';
 
 export const PREVIEW_TRACK = 8;
 
@@ -130,7 +130,7 @@ export class Engine {
     this.clickOut = g(1);              // metronome: straight to the output, never resampled
     this.clickOut.connect(ctx.destination);
 
-    const makeSlot = () => {
+    const makeSlot = this.makeSlot = () => {
       const s = { in: g(), out: g(), bypass: g(1), wet: g(0), fx: null, type: null, on: false };
       s.in.connect(s.bypass).connect(s.out);
       s.wet.connect(s.out);
@@ -364,11 +364,33 @@ export class Engine {
     s.wet.gain.setValueAtTime(0, t);
   }
 
+  /** C and D of a track join the chain behind B when a macro brings an effect, and leave it when that is gone. */
+  addSlots(c, i) {
+    const { slots, vol } = this.ch[c];
+    while (slots.length <= i) {
+      const last = slots.at(-1), s = this.makeSlot();
+      s.out.connect(vol);
+      last.out.disconnect(vol);
+      last.out.connect(s.in);
+      slots.push(s);
+    }
+  }
+  trimSlots(c) {
+    const { slots, vol } = this.ch[c];
+    while (slots.length > OWN && !slots.at(-1).on && !slots.at(-1).fx && !this.p.fx[c].slots[slots.length - 1]) {
+      const s = slots.pop(), last = slots.at(-1);
+      last.out.disconnect(s.in);
+      last.out.connect(vol);
+      s.out.disconnect();
+    }
+  }
+
   /** Bring one slot in line with the project. at: the audio time of a tracker command (E), else now. */
   applySlot(c, i, at = null) {
     if (!this.ctx) return;
+    const d = this.p.fx[c].slots[i] ?? { on: false };
+    if (!this.ch[c].slots[i]) { if (!d.on) return; this.addSlots(c, i); }
     const s = this.ch[c].slots[i];
-    const d = this.p.fx[c].slots[i];
     const t = Math.max(at ?? 0, this.ctx.currentTime);
     const later = (t - this.ctx.currentTime) * 1000; // ms until then: old effects go only after it
     if (d.on) {
@@ -389,12 +411,12 @@ export class Engine {
       s.bypass.gain.setTargetAtTime(1, t, 0.006);
       s.wet.gain.setTargetAtTime(0, t, 0.006);
       const old = s.fx;
-      if (old) setTimeout(() => { if (!s.on && s.fx === old) { old.dispose(); s.fx = null; s.type = null; } }, later + 120);
+      if (old) setTimeout(() => { if (!s.on && s.fx === old) { old.dispose(); s.fx = null; s.type = null; } if (this.ch?.[c]?.slots.includes(s)) this.trimSlots(c); }, later + 120);
       s.on = false;
     }
   }
 
-  applyAllFx() { for (let c = 0; c < this.ch.length; c++) for (let i = 0; i < 2; i++) this.applySlot(c, i); }
+  applyAllFx() { for (let c = 0; c < this.ch.length; c++) for (let i = 0; i < Math.max(this.ch[c].slots.length, this.p.fx[c].slots.length); i++) this.applySlot(c, i); }
 
   /**
    * The song starts (on) or stops (off). On stop every active effect fades out: its tail (echo,
@@ -473,7 +495,7 @@ export class Engine {
   }
 
   rebuildType(type) {
-    for (let c = 0; c < this.ch.length; c++) for (let i = 0; i < 2; i++) {
+    for (let c = 0; c < this.ch.length; c++) for (let i = 0; i < this.ch[c].slots.length; i++) {
       const s = this.ch[c].slots[i];
       if (s.type === type && s.fx) { const old = s.fx; s.fx = null; s.on = false; old.output.disconnect(); setTimeout(() => old.dispose(), 80); this.applySlot(c, i); }
     }
@@ -482,6 +504,7 @@ export class Engine {
   /** at: the audio time the value belongs to (tracker command, motion step); none = now. */
   setFxValue(c, i, k, v, at = null) {
     const d = this.p.fx[c].slots[i];
+    if (!d) return;
     slotValues(d)[k] = v;
     const s = this.ch?.[c]?.slots[i];
     if (s?.fx && s.type === d.type) s.fx.set(k, v, at);

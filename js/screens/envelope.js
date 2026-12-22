@@ -9,13 +9,13 @@ import { auditionKey } from '../state/acoustic.js';
 //   DRUMS     per pad, as on drum machines: AMP (attack, hold, decay), FILTER and PITCH envelope
 //   all       the envelopes on the MODS page (AHD, ADSR, DRUM, TRIG), with their destination
 import { Grid } from '../ui/grid.js';
-import { rightPanel, info, hints, title } from '../ui/panel.js';
+import { rightPanel, info, hints, title, who } from '../ui/panel.js';
 import { paramRows, editParam } from '../ui/params.js';
 import { levelGraph } from '../ui/graphs.js';
 import { hex, clamp } from '../state/notes.js';
 import { VOCAL_MODEL, acousticParams, conv, MODULES, SAMPLER_PARAMS, FM_PARAMS, MACRY_PARAMS, DRUM_PARAMS } from '../state/schema.js';
 import { MOD_TYPES, MOD_DEST_NAMES } from '../state/mods.js';
-import { currentInst, portLabel, TYPE_NAMES } from './instrument.js';
+import { currentInst, portLabel, typeName } from './instrument.js';
 import { wrap, STEP } from './common.js';
 
 const pick = (defs, keys) => keys.map((k) => defs.find((d) => d.k === k));
@@ -125,10 +125,12 @@ export const env = {
     if (!obj) { ui.screen = 'inst'; return g; }
     if (c.inst !== ui.instId) Object.assign(c, { inst: ui.instId, k: 0, row: 0 }); // another instrument: start at its first envelope
     const list = envelopesOf(app, obj);
-    title(g, 'INST/ENVELOPES', `${hex(ui.instId)} ${TYPE_NAMES[obj.type]}`);
+    title(g, 'INST/ENVELOPES', typeName(obj));
+    who(g, app, { inst: ui.instId });
+    g.oy = 1;
     if (!list.length) {
       g.put(0, 2, 'NO ENVELOPE HERE YET.', 'h');
-      g.put(0, 4, obj.type === 'synth' ? 'ADD AN ENV MODULE TO THE PATCH,' : '', 'd').put(0, 5, 'OR AN AHD OR ADSR ON THE MODS PAGE.', 'd');
+      g.put(0, 4, obj.type === 'synth' ? 'ADD ENV TO THE PATCH,' : '', 'd').put(0, 5, 'OR AN AHD OR ADSR ON PAGE M.', 'd');
       rightPanel(g, app, 'env');
       hints(g, []);
       return g;

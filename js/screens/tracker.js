@@ -2,7 +2,7 @@ import { rangeLabel, limitKey, pluckedStrings, expressiveReed } from '../state/a
 // Tracker views: SONG (8 tracks of chains), CHAIN (16 phrases + transpose), PHRASE (16 steps),
 // FXHELP (command list opened with A+up/down on a command).
 import { Grid } from '../ui/grid.js';
-import { rightPanel, info, hints, title } from '../ui/panel.js';
+import { rightPanel, info, hints, title, who } from '../ui/panel.js';
 import { hex, clamp, noteName, NOTE_MIN, NOTE_MAX, NOTE_OFF } from '../state/notes.js';
 import { COMMANDS, COMMAND_ORDER, GROUPS } from '../sequencer/commands.js';
 import { tableOf } from './table.js';
@@ -13,7 +13,7 @@ import {
   gridEdit, markOf, selLines, pasteHint, withPlacing,
 } from './common.js';
 import { synthPreset } from '../state/presets.js';
-import { TYPE_NAMES } from './instrument.js';
+import { typeName } from './instrument.js';
 import { sliceCountOf } from '../state/schema.js';
 import { stepHasMotion } from '../state/motion.js';
 
@@ -91,8 +91,8 @@ export const song = {
     const perfRows = new Set();
     if (perf && pl.playing) pl.live.forEach((L, t) => { if (L && !L.stop) perfRows.add(L.row); else if (!L && ui.play) perfRows.add(ui.play.row); });
     title(g, 'SONG', p.name);
-    if (perf) g.put(21, 0, 'PERFORM', 'i');
-    g.put(0, 1, 'TRACK', 'd').put(6, 1, `${c.col + 1} ${p.tracks[c.col].name}`);
+    if (perf) g.put(22, 0, 'PERFORM', 'i');
+    who(g, app);
     // track heads; in performance: ▶ own chain, blinking ▶ starts soon, blinking ■ stops soon, ■ silent
     p.tracks.forEach((t, i) => {
       let ch = t.mute ? 'M' : t.solo ? 'S' : String(i + 1);
@@ -108,9 +108,9 @@ export const song = {
       const r = c.top + i;
       const y = 3 + i;
       // the song position; in performance the rows the tracks play from (their own chains, or the song row)
-      if (perf ? pl.playing && perfRows.has(r) : ui.play && ui.play.mode === 'song' && ui.play.row === r) g.put(0, y, perf ? '▸' : '▶', 'a');
-      if (app.player.cue === r) g.put(0, y, '▷', 'a');
-      g.put(1, y, hex(r), r === c.row ? 'h b' : r % 4 ? 'd' : '');
+      if (perf ? pl.playing && perfRows.has(r) : ui.play && ui.play.mode === 'song' && ui.play.row === r) g.put(-1, y, perf ? '▸' : '▶', 'a');
+      if (app.player.cue === r) g.put(-1, y, '▷', 'a');
+      g.put(0, y, hex(r), r === c.row ? 'h b' : r % 4 ? 'd' : '');
       for (let t = 0; t < 8; t++) {
         const v = p.song[r][t];
         g.put(4 + t * 3, y, v === null ? '--' : hex(v), mark(r, t) || (r === c.row && t === c.col ? 'i c' : v === null ? 'd' : ''));
@@ -136,8 +136,9 @@ export const song = {
       return g;
     }
     if (lines) { info(g, app, lines.info); hints(g, lines.hints); return g; }
+    const n = v === null ? 0 : chainLength(p.chains[v]);
     info(g, app, v === null ? [['EMPTY.', 'd'], [' EDIT INSERTS ', ''], [hex(ui.last.chain), 'h'], [', EDIT×2 NEW', '']]
-      : [[`CHAIN ${hex(v)}`, 'h'], [`: ${chainLength(p.chains[v])} PHRASES`, '']]);
+      : [[`CHAIN ${hex(v)}`, 'h'], [`: ${n} PHRASE${n === 1 ? '' : 'S'}, STARTS AT `, 'd'], [rowTime(p, c.row), '']]);
     hints(g, pasteHint(app, 'song', v === null ? [['A', 'INSERT'], ['A A', 'NEW'], ['B+PLAY', 'SOLO']] : [['A+←→', 'CHAIN'], ['A+B', 'DEL'], ['SHIFT+→', 'OPEN'], ['A+↑↓', '±16']]));
     return g;
   },
@@ -201,6 +202,17 @@ export const song = {
   },
 };
 
+/** When a row of the song starts, counted from the first row of its block (the rows without a gap), as m:ss. */
+function rowTime(p, row) {
+  const bars = (r) => Math.max(0, ...p.song[r].map((id) => (id === null ? 0 : chainLength(p.chains[id]))));
+  let n = 0;
+  for (let r = row - 1; r >= 0 && bars(r); r--) n += bars(r);
+  const s = Math.round(n * 240 / p.bpm);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+/** How often the song or the chains use something: an edit there is heard at all those places. */
+const uses = (n) => (n > 1 ? `  USED ${n}×` : '');
+
 /* ================= CHAIN ================= */
 const tsp = (t) => (t === 0 ? '00' : `${t > 0 ? '+' : '-'}${hex(Math.abs(t))}`);
 
@@ -229,8 +241,8 @@ export const chain = {
     const mark = spec ? markOf(app, spec) : () => '';
     const lines = spec ? selLines(app, spec) : null;
     const g = new Grid();
-    title(g, 'CHAIN', ch ? hex(id) : '--');
-    g.put(0, 1, 'TRACK', 'd').put(6, 1, `${ui.track + 1} ${p.tracks[ui.track].name}`);
+    title(g, 'CHAIN', ch ? hex(id) + uses(p.song.flat().filter((x) => x === id).length) : '--');
+    who(g, app);
     g.put(4, 2, 'PH', ch && c.col === 0 ? 'h b' : 'd').put(7, 2, 'TSP', ch && c.col === 1 ? 'h b' : 'd');
     if (!ch) {
       g.put(0, 4, 'NO CHAIN HERE.', 'd').put(0, 5, 'GO TO SONG (SHIFT+LEFT),', 'd').put(0, 6, 'PRESS EDIT×2 FOR A NEW CHAIN.', 'd');
@@ -239,8 +251,8 @@ export const chain = {
       for (let r = 0; r < 16; r++) {
         const y = 3 + r;
         const row = ch[r];
-        if (playing && (ui.play.crows?.[ui.track] ?? ui.play.crow) === r) g.put(0, y, '▶', 'a');
-        g.put(1, y, hex(r), r === c.row ? 'h b' : r % 4 ? 'd' : '');
+        if (playing && (ui.play.crows?.[ui.track] ?? ui.play.crow) === r) g.put(-1, y, '▶', 'a');
+        g.put(0, y, hex(r), r === c.row ? 'h b' : r % 4 ? 'd' : '');
         g.put(4, y, row.p === null ? '--' : hex(row.p), mark(r, 0) || (c.row === r && c.col === 0 ? 'i c' : row.p === null ? 'd' : ''));
         g.put(7, y, tsp(row.t), mark(r, 1) || (c.row === r && c.col === 1 ? 'i c' : row.t ? '' : 'd'));
       }
@@ -408,8 +420,8 @@ export const phrase = {
     const c = ui.phrase;
     const mark = markOf(app, spec), lines = selLines(app, spec);
     const g = new Grid();
-    title(g, 'PHRASE', hex(ui.phraseId));
-    g.put(0, 1, 'TRACK', 'd').put(6, 1, String(ui.track + 1)).put(9, 1, 'INS', 'd').put(13, 1, instLabel(p, instAt(app, ph, c.row)));
+    title(g, 'PHRASE', hex(ui.phraseId) + uses(Object.values(p.chains).reduce((n, ch) => n + ch.filter((r) => r.p === ui.phraseId).length, 0)));
+    who(g, app, { inst: instAt(app, ph, c.row) });
     [[2, 'N'], [6, 'V'], [9, 'I'], [12, 'FX1'], [18, 'FX2'], [24, 'FX3']].forEach(([x, name], i) => g.put(x, 2, name, (COLS[c.col].f === undefined ? c.col : 3 + COLS[c.col].f) === i ? 'h b' : 'd'));
     const e = ui.play;
     const play = e && e.phrases[ui.track] === ui.phraseId ? (e.steps?.[ui.track] ?? e.step) : -1;
@@ -460,7 +472,7 @@ export const phrase = {
       ph0([['A+←→', '±1'], ['A+↑↓', '±10'], ['A+B', 'DEL']]);
     } else if (d.k === 'i') {
       info(g, app, st.i === null ? [['USES ', 'd'], [instLabel(p, instAt(app, ph, c.row)), ''], [' FROM ABOVE', 'd']]
-        : [['INS ', 'd'], [instLabel(p, st.i), 'h'], [`  ${p.instruments[st.i] ? TYPE_NAMES[p.instruments[st.i].type] : 'EMPTY: SHIFT+→ TO CREATE'}`, 'd']]);
+        : [['INS ', 'd'], [instLabel(p, st.i), 'h'], [`  ${p.instruments[st.i] ? typeName(p.instruments[st.i]) : 'EMPTY: SHIFT+→ TO CREATE'}`, 'd']]);
       ph0([['A A', 'NEW'], ['A+←→', '±1'], ['SHIFT+→', 'INST']]);
     } else {
       const fx = st.fx[d.f];
@@ -626,8 +638,8 @@ export const fxhelp = {
   render(app) {
     const h = app.ui.fxhelp;
     const g = new Grid();
-    title(g, h.src === 'table' ? 'TABLE/COMMANDS' : 'PHRASE/COMMANDS');
-    g.put(0, 1, h.src === 'table' ? `INST ${hex(h.inst)} ROW ${h.step.toString(16).toUpperCase()} FX${h.f + 1}` : `PHRASE ${hex(app.ui.phraseId)} STEP ${h.step.toString(16).toUpperCase()} FX${h.f + 1}`, 'd');
+    title(g, h.src === 'table' ? 'TABLE/COMMANDS' : 'PHRASE/COMMANDS', `${h.src === 'table' ? 'ROW' : 'STEP'} ${h.step.toString(16).toUpperCase()} FX${h.f + 1}`);
+    who(g, app, { inst: h.src === 'table' ? h.inst : app.project.phrases[app.ui.phraseId] ? instAt(app, app.project.phrases[app.ui.phraseId], h.step) : null });
     const items = listItems(h);
     let i = items.findIndex((it) => it.key === h.cur);
     if (i < 0) { i = Math.max(0, items.findIndex((it) => it.key === `g:${h.open}`)); h.cur = items[i].key; }
@@ -644,8 +656,8 @@ export const fxhelp = {
       } else g.put(2, y, it.code, sel ? 'i c' : 'a').put(6, y, COMMANDS[it.code].name, sel ? 'h' : '');
       g.zone(0, y, 28, 1, it.group ? it.group.name : it.code, `data-cmd="${it.key}"`);
     });
-    if (h.top > 0) g.put(29, LIST_TOP, '▲', 'd');
-    if (h.top + LIST_ROWS < items.length) g.put(29, LIST_TOP + LIST_ROWS - 1, '▼', 'd');
+    if (h.top > 0) g.put(28, LIST_TOP, '▲', 'd');
+    if (h.top + LIST_ROWS < items.length) g.put(28, LIST_TOP + LIST_ROWS - 1, '▼', 'd');
     rightPanel(g, app, 'fxhelp');
     const it = items[i];
     if (it.group) {

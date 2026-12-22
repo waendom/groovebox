@@ -1,7 +1,9 @@
-// Text-mode canvas: 42 x 21 character cells. Each cell holds a char and a style code.
-// Style codes: '' normal, d dim, e empty (put() uses it for dim -- and ·), h bright, b bold (where you are), a accent, r alert, i inverse, c the cursor (with i: it shows the held SHIFT, EDIT, OPTION), combinable: 'i a'.
+// Text-mode canvas: 44 x 21 character cells. Each cell holds a char and a style code.
+// Style codes: '' normal, d dim, e empty (put() uses it for dim -- and ·), h bright, b bold (where you are), t bolder (the page's name), a accent, r alert, i inverse, c the cursor (with i: it shows the held SHIFT, EDIT, OPTION), combinable: 'i a'.
+// ox, oy: where the coordinates of put, zone, enc, gfx and paint start. panel.js title() sets ox to 1: a page draws in
+// its own area (column 0 stands one cell from the frame), the furniture around it in cells of the screen (screen()).
 
-export const COLS = 42;
+export const COLS = 44;
 export const ROWS = 21;
 export const CW = 8;
 export const LH = 17;
@@ -17,6 +19,16 @@ export class Grid {
     this.rows = Array.from({ length: ROWS }, () => Array.from({ length: COLS }, () => [' ', '']));
     this.overlays = [];
     this.encs = [];
+    this.ox = this.oy = 0;
+  }
+
+  /** Draw in cells of the whole screen, then go on in the page's area. */
+  screen(draw) {
+    const { ox, oy } = this;
+    this.ox = this.oy = 0;
+    draw();
+    Object.assign(this, { ox, oy });
+    return this;
   }
 
   /** Touch encoder over a block of cells: dragging up or right turns it up. */
@@ -26,6 +38,7 @@ export class Grid {
   }
 
   put(x, y, text, cls = '') {
+    x += this.ox; y += this.oy;
     if (y < 0 || y >= ROWS) return this;
     if (cls === 'd' && /^[-·░ ]+$/.test(text)) cls = 'e';
     [...String(text)].forEach((ch, i) => {
@@ -37,6 +50,7 @@ export class Grid {
 
   /** Restyle cells without changing the text. */
   paint(x, y, w, cls) {
+    x += this.ox; y += this.oy;
     for (let i = 0; i < w && x + i < COLS; i++) this.rows[y][x + i][1] = cls;
     return this;
   }
@@ -45,13 +59,13 @@ export class Grid {
   gfx(x, y, w, h, inner, cls = '') {
     // drawn in 8 x 17 units per cell; placed and sized in the screen's cells (--cw, --lh: main.js snaps them
     // to whole device pixels, so they can be a hair off 8 x 17)
-    this.overlays.push(`<svg class="gfx${cls ? ` ${cls}` : ''}" style="${cellBox(x, y, w, h)}" viewBox="0 0 ${w * CW} ${h * LH}" preserveAspectRatio="none" aria-hidden="true">${inner}</svg>`);
+    this.overlays.push(`<svg class="gfx${cls ? ` ${cls}` : ''}" style="${cellBox(x + this.ox, y + this.oy, w, h)}" viewBox="0 0 ${w * CW} ${h * LH}" preserveAspectRatio="none" aria-hidden="true">${inner}</svg>`);
     return this;
   }
 
   /** Invisible touch target over a block of cells. */
   zone(x, y, w, h, label, data = '') {
-    this.overlays.push(`<button class="zone" style="${cellBox(x, y, w, h)}" aria-label="${label}" ${data}></button>`);
+    this.overlays.push(`<button class="zone" style="${cellBox(x + this.ox, y + this.oy, w, h)}" aria-label="${label}" ${data}></button>`);
     return this;
   }
 

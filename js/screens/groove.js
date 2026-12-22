@@ -7,7 +7,7 @@
 //   2 TICKS    the ticks of each step (01-18)
 //   3 TRACKS   the groove of each track (00-0F)
 import { Grid } from '../ui/grid.js';
-import { rightPanel, info, hints, title } from '../ui/panel.js';
+import { rightPanel, info, hints, title, who } from '../ui/panel.js';
 import { hex, clamp } from '../state/notes.js';
 import { defaultGrooves, groovePos, GROOVES, TICK_MAX, STRAIGHT } from '../state/groove.js';
 import { wrap, STEP } from './common.js';
@@ -47,6 +47,7 @@ export const groove = {
     if (c.row === 3) c.col = clamp(c.col, 0, 7);
     const g = new Grid();
     title(g, 'GROOVE', `${hex(c.g)}`);
+    who(g, app);
     const sel = (r) => c.row === r;
     g.put(0, 2, 'GROOVE', sel(0) ? 'h b' : 'd').put(9, 2, hex(c.g), sel(0) ? 'i c' : 'h');
     g.put(0, 3, 'LENGTH', sel(1) ? 'h b' : 'd').put(9, 3, hex(len), sel(1) ? 'i c' : 'h').put(12, 3, `STEP${len > 1 ? 'S' : ''}, THEN AGAIN`, 'd');

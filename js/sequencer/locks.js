@@ -42,15 +42,81 @@ export function curveValues(phrase, step, inst = null) {
   return values;
 }
 
+// A value that jumps from one step to the next would click. So the knob goes there in a moment instead, the
+// longer the further it has to go (JUMP: time constants in s), and starts so much earlier that it has all but
+// arrived when the step's note begins. The old note hears the last few ms of that, the new one its own value.
+const JUMP = (part) => 0.002 + 0.005 * part, LEAD = 2.5, SETTLED = 8; // in time constants: before the step, till it is there
+const FX_LEAD = 0.014; // effects glide by themselves (12 ms, fx.js sv): they only start earlier
+
+/** One audio parameter under a curve. to: the knob's byte as the parameter's unit. */
+class Line {
+  constructor(param, max, now) { Object.assign(this, { param, max, now, end: null, ramp: null, was: null }); }
+
+  /** What is planned from t on is dropped; the ramp under way ends at t, where it stands then. */
+  cut(t) {
+    const { param, to, ramp } = this, left = ramp ? ramp.start + ramp.long - t : 0;
+    const over = ramp && Math.abs(left) < 1e-4; // it ends right here: its last event stays
+    param.cancelScheduledValues(over ? t + 1e-4 : t);
+    if (!over && left > 0 && t > ramp.start) param.linearRampToValueAtTime(to(ramp.value + ramp.delta * (t - ramp.start) / ramp.long), t);
+    this.ramp = null;
+  }
+  /**
+   * Go part of the knob's way so that it is there at start. aim(on): the value (the parameter's unit) at on, the
+   * time it has settled, at the latest until. Returns when it left.
+   */
+  jump(aim, start, part, until = Infinity) {
+    const { param } = this, tau = JUMP(part);
+    if (start < LEAD * tau) { // the first step of an export: nothing sounds before it, so it can just stand there
+      param.cancelScheduledValues(0);
+      param.setValueAtTime(aim(start), 0);
+      this.ramp = null;
+      return 0;
+    }
+    const early = Math.min(start, Math.max(0, this.now(), start - LEAD * tau));
+    const on = Math.min(until, early + SETTLED * tau), value = aim(on);
+    this.cut(early);
+    param.setTargetAtTime(value, early, tau);
+    param.setValueAtTime(value, on);
+    return early;
+  }
+
+  /** From start on at value (a byte), over long seconds by delta. from: where the knob stands without a curve. */
+  go(value, start, from, delta, long) {
+    const { param, to, was } = this;
+    if (was) { // it had left the curve for this step already: as if it had not
+      param.cancelScheduledValues(was.early);
+      if (was.ramp) param.linearRampToValueAtTime(to(was.ramp.value + was.ramp.delta), was.ramp.start + was.ramp.long);
+      Object.assign(this, { end: was.end, ramp: was.ramp, was: null });
+    }
+    const part = Math.abs(value - (this.end ?? from)) / this.max;
+    if (part < 0.012) { // it goes on where it was
+      this.cut(start);
+      param.setValueAtTime(to(value), start);
+    } else {
+      // (a glide has gone on by then: to where it is at that moment)
+      this.jump((on) => to(value + (delta ? delta * Math.max(0, on - start) / long : 0)), start, part, delta ? start + long / 2 : Infinity);
+    }
+    if (delta) { param.linearRampToValueAtTime(to(value + delta), start + long); this.ramp = { value, delta, start, long }; }
+    this.end = value + delta;
+  }
+  /** The curve ends: back to the knob's own value, base (a byte) or aim (the parameter's unit). */
+  leave(start, base, aim) {
+    const { end, ramp } = this, early = this.jump(() => aim, start, Math.abs((end ?? base) - base) / this.max);
+    Object.assign(this, { was: { end, ramp, early }, end: null });
+  }
+}
+
 // The curves of one track while it plays, never stored on a shared instrument or phrase.
 export class Locks {
   constructor() {
     this.restore = [];
+    this.lines = new Map(); // audio parameter -> its Line, while a curve moves it and one step after
     this.pads = null;
     this.values = null; // this step: scoped key -> { value, delta (over the step) }
   }
 
   release(time) {
+    for (const [param, line] of this.lines) if (line.was) this.lines.delete(param);
     for (const reset of this.restore) reset(time);
     this.restore.length = 0;
     this.pads = null;
@@ -103,27 +169,20 @@ export class Locks {
       if (!data) return;
       const count = data.delta ? Math.min(96, Math.max(2, Math.ceil(duration * 400))) : 1;
       for (let i = 0; i < count; i++) {
-        set(Math.min(def.max, Math.max(0, Math.round(data.value + data.delta * i / count))), time + duration * i / count);
+        set(Math.min(def.max, Math.max(0, Math.round(data.value + data.delta * i / count))), time + (i ? duration * i / count : -FX_LEAD));
       }
-      this.restore.push(t => set(unlocked(def, id), t));
+      this.restore.push(t => set(unlocked(def, id), t - FX_LEAD));
     };
     // Continuous Web Audio parameters ramp on the audio thread, including
     // between tracker ticks. FX setters use their own smoothing and clock.
     const ramp = (def, param, convert, id, lead = 0, base = () => convert(unlocked(def, id))) => {
       if (!param) return;
       const { value, delta } = at(def.key, id);
-      const start = Math.max(0, time - lead);
-      const to = v => convert(Math.max(0, Math.min(def.max, v)));
-      param.setValueAtTime(to(value), start);
-      if (delta) param.linearRampToValueAtTime(to(value+delta), start + duration);
-      this.restore.push(t => {
-        const at = Math.max(0, t - lead);
-        if (delta && at < start + duration - .000001) {
-          param.cancelScheduledValues(at);
-          if (at > start) param.linearRampToValueAtTime(to(value + delta * (at-start) / duration), at);
-        }
-        param.setValueAtTime(base(), at);
-      });
+      const line = this.lines.get(param) ?? new Line(param, def.max, () => e.now ?? 0);
+      this.lines.set(param, line);
+      line.to = v => convert(Math.max(0, Math.min(def.max, v)));
+      line.go(value, Math.max(0, time - lead), unlocked(def, id), delta, duration);
+      this.restore.push(t => line.leave(Math.max(0, t - lead), unlocked(def, id), base()));
     };
     for (const d of targets(p, tr, null)) {
       if (d.group === 'MACRO' || !at(d.key, null)) continue;

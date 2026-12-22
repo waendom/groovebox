@@ -18,8 +18,10 @@ def curves(page,js,key):
     # One stroke of a finger draws all 16 steps, also those between two touch events, and is one undo.
     js("()=>{p.phrases[44]=demo.emptyPhrase();Object.assign(row(),{n:48,v:100,i:2});a.go('phrase');Object.assign(u.phrase,{row:0,col:0});a.dirty();}")
     key('Shift+ArrowUp')
-    page.locator('[data-step-tab="1"]').tap()
+    assert js("u.screen==='step'")
+    key('Shift+ArrowUp')
     page.wait_for_selector('[data-curve]')
+    assert js("u.screen==='curves'")
     drag('[data-curve]',[(.02,.02),(.5,.85),(.98,.02)],steps=3)
     drawn=js("p.phrases[44].map(st=>st.locks?.[0]?.value)")
     print('Drawn',drawn)
@@ -32,12 +34,27 @@ def curves(page,js,key):
     # On a kit the curve is the pad's under the cursor. STAYS on the kick never reaches the snare.
     js("()=>{for(let s=0;s<16;s+=4)Object.assign(p.phrases[44][s],{n:60+(s%8?1:0),v:100,i:1});a.go('phrase');u.phrase.row=8;a.dirty();}")
     key('Shift+ArrowUp')
-    page.locator('[data-step-tab="1"]').tap()
+    key('Shift+ArrowUp')
+    page.wait_for_selector('[data-curve-shape="1"]')
     page.locator('[data-curve-shape="1"]').tap()
     key('ArrowUp')
     key('x+ArrowDown')
     assert js("JSON.stringify(p.phrases[44][8].locks[0])==='{\"key\":\"pad.0.decay\",\"value\":'+(p.instruments[1].pads[0].p.decay-16)+',\"mode\":\"HOLD\"}'")
     assert 'KICK DECAY' in page.inner_text('#screen')
+    # RESET: this knob back to normal, or all that move in the phrase; one undo each.
+    js("()=>{const l=p.phrases[44][8].locks;l.push({key:'pad.1.decay',mode:'LOCK',value:9},{key:'fx.0.'+p.fx[3].slots[0].type+'.0',mode:'HOLD',value:9});p.phrases[44][2].locks=[{key:'pad.0.decay',mode:'LOCK',value:3}];a.dirty();}")
+    kept=js("JSON.stringify(p.phrases[44].map(st=>st.locks??[]))")
+    count=lambda: js("p.phrases[44].reduce((n,st)=>n+(st.locks?.length??0),0)")
+    page.wait_for_timeout(100)
+    page.locator('[data-curve-reset="0"]').tap()
+    assert count()==2 and js("p.phrases[44].every(st=>!st.locks?.some(x=>x.key==='pad.0.decay'))")
+    js('a.undo()')
+    assert js("JSON.stringify(p.phrases[44].map(st=>st.locks??[]))")==kept
+    key('ArrowRight')
+    key('x')
+    assert count()==0
+    js('a.undo()')
+    assert js("JSON.stringify(p.phrases[44].map(st=>st.locks??[]))")==kept
     # A knob turned while the phrase is recorded becomes a curve. The sound keeps its own value.
     js("()=>{p.phrases[44]=demo.emptyPhrase();Object.assign(row(),{n:48,v:100,i:2});p.fx[3].slots[0].on=true;p.rec.motion=true;p.rec.countIn=0;p.bpm=140;u.phraseId=44;a.setTrack(3);u.fxCh=3;u.phraseId=44;u.instId=2;a.go('phrase');u.phrase.row=0;a.dirty();}")
     page.wait_for_timeout(1000)
@@ -68,9 +85,9 @@ def curves(page,js,key):
     assert js("p.phrases[44].every(st=>!st.locks?.some(x=>x.key==='cutoff')) && p.phrases[44].some(st=>st.locks)")
     js('a.undo()')
     assert js("p.phrases[44].every(st=>!st.locks)") and js("p.instruments[2].modules.find(m=>m.type==='filter').p.cutoff")==cutoff
-    # MACROS below TABLE. LEARN leads to the sound, the knobs turned there and on FX are the macro's once back on K.
-    js("()=>{p.phrases[44]=demo.emptyPhrase();Object.assign(row(),{n:48,v:100,i:2});u.instId=2;a.go('table');a.dirty();}")
-    key('Shift+ArrowDown')
+    # MACROS right of INST. LEARN leads to the sound, the knobs turned there and on FX are the macro's once back on K.
+    js("()=>{p.phrases[44]=demo.emptyPhrase();Object.assign(row(),{n:48,v:100,i:2});u.instId=2;a.go('inst');a.dirty();}")
+    key('Shift+ArrowRight')
     assert js("u.screen==='macros'")
     page.wait_for_selector('[data-macro="o0"]')
     page.locator('[data-macro="o0"]').tap()
@@ -96,8 +113,9 @@ def curves(page,js,key):
     assert now()==[cutoff+48,learnt[1][2]]
     js('a.undo()');js('a.undo()')
     assert now()==[cutoff,fx[0]] and js("(p.morphs?.[3]?.[0]?.t??[]).length")==0
-    # A preset: its effect goes into a free slot, the slider starts at the sound as it was, clearing takes it all out again.
-    js("p.fx[3].slots.forEach(s=>{s.on=false})")
+    # A preset: its effects come as C and D, A and B stay as they are, the slider starts at the sound as it was,
+    # clearing takes it all out again.
+    js("p.fx[3].slots.forEach(s=>{s.on=true})")
     plain=js("JSON.stringify([p.fx[3],p.instruments[2]])")
     page.locator('[data-macro="preset"]').tap()
     page.wait_for_selector('[data-macro="p2"]')
@@ -108,16 +126,19 @@ def curves(page,js,key):
     page.wait_for_function("groovebox.ui.screen==='macro'")
     slot=js("p.fx[3].slots.map(s=>[s.type,s.on])")
     print('Preset',slot,js("p.morphs[3][0].t"))
-    assert sorted(slot)==[['multifilter',True],['reverb',True]] and js("p.morphs[3][0].n")=='BUILD UP'
+    assert slot[2:]==[['multifilter',True],['reverb',True]] and js("p.morphs[3][0].n")=='BUILD UP'
+    assert js("JSON.stringify(p.fx[3].slots.slice(0,2))")==js("s=>JSON.stringify(JSON.parse(s)[0].slots)",plain)
+    assert js("a.engine.ch[3].slots.length")==4
     drag('[data-enc="0"]',[(.01,.5),(.99,.5)])
     assert js("p.morphs[3][0].v===255 && p.morphs[3][0].t.every(t=>{const [,s,type,k]=t.key.split('.');return p.fx[3].slots[s].params[type][k]===t.b})")
     # EDIT + right on PRESET: the next one, from the sound as it was
     js("u.macros.row=1")
     key('x+ArrowRight')
-    assert js("p.morphs[3][0].n")=='BASS KILL' and js("p.fx[3].slots.filter(s=>s.on).length")==1
+    assert js("p.morphs[3][0].n")=='BASS KILL' and js("p.fx[3].slots.map(s=>s.type).slice(2)")==['isolator']
     js("a.go('macros');u.macros.k=0")
     js("a.screenInput({type:'del'})")
     assert js("JSON.stringify([p.fx[3],p.instruments[2]])")==plain
+    page.wait_for_function("a.engine.ch[3].slots.length===2")
     js("a.go('macro')")
     page.wait_for_selector('[data-back]')
     # OPTION goes back to the sliders, and stays there: they are a page of the map
@@ -125,8 +146,8 @@ def curves(page,js,key):
     assert js("u.screen==='macros'")
     key('z')
     assert js("u.screen==='macros'")
-    key('Shift+ArrowUp')
-    assert js("u.screen==='table'")
+    key('Shift+ArrowLeft')
+    assert js("u.screen==='inst'")
     ways(page,js)
     # DRUM SYNTH is on the map: OPTION stays, SHIFT + up goes to the pads.
     js("()=>{u.instId=1;a.goView('voice');}")
@@ -149,7 +170,7 @@ def ways(page,js):
         u.menu.open=false;u.instId=PARENT[id]||!['pads','voice'].includes(id)?2:1;
         if(['skip','smpedit','cuts'].includes(id))continue; // need a recording or a sample
         open[id]?.();a.go(id);a.dirty();await frame();
-        const inside=line(0).startsWith('◂')&&line(20).endsWith('OPT BACK'), tap=document.querySelector('#screen [data-back]');
+        const inside=line(0).startsWith('◂')&&line(20).trimEnd().endsWith('OPT BACK'), tap=document.querySelector('#screen [data-back]');
         out.push([id,inside===!!PARENT[id]&&!!tap===inside,line(0),line(20)]);
         if(document.querySelector('#screen .s-m.s-b'))out.push([id,false,'bold on the map']);
         if(!PARENT[id])continue;
@@ -188,21 +209,24 @@ def run(browser, url):
     seen=lambda: page.locator('#screen [data-go=step]').count()
     js("Object.assign(u.phrase,{row:0,col:0});a.dirty()")
     page.wait_for_selector('[data-go=step]')
+    # Everywhere else CURVES (U) stands right above P.
     for col,row in [(1,0),(0,3)]:
-        js("([col,row])=>{Object.assign(u.phrase,{row,col});a.dirty()}",[col,row])
+        js("([col,row])=>{a.go('phrase');Object.assign(u.phrase,{row,col});a.dirty()}",[col,row])
         page.wait_for_function("!document.querySelector('#screen [data-go=step]')")
         key('Shift+ArrowUp')
+        assert js("u.screen==='curves'")
+        key('Shift+ArrowDown')
         assert js("u.screen==='phrase'")
     js("Object.assign(u.phrase,{row:0,col:0});a.dirty()")
     page.wait_for_selector('[data-go=step]')
     key('Shift+ArrowUp')
-    page.wait_for_selector('[data-step-tab]')
+    page.wait_for_selector('[data-step-cell]')
     assert js("u.screen==='step'")
     key('Shift+ArrowDown')
     assert js("u.screen==='phrase'")
     page.wait_for_selector('[data-go=step]')
     page.locator('[data-go=step]').tap()
-    page.wait_for_selector('[data-step-tab]')
+    page.wait_for_selector('[data-step-cell]')
     assert js("u.screen==='step'")
     key('ArrowDown')
     key('x')
@@ -220,27 +244,40 @@ def run(browser, url):
     key('x+ArrowUp')
     assert js("row().notes[0].v===99 && row().notes[0].len===272 && row().len===16")
     js("row().notes[0].len=32")
-    # CURVES opens on the bars of a useful knob: EDIT + up sets a point, below it is its shape.
-    key('z+ArrowRight')
-    key('x+ArrowUp')
-    key('ArrowDown')
-    key('x+ArrowRight')
-    assert js("row().locks[0].mode==='HOLD' && row().locks[0].key==='cutoff' && row().fx.filter(Boolean).length===3")
-    # TIMING: the start of the step and the end of each note. SHIFT+down leaves, OPTION alone does not.
-    key('z+ArrowRight')
+    # START belongs to the step: right of the first note's length, in 1/96 of a step. OPTION alone does nothing.
+    key('ArrowUp')
+    key('ArrowRight')
+    key('ArrowRight')
     key('x+ArrowDown')
     key('x+ArrowLeft')
-    assert js("row().micro===-13")
+    assert js("row().micro===-13 && !row().notes[0].micro")
     js('a.undo()')
     assert js("row().micro===-12")
     js('a.redo()')
     assert js("row().micro===-13")
-    key('ArrowDown')
+    key('ArrowLeft')
+    key('x+ArrowUp')
+    assert js("row().len===32 && row().notes[0].len===32 && row().micro===-13")
+    before=js("JSON.stringify([u.detail.area,row()])")
+    key('z');key('z+ArrowRight')
+    assert js("u.screen==='step'") and js("JSON.stringify([u.detail.area,row()])")==before
+    # The picture: left and right walk through the phrase, a tap goes there.
+    for _ in range(3): key('ArrowDown')
+    assert js("u.detail.area==='roll'")
+    key('ArrowRight')
+    assert js("u.phrase.row===1")
+    key('ArrowLeft')
+    page.locator('[data-step-roll]').tap()
+    assert js("u.phrase.row") in (7,8)
+    js("u.phrase.row=0;a.dirty()")
+    # CURVES is the page above. It opens on the bars of a useful knob: EDIT + up sets a point, below it is its shape.
+    key('Shift+ArrowUp')
+    assert js("u.screen==='curves'")
     key('x+ArrowUp')
     key('ArrowDown')
     key('x+ArrowRight')
-    assert js("row().len===32 && row().notes[0].len===33 && row().micro===-13")
-    key('z')
+    assert js("row().locks[0].mode==='HOLD' && row().locks[0].key==='cutoff' && row().fx.filter(Boolean).length===3")
+    key('Shift+ArrowDown')
     assert js("u.screen==='step'")
     key('Shift+ArrowDown')
     assert js("u.screen==='phrase'")
@@ -263,8 +300,8 @@ def run(browser, url):
         return js('peak(450)')
     locked=heard(lambda: key('x'))
     assert js('a.undoCount()')==undo and js("u.screen==='step'")
-    key('z+ArrowRight')
     locked2=heard(lambda: page.locator('[data-step-hear]').tap())
+    key('Shift+ArrowUp')
     plain=heard(lambda: key('z'))
     changed=heard(lambda: [key('x+ArrowUp'),key('x+ArrowUp'),key('x+ArrowUp'),key('x+ArrowUp'),key('x+ArrowUp'),key('x+ArrowUp'),key('x+ArrowUp'),key('x+ArrowUp')])
     print('Heard: locked',locked,locked2,'without',plain,'after a change',changed)
@@ -281,7 +318,7 @@ def run(browser, url):
     assert js('a.player.playing')
     key('Space')
     page.wait_for_timeout(100)
-    key('Shift+ArrowDown')
+    js("a.go('phrase')")
     # Deterministic recording through the real keyboard and release path.
     result=js("""() => {
       const e=a.engine, pl=a.player;
@@ -340,12 +377,10 @@ def run(browser, url):
     key('x+ArrowUp')
     assert js("p.key.scale===3")
     js("a.undo();a.go('phrase')")
-    # A curve point without a note: OPTION, then right. EDIT twice on a note stays in PHRASE.
+    # A curve point without a note: SHIFT + up. EDIT twice on a note stays in PHRASE.
     js("Object.assign(u.phrase,{row:2,col:0})")
-    key('z')
-    key('ArrowRight')
-    assert js("u.screen==='step'")
-    key('z+ArrowRight')
+    key('Shift+ArrowUp')
+    assert js("u.screen==='curves'")
     key('x+ArrowUp')
     assert js("p.phrases[44][2].locks.length===1 && p.phrases[44][2].n===null")
     key('Shift+ArrowDown')
@@ -406,7 +441,8 @@ def run(browser, url):
       if (!x.every(Number.isFinite)) throw Error('non-finite sample');
       function peak(j) {
         const offset=j*4000;
-        return x.subarray(offset,offset+3950).reduce((a,b)=>Math.max(a,Math.abs(b)),0);
+        // the value for the next step is on its way 20 ms before it (locks.js, Line): look at the 60 ms until then
+        return x.subarray(offset,offset+2950).reduce((a,b)=>Math.max(a,Math.abs(b)),0);
       }
       return instruments.map((v,i)=>[v.type,peak(i*16),peak(i*16+6)]);
     }""")

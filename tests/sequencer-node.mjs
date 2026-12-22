@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { Player } from '../js/sequencer/player.js';
 import { emptyProject, emptyPhrase, emptyStep, chain } from '../js/state/demo.js';
-import { migrateProject, emptyTableRow } from '../js/state/migrate.js';
+import { migrateProject, migrateInst, emptyTableRow } from '../js/state/migrate.js';
+import { Locks } from '../js/sequencer/locks.js';
 import { targets, tighten, strength, writeNote } from '../js/state/steps.js';
 import { applyTool } from '../js/screens/tools.js';
 import { CHORDS, voicing, suggestions, chordOf, chordName } from '../js/state/chords.js';
@@ -393,7 +394,7 @@ console.log('Chain gaps, stalls, lock release, Turing chords, tools and step wri
   followKnobs(p,read);
   assert.deepEqual([morphOf(p,3,0).t[0].a,morphOf(p,3,1).t[1].b],[77,6]);
 }
-// Presets: at 0% every knob is where it was, effects go only into slots that are off, and clearing leaves no trace.
+// Presets: at 0% every knob is where it was, their effects are slots of their own (C, D), and clearing leaves no trace.
 {
   const sounds=[null,fmPreset('INIT'),macryPreset('INIT'),...SAMPLER_PRESETS.map(f=>f()),...ACOUSTIC_PRESETS.map(f=>f()),...choirPresets.map(f=>f())];
   for(const o of sounds)for(const id of o?[2]:[2,1])for(const on of [[0,0],[1,0],[1,1]]){
@@ -408,8 +409,8 @@ console.log('Chain gaps, stalls, lock release, Turing chords, tools and step wri
       assert.deepEqual(p,plain);
       const set=[], got=loadPreset(p,0,0,id,x,[0,2],s=>set.push(s)), m=morphOf(p,0,0);
       assert.deepEqual(got,planned);
-      assert.ok(got.slots.every(s=>!on[s.s])&&got.slots.length+got.missing<=2&&set.length===got.slots.length);
-      if(!on[0])assert.ok(m.t.length&&!got.missing===!(on[1]&&got.missing)&&m.n===x.name);
+      assert.ok(got.slots.every(s=>s.s>1)&&got.slots.length<=2&&!got.missing&&set.length===got.slots.length&&m.t.length&&m.n===x.name);
+      assert.deepEqual(p.fx[0].slots.slice(0,2),plain.fx[0].slots);
       for(const t of m.t){
         assert.notEqual(t.a,t.b);
         const [kind,s,type,k]=t.key.split('.');
@@ -421,14 +422,64 @@ console.log('Chain gaps, stalls, lock release, Turing chords, tools and step wri
       assert.deepEqual(p,plain);
     }
   }
-  // a second macro's effect is not taken, one that runs already is used as it is set
+  // macros share an effect of the same type, it stays until the last of them is cleared; the player's own is not touched
   const p=migrateProject(emptyProject()), by=n=>presetsFor(p.instruments[2]).find(x=>x.name===n);
   loadPreset(p,0,0,2,by('BASS KILL'));loadPreset(p,0,1,2,by('BASS KILL'));
-  assert.deepEqual([morphOf(p,0,0).t[0].key,morphOf(p,0,1).s],['fx.0.isolator.0',undefined]);
+  assert.deepEqual([morphOf(p,0,0).t[0].key,morphOf(p,0,1).t[0].key,p.fx[0].slots.length],['fx.2.isolator.0','fx.2.isolator.0',3]);
   p.fx[0].slots[1]={type:'reverb',on:true,params:{reverb:[33,44,20]}};
   loadPreset(p,0,2,2,by('UNDERWATER'));
-  assert.deepEqual(morphOf(p,0,2).t.at(-1),{key:'fx.1.reverb.2',i:null,a:20,b:120});
+  assert.deepEqual(morphOf(p,0,2).t.at(-1),{key:'fx.3.reverb.2',i:null,a:0,b:120});
   assert.deepEqual(p.fx[0].slots[1].params.reverb,[33,44,20]);
+  // C and D taken: a third effect finds no room, the move comes without it
+  assert.equal(loadPreset(p,0,3,2,by('LO-FI')).missing,1);
+  const sets=[];
+  clearMacro(p,0,0,s=>sets.push(s));assert.ok(p.fx[0].slots[2].on&&!sets.length);
+  clearMacro(p,0,1,s=>sets.push(s));assert.deepEqual([p.fx[0].slots[2].on,p.fx[0].slots.length,sets.length],[false,4,1]);
+  assert.deepEqual(migrateProject(structuredClone(p)).fx[0],p.fx[0]);
+  // the gap is the next one's place, and without macros nothing is left
+  loadPreset(p,0,0,2,by('BASS KILL'));assert.equal(morphOf(p,0,0).t[0].key,'fx.2.isolator.0');
+  for(const k of [0,2,3])clearMacro(p,0,k);
+  assert.equal(p.fx[0].slots.length,2);
+  // a song that lost its macros loses their effects as it loads
+  loadPreset(p,0,0,2,by('BUILD UP'));delete p.morphs;
+  assert.equal(migrateProject(p).fx[0].slots.length,2);
+}
+// A parameter under a curve never jumps: it leaves a little earlier and glides, further ways take longer; where
+// a step goes on at the value of the one before, nothing happens at all.
+{
+  const param=(value)=>{ // what an AudioParam makes of its events: value(t)
+    const ev=[];
+    const add=(k,v,t,x)=>{ev.push({k,v,t,x});ev.sort((a,b)=>a.t-b.t);};
+    return {ev,setValueAtTime:(v,t)=>add('set',v,t),setTargetAtTime:(v,t,tau)=>add('to',v,t,tau),linearRampToValueAtTime:(v,t)=>add('ramp',v,t),
+      cancelScheduledValues(t){for(let i=ev.length;i--;)if(ev[i].t>=t)ev.splice(i,1);},
+      at(t){let v=value,last=0,tau=null,aim=0,from=value,since=0;
+        for(const e of ev){
+          if(e.k==='ramp'){ if(t<e.t)return t<=last?v:(tau?aim+(from-aim)*Math.exp(-(last-since)/tau):v)+(e.v-v)*(t-last)/(e.t-last); v=e.v;tau=null; }
+          else if(e.t>t)break;
+          else if(e.k==='set'){v=e.v;tau=null;}
+          else {from=tau?aim+(from-aim)*Math.exp(-(e.t-since)/tau):v;aim=e.v;tau=e.x;since=e.t;}
+          last=e.t;
+        }
+        return tau?aim+(from-aim)*Math.exp(-(t-since)/tau):v;}};
+  };
+  const run=(points,steps=16)=>{
+    const p=migrateProject(emptyProject()), ph=p.phrases[0]=emptyPhrase(), P=param(0), L=new Locks();
+    p.instruments[2]=migrateInst(fmPreset('INIT'));p.instruments[2].p.pan=128;
+    ph[0].i=2;
+    for(const [row,mode,value] of points)(ph[row].locks??=[]).push({key:'pan',mode,value});
+    const e={now:0,ch:[]},voice={inst:p.instruments[2],instId:2,outPan:{pan:P},ctx:{sampleRate:48000}};
+    for(let s=0;s<steps;s++){const t=1+s*.125;e.now=t-.1;L.begin(ph,s%16,t,{inst:2});L.apply({p,e},0,[voice],t,.125,null,s%16);}
+    L.release(1+steps*.125);
+    let jump=0;for(let t=.9;t<1.2+steps*.125;t+=1/48000)jump=Math.max(jump,Math.abs(P.at(t+1/48000)-P.at(t)));
+    return {P,jump};
+  };
+  const zero=(v)=>(v-128)/128;
+  const hard=run([[2,'LOCK',255],[3,'LOCK',0],[4,'LOCK',0],[8,'SLIDE',40],[12,'SLIDE',200],[14,'LOCK',0]]);
+  assert.ok(hard.jump<.006,'no step in the signal: '+hard.jump);
+  for(const [s,v] of [[2,255],[3,0],[4,0],[5,128],[8,40],[14,0]])assert.ok(Math.abs(hard.P.at(1+s*.125)-zero(v))<.2,'there when the step begins: '+s);
+  for(const [s,v] of [[2,255],[3,0],[4,0],[5,128],[10,120],[14,0]])assert.ok(Math.abs(hard.P.at(1+s*.125+.06)-zero(v+(s===10?20:0)))<.02,'and stays: '+s+' '+hard.P.at(1+s*.125+.06));
+  const flat=run([[2,'HOLD',200]]);
+  assert.ok(flat.P.ev.filter(q=>q.k==='to').length<=2,'one way there, one back');
 }
 console.log('Chord names, inversions, suggestions, curves, recording, old lanes and macros passed');
 
@@ -466,7 +517,7 @@ console.log('Chord names, inversions, suggestions, curves, recording, old lanes 
   assert.ok(x.events.some(q=>q.bend===200));
   const fx=x.events.filter(q=>q.fx!=null);
   assert.deepEqual(fx.map(q=>q.fx),[88,170,99,170]);
-  close(fx[2].t-t0,.125);
+  close(fx[2].t-t0,.125-.014); // on its way 14 ms before the step, so it is there when the note starts
   assert.equal(JSON.stringify(x.p),before,'the song is untouched');
   // cut short right after it started: the last value on the clock is the effect's own
   x.events.length=0;

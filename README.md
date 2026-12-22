@@ -38,18 +38,55 @@ controller labels. Arrows in a face button legend denote its physical
 position on an unidentified pad. Release the controls after reconnecting.
 See **? → MANUAL → GAMEPAD**.
 
+## The screen
+
+44 x 21 character cells. Line 1 names the page, line 2 the track, the
+instrument the page works on, the effects that are on (A to D) and the level.
+A page draws in columns 1 to 29, from line 2 on, one cell from the frame. The
+right column (32 to 42) is the same everywhere: transport, TRACK LEVEL with
+the note and level of each track, and the map. The strip above the screen
+shows the wave of the track and its peak in dB.
+
+TABLE left the map on 22.12.2026. Instruments of older songs that bring a
+table still play it. TABLE on the first row of INST opens it there.
+
+## Drum synth
+
+Page D shapes one pad of a kit. The picture on top is the hit itself, rendered
+offline with the code that plays it, and in front of it what the knob under
+the cursor does:
+
+| Knob | Picture |
+| --- | --- |
+| TUNE, PITCH, P.TIME | Pitch over time |
+| WAVE, DRIVE | Three cycles, close up |
+| CUTOFF, RESO | The filter over the spectrum |
+| ENVMOD, FDECAY | The cutoff over time |
+| DECAY, ACCENT, LEVEL, CHOKE | Loudness over time |
+| NOISE, TONE | The noise over the spectrum |
+| PAN | Left above, right below |
+
+The squares are handles: pull them with a finger and their knobs turn. Where
+there is none, pulling anywhere turns the knob under the cursor. A tap plays
+the pad. Loudness is drawn on a square root scale so that tails stay visible.
+Grey knobs have no effect on this model or with these settings.
+
 ## Step details
 
-Put the cursor on a note in PHRASE. N appears above P on the map. Press
-SHIFT + up or tap N. For a lock on an empty row tap OPTION, then press
-right. Use OPTION + left/right for tabs, OPTION + up/down for adjacent
-steps and SHIFT + down to return. EDIT + arrows changes a field.
-Tap EDIT on a plus row to add an entry. OPTION + EDIT clears a field or
-deletes the entry at its first column.
+Put the cursor on a note in PHRASE. N appears above P on the map, and U
+(CURVES) above N. SHIFT + up walks there, SHIFT + down back. On an empty step
+U stands right above P. The cursor moves through all of a page with the arrow
+keys alone. EDIT + arrows changes a field. Tap EDIT on a plus row to add an
+entry. OPTION + EDIT clears a field or deletes the entry at its first column.
 
-- **NOTES** holds up to eight notes sharing an instrument and step offset.
-  Velocity is hexadecimal. Gate is in local steps plus sixteenths. AUTO
-  keeps the original tracker behaviour. Adding a second pitch gives both
+NOTE shows the notes of the step with volume, length and start, below them all
+notes of the phrase as a picture, and the chords. In the picture left/right
+goes to another step. Length is in local steps plus sixteenths; AUTO (6) means
+the note rings six steps, up to the next one. START moves the whole step from
+-48 to +48 ticks (96 per step), shown in milliseconds.
+
+- **NOTE** holds up to eight notes sharing an instrument and step offset.
+  Velocity is hexadecimal. AUTO keeps the original tracker behaviour. Adding a second pitch gives both
   notes a gate up to the next note, as long as AUTO rang. The chord list
   writes real notes. With a song key the chords made of its notes come
   first. EDIT + left/right inverts, EDIT + up/down moves an octave. ONE
@@ -68,8 +105,9 @@ deletes the entry at its first column.
   Points sit on the steps without using command columns, up to 16 knobs
   per step. Draw with a finger, set points with EDIT + arrows, or record a
   knob. The top line chooses the knob: of the instruments and drum pads in
-  the phrase, of the track's two effects, or a macro. Only controls that
-  can change during playback are listed.
+  the phrase, of the track's effects, or a macro. Only controls that
+  can change during playback are listed. RESET takes the curve of this knob,
+  or of all knobs that move in the phrase, away again.
   - ONLY HERE (saved as LOCK) counts on its step and lies over the rest.
   - STAYS (HOLD) counts up to the next point or the end of the phrase.
     Every pass starts from the knob's own value.
@@ -82,13 +120,17 @@ deletes the entry at its first column.
   read at the strike. Discrete controls move in their own steps. Commands
   run first, then curves. A knob in your hand wins over its curve. Presets
   and effect settings stay unchanged by curves.
-- **TIMING** shows the step as a timeline. START moves the whole step from
-  -48 to +48 ticks (96 per step). The bars are its notes. EDIT + left/right
-  moves the end of the selected one. A phrase always has 16 steps.
+
+  A value that jumps between two steps is smoothed: the knob leaves a few
+  milliseconds before the step and glides (time constant 2 to 7 ms, longer
+  for wider jumps), so it has arrived when the note starts and nothing
+  clicks. Delay times, reverb sizes, slicer patterns and pitch directions
+  cannot glide. There a second copy with the new value fades in.
+A phrase always has 16 steps.
 
 EDIT plays the step as the song does, with its curves, commands, table and
 the track's effects, up to the next note. Every change plays it again. On
-CURVES a tap of OPTION plays it without them. TIMING adds a click on the
+CURVES a tap of OPTION plays it without them. On START a click marks the
 grid. Chance, HOP, tempo and effect commands are left
 out. PLAY loops the phrase with everything. QUANTIZE in PROJECT controls
 the recording strength from 0% (free) to 100% (grid). TO GRID in PHRASE
@@ -165,7 +207,7 @@ Page E (FX): CURVES must say REC ON. Arm REC, play the phrase and turn a
 knob: an effect on E, CUTOFF, RESO, LEVEL or PAN and the six knobs of an
 acoustic sound on I, a drum pad on D or a macro on K. Every step that
 passes gets a point, so the move comes back as a line and can be changed on
-NOTE > CURVES. The sound itself keeps its values. A ~ marks knobs that move
+CURVES (U). The sound itself keeps its values. A ~ marks knobs that move
 in the phrase, and they show where the curve has them while it plays.
 EDIT + OPTION on a knob erases its curve. A pick or hammer setting changes
 the next attack. Body and breath can change while a note sounds.
@@ -175,7 +217,7 @@ up on CURVES and turn into points when you edit or record that knob.
 
 ### Macros
 
-Page K (MACROS, below TABLE) has four sliders per track. Each turns several
+Page K (MACROS, right of INST) has four sliders per track. Each turns several
 knobs of the sound and of the track's effects at once, for example filter
 down, resonance up and delay in for a breakdown.
 
@@ -189,9 +231,11 @@ along.
 PRESET lists classic filter moves by what they are for: LOW PASS, BREAKDOWN,
 BUILD UP, BASS KILL, ACID, UNDERWATER, RADIO, DUB ECHO, WASH OUT, LO-FI,
 FADE OUT and, for drum kits, TIGHT. They use the sound's own filter where it
-has one. Effects they need go into a slot that is off, and out again when
-the macro is cleared (EDIT + OPTION) or gets another preset. Effects in use
-are never replaced.
+has one. The effects they need are their own: slots C and D of the track,
+behind the player's A and B, which stay untouched. C and D exist only while a
+macro uses them. FX (E) shows them below B. Macros of one track share an
+effect of the same type. With both slots taken a preset comes without that
+part and says so. Clearing a macro (EDIT + OPTION) takes its effects out.
 
 Level, pan, filter, acoustic knobs, pad knobs and effects can move. Waves,
 envelopes, models and modulators cannot. Turning a slider while recording
@@ -232,10 +276,11 @@ can still sustain notes. NTH keeps counting passes.
 
 ### Singing
 
-In ACOUSTIC → LOAD, tap VOCAL or move right. Each solo voice has an A, E,
-I, O and U preset. Hold a key or use a tracker note followed later by OFF.
-VOWEL moves between sustained German vowels during a note. VOICE selects
-the next solo voice. Select TYPE → CHOIR for ensembles.
+TYPE → VOCAL holds the voices. LOAD has CHOIR, SOLO MALE and SOLO FEMALE;
+vowel, voice, cast, breath and the rest are knobs (KNOBS) and sliders (PARAMS)
+once a voice is loaded. Hold a key or use a tracker note followed later by OFF.
+VOWEL moves between sustained German vowels during a note. VOICE switches a
+solo voice between male and female.
 The mixed choir uses four male voices at the played pitch and four female
 voices one octave above. Use CHD or more tracks for harmonies.
 
@@ -385,11 +430,11 @@ tracker playback uses the live pitch, phrasing, gain and vowel controls.
 
 ## Choir and vocoder instruments
 
-On INST, select TYPE with EDIT + LEFT/RIGHT. CHOIR and VOCODER follow ACOUSTIC.
+On INST, select TYPE with EDIT + LEFT/RIGHT. VOCAL and VOCODER follow ACOUSTIC.
 Each has its own page, presets, six KNOBS and an envelope. Projects with an
 older ACOUSTIC choir retain their saved voices and settings.
 
-* CHOIR plays in Direct mode. Drag VOICE or tap FEMALE, MIXED or MALE.
+* CHOIR (type VOCAL) plays in Direct mode. Drag VOICE or tap FEMALE, MIXED or MALE.
   Tap A, E, I, O or U to change the vowel while holding a note.
 * VOCODER stores a line of English per instrument. PRESET → LOAD offers
   SPEECH (spoken) and CARRIER (16-band vocoder). Tap the TONE value

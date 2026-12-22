@@ -1,13 +1,13 @@
 import { sanitizeStep } from './steps.js';
 import { sanitizeMorphs } from './morph.js';
-import { sanitizePreset } from './macropresets.js';
+import { sanitizePreset, trimEffects } from './macropresets.js';
 import { pinLevel } from './levels.js';
 import {restoreVocalPage} from './spoken.js';
 import { ARTICULATORS } from '../audio/pm/articulators.js';
 import { defaultTuring } from './turing.js';
 // Bring stored data up to date. v3: per-track effect slots replace the two global buses,
 // drum pads and synth outputs route to FX or DRY, recording settings, samplers.
-import { defaultFx, defaultSlots, FX_DEFS, fxSlot, CHANNELS } from './fxdefs.js';
+import { defaultFx, defaultSlots, FX_DEFS, fxSlot, CHANNELS, OWN, SLOT } from './fxdefs.js';
 import { DRUM_PARAMS, DRUM_MODELS, MACRY_PARAMS, FM_PARAMS, ACOUSTIC_PARAMS, ACOUSTIC_MODELS, defaults } from './schema.js';
 import { defaultMods, modSlot } from './mods.js';
 import { checkMacros } from './macros.js';
@@ -86,7 +86,7 @@ export function migratePad(pad) {
 }
 
 function validFx(fx) {
-  return Array.isArray(fx) && fx.length >= 9 && fx.every((ch) => ch?.slots?.length === 2 && ch.slots.every((s) => FX_DEFS[s.type]));
+  return Array.isArray(fx) && fx.length >= 9 && fx.every((ch) => ch?.slots?.length >= OWN && ch.slots.length <= SLOT.length && ch.slots.every((s) => FX_DEFS[s?.type]));
 }
 
 export function migrateProject(p) {
@@ -119,6 +119,7 @@ export function migrateProject(p) {
     delete st.tk;
   }
   sanitizeMorphs(p, sanitizePreset);
+  for (let c = 0; c < CHANNELS; c++) trimEffects(p, c); // C and D: only for macros that use them
   // grooves (GROOVE page) last: a project gets its fields in the same order however often it is migrated
   if (!Array.isArray(p.grooves) || p.grooves.length !== GROOVES) p.grooves = defaultGrooves();
   p.grooves = p.grooves.map((x, i) => (i === 0 || !Array.isArray(x?.t) || !x.t.length ? { t: i === 0 ? [6, 6] : [6, 6] } : { t: x.t.slice(0, 16).map((v) => Math.max(1, Math.min(TICK_MAX, v | 0))) }));

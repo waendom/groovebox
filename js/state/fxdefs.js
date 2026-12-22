@@ -114,7 +114,11 @@ export function slotValues(slot) {
   return slot.params[slot.type];
 }
 
-/** 8 tracks, the master and the live input, two slots each. */
+/**
+ * 8 tracks, the master and the live input, two slots each (A, B). A track grows C and D while its macros need
+ * effects of their own (macropresets.js), behind A and B, which stay the player's.
+ */
+export const SLOT = 'ABCD', OWN = 2;
 export const MASTER_CH = 8;
 export const INPUT_CH = 9;
 export const CHANNELS = 10;

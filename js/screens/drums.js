@@ -1,9 +1,9 @@
 // LIVE PADS (below INSTRUMENT): play a kit with touch or buttons, roll, record into a track.
 import { Grid } from '../ui/grid.js';
-import { rightPanel, info, hints, title } from '../ui/panel.js';
+import { rightPanel, info, hints, title, who } from '../ui/panel.js';
 import { hex, clamp } from '../state/notes.js';
 import { DRUM_MODELS } from '../state/schema.js';
-import { FX_DEFS, slotValues } from '../state/fxdefs.js';
+import { FX_DEFS, slotValues, OWN } from '../state/fxdefs.js';
 import { fxEncoder, fxNow, setFxCtrl, toggleFxSlot, openFxList } from './fx.js';
 import { encoderCompact } from '../ui/knob.js';
 import { STEP } from './common.js';
@@ -52,16 +52,17 @@ export const pads = {
     const k = p.instruments[kitId];
     const now = performance.now();
     const g = new Grid();
-    title(g, 'LIVE PADS', k.name);
-    g.put(0, 1, 'INS', 'd').put(4, 1, hex(kitId)).put(8, 1, 'REC', ui.rec ? 'i r' : 'd').put(12, 1, `→ TRACK ${ui.track + 1}`, ui.rec ? 'h' : 'd');
     // where the playback is: the pad numbers light up step by step (16 pads = 16 steps of a
     // phrase), and BAR shows which phrase of the track's chain is playing
     const ev = ui.play;
+    let where = '';
     if (ev) {
       const cid = ev.chains?.[ui.track];
       const bar = ev.mode === 'phrase' ? 'LOOP' : cid === undefined || cid === null ? '-' : `${(ev.crows[ui.track] ?? 0) + 1}/${chainLength(p.chains[cid])}`;
-      g.put(22, 1, 'BAR', 'd').put(26, 1, bar.slice(0, 4), 'h');
+      where = `BAR ${bar.slice(0, 4)}`;
     }
+    title(g, 'LIVE PADS', where);
+    who(g, app, { inst: kitId });
     k.pads.forEach((pad, i) => {
       const x = (i % 4) * 7;
       const y = 2 + Math.floor(i / 4) * 3;
@@ -85,7 +86,7 @@ export const pads = {
     if (c.zone === 'bar' && c.item === 4) g.put(BAR_X[4] - 1, 14, '▶', 'a');
     // the current track's two effects, SP style
     const ch = ui.track;
-    p.fx[ch].slots.forEach((slot, s) => {
+    p.fx[ch].slots.slice(0, OWN).forEach((slot, s) => {
       const x = FX_X[s];
       const def = FX_DEFS[slot.type];
       const head = c.zone === 'fx' && c.fx === s * 4;

@@ -421,18 +421,18 @@ function mapTest() {
   const G = 'Navigation';
   // away from CHAIN the map has no G; on CHAIN (and on GROOVE) G stands above C
   const without = (...ids) => Object.fromEntries(Object.entries(VIEWS).filter(([k]) => !ids.includes(k)));
-  const noG = without('groove', 'step');
+  const noG = without('groove', 'step', 'curves');
   const paths = [['song', 'left', null], ['song', 'up', 'project'], ['song', 'down', 'mixer'], ['mixer', 'down', 'fx'],
     ['song', 'right', 'chain'], ['phrase', 'right', 'inst'], ['inst', 'up', 'mods'], ['inst', 'down', 'pads'], ['pads', 'down', 'voice'],
     ['voice', 'up', 'pads'], ['pads', 'up', 'inst'], ['module', 'down', 'pads'],
     // left and right always go on to the nearest view that way
     ['mixer', 'right', 'chain'], ['fx', 'right', 'chain'], ['project', 'right', 'chain'], ['pads', 'left', 'turing'],
-    ['voice', 'left', 'turing'], ['mods', 'left', 'phrase'], ['inst', 'right', 'table'], ['table', 'left', 'inst'], ['mods', 'right', 'table'], ['table', 'right', null], ['mixer', 'left', null],
+    ['voice', 'left', 'turing'], ['mods', 'left', 'phrase'], ['inst', 'right', 'macros'], ['macros', 'left', 'inst'], ['mods', 'right', 'macros'], ['table', 'right', 'macros'], ['macros', 'right', null], ['mixer', 'left', null],
     ['phrase', 'down', 'turing'], ['turing', 'up', 'phrase'], ['turing', 'left', 'chain'], ['turing', 'right', 'pads']].map((x) => [...x, noG]);
   const onChain = [['chain', 'up', 'groove'], ['chain', 'down', null], ['groove', 'down', 'chain'], ['groove', 'left', 'project'],
-    ['groove', 'right', 'phrase'], ['groove', 'up', null]].map((x) => [...x, without('step')]);
-  // N stands above PHRASE while its cursor is on a note
-  const onNote = [['phrase', 'up', 'step'], ['step', 'down', 'phrase'], ['step', 'right', 'mods'], ['step', 'left', 'chain'], ['phrase', 'right', 'inst'], ['phrase', 'left', 'chain'],
+    ['groove', 'right', 'phrase'], ['groove', 'up', null]].map((x) => [...x, without('step', 'curves')]);
+  // N stands above PHRASE while its cursor is on a note, U (CURVES) above it
+  const onNote = [['phrase', 'up', 'step'], ['step', 'down', 'phrase'], ['step', 'up', 'curves'], ['curves', 'down', 'step'], ['curves', 'up', null], ['curves', 'right', 'mods'], ['curves', 'left', 'chain'], ['step', 'right', 'mods'], ['step', 'left', 'chain'], ['phrase', 'right', 'inst'], ['phrase', 'left', 'chain'],
     ['inst', 'left', 'phrase']].map((x) => [...x, without('groove')]);
   const all = [...paths, ...onChain, ...onNote];
   const bad = all.filter(([a, d, b, v]) => neighbour(a, d, v) !== b).map(([a, d, b, v]) => `${a}+${d} → ${neighbour(a, d, v)} statt ${b}`);

@@ -17,7 +17,7 @@ import { acousticKey, phraseOfChannel } from './state/motion.js';
 import { recordPoint, moves } from './state/curves.js';
 import { targets, scoped, ofTrack } from './state/steps.js';
 import { morphOf, editMorph, between, watch, turned, learn, followKnobs } from './state/morph.js';
-import { clearMacro, loadPreset } from './state/macropresets.js';
+import { clearMacro, loadPreset, trimEffects } from './state/macropresets.js';
 import { macrosOf } from './state/macros.js';
 import { strength, tighten, writeNote } from './state/steps.js';
 import { checkpoint } from './state/history.js';
@@ -70,6 +70,8 @@ const engine = new Engine(project);
 const player = new Player(project, engine);
 const audition = new Audition(engine); // NOTE page: one step heard on its own (app.hearStep)
 let hearTimer = 0, hearNext = 0;
+/** Pages that tell with edits() which events change the song (NOTE, CURVES). */
+const screenEdits = () => !!SCREENS[ui.screen].edits;
 
 function initialUi() {
   return {
@@ -91,8 +93,8 @@ const ui = initialUi();
 
 const screenEl = document.getElementById('screen');
 
-// The text screen is 42 x 21 cells of 8 x 17 px (350 px with its frame). On phones narrower than
-// that (320 px) the window is zoomed down to fit instead of being cut off at the sides.
+// The text screen is 44 x 21 cells of 8 x 17 px (366 px with its frame). On phones narrower than
+// that (360 px) the window is zoomed down to fit instead of being cut off at the sides.
 const windowEl = screenEl.closest('.window');
 const headEl = screenEl.closest('.head');
 // Landscape on a tablet or computer (html.wide): the screen with its top bar is scaled up as far
@@ -677,7 +679,7 @@ const app = {
   /** Snapshot before each edit; a held A+arrow (repeats, or edits in quick succession) is one step. */
   snapshot(ev = null) {
     const now = performance.now();
-    const merge = ev && (ev.repeat || (ui.screen !== 'step' && ev.type === 'edit' && lastSnapType === 'edit' && now - lastSnap < 800));
+    const merge = ev && (ev.repeat || (!screenEdits() && ev.type === 'edit' && lastSnapType === 'edit' && now - lastSnap < 800));
     const snap = merge ? null : asOwn(() => JSON.stringify(project));
     if (snap && snap !== undoStack[undoStack.length - 1]) { undoStack.push(snap); if (undoStack.length > 40) undoStack.shift(); }
     lastSnap = now;
@@ -846,7 +848,7 @@ function grab(c, key, inst, v, { back = null, ...more } = {}) {
 /** Where a knob of targets() is stored: [object, property]. */
 function cellOf(c, key, inst) {
   const [kind, a, b, d] = key.split('.'), obj = project.instruments[inst];
-  if (kind === 'fx') return project.fx[c].slots[a].type === b ? [slotValues(project.fx[c].slots[a]), d] : null;
+  if (kind === 'fx') return project.fx[c].slots[a]?.type === b ? [slotValues(project.fx[c].slots[a]), d] : null;
   if (!obj) return null;
   if (kind === 'pad') return obj.pads?.[a] ? [obj.pads[a].p, b] : null;
   const m = obj.modules?.find((x) => x.type === (['cutoff', 'reso'].includes(key) ? 'filter' : 'output'));
@@ -918,6 +920,8 @@ app.clearMacro = (k) => {
   if (morphOf(project, ui.track, k).t.length) app.turnMacro(ui.track, k, 0, false);
   clearMacro(project, ui.track, k, (s) => engine.applySlot(ui.track, s));
 };
+/** After a knob was taken out of a macro: effects C and D nobody moves any more go. */
+app.trimEffects = () => trimEffects(project, ui.track, (s) => engine.applySlot(ui.track, s));
 /** A preset of macropresets.js into macro k. Returns how many of its parts found no free effect. */
 app.loadMacroPreset = (k, x, pads) => {
   app.clearMacro(k);
@@ -1186,12 +1190,17 @@ function scopeChannel() {
   if (ui.screen === 'mixer' && ui.mixer.row >= 8) return 'master';
   return ui.track;
 }
+// Its text is what no page shows: the loudest level of that channel (held for a second). Which track it is stands
+// right below, in line 1 of the screen.
 let scopeText = '';
+const top = { sel: null, peak: 0, until: 0 };
 function drawScope() {
-  const sel = scopeChannel();
-  const text = sel === 'master' ? 'MASTER' : sel === 'input' ? 'INPUT' : `T${sel + 1} ${project.tracks[sel].name}`;
+  const sel = scopeChannel(), now = performance.now();
+  const peak = scope.draw(engine.running ? engine.scopeTap(sel) : null) ?? 0;
+  if (sel !== top.sel || peak >= top.peak || now > top.until) Object.assign(top, { sel, peak, until: now + 1000 });
+  const db = top.peak > 0.002 ? `${(20 * Math.log10(top.peak)).toFixed(0).replace('-0', '0')} DB` : '-- DB';
+  const text = `${sel === 'master' ? 'MASTER' : sel === 'input' ? 'INPUT' : 'PEAK'} ${db}`;
   if (text !== scopeText) { scopeLabel.textContent = text; scopeText = text; }
-  scope.draw(engine.running ? engine.scopeTap(sel) : null);
 }
 
 /* ---------- playback and track keys ---------- */
@@ -1238,7 +1247,7 @@ function playKey(type) {
       if (v === 'song' && ui.perf) { perfPlay(); return; }
       if (player.playing) { player.stop(); ui.mon.fill(null); app.msg('STOPPED'); return; }
       if (v === 'chain' && ui.chainId !== null && ui.chainId !== undefined) startPlayback({ mode: 'chain', track: ui.track, chainId: ui.chainId }, `LOOPING CHAIN ${hex(ui.chainId)}`);
-      else if (v === 'phrase' || v === 'step' || v === 'inst' || v === 'mods' || v === 'table' || v === 'macros') startPlayback({ mode: 'phrase', track: ui.track, phraseId: ui.phraseId }, `LOOPING PHRASE ${hex(ui.phraseId)}`);
+      else if (['phrase', 'step', 'curves', 'inst', 'mods', 'macros'].includes(v)) startPlayback({ mode: 'phrase', track: ui.track, phraseId: ui.phraseId }, `LOOPING PHRASE ${hex(ui.phraseId)}`);
       else startPlayback({ mode: 'song', row: ui.song.row }, `PLAYING SONG FROM ROW ${hex(ui.song.row)}`);
       return;
     case 'playSong':
@@ -1261,7 +1270,7 @@ function playKey(type) {
     case 'mute': t.mute = !t.mute; engine.updateTracks(); app.msg(`TRACK ${ui.track + 1} ${t.mute ? 'MUTED' : 'UNMUTED'}`); return;
     case 'clearMS': project.tracks.forEach((x) => { x.mute = false; x.solo = false; }); engine.updateTracks(); app.msg('MUTES AND SOLOS CLEARED'); return;
     case 'preview': {
-      if (ui.screen === 'step') { SCREENS.step.hear(app); return; }
+      if (screenEdits()) { SCREENS[ui.screen].hear(app); return; }
       const inst = project.instruments[ui.instId];
       if (inst?.type === 'kit') app.hitPad(ui.instId, ui.pad);
       else if (inst) engine.preview(ui.instId, auditionKey(inst, inst.type === 'sampler' ? 60 : (ui.last.note < 60 ? ui.last.note : 45)));
@@ -1309,8 +1318,8 @@ function onInput(ev) {
     needsDraw = true;
     return;
   }
-  // The detail editor commits a tap on release so a chord cannot add a row.
-  if (ui.screen === 'step') {
+  // NOTE and CURVES say themselves what is an edit: they commit a tap on release so a chord cannot add a row.
+  if (screenEdits()) {
     if (screen.edits(app, ev)) app.snapshot(ev);
   } else if (EDIT_EVENTS.includes(ev.type) || (ui.sel && ev.type === 'b')) app.snapshot(ev);
   // a second quick A where a view has no double-tap meaning is just another A
@@ -1513,7 +1522,7 @@ function pianoInstrument() {
   if (ui.screen === 'pads') return padKitId(app);
   if (ui.screen === 'voice') return padKitId(app);
   if (v === 'inst' || v === 'mods') return ui.instId;
-  if (v === 'phrase' || v === 'step') { const ph = project.phrases[ui.phraseId]; return ph ? instAt(app, ph, ui.phrase.row) : ui.last.inst; }
+  if (['phrase', 'step', 'curves'].includes(v)) { const ph = project.phrases[ui.phraseId]; return ph ? instAt(app, ph, ui.phrase.row) : ui.last.inst; }
   // elsewhere: the first instrument in the phrase the current track plays, so you hear its FX on it
   const pid = phraseOfChannel(app, ui.track);
   const first = pid === null ? null : project.phrases[pid]?.find((st) => st.i !== null)?.i;
@@ -1622,7 +1631,8 @@ const holdBack = (e) => { e.preventDefault(); e.stopImmediatePropagation(); };
 function cancelDrag() {
   if (!drag) return;
   if (drag.roll) stopRoll(app);
-  if (drag.enc) { dragging = false; if (touch) touch.until = performance.now(); }
+  if (drag.enc || drag.drum) { dragging = false; if (touch) touch.until = performance.now(); }
+  if (drag.drum) ui.voice.keep.held = false;
   drag = null;
 }
 screenEl.addEventListener('pointerdown', (e) => {
@@ -1689,7 +1699,7 @@ function drawCurve(e) {
   const from = drag.at ?? at, n = Math.max(1, Math.abs(at.row - from.row));
   for (let k = drag.at && at.row !== from.row ? 1 : 0; k <= n; k++) {
     const q = k / n;
-    SCREENS.step.draw(app, Math.round(from.row + (at.row - from.row) * q), from.v + (at.v - from.v) * q);
+    SCREENS.curves.draw(app, Math.round(from.row + (at.row - from.row) * q), from.v + (at.v - from.v) * q);
   }
   drag.at = at;
   needsDraw = true;
@@ -1715,28 +1725,37 @@ screenEl.addEventListener('pointerdown', (e) => {
     if (enc.absolute) { drag.rect = z.getBoundingClientRect(); turn(e); }
   } else if (d.vkey !== undefined) {
     vocalTap(app, d.vkey);
+  } else if (d.drumgraph !== undefined && ui.screen === 'voice') {
+    // DRUM SYNTH: a finger pulls a handle of the picture (or turns the knob where there is none); a tap plays the pad
+    if (touch) { touch.until = 0; letGo(); }
+    app.snapshot({ type: 'edit' });
+    const rect = z.getBoundingClientRect(), got = SCREENS.voice.grab(app, (e.clientX - rect.left) / rect.width, (e.clientY - rect.top) / rect.height);
+    if (got) {
+      dragging = true;
+      touch = null;
+      drag = { id: e.pointerId, tap: true, rect, x: e.clientX, y: e.clientY, ...(got.enc ? { enc: got.enc, start: got.enc.get() } : { drum: got }) };
+    }
   } else if (d.tmlock !== undefined) { ui.turing.row = 0; app.msg(toggleLock(app));
   } else if (d.nkey !== undefined || d.nrand !== undefined || d.nname !== undefined) {
     // the name window of PROJECT: a key, RANDOM or the name itself
     nameTap(app, d.nkey ?? (d.nrand !== undefined ? 'random' : 'name'));
     if (ui.versions) { needsDraw = true; return; }
-  } else if (d.tmlen !== undefined) { project.turing[ui.track].len = +d.tmlen; ui.turing.row = 1;
   } else if (d.skiprow !== undefined) {
     // skip back page: a tap chooses a row, a second tap on it acts
     const s = ui.skip, r = +d.skiprow;
     if (s.row === r) SCREENS.skip.input(app, { type: 'a' }); else s.row = r;
-  } else if (d.stepTab !== undefined && ui.screen === 'step') {
-    SCREENS.step.tab(app, +d.stepTab);
-  } else if (d.curve !== undefined && ui.screen === 'step') {
+  } else if (d.curve !== undefined && ui.screen === 'curves') {
     app.snapshot();
     // the zone reaches one row below the bars, so a finger gets down to 0
     drag = { id: e.pointerId, curve: z.getBoundingClientRect(), part: +d.curve };
     drawCurve(e);
-  } else if (d.curvePick !== undefined && ui.screen === 'step') { SCREENS.step.pick(app, d.curvePick);
-  } else if (d.curveShape !== undefined && ui.screen === 'step') { app.snapshot(); SCREENS.step.shape(app, +d.curveShape);
+  } else if (d.curvePick !== undefined && ui.screen === 'curves') { SCREENS.curves.pick(app, d.curvePick);
+  } else if (d.curveShape !== undefined && ui.screen === 'curves') { app.snapshot(); SCREENS.curves.shape(app, +d.curveShape);
+  } else if (d.curveReset !== undefined && ui.screen === 'curves') { app.snapshot(); SCREENS.curves.reset(app, d.curveReset === '1');
   } else if (d.macro !== undefined) { SCREENS[ui.screen].tap?.(app, d.macro);
   } else if (d.back !== undefined) { onInput({ type: 'b' });
   } else if (d.stepHear !== undefined && ui.screen === 'step') { SCREENS.step.hear(app);
+  } else if (d.stepRoll !== undefined && ui.screen === 'step') { const r = z.getBoundingClientRect(); SCREENS.step.tapRoll(app, (e.clientX - r.left) / r.width);
   } else if (d.stepKey !== undefined && ui.screen === 'step') { ui.detail.area = 'key';
   } else if (d.stepChord !== undefined && ui.screen === 'step') {
     app.snapshot();
@@ -1792,11 +1811,12 @@ screenEl.addEventListener('pointerdown', (e) => {
     ui.fxCh = +d.fxch;
     if (ui.fxCh < 8) app.setTrack(ui.fxCh);
   } else if (d.fxmotion !== undefined || d.fxinput !== undefined) {
-    ui.fx.row = 4; ui.fx.col = +(d.fxmotion ?? d.fxinput);
+    ui.fx.row = 2 * project.fx[ui.fxCh].slots.length; ui.fx.col = +(d.fxmotion ?? d.fxinput);
     bottomAction(app, ui.fxCh, ui.fx.col);
+  } else if (d.fxpair !== undefined) { Object.assign(ui.fx, { row: 2 * d.fxpair, col: 0 });
   } else if (d.voice !== undefined) {
     if (d.voice === 'pad') { ui.pad = (ui.pad + 1) % 16; ui.pads.i = ui.pad; app.hitPad(padKitId(app), ui.pad); }
-    else { ui.voice.row = 1; ui.voice.col = 0; SCREENS.voice.input(app, { type: 'a' }); }
+    else { ui.voice.row = 0; ui.voice.col = 4; SCREENS.voice.input(app, { type: 'a' }); }
   } else if (d.pick !== undefined) {
     app.snapshot();
     pickFx(app, +d.pick);
@@ -1822,12 +1842,24 @@ screenEl.addEventListener('click', (e) => {
   ui.samples.speech = false;
   fileInput.click();
 });
-screenEl.addEventListener('pointermove', (e) => { if (e.pointerId !== drag?.id) return; if (drag.enc) turn(e); else if (drag.curve) drawCurve(e); });
+screenEl.addEventListener('pointermove', (e) => {
+  if (e.pointerId !== drag?.id) return;
+  if (drag.tap && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 4) drag.tap = false;
+  if (drag.enc) turn(e);
+  else if (drag.curve) drawCurve(e);
+  else if (drag.drum && !drag.tap) {
+    const { drum, rect } = drag;
+    recordTurned(() => SCREENS.voice.pull(app, drum, (e.clientX - rect.left) / rect.width, (e.clientY - rect.top) / rect.height));
+    needsDraw = true;
+  }
+});
 const endDrag = (e) => {
   if (!drag || e.pointerId !== drag.id) return;
   if (drag.roll) stopRoll(app);
-  if (drag.enc) { dragging = false; if (touch) touch.until = performance.now() + 150; }
-  if (drag.curve) SCREENS.step.hear(app);
+  if (drag.enc || drag.drum) { dragging = false; if (touch) touch.until = performance.now() + 150; }
+  if (drag.drum) ui.voice.keep.held = false;
+  if (drag.tap && e.type === 'pointerup' && ui.screen === 'voice') app.hitPad(ui.voiceKit, ui.pad);
+  if (drag.curve) SCREENS.curves.hear(app);
   drag = null;
   needsDraw = true;
   scheduleAutosave();

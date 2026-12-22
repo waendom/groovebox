@@ -1,7 +1,7 @@
-/* Text-mode screen: 42 x 21 character cells. */
+/* Text-mode screen: 44 x 21 character cells. */
 .screen {
   position: relative;
-  width: calc(42 * var(--cw));
+  width: calc(44 * var(--cw));
   height: calc(21 * var(--lh));
   white-space: pre;
   color: var(--fg);
@@ -18,14 +18,16 @@
 .s-d { color: var(--dim); }
 /* empty cells (--, ·, the rest of a bar): fainter than text one should read (grid.js put) */
 .s-e { color: var(--faint); }
-/* bold: where you are (page, tab, the cursor's row and column). The pixel font has no bold cut, so each
-   letter is struck twice, one font pixel apart. The dark field stays the cursor's alone */
-.s-b { text-shadow: var(--d1) 0 0 currentColor, var(--txt-shadow); }
+/* bold: where you are. The pixel font has no bold cut, so each letter is struck twice, one font pixel apart:
+   the page's name (t) in full, a tab or the cursor's row and column (b) half as strong (the second strike is a
+   lighter pixel on the same grid, as an LCD shows a grey). The dark field stays the cursor's alone */
+.s-t { text-shadow: var(--d1) 0 0 currentColor, var(--txt-shadow); }
+.s-b { text-shadow: var(--d1) 0 0 color-mix(in srgb, currentColor var(--bold), transparent), var(--txt-shadow); }
 .s-h { color: var(--hi); }
 .s-a { color: var(--acc); }
 .s-r { color: var(--alert); }
 .s-i { background: var(--fg); color: var(--bg); text-shadow: none; }
-.s-i.s-b { text-shadow: var(--d1) 0 0 currentColor; }
+.s-i.s-b { text-shadow: var(--d1) 0 0 color-mix(in srgb, currentColor var(--bold), transparent); }
 .s-i.s-a { background: var(--acc); }
 .s-i.s-r { background: var(--alert); }
 /* green: a selection (SHIFT+OPT); red (s-i s-r): where a pasted or moved block would go */
@@ -57,14 +59,18 @@
 #screen[data-mods~="select"] .s-m.s-i::after, #screen[data-tap="select"] .s-m.s-i::after { left: 100%; border-left: var(--d3) solid var(--hi); border-right-width: 0; }
 #screen[data-mods~="a"] .s-c, #screen[data-tap="a"] .s-c { background: var(--acc); color: var(--bg); }
 #screen[data-mods~="b"] .s-c, #screen[data-tap="b"] .s-c { background: none; color: var(--hi); text-shadow: var(--txt-shadow); outline: var(--d1) dashed var(--fg); outline-offset: calc(-1 * var(--d1)); }
-/* the mini-map's letters stand half a cell left of their cells (centred under HELP, MENU) */
-.s-m { position: relative; left: calc(var(--cw) / -2); }
+/* the mini-map's letters (the SHIFT arrows sit beside the one of this page) */
+.s-m { position: relative; }
+
+/* text half a cell further left, to centre it over an odd or even number of cells */
+.s-o { position: relative; left: calc(var(--cw) / -2); }
 
 /* pixel graphics placed on cell coordinates */
 .gfx { position: absolute; overflow: visible; shape-rendering: crispEdges; pointer-events: none; }
 .px { fill: var(--fg); }
 .px-d { fill: var(--dim); }
 .px-a { fill: var(--acc); }
+.px-e { fill: var(--faint); }
 
 /* invisible touch targets over text cells (pads, sliders) */
 .zone { position: absolute; z-index: 2; touch-action: none; }

@@ -4,7 +4,7 @@ import { acousticParams } from '../state/schema.js';
 // MODS (above INSTRUMENT, like the M8's instrument modulation view): four modulators for the
 // instrument, laid out 2 x 2. Each has a type, a destination, an amount and its own settings.
 import { Grid } from '../ui/grid.js';
-import { rightPanel, info, hints, title } from '../ui/panel.js';
+import { rightPanel, info, hints, title, who } from '../ui/panel.js';
 import { hex, clamp } from '../state/notes.js';
 import {
   MOD_TYPES, MOD_TYPE_ORDER, MOD_DESTS, MOD_DEST_NAMES, amtFmt, modSlot, defaultMods,
@@ -13,7 +13,7 @@ import { clone } from '../state/presets.js';
 import { wrap, STEP } from './common.js';
 import { TYPE_NAMES } from './instrument.js';
 
-const CELL = [[0, 1], [14, 1], [0, 10], [14, 10]]; // x, y of the four modulators
+const CELL = [[0, 2], [15, 2], [0, 11], [15, 11]]; // x, y of the four modulators
 const ABOUT = {
   off: 'NOT IN USE. EDIT+←→ PICKS A TYPE',
   ahd: 'ATTACK, HOLD, DECAY ON EVERY NOTE',
@@ -67,9 +67,10 @@ export const mods = {
     const g = new Grid();
     const inst = currentInst(app);
     title(g, 'MODS', inst ? `${hex(ui.instId)} ${inst.name}` : `${hex(ui.instId)} EMPTY`);
+    who(g, app, { inst: false });
     rightPanel(g, app, 'mods');
     if (!inst) {
-      g.put(0, 2, 'NO INSTRUMENT HERE.', 'd').put(0, 3, 'MAKE ONE IN INST (SHIFT+DOWN).', 'd');
+      g.put(0, 3, 'NO INSTRUMENT HERE. MAKE ONE', 'd').put(0, 4, 'ON INST (SHIFT+DOWN).', 'd');
       hints(g, [['SHIFT+↓', 'INST'], ['B+←→', 'INSTRUMENT']]);
       return g;
     }
@@ -89,7 +90,7 @@ export const mods = {
         g.put(x, y + r, label, cur ? 'h b' : 'd').put(x + 6, y + r, val.slice(0, 7), cur ? 'i c' : '');
       }
     });
-    g.put(0, 9, '─'.repeat(27), 'd');
+    g.put(0, 10, '─'.repeat(29), 'd');
     const m = list[c.slot];
     if (c.row === 0) info(g, app, [[`${c.slot + 1} `, 'a'], [ABOUT[m.type], 'd']]);
     else if (c.row === 1) info(g, app, [[`${MOD_DEST_NAMES[m.dest]}: `, 'h'], [DEST_ABOUT[m.dest], 'd']]);
