@@ -96,7 +96,7 @@ export const song = {
     // track heads; in performance: ▶ own chain, blinking ▶ starts soon, blinking ■ stops soon, ■ silent
     p.tracks.forEach((t, i) => {
       let ch = t.mute ? 'M' : t.solo ? 'S' : String(i + 1);
-      let cls = i === c.col ? 'h' : t.mute ? 'r' : 'd';
+      let cls = i === c.col ? 'h b' : t.mute ? 'r' : 'd';
       if (perf && !t.mute) {
         const st = pl.trackState(i);
         // small signs (▸ ▪): the full-size ▶ ■ crowd the track numbers
@@ -110,7 +110,7 @@ export const song = {
       // the song position; in performance the rows the tracks play from (their own chains, or the song row)
       if (perf ? pl.playing && perfRows.has(r) : ui.play && ui.play.mode === 'song' && ui.play.row === r) g.put(0, y, perf ? '▸' : '▶', 'a');
       if (app.player.cue === r) g.put(0, y, '▷', 'a');
-      g.put(1, y, hex(r), r % 4 ? 'd' : '');
+      g.put(1, y, hex(r), r === c.row ? 'h b' : r % 4 ? 'd' : '');
       for (let t = 0; t < 8; t++) {
         const v = p.song[r][t];
         g.put(4 + t * 3, y, v === null ? '--' : hex(v), mark(r, t) || (r === c.row && t === c.col ? 'i c' : v === null ? 'd' : ''));
@@ -231,7 +231,7 @@ export const chain = {
     const g = new Grid();
     title(g, 'CHAIN', ch ? hex(id) : '--');
     g.put(0, 1, 'TRACK', 'd').put(6, 1, `${ui.track + 1} ${p.tracks[ui.track].name}`);
-    g.put(4, 2, 'PH', 'd').put(7, 2, 'TSP', 'd');
+    g.put(4, 2, 'PH', ch && c.col === 0 ? 'h b' : 'd').put(7, 2, 'TSP', ch && c.col === 1 ? 'h b' : 'd');
     if (!ch) {
       g.put(0, 4, 'NO CHAIN HERE.', 'd').put(0, 5, 'GO TO SONG (SHIFT+LEFT),', 'd').put(0, 6, 'PRESS EDIT×2 FOR A NEW CHAIN.', 'd');
     } else {
@@ -240,7 +240,7 @@ export const chain = {
         const y = 3 + r;
         const row = ch[r];
         if (playing && (ui.play.crows?.[ui.track] ?? ui.play.crow) === r) g.put(0, y, '▶', 'a');
-        g.put(1, y, hex(r), r % 4 ? 'd' : '');
+        g.put(1, y, hex(r), r === c.row ? 'h b' : r % 4 ? 'd' : '');
         g.put(4, y, row.p === null ? '--' : hex(row.p), mark(r, 0) || (c.row === r && c.col === 0 ? 'i c' : row.p === null ? 'd' : ''));
         g.put(7, y, tsp(row.t), mark(r, 1) || (c.row === r && c.col === 1 ? 'i c' : row.t ? '' : 'd'));
       }
@@ -410,7 +410,7 @@ export const phrase = {
     const g = new Grid();
     title(g, 'PHRASE', hex(ui.phraseId));
     g.put(0, 1, 'TRACK', 'd').put(6, 1, String(ui.track + 1)).put(9, 1, 'INS', 'd').put(13, 1, instLabel(p, instAt(app, ph, c.row)));
-    g.put(2, 2, 'N', 'd').put(6, 2, 'V', 'd').put(9, 2, 'I', 'd').put(12, 2, 'FX1', 'd').put(18, 2, 'FX2', 'd').put(24, 2, 'FX3', 'd');
+    [[2, 'N'], [6, 'V'], [9, 'I'], [12, 'FX1'], [18, 'FX2'], [24, 'FX3']].forEach(([x, name], i) => g.put(x, 2, name, (COLS[c.col].f === undefined ? c.col : 3 + COLS[c.col].f) === i ? 'h b' : 'd'));
     const e = ui.play;
     const play = e && e.phrases[ui.track] === ui.phraseId ? (e.steps?.[ui.track] ?? e.step) : -1;
     for (let s = 0; s < 16; s++) {
@@ -419,7 +419,7 @@ export const phrase = {
       const moved = stepHasMotion(p, ui.phraseId, s);
       const markStep = st.notes?.length ? '+' : st.locks?.length ? '~' : st.micro ? (st.micro < 0 ? '<' : '>') : st.len ? '·' : '';
       if (markStep) g.put(1, y, markStep, 'a');
-      g.put(0, y, s.toString(16).toUpperCase(), s === play ? (moved ? 'i a' : 'i') : moved ? 'a' : s % 4 ? 'd' : '');
+      g.put(0, y, s.toString(16).toUpperCase(), s === play ? (moved ? 'i a' : 'i') : s === c.row ? (moved ? 'a b' : 'h b') : moved ? 'a' : s % 4 ? 'd' : '');
       COLS.forEach((d, col) => {
         let text, cls;
         if (d.k === 'n') { text = noteName(st.n); cls = st.n === null ? 'd' : st.n === NOTE_OFF ? 'r' : 'h'; }
@@ -650,10 +650,10 @@ export const fxhelp = {
     const it = items[i];
     if (it.group) {
       info(g, app, [[`${it.count} COMMANDS. `, 'd'], [h.open === it.group.id ? 'A CLOSES THE GROUP' : 'A OPENS THE GROUP', '']]);
-      hints(g, [['↑↓', 'CHOOSE'], ['A', h.open === it.group.id ? 'CLOSE' : 'OPEN'], ['B', 'BACK']]);
+      hints(g, [['↑↓', 'CHOOSE'], ['A', h.open === it.group.id ? 'CLOSE' : 'OPEN']]);
     } else {
       info(g, app, [[`${it.code}${hex(cur)} `, 'a'], [COMMANDS[it.code].help(cur).slice(0, 35), 'd']]);
-      hints(g, [['↑↓', 'CHOOSE'], ['A', 'USE'], ['←', 'CLOSE'], ['B', 'BACK']]);
+      hints(g, [['↑↓', 'CHOOSE'], ['A', 'USE'], ['←', 'CLOSE']]);
     }
     return g;
   },

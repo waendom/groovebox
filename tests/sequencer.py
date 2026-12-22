@@ -68,23 +68,42 @@ def curves(page,js,key):
     assert js("p.phrases[44].every(st=>!st.locks?.some(x=>x.key==='cutoff')) && p.phrases[44].some(st=>st.locks)")
     js('a.undo()')
     assert js("p.phrases[44].every(st=>!st.locks)") and js("p.instruments[2].modules.find(m=>m.type==='filter').p.cutoff")==cutoff
-    # MACROS below TABLE: two sounds taken, the slider goes from one to the other. OPTION stays on the page.
+    # MACROS below TABLE. LEARN leads to the sound, the knobs turned there and on FX are the macro's once back on K.
     js("()=>{p.phrases[44]=demo.emptyPhrase();Object.assign(row(),{n:48,v:100,i:2});u.instId=2;a.go('table');a.dirty();}")
     key('Shift+ArrowDown')
     assert js("u.screen==='macros'")
-    page.wait_for_selector('[data-macro="b0"]')
-    page.locator('[data-macro="b0"]').tap()
-    js("p.instruments[2].modules.find(m=>m.type==='filter').p.cutoff=250;p.fx[3].slots[0].params[p.fx[3].slots[0].type][0]=7")
-    page.locator('[data-macro="b1"]').tap()
-    assert js("p.morphs[3][0].t.map(t=>[t.key,t.b])")==[['cutoff',250],[js("'fx.0.'+p.fx[3].slots[0].type+'.0'"),7]]
-    drag('[data-enc="0"]',[(.99,.5),(.01,.5)])
-    assert js("p.instruments[2].modules.find(m=>m.type==='filter').p.cutoff")==cutoff and js("p.fx[3].slots[0].params[p.fx[3].slots[0].type][0]")==fx[0]
-    js('a.undo()')
-    assert js("p.instruments[2].modules.find(m=>m.type==='filter').p.cutoff")==250
+    page.wait_for_selector('[data-macro="o0"]')
+    page.locator('[data-macro="o0"]').tap()
+    page.wait_for_selector('[data-macro="learn"]')
+    assert js("u.screen==='macro'")
+    page.locator('[data-macro="learn"]').tap()
+    page.wait_for_timeout(200)
+    assert js("u.screen==='inst' && !!u.learn") and 'LEARN 1' in page.inner_text('#screen')
+    js("()=>{u.moduleId=p.instruments[2].modules.find(m=>m.type==='filter').id;a.go('module');u.module.row=1;a.dirty();}")
+    for _ in range(3): key('x+ArrowUp')
+    js("()=>{a.go('fx');a.dirty();}")
+    drag('[data-enc="0"]',[(.5,.5),(.5,-1)])
+    page.wait_for_timeout(200)
+    assert '2 KNOBS' in page.inner_text('#screen')
+    page.locator('#screen [data-go=macros]').first.tap()
+    page.wait_for_function("groovebox.ui.screen==='macro'")
+    learnt=js("p.morphs[3][0].t.map(t=>[t.key,t.a,t.b])")
+    print('Learnt',learnt)
+    assert not js("!!u.learn") and learnt[0]==['cutoff',cutoff,cutoff+48] and learnt[1][1]==fx[0] and learnt[1][2]>fx[0]
+    now=lambda: js("[p.instruments[2].modules.find(m=>m.type==='filter').p.cutoff,p.fx[3].slots[0].params[p.fx[3].slots[0].type][0]]")
+    assert now()==[cutoff,fx[0]]
+    drag('[data-enc="0"]',[(.01,.5),(.99,.5)])
+    assert now()==[cutoff+48,learnt[1][2]]
+    js('a.undo()');js('a.undo()')
+    assert now()==[cutoff,fx[0]] and js("(p.morphs?.[3]?.[0]?.t??[]).length")==0
+    # OPTION goes back to the sliders, and stays there: they are a page of the map
+    page.locator('[data-back]').tap()
+    assert js("u.screen==='macros'")
     key('z')
     assert js("u.screen==='macros'")
     key('Shift+ArrowUp')
     assert js("u.screen==='table'")
+    ways(page,js)
     # DRUM SYNTH is on the map: OPTION stays, SHIFT + up goes to the pads.
     js("()=>{u.instId=1;a.goView('voice');}")
     key('z')
@@ -93,6 +112,35 @@ def curves(page,js,key):
     assert js("u.screen==='pads'")
     js("()=>{a.go('phrase');u.phraseId=44;}")
     print('Curves drawn, recorded and undone, one pad, macros and the map passed')
+
+
+def ways(page,js):
+    """The right panel tells the way: OPT and the page it goes back to, or SHIFT and the arrows that lead somewhere."""
+    r=js("""async()=>{
+      const {SCREENS}=await import('./js/screens/index.js'), {PARENT,home}=await import('./js/screens/map.js'), {navPage}=await import('./js/ui/modhints.js');
+      const frame=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))), line=()=>document.querySelectorAll('#screen .ln')[13].textContent.slice(30);
+      const bold=()=>[...document.querySelectorAll('#screen .s-m.s-b')].map(x=>x.textContent.trim()).filter(Boolean).sort().join('');
+      const out=[],MAP={song:'S',chain:'C',phrase:'P',inst:'I',project:'P',mixer:'V',fx:'E',mods:'M',pads:'L',voice:'D',turing:'T',groove:'G',table:'B',step:'N',macros:'K',skip:'S'};
+      const open={smpedit:()=>{},module:()=>{u.moduleId=p.instruments[2].modules[1].id},presets:()=>{u.presets.back='inst'},fxlist:()=>{u.fxlist.back='fx'},fxhelp:()=>{u.fxhelp.src='phrase'}};
+      Object.assign(u.phrase,{row:0,col:0});u.chainId=3;u.phraseId=44;
+      for(const id of Object.keys(SCREENS)){
+        u.menu.open=false;u.instId=PARENT[id]||!['pads','voice'].includes(id)?2:1;
+        if(['skip','smpedit','cuts'].includes(id))continue; // need a recording or a sample
+        open[id]?.();a.go(id);a.dirty();await frame();
+        const t=line(), back=/^OPT ◂(\\w+)/.exec(t);
+        if(PARENT[id]){
+          a.screenInput({type:'b'});
+          out.push([id,!!back&&u.screen===PARENT[id],t,u.screen]);
+        }else{
+          const near=['left','up','down','right'].map(d=>navPage(a,d));
+          const want=near.filter(x=>x&&x!=='perform').map(x=>MAP[x]).sort().join('');
+          out.push([id,t.startsWith('SHIFT')&&bold()===want,t,bold()+' '+want]);
+        }
+      }
+      a.go('table');return out;}""")
+    wrong=[x for x in r if not x[1]]
+    print('Ways back and on:',len(r),'pages')
+    assert not wrong,wrong
 
 
 def run(browser, url):

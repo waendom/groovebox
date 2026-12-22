@@ -112,7 +112,7 @@ Map (letters, positions, SHIFT+arrow neighbours, hidden views): `js/screens/map.
 | M (above I) | `mods` | `mods.js` | |
 | B (right of I) | `table` | `table.js` | the current instrument's table, drum kits included (`tableOf(inst, make)`: 16 rows `{ n, v, fx[3] }`, N signed hex); TABLE TIC = `inst.tic`, edited on the INST top row (`typeRow`, `c.tcol`) |
 | S (below I, after skip back) | `skip` | `skipback.js` | blink flag `ui.skipNew` |
-| K (below B) | `macros` | `macros.js` | four macro sliders per track, setup and morph, see Sequencer details |
+| K (below B) | `macros` | `macros.js` | four macro sliders per track; `macro`: the knobs of one, LEARN, see Sequencer details |
 | L / D (below I, kit only) | `pads` / `voice` | `drums.js` / `instrument.js` (`export const voice`) | kit choice `padKitId` / `voiceKitId` (instId first, then `ui.voiceKit`); pad model SAMPLE: `setPadModel`, `setPadSample` (D row 1 col 2) |
 | V / E (below S) | `mixer` / `fx`, `fxlist` | `fx.js` | MIXER column SW = swing per track (`t.swing`, null follows the project; `ui.mixer.col`) |
 | menu + help + manual | — | `menu.js` (`renderMenu`, `COLX` map columns, `GLOBAL` keys, `manualPages`: pages of 16 lines, whole sections per page; contents in two columns), `manual.js` (`MANUAL`; a paragraph starting `# ` is a subheading) |
@@ -207,8 +207,9 @@ Migration `migrate.js` (`VERSION` 6: `migrateFx` letters → 3-letter codes, ste
   that says what points mean. It depends on the phrase alone and feeds the player and the picture (`curveOf` in
   `js/state/curves.js`), so both always agree. `ev.auto[track]` carries the values of a step to the screen.
   Editing: `setPoint`, `dropPoint`, `dropCurve`, `recordPoint`.
-- MACROS (view `macros`, K below B): `js/screens/macros.js`, state and morph `js/state/morph.js` (`takeSound`, `morphable`,
-  `between`). By hand `app.turnMacro` sets the real knobs. A `mac.<k>` curve is spread over its knobs in `Locks.begin`.
+- MACROS (view `macros`, K below B, and its setup `macro`): `js/screens/macros.js`, state `js/state/morph.js` (`morphable`,
+  `watch`, `turned`, `learn`, `example`, `followKnobs`). LEARN: `app.startLearn` / `endLearn` in main.js, state `ui.learn`, shown by
+  `rightPanel` on every page. By hand `app.turnMacro` sets the real knobs. A `mac.<k>` curve is spread over its knobs in `Locks.begin`.
 - `js/screens/step.js` owns the NOTES, CURVES and TIMING editor. The optional
   fields on phrase rows are `notes`, `len`, `micro` and `locks`. A phrase always
   has 16 steps (`migrate.js` drops the track `length`/`speed` of 22.12.2026). Recording uses `rec.strength` with legacy
@@ -226,6 +227,11 @@ Migration `migrate.js` (`VERSION` 6: `migrateFx` letters → 3-letter codes, ste
 - `js/sequencer/audition.js` plays one step while stopped (`app.hearStep` in main.js, EDIT and every change
   on NOTE): a second `Player` without a clock worker on the real track, short look-ahead. `stop` takes
   curves on effects back, `clear` also drops its voices (`player.onStart`).
+- Where am I: `title()` sets the page in bold behind its path, `tabs()` the open tab, the cursor's row and column labels are
+  `'h b'` (class `s-b`, letters struck twice). The dark field is the cursor's alone (and this page on the map). Line 13 of the right
+  panel says the way: `OPT ◂PAGE` on a page inside another (`backOf` in map.js, `PARENT`), else SHIFT and the arrows that lead
+  somewhere (`navPage` in modhints.js), whose letters are bold. `▸` stands on what opens a page. So hint lines leave OPT BACK out.
+  `ways` in tests/sequencer.py checks it on every page. Grey: `--dim` for text (3:1 at least), `--faint` for empty cells.
 - OPT alone never leaves a page that stands on the map. SHIFT + arrows do.
 - `step.edits` tells main.js which events need an undo snapshot: only an EDIT
   pressed on this page counts as a tap.

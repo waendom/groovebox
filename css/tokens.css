@@ -21,7 +21,8 @@
   --bg: #A3AC8F;
   --fg: #27311F;
   --hi: #0F160B;
-  --dim: #687259;
+  --dim: #465038;
+  --faint: #717B61;
   --acc: #4A3A0F;
   --alert: #6E1E12;
   --sel: #2B6A24;
@@ -38,7 +39,8 @@
   --bg: #04110F;
   --fg: #5EEFD0;
   --hi: #CFFFF4;
-  --dim: #1F5B51;
+  --dim: #2A7568;
+  --faint: #1F5B51;
   --acc: #FFB547;
   --alert: #FF5C4A;
   --sel: #7CFF6B;
@@ -54,7 +56,8 @@
   --bg: #140B03;
   --fg: #FFB238;
   --hi: #FFE6B5;
-  --dim: #64400F;
+  --dim: #85581B;
+  --faint: #64400F;
   --acc: #FF7B2E;
   --alert: #FF4A2C;
   --sel: #9BE36A;

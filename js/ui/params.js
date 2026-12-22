@@ -10,7 +10,7 @@ export function paramRows(g, y0, defs, values, cursor, curve = null) {
     const v = moving?.value ?? values[d.k];
     if (moving) g.put(8, y, '~', 'a');
     const cur = i === cursor;
-    g.put(0, y, d.label, cur ? 'h' : 'd');
+    g.put(0, y, d.label, cur ? 'h b' : 'd');
     if (d.enumLabels) {
       g.put(9, y, d.enumLabels[v], cur ? 'i c' : 'h');
       return;

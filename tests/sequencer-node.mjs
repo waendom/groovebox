@@ -6,7 +6,7 @@ import { targets, tighten, strength, writeNote } from '../js/state/steps.js';
 import { applyTool } from '../js/screens/tools.js';
 import { CHORDS, voicing, suggestions, chordOf, chordName } from '../js/state/chords.js';
 import { curveOf, recordPoint, setPoint, dropCurve, adopt, moves } from '../js/state/curves.js';
-import { takeSound, morphOf } from '../js/state/morph.js';
+import { watch, turned, learn, example, followKnobs, morphOf, editMorph } from '../js/state/morph.js';
 import { Audition } from '../js/sequencer/audition.js';
 import { choirPresets, speechPresets } from '../js/state/spoken.js';
 import { ACOUSTIC_PRESETS, SAMPLER_PRESETS, fmPreset, macryPreset } from '../js/state/presets.js';
@@ -352,17 +352,24 @@ console.log('Chain gaps, stalls, lock release, Turing chords, tools and step wri
   assert.deepEqual(curveOf(p,0,key,null).map(x=>x.value),before);
   assert.deepEqual(p.motion,{});
 }
-// A macro: two sounds taken, the knobs that differ, and a curve of it that leaves the song as it is.
+// A macro: LEARN, and a curve of it that leaves the song as it is.
 {
   const {ph,p,events,run}=setup();
   Object.assign(ph[0],{n:60,i:2,len:640});
   const out=p.instruments[2].modules?.find(m=>m.type==='output')?.p ?? p.instruments[2].p;
   out.pan=100;
-  assert.equal(takeSound(p,0,1,'a',2),null);
+  // LEARN: what was turned meanwhile belongs to the macro, from where it stood to where it stands
+  const was=watch(p,0,[2]);
+  assert.deepEqual(turned(p,0,was),[]);
   out.pan=200;p.fx[0].slots[0].params.filterdrive[0]=40;
-  assert.equal(takeSound(p,0,1,'b',2),2);
-  assert.deepEqual(morphOf(p,0,1).t.map(t=>[t.key,t.i,t.b]),[['pan',2,200],['fx.0.filterdrive.0',null,40]]);
-  assert.equal(morphOf(p,0,1).v,255);
+  assert.equal(learn(p,0,1,turned(p,0,was)),2);
+  const fx0=morphOf(p,0,1).t[1].a;
+  assert.deepEqual(morphOf(p,0,1).t,[{key:'pan',i:2,a:100,b:200},{key:'fx.0.filterdrive.0',i:null,a:fx0,b:40}]);
+  // learnt again: 100% moves, 0% stays
+  learn(p,0,1,[{key:'pan',i:2,a:200,b:210}]);
+  assert.deepEqual(morphOf(p,0,1).t[0],{key:'pan',i:2,a:100,b:210});
+  morphOf(p,0,1).t[0].b=200;
+  morphOf(p,0,1).v=255;
   ph[1].locks=[{key:'mac.1',mode:'SLIDE',value:0}];
   ph[3].locks=[{key:'mac.1',mode:'HOLD',value:255}];
   ph[5].locks=[{key:'pan',mode:'LOCK',value:7}];
@@ -372,6 +379,22 @@ console.log('Chain gaps, stalls, lock release, Turing chords, tools and step wri
   assert.deepEqual([1,2,3,5,6].map(at),[100,150,200,7,200]);
   assert.equal(JSON.stringify(p),saved);
   assert.deepEqual(migrateProject(structuredClone(p)).morphs,p.morphs);
+}
+// At 0% and 100% an end goes along with a knob changed by hand, in between and with a shared knob it does not.
+{
+  const p=migrateProject(emptyProject()), at={cutoff:77,pan:33};
+  for(const [k,v] of [[0,0],[1,255],[2,90]])Object.assign(editMorph(p,3,k),{v,t:[{key:['cutoff','pan','reso'][k],i:2,a:1,b:2}]});
+  const read=(tr,key)=>(assert.equal(tr,3),at[key]);
+  followKnobs(p,read);
+  assert.deepEqual([0,1,2].map(k=>morphOf(p,3,k).t[0]).map(t=>[t.a,t.b]),[[77,2],[1,33],[1,2]]);
+  morphOf(p,3,1).t.push({key:'cutoff',i:2,a:5,b:6});at.cutoff=9;
+  followKnobs(p,read);
+  assert.deepEqual([morphOf(p,3,0).t[0].a,morphOf(p,3,1).t[1].b],[77,6]);
+  for(const [id,pads] of [[2,[]],[1,[0,2]]]){
+    p.morphs=[];
+    assert.ok(example(p,0,0,id,pads)>=2);
+    assert.ok(morphOf(p,0,0).t.every(t=>t.a!==t.b&&t.i===id));
+  }
 }
 console.log('Chord names, inversions, suggestions, curves, recording, old lanes and macros passed');
 

@@ -50,7 +50,8 @@ const VIEW = {
   samples: { a: [['→', 'EDIT COPY'], ['B', 'DELETE']], b: [['A', 'DELETE']] },
   mods: { select: [['B', 'COPY'], ['A', 'PASTE']], a: [['←→', 'CHANGE'], ['↑↓', 'x16'], ['B', 'OFF']], b: [['←→', 'INST'], ['A', 'OFF']] },
   fx: { select: [['B', 'COPY'], ['A', 'PASTE']], a: [['←→', 'TURN'], ['↑↓', 'x16'], ['B', 'ERASE ~']], b: [['←→', 'TRACK'], ['A', 'ERASE ~']] },
-  macros: { a: [['ARROWS', 'MOVE'], ['B', 'REMOVE']], b: [['←→', 'TRACK'], ['A', 'REMOVE']] },
+  macros: { a: [['ARROWS', 'SLIDE'], ['B', 'CLEAR']], b: [['←→', 'TRACK'], ['A', 'CLEAR']] },
+  macro: { a: [['ARROWS', 'CHANGE'], ['B', 'REMOVE']], b: [['A', 'REMOVE']] },
   fxlist: { b: [['↑↓', 'GROUP']] },
   mixer: { a: [['←→', 'FINE'], ['↑↓', 'COARSE']] },
   project: { a: [['ARROWS', 'CHANGE']] },
@@ -72,18 +73,18 @@ const EVERYWHERE = {
   'select b': [['PLAY', 'CLEAR M/S']],
 };
 
-/** Where SHIFT + an arrow leads from this view (as main.js onInput 'nav' does), as a short page name. */
-function navTarget(app, view, dir) {
+/** Where SHIFT + an arrow leads from this view (as main.js onInput 'nav' does): a page of the map, 'perform' or null. */
+export function navPage(app, dir, view = app.ui.screen) {
   const perf = app.ui.perf;
-  if (view === 'song' && dir === 'left') return perf ? null : 'PERFORM';
-  if (view === 'song' && dir === 'right' && perf) return 'SONG';
+  if (view === 'song' && dir === 'left') return perf ? null : 'perform';
+  if (view === 'song' && dir === 'right' && perf) return 'song';
   const t = neighbour(view, dir, mapViews(app));
-  if (!t && perf && dir === 'left' && VIEWS[home(view)]?.c === 1) return 'PERFORM';
+  if (!t && perf && dir === 'left' && VIEWS[home(view)]?.c === 1) return 'perform';
   // as main.js goView: CHAIN only from a song cell with a chain, PHRASE only from a chain row with a phrase
   const { ui, project } = app;
   if (view === 'song' && t === 'chain' && (project.song[ui.song.row]?.[ui.song.col] ?? null) === null) return null;
   if (view === 'chain' && t === 'phrase' && (ui.chainId == null ? null : project.chains[ui.chainId]?.[ui.chain.row]?.p ?? null) === null) return null;
-  return t ? PAGE[t] ?? null : null;
+  return t;
 }
 
 /** The pair's key spec without the held keys, or null when it does not use all of them (or uses only them). */
@@ -115,7 +116,7 @@ export function heldPairs(app, held, pairs) {
   const arrows = (k) => k === 'ARROWS' || k === '←→' || k === '↑↓';
   const add = (spec, label) => { if (spec && !out.some(([k]) => k === spec || (spec === 'ARROWS' && arrows(k)) || (k === 'ARROWS' && arrows(spec)))) out.push([spec, label]); };
   pairs.forEach(([spec, label]) => add(without(spec, held), label));
-  if (key === 'select') ['right', 'left', 'up', 'down'].forEach((dir) => { const to = navTarget(app, app.ui.screen, dir); if (to) add({ right: '→', left: '←', up: '↑', down: '↓' }[dir], to); });
+  if (key === 'select') ['right', 'left', 'up', 'down'].forEach((dir) => { const id = navPage(app, dir), to = id === 'perform' ? 'PERFORM' : PAGE[id]; if (to) add({ right: '→', left: '←', up: '↑', down: '↓' }[dir], to); });
   if (!sel) (VIEW[view]?.[key] ?? []).forEach(([s, l]) => add(s, l));
   if (!sel) (EVERYWHERE[key] ?? []).forEach(([s, l]) => add(s, l));
   return { prefix: `${held.map((m) => NAME[m]).join('+')}+`, pairs: out };

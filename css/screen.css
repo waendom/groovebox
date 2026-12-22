@@ -16,10 +16,16 @@
 .screen .ln a { color: inherit !important; text-decoration: none !important; pointer-events: none; }
 
 .s-d { color: var(--dim); }
+/* empty cells (--, ·, the rest of a bar): fainter than text one should read (grid.js put) */
+.s-e { color: var(--faint); }
+/* bold: where you are (page, tab, the cursor's row and column). The pixel font has no bold cut, so each
+   letter is struck twice, one font pixel apart. The dark field stays the cursor's alone */
+.s-b { text-shadow: var(--d1) 0 0 currentColor, var(--txt-shadow); }
 .s-h { color: var(--hi); }
 .s-a { color: var(--acc); }
 .s-r { color: var(--alert); }
 .s-i { background: var(--fg); color: var(--bg); text-shadow: none; }
+.s-i.s-b { text-shadow: var(--d1) 0 0 currentColor; }
 .s-i.s-a { background: var(--acc); }
 .s-i.s-r { background: var(--alert); }
 /* green: a selection (SHIFT+OPT); red (s-i s-r): where a pasted or moved block would go */

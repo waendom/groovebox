@@ -17,7 +17,7 @@ import { SampleLibrary } from '../js/audio/samples.js';
 
 const G = 'Gerät';
 /** Shown in the results, so a pasted list says which test ran (browsers may keep old files for a while). */
-export const TEST_VERSION = '22.12.2026 curves';
+export const TEST_VERSION = '22.12.2026 orientation';
 const auto = typeof navigator !== 'undefined' && navigator.webdriver;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const db = (x) => 20 * Math.log10(Math.max(x, 1e-9));

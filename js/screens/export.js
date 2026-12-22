@@ -96,7 +96,7 @@ export const exporter = {
         if (!plan.error) g.put(VX + String(s.loops).length + 3, y, `= ${mmss(plan.seconds * s.loops)}`, 'd');
       }
       if (key === 'tracks') {
-        g.put(0, y, label, cur ? 'h' : 'd');
+        g.put(0, y, label, cur ? 'h b' : 'd');
         for (let t = 0; t < 8; t++) {
           const x = VX + 2 * t, has = used.includes(t);
           const k = cur && t === s.tcol ? 'i c' : !has ? 'd' : s.tracks?.[t] ? 'a' : 'd';
@@ -140,11 +140,11 @@ export const exporter = {
       }
     } else info(g, app, [[s.as === 0 ? 'EDIT ON START SAVES THE FILE' : '', 'd']]);
     const key = rows[s.row];
-    hints(g, key === 'go' ? [['A', 'EXPORT'], ['B', 'BACK']]
+    hints(g, key === 'go' ? [['A', 'EXPORT']]
       : key === 'tracks' ? [['←→', 'CHANNEL'], ['A', 'ON/OFF'], ['A+↑↓', 'ALL/NONE']]
-        : key === 'expert' ? [['A', s.expert ? 'CLOSE' : 'OPEN'], ['B', 'BACK']]
-          : key === 'loops' ? [['A+←→', '±1'], ['A+↑↓', '±4'], ['B', 'BACK']]
-            : [['A+←→', 'CHANGE'], ['A', 'NEXT'], ['B', 'BACK']]);
+        : key === 'expert' ? [['A', s.expert ? 'CLOSE' : 'OPEN']]
+          : key === 'loops' ? [['A+←→', '±1'], ['A+↑↓', '±4']]
+            : [['A+←→', 'CHANGE'], ['A', 'NEXT']]);
     return g;
   },
   input(app, ev) {

@@ -79,13 +79,13 @@ export const table = {
     const tb = tableOf(inst);
     const tic = inst.tic ?? 1;
     g.put(0, 1, 'TIC', 'd').put(4, 1, hex(tic), 'h').put(7, 1, ticLabel(tic), 'd');
-    g.put(3, 2, 'N', 'd').put(6, 2, 'V', 'd').put(9, 2, 'FX1', 'd').put(15, 2, 'FX2', 'd').put(21, 2, 'FX3', 'd');
+    [[3, 'N'], [6, 'V'], [9, 'FX1'], [15, 'FX2'], [21, 'FX3']].forEach(([x, name], i) => g.put(x, 2, name, (COLS[c.col].f === undefined ? c.col : 2 + COLS[c.col].f) === i ? 'h b' : 'd'));
     const play = playingRow(app, ui.instId);
     const mark = markOf(app, spec), lines = selLines(app, spec);
     for (let k = 0; k < 16; k++) {
       const y = ROW_TOP + k;
       const r = tb?.rows[k] ?? emptyTableRow();
-      g.put(0, y, k.toString(16).toUpperCase(), k === play ? 'i' : k % 4 ? 'd' : '');
+      g.put(0, y, k.toString(16).toUpperCase(), k === play ? 'i' : k === c.row ? 'h b' : k % 4 ? 'd' : '');
       COLS.forEach((d, col) => {
         let text, cls;
         if (d.k === 'n') { text = hex(r.n ?? 0); cls = r.n ? 'h' : 'd'; }

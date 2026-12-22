@@ -58,7 +58,7 @@ export function renderMenu(app, screen, screenId) {
   const help = helpOf(app, screen);
   const perfHere = app.ui.perf && here === 'song';
   const head = m.level === 'map' || m.level === 'keys' ? ' MENU ' : ' HELP ';
-  g.put(0, 0, head, 'i').put(7, 0, perfHere ? 'SONG/PERFORM' : viewPath(screenId), 'h');
+  g.put(0, 0, head, 'i').put(7, 0, perfHere ? 'SONG/PERFORM' : viewPath(screenId), 'h b');
   // the help window has two tabs: this page's keys, and the manual (MORE KEYS has its own line there)
   if (m.via === 'help' && m.level !== 'more') {
     const onMan = m.level === 'manual' || m.level === 'manpage';
@@ -97,7 +97,7 @@ export function renderMenu(app, screen, screenId) {
     for (const v of Object.values(views)) if (at.has(`${v.c}:${v.r + 1}`)) g.put(COLX[v.c] + 1, yOf(v.r) + 1, '│', 'd');
     for (const [id, v] of Object.entries(views)) {
       const x = COLX[v.c], y = yOf(v.r), l = LABEL[id];
-      if (!(id === 'skip' && app.ui.skipNew && !app.ui.blink && id !== here)) g.put(x, y, l, id === here && !perfHere ? 'i' : id === 'skip' && app.ui.skipNew ? 'a' : v.soon ? 'd' : '');
+      if (!(id === 'skip' && app.ui.skipNew && !app.ui.blink && id !== here)) g.put(x, y, l, id === here && !perfHere ? 'i' : id === m.cur ? 'h b' : id === 'skip' && app.ui.skipNew ? 'a' : v.soon ? 'd' : '');
       if (id === m.cur) g.put(x - 1, y, '[', 'a').put(x + l.length, y, ']', 'a');
       g.zone(x, y, l.length, 1, `Go to ${v.name}`, `data-go="${id}"`);
     }
@@ -111,7 +111,7 @@ export function renderMenu(app, screen, screenId) {
     const items = { keys: 'ALL KEYS', undo: n ? `UNDO (${n})` : 'UNDO (NOTHING TO UNDO)', redo: r ? `REDO (${r})` : 'REDO (NOTHING TO REDO)' };
     LIST.forEach((id, i) => {
       const y = LIST_Y + i, l = items[id];
-      g.put(1, y, '▸', 'a').put(3, y, l, (id === 'undo' && !n) || (id === 'redo' && !r) ? 'd' : '');
+      g.put(1, y, '▸', 'a').put(3, y, l, (id === 'undo' && !n) || (id === 'redo' && !r) ? 'd' : m.cur === id ? 'h b' : '');
       if (m.cur === id) g.put(2, y, '[', 'a').put(3 + l.length, y, ']', 'a');
       g.zone(1, y, l.length + 2, 1, l, `data-item="${id}"`);
     });

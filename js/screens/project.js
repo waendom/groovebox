@@ -131,9 +131,9 @@ function renderName(g, app) {
   [...s].forEach((ch, k) => g.put(9 + k, 1, ch === ' ' ? '·' : ch, k === n.pos && n.focus === 0 ? 'i c' : k === n.pos ? 'a' : ch === ' ' ? 'd' : 'h'));
   if (n.pos >= NAME_MAX && n.focus === 0) g.put(9 + NAME_MAX, 1, '▏', 'a');
   g.zone(9, 1, NAME_MAX, 1, 'Song name', 'data-nname="1"');
-  g.put(0, 3, 'RANDOM', n.focus === 1 ? 'h' : 'd').put(9, 3, ' NEW NAME ', n.focus === 1 ? 'i c' : 'a');
+  g.put(0, 3, 'RANDOM', n.focus === 1 ? 'h b' : 'd').put(9, 3, ' NEW NAME ', n.focus === 1 ? 'i c' : 'a');
   g.zone(9, 3, 10, 1, 'Random name', 'data-nrand="1"');
-  g.put(0, 5, 'KEYBOARD', n.focus >= 2 ? 'h' : 'd');
+  g.put(0, 5, 'KEYBOARD', n.focus >= 2 ? 'h b' : 'd');
   KB.forEach((row, r) => row.forEach((key, c) => {
     const x = KB_X(r, c), y = KB_Y(r), on = n.focus === 2 + r && n.kc === c;
     g.put(x, y, key, on ? 'i c' : key.length > 1 ? 'a' : 'h');
@@ -170,7 +170,7 @@ export const project = {
       return g;
     }
     const vals = [null, p.bpm.toFixed(1), `${p.swing}%`, CLICK[p.rec.click], ['OFF', '1 BAR', '2 BARS'][p.rec.countIn] ?? 'OFF', strength(p.rec) + '%',
-      p.rec.launch ? 'CHAIN END' : 'NEXT BAR', keyName(p.key), p.skin.toUpperCase(), app.vibrateSupported?.() ? (app.vibrateOn() ? 'ON' : 'OFF') : 'NOT ON THIS DEVICE', 'SAVE NOW', `${storage.projects().length} SAVED + DEMOS`, 'OPENS A WINDOW', 'OPEN A FILE', 'EMPTY SONG', 'RANDOM', 'START',
+      p.rec.launch ? 'CHAIN END' : 'NEXT BAR', keyName(p.key), p.skin.toUpperCase(), app.vibrateSupported?.() ? (app.vibrateOn() ? 'ON' : 'OFF') : 'NOT ON THIS DEVICE', 'SAVE NOW', `${storage.projects().length} SAVED + DEMOS ▸`, 'FILE OR WAV ▸', 'OPEN A FILE', 'EMPTY SONG', 'RANDOM', 'START',
       storageLabel(), 'RESTART ENGINE', 'EDIT OPENS', 'SAVE / RESTORE'];
     // 21 rows, 18 lines: the list scrolls with the cursor
     const VIS = 18;
@@ -179,7 +179,7 @@ export const project = {
       if (i < c.top || i >= c.top + VIS) return;
       const y = 1 + i - c.top;
       const cur = c.row === i;
-      g.put(0, y, label, cur ? 'h' : 'd');
+      g.put(0, y, label, cur ? 'h b' : 'd');
       if (i === 0) {
         const s = p.name.padEnd(12).slice(0, 12);
         [...s].forEach((ch, k) => g.put(9 + k, y, ch === ' ' ? '·' : ch, cur ? 'i c' : ch === ' ' ? 'd' : 'h'));
@@ -290,7 +290,7 @@ export const projects = {
     });
     rightPanel(g, app, 'projects');
     info(g, app, [['OPENING REPLACES THE CURRENT PROJECT', 'd']]);
-    hints(g, [['A', 'OPEN'], ['A+B ×2', 'DELETE'], ['B', 'BACK']]);
+    hints(g, [['A', 'OPEN'], ['A+B ×2', 'DELETE']]);
     return g;
   },
   input(app, ev) {

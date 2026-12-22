@@ -1,7 +1,8 @@
 // Shared screen furniture: right status column (cols 30-41), info line (19), key hints (20).
-import { VIEWS, home, mapViews } from '../screens/map.js';
+import { VIEWS, home, mapViews, backOf } from '../screens/map.js';
 import { hex, noteName } from '../state/notes.js';
-import { heldPairs } from './modhints.js';
+import { watch, turned } from '../state/morph.js';
+import { heldPairs, navPage } from './modhints.js';
 
 const X = 30;
 
@@ -75,8 +76,23 @@ export function rightPanel(g, app, screenId) {
   // menu hint, or CLIP while the mix goes over 0 dBFS, or NOT SAVED when the autosave failed
   if (ui.clipUntil > performance.now()) g.put(X, 12, 'CLIP >0 DB', 'i r');
   else if (ui.saveError) g.put(X, 12, 'NOT SAVED!', 'i r');
-  else g.put(X, 12, 'HELP, MENU ↗', 'd');
+  else if (!ui.learn) g.put(X, 12, 'HELP, MENU ↗', 'd');
+  // LEARN of a macro (macros.js) runs over the pages until one goes back to K
+  if (ui.learn) {
+    const n = turned(p, ui.learn.tr, watch(p, ui.learn.tr, [ui.instId], ui.learn.was)).length;
+    g.put(X, 11, ` LEARN ${ui.learn.k + 1} `, ui.blink ? 'i a' : 'a b').put(X, 12, `${n} KNOB${n === 1 ? '' : 'S'}`, 'h').put(X + 9, 12, n ? '▸ K' : '', 'a b');
+    g.zone(X, 11, 12, 2, 'Learning done', 'data-go="macros"');
+  }
 
+  // the way from here, always in this place: a page opened with EDIT goes back with OPT, a page of the map
+  // on with SHIFT and the arrows that lead somewhere (their letters on the map below are bold)
+  const back = backOf(app), dirs = ['left', 'up', 'down', 'right'];
+  const near = back ? [] : dirs.map((d) => navPage(app, d));
+  if (back) g.put(X, 13, 'OPT', 'a').put(X + 4, 13, `◂${back.name}`, 'h b').zone(X, 13, 12, 1, `Back to ${back.name}`, 'data-back="1"');
+  else {
+    g.put(X, 13, 'SHIFT', 'a');
+    dirs.forEach((d, i) => (near[i] ? putArrows(g, X + 6 + i, 13, '←↑↓→'[i], 'h') : g.put(X + 6 + i, 13, '·', 'd')));
+  }
   // mini-map: single letters like the M8 (rows -1..2, columns 0..5); the view you are in is inverse.
   // Columns 1..5 sit centred under HELP, MENU (12 cells): two cells apart, moved half a cell left
   // (class m), so the letters stand at X+1.5, X+3.5 .. X+9.5 and their touch zones with them.
@@ -86,9 +102,11 @@ export function rightPanel(g, app, screenId) {
   const views = mapViews(app);
   if (!views[here] && VIEWS[here]) views[here] = VIEWS[here];
   for (const [id, v] of Object.entries(views)) {
-    const cls = id === here && !perfHere ? 'i' : v.soon ? 'd' : v.r === views[here]?.r ? '' : 'd';
+    const cls = id === here && !perfHere ? 'i' : near.includes(id) ? 'h b' : 'd';
+    // while a macro learns, the way back to it blinks
+    if (id === 'macros' && ui.learn) { if (ui.blink) g.put(mx(v.c), 15 + v.r, 'K', 'a b m'); }
     // a new skip back recording: its S blinks until you go there
-    if (id === 'skip' && ui.skipNew && id !== here) { if (ui.blink) g.put(mx(v.c), 15 + v.r, 'S', 'a m'); }
+    else if (id === 'skip' && ui.skipNew && id !== here) { if (ui.blink) g.put(mx(v.c), 15 + v.r, 'S', 'a m'); }
     else g.put(mx(v.c), 15 + v.r, v.code, cls ? `${cls} m` : 'm');
     // the map can be tapped to go there, like the menu's list of views (S also ends PERFORM)
     if (id !== here || perfHere) g.zone(mx(v.c) - 1, 15 + v.r, 2, 1, `Go to ${v.name}`, `data-go="${id}"`);
@@ -134,7 +152,20 @@ export function hints(g, pairs) {
   });
 }
 
+/** Line 0: the page in bold, before it the pages it was opened from (INST/FILTER), after it what it shows. */
 export function title(g, text, sub) {
-  g.put(0, 0, text, 'h');
-  if (sub) g.put([...text].length + 1, 0, sub, 'h');
+  const at = text.lastIndexOf('/') + 1;
+  if (at) g.put(0, 0, text.slice(0, at), 'd');
+  g.put(at, 0, text.slice(at), 'h b');
+  if (sub) g.put([...text].length + 1, 0, sub);
+}
+/** Tabs of a page: the open one bold on a thick line, the others tappable on a thin one. cells: [x, name, zone data]. */
+export function tabs(g, y, cells, open) {
+  const end = Math.max(...cells.map(([x, name]) => x + name.length));
+  let line = `<rect class="px-d" x="0" y="16" width="${end * 8}" height="1"/>`;
+  cells.forEach(([x, name, data], i) => {
+    g.put(x, y, name, i === open ? 'h b' : 'd').zone(x, y, name.length + 1, 1, name, data);
+    if (i === open) line += `<rect class="px" x="${x * 8}" y="15" width="${name.length * 8}" height="3"/>`;
+  });
+  g.gfx(0, y, end, 1, line);
 }
