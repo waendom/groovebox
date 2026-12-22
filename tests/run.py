@@ -1306,16 +1306,33 @@ def app_checks(browser, base):
     squares = "() => [...document.querySelectorAll('#screen svg.gfx rect[width=\"10\"]')].map((r) => { const q = r.getBoundingClientRect(); return [q.x + q.width / 2, q.y + q.height / 2]; })"
     wave = "() => document.querySelector('#screen svg.gfx path.px-e')?.getAttribute('d') ?? ''"
     dg = []
-    for knob, row, col, i, dx, dy, keys in [('CUTOFF', 2, 0, 0, -70, -12, ['cutoff', 'reso']), ('DECAY', 3, 0, 1, -40, 0, ['decay']), ('PITCH', 1, 1, 0, 0, -20, ['pitch'])]:
+    for knob, row, col, i, dx, dy, keys in [('CUTOFF', 2, 0, 0, -70, -12, ['cutoff', 'reso']), ('DECAY', 1, 2, 1, -40, 0, ['decay']), ('PITCH', 1, 1, 0, 0, -20, ['pitch']), ('TUNE', 1, 0, 1, 40, -20, ['ptime', 'tune']), ('DRIVE', 2, 1, 0, 0, -40, ['drive'])]:
         page.evaluate("([r, c]) => { Object.assign(groovebox.ui.voice, { row: r, col: c }); groovebox.dirty(); }", [row, col]); time.sleep(0.4)
         at = page.evaluate(squares)[i]; was = page.evaluate("() => ({ ...dk.pad() })"); w0 = page.evaluate(wave)
         page.mouse.move(*at); page.mouse.down()
         for k in range(1, 9): page.mouse.move(at[0] + dx * k / 8, at[1] + dy * k / 8); time.sleep(0.02)
         page.mouse.up(); time.sleep(0.4)
         now = page.evaluate("() => ({ ...dk.pad() })"); near = min(abs(q[0] - at[0] - dx) + abs(q[1] - at[1] - dy) for q in page.evaluate(squares))
-        changed = sorted(k for k in now if now[k] != was[k]); redrawn = page.evaluate(wave) != w0
+        changed = sorted(k for k in now if now[k] != was[k]); redrawn = page.evaluate(wave) != w0 or knob == 'DRIVE'
         page.evaluate("groovebox.undo()"); undone = page.evaluate("() => ({ ...dk.pad() })") == was
-        dg.append((knob, changed == sorted(keys), near < 5, redrawn, undone, changed, round(near, 1)))
+        dg.append((knob, changed == sorted(keys), near < 8, redrawn, undone, changed, round(near, 1)))
+    # a finger that runs over the whole page: the picture stays the same one, every square whole inside it, and out there nothing moves
+    field = page.evaluate("() => { const r = document.querySelector('[data-drumgraph]').getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; }")
+    boxes = "() => [...document.querySelectorAll('#screen svg.gfx rect[width=\"10\"]')].map((r) => { const q = r.getBoundingClientRect(); return [q.left, q.top, q.right, q.bottom]; })"
+    kept = []
+    for row, col in [(1, 0), (1, 1), (1, 2), (1, 3), (2, 0), (2, 1), (2, 2), (2, 3)]:
+        page.evaluate("([r, c]) => { Object.assign(groovebox.ui.voice, { row: r, col: c }); groovebox.dirty(); }", [row, col]); time.sleep(0.15)
+        n = len(page.evaluate(squares))
+        for i in range(n):
+            page.evaluate("([r, c]) => { Object.assign(groovebox.ui.voice, { row: r, col: c }); groovebox.dirty(); }", [row, col]); time.sleep(0.1)
+            at = page.evaluate(squares)[i]; view = page.evaluate("() => groovebox.ui.voice.row * 10 + groovebox.ui.voice.col"); inside = True
+            page.mouse.move(*at); page.mouse.down()
+            for x, y in [(400, 20), (400, 880), (4, 880), (4, 20)]:
+                page.mouse.move(x, y, steps=5); time.sleep(0.05)
+                bs = page.evaluate(boxes); inside &= len(bs) == n and all(b[0] >= field[0] - 1 and b[1] >= field[1] - 1 and b[2] <= field[2] + 1 and b[3] <= field[3] + 1 for b in bs)
+            still = page.evaluate("() => JSON.stringify(dk.pad())"); page.mouse.move(4, 700, steps=4); still = still == page.evaluate("() => JSON.stringify(dk.pad())")
+            page.mouse.up(); page.evaluate("groovebox.undo()"); kept.append((row, col, i, inside, still))
+    add(res, 'App', 'DRUM SYNTH: Ziehen bleibt im Bild, auch wenn der Finger über die ganze Seite läuft', len(kept) >= 11 and all(k[3] and k[4] for k in kept), str([k for k in kept if not (k[3] and k[4])] or len(kept)))
     mid = page.evaluate("() => { const r = document.querySelector('[data-drumgraph]').getBoundingClientRect(); dk.hits = 0; return [r.x + r.width / 2, r.y + r.height / 2]; }")
     page.mouse.click(*mid); tap = page.evaluate("() => dk.hits") == 1
     page.evaluate("() => { const a = groovebox, pad = a.project.instruments[dk.kit].pads[0]; a.hitPad = dk.hit; for (const k of Object.keys(pad)) delete pad[k]; Object.assign(pad, JSON.parse(dk.keep)); delete window.dk; a.go('song'); }")

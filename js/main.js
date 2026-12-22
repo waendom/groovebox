@@ -1680,6 +1680,7 @@ window.addEventListener('pointercancel', gestureUp, true);
 
 /* ---------- touch on the screen: pads, encoders, effect slots, lists, menu ---------- */
 // Encoders turn by dragging: up or right turns up, about 170 px for the whole range.
+const OUTSIDE = 20; // px a finger may leave DRUM SYNTH's picture and still pull
 let drag = null;
 let encs = [];
 function turn(e) {
@@ -1726,15 +1727,12 @@ screenEl.addEventListener('pointerdown', (e) => {
   } else if (d.vkey !== undefined) {
     vocalTap(app, d.vkey);
   } else if (d.drumgraph !== undefined && ui.screen === 'voice') {
-    // DRUM SYNTH: a finger pulls a handle of the picture (or turns the knob where there is none); a tap plays the pad
+    // DRUM SYNTH: a finger pulls a square of the picture, a tap plays the pad
     if (touch) { touch.until = 0; letGo(); }
     app.snapshot({ type: 'edit' });
     const rect = z.getBoundingClientRect(), got = SCREENS.voice.grab(app, (e.clientX - rect.left) / rect.width, (e.clientY - rect.top) / rect.height);
-    if (got) {
-      dragging = true;
-      touch = null;
-      drag = { id: e.pointerId, tap: true, rect, x: e.clientX, y: e.clientY, ...(got.enc ? { enc: got.enc, start: got.enc.get() } : { drum: got }) };
-    }
+    if (got) { dragging = true; touch = null; }
+    drag = { id: e.pointerId, tap: true, rect, x: e.clientX, y: e.clientY, at: [(e.clientX - rect.left) / rect.width, (e.clientY - rect.top) / rect.height], drum: got };
   } else if (d.tmlock !== undefined) { ui.turing.row = 0; app.msg(toggleLock(app));
   } else if (d.nkey !== undefined || d.nrand !== undefined || d.nname !== undefined) {
     // the name window of PROJECT: a key, RANDOM or the name itself
@@ -1848,8 +1846,15 @@ screenEl.addEventListener('pointermove', (e) => {
   if (drag.enc) turn(e);
   else if (drag.curve) drawCurve(e);
   else if (drag.drum && !drag.tap) {
-    const { drum, rect } = drag;
-    recordTurned(() => SCREENS.voice.pull(app, drum, (e.clientX - rect.left) / rect.width, (e.clientY - rect.top) / rect.height));
+    // the picture ends the pull: once the finger is well outside, the square waits at the edge until it is back
+    const { drum, rect } = drag, at = [(e.clientX - rect.left) / rect.width, (e.clientY - rect.top) / rect.height];
+    const out = Math.max(-at[0], at[0] - 1) * rect.width > OUTSIDE || Math.max(-at[1], at[1] - 1) * rect.height > OUTSIDE;
+    if (out && drag.out) return;
+    // where the finger crossed the edge on its way out (a quick move leaves no point near it)
+    const from = drag.at ?? at, way = (k) => (at[k] > 1 && from[k] < 1 ? (1 - from[k]) / (at[k] - from[k]) : at[k] < 0 && from[k] > 0 ? from[k] / (from[k] - at[k]) : 1);
+    const part = out ? Math.min(way(0), way(1)) : 1, to = [0, 1].map((k) => from[k] + (at[k] - from[k]) * part);
+    Object.assign(drag, { out, at });
+    recordTurned(() => SCREENS.voice.pull(app, drum, ...to));
     needsDraw = true;
   }
 });

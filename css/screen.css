@@ -67,6 +67,7 @@
 
 /* pixel graphics placed on cell coordinates */
 .gfx { position: absolute; overflow: visible; shape-rendering: crispEdges; pointer-events: none; }
+.gfx.clip { overflow: hidden; } /* nothing leaves the picture */
 .px { fill: var(--fg); }
 .px-d { fill: var(--dim); }
 .px-a { fill: var(--acc); }

@@ -122,14 +122,12 @@ export const DRUM_PARAMS = [
 /** Pad amp envelope times in seconds (0 = off). */
 export const drumAttack = (p) => (p.attack ? conv.time(p.attack) / 1000 : 0);
 export const drumHold = (p) => (p.hold ? conv.time(p.hold) / 1000 : 0);
-/** Knob rows of the drum synth page: oscillator, filter (the 303-like part), amp, noise / out. */
+/** The knobs of the drum synth page: the eight that shape a drum most. P.TIME and RESO move with the picture's squares
+ *  (js/screens/drumgraph.js), the others stand with the pad's envelopes (js/screens/envelope.js) and on INST. */
 export const DRUM_LAYOUT = [
-  ['tune', 'pitch', 'ptime', 'wave'],
-  ['cutoff', 'reso', 'envmod', 'fdecay'],
-  ['decay', 'accent', 'drive', 'level'],
-  ['noise', 'tone', 'pan', 'choke'],
+  ['tune', 'pitch', 'decay', 'level'],
+  ['cutoff', 'drive', 'noise', 'tone'],
 ];
-export const DRUM_ROW_NAMES = ['OSC', 'FILTER', 'AMP', 'NOISE'];
 
 /* ---------------- sampler ---------------- */
 const signed = (b, mid, unit = '') => `${b - mid >= 0 ? '+' : ''}${b - mid}${unit}`;
