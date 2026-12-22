@@ -56,20 +56,22 @@ Page D shapes one pad of a kit. The picture on top is the hit itself, rendered
 offline with the code that plays it, and in front of it what the knob under
 the cursor does:
 
-| Knob | Picture |
-| --- | --- |
-| TUNE, PITCH, P.TIME | Pitch over time |
-| WAVE, DRIVE | Three cycles, close up |
-| CUTOFF, RESO | The filter over the spectrum |
-| ENVMOD, FDECAY | The cutoff over time |
-| DECAY, ACCENT, LEVEL, CHOKE | Loudness over time |
-| NOISE, TONE | The noise over the spectrum |
-| PAN | Left above, right below |
+| Knob | Picture | Its squares pull |
+| --- | --- | --- |
+| TUNE, PITCH | Pitch over time | PITCH, TUNE and P.TIME |
+| DECAY, LEVEL | Loudness over time | LEVEL, DECAY |
+| CUTOFF | The filter over the spectrum | CUTOFF and RESO |
+| DRIVE | Three cycles, close up | DRIVE |
+| NOISE, TONE | The noise over the spectrum | TONE and NOISE |
 
-The squares are handles: pull them with a finger and their knobs turn. Where
-there is none, pulling anywhere turns the knob under the cursor. A tap plays
+A finger that leaves the picture stops pulling until it is back. A tap plays
 the pad. Loudness is drawn on a square root scale so that tails stay visible.
-Grey knobs have no effect on this model or with these settings.
+Grey knobs have no effect on this model.
+
+The page has the eight knobs that shape a drum most. The others are still
+there: ACCENT, PAN, ATTACK, HOLD, RESO, ENVMOD, FDECAY, P.TIME and WAVE stand
+with the pad's envelopes (ENV on the INST page of the kit), CHOKE and the
+route are columns of the pad list on INST.
 
 ## Step details
 

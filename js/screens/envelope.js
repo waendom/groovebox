@@ -79,20 +79,21 @@ export function envelopesOf(app, obj) {
       changed: e => e.paramChanged(id), about: 'TIMES VARY WITH REGISTER AND BODY',
     });
   } else if (obj.type === 'kit') {
-    // one pad at a time, as on drum machines: amp attack / hold / decay, the filter and the pitch envelope
+    // one pad at a time, as on drum machines: amp attack / hold / decay, the filter and the pitch envelope; beside
+    // them the settings that have no knob on DRUM SYNTH (ACCENT, PAN, RESO, WAVE)
     const padOf = () => obj.pads[app.ui.pad ?? 0];
     const D = (keys) => pick(DRUM_PARAMS, keys);
     list.push({
-      name: 'AMP', sub: 'ATTACK, HOLD, DECAY', defs: D(['attack', 'hold', 'decay']), pad: true, values: null,
+      name: 'AMP', sub: 'ATTACK, HOLD, DECAY', defs: D(['attack', 'hold', 'decay', 'accent', 'pan']), pad: true, values: null,
       shape: (v) => ahd(v.attack ? T(v.attack) : 1, v.hold ? T(v.hold) : 0, conv.drumDecay(v.decay), 9.2), about: 'SHAPES THE WHOLE HIT OF THIS PAD',
     });
     list.push({
-      name: 'FILTER', sub: 'ENVMOD OPENS, FDECAY CLOSES', defs: D(['envmod', 'fdecay', 'cutoff']), pad: true, values: null,
+      name: 'FILTER', sub: 'ENVMOD OPENS, FDECAY CLOSES', defs: D(['envmod', 'fdecay', 'cutoff', 'reso']), pad: true, values: null,
       shape: (v) => { const d = conv.drumDecay(v.fdecay ?? 110), m = (v.envmod ?? 0) / 255; return { total: d * 1.6 + 10, release: null, level: (ms) => (m ? m * Math.exp((-3 * ms) / d) : 0) }; },
-      about: 'CUTOFF JUMPS UP BY ENVMOD, FALLS BACK IN FDECAY',
+      about: 'CUTOFF JUMPS UP, THEN FALLS BACK',
     });
     list.push({
-      name: 'PITCH', sub: 'DROP IN SEMITONES', defs: D(['pitch', 'ptime']), pad: true, values: null,
+      name: 'PITCH', sub: 'DROP IN SEMITONES', defs: D(['pitch', 'ptime', 'wave']), pad: true, values: null,
       shape: (v) => { const pt = 1 + v.ptime * 0.8, s = v.pitch / 255; return { total: Math.max(50, pt * 1.5), release: null, level: (ms) => (ms < pt ? s * (1 - ms / pt) : 0) }; },
       about: 'STARTS HIGHER, SLIDES DOWN IN P.TIME',
     });

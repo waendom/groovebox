@@ -21,11 +21,11 @@ import { cutsOf } from '../audio/onsets.js';
 import { openSampleEdit } from './smpedit.js';
 import { hex, clamp } from '../state/notes.js';
 import {
-  MODULES, WAVES, FILTER_MODES, ROUTES, DRUM_MODELS, DRUM_PARAMS, DRUM_LAYOUT, DRUM_ROW_NAMES, SAMPLER_PARAMS, SLICE_COUNTS, SLICE_FREE, DRUM_SAMPLE, padSemis, portType,
+  MODULES, WAVES, FILTER_MODES, ROUTES, DRUM_MODELS, DRUM_PARAMS, DRUM_LAYOUT, SAMPLER_PARAMS, SLICE_COUNTS, SLICE_FREE, DRUM_SAMPLE, padSemis, portType,
   MACRY_PARAMS, MACRY_ABOUT, FM_PARAMS, VOCAL_MODEL, VOICES, VOWELS, acousticParams, ACOUSTIC_ABOUT, FM_ALGOS, FM_WIRING, KIT_FILTER,
 } from '../state/schema.js';
-import { encoder, encoderSmall } from '../ui/knob.js';
-import { drumPicture, grabHandle, pullHandle, idleKnob, GRAPH_W, GRAPH_H } from './drumgraph.js';
+import { encoder } from '../ui/knob.js';
+import { drumPicture, grabHandle, pullHandle, idleKnob, viewOf, GRAPH_W, GRAPH_H } from './drumgraph.js';
 import {
   SYNTH_PRESETS, KIT_PRESETS, VOICE_PRESETS, SAMPLER_PRESETS, MACRY_PRESETS, FM_PRESETS, VOCAL_PRESETS, ACOUSTIC_PRESETS, acousticDefault, CLASSIC_PRESETS, clone, synthPreset, kitPreset,
   samplerPreset, macryPreset, fmPreset, acousticPreset,
@@ -1056,7 +1056,6 @@ export const module = {
 // One drum voice on knobs, laid out like a bass-line synth's panel: oscillator, then the
 // resonant filter with env mod, decay and accent, then amp and noise.
 let lastAudition = 0;
-const CHOKES = ['OFF', '1', '2', '3'];
 /** The kit DRUM SYNTH shows: the same one as PADS, the drum kit last highlighted by the cursor. */
 export function voiceKitId(app) {
   const p = app.project;
@@ -1096,9 +1095,6 @@ export function setPadSample(app, pad, id) {
 }
 
 function drumEncoder(app, kitId, pad, key, active, focus) {
-  if (key === 'choke') {
-    return { label: 'CHOKE', max: 3, fmt: (v) => CHOKES[v], active, get: () => pad.choke, set: (v) => { pad.choke = clamp(Math.round(v), 0, 3); }, focus };
-  }
   const pd = DRUM_PARAMS.find((x) => x.k === key);
   // SAMPLE pads: TUNE in semitones, DECAY at the top plays the sample whole
   const smp = pad.model === DRUM_SAMPLE;
@@ -1106,7 +1102,7 @@ function drumEncoder(app, kitId, pad, key, active, focus) {
   const curve = `pad.${app.ui.pad}.${key}`;
   return {
     mark: app.knobMoves?.(app.ui.track, curve, kitId) ? '~' : '',
-    label: pd.label, max: pd.max, fmt, active, bipolar: key === 'pan' || (smp && key === 'tune'),
+    label: pd.label, max: pd.max, fmt, active, bipolar: smp && key === 'tune',
     get: () => app.liveKnob?.(app.ui.track, curve, kitId) ?? pad.p[key],
     set: (v) => { const nv = clamp(Math.round(v), 0, pd.max); if (nv !== pad.p[key]) { pad.p[key] = nv; audition(app, kitId); } },
     focus,
@@ -1121,26 +1117,23 @@ const PAD_CELLS = [
   { id: 'load', x: 19, text: () => 'LOAD▸' },
   { id: 'save', x: 25, text: () => 'SAVE' },
 ];
-// short names beside the small knobs (the info line has the whole ones)
-const DRUM_SHORT = { tune: 'TUN', pitch: 'PIT', ptime: 'TIM', wave: 'WAV', cutoff: 'CUT', reso: 'RES', envmod: 'ENV', fdecay: 'FDC',
-  decay: 'DEC', accent: 'ACC', drive: 'DRV', level: 'LEV', noise: 'NOI', tone: 'TON', pan: 'PAN', choke: 'CHK' };
-const DRUM_ABOUT = { tune: 'ITS PITCH', pitch: 'STARTS HIGHER', ptime: 'AND FALLS THIS FAST', wave: 'BUZZY OR ROUND', cutoff: 'TAKES THE HIGHS AWAY', reso: 'RINGS AT CUTOFF',
-  envmod: 'OPENS THE FILTER FIRST', fdecay: 'AND CLOSES IT AGAIN', decay: 'HOW LONG IT RINGS', accent: 'NOTES ABOVE 64 GET LOUDER', drive: 'SQUASHED AND DIRTY',
-  level: 'HOW LOUD', noise: 'HOW MUCH NOISE', tone: 'COLOUR OF THE NOISE', pan: 'LEFT OR RIGHT', choke: 'ONE CUTS THE OTHER' };
-const GRAPH_Y = 3, KNOBS_Y = 11; // DRUM SYNTH: the picture, the line below it, four rows of small knobs down to line 18
+// what each knob does, for the info line (P.TIME and RESO are only pulled in the picture)
+const DRUM_ABOUT = { tune: 'ITS PITCH', pitch: 'STARTS HIGHER, FALLS TO TUNE', ptime: 'HOW FAST IT FALLS', cutoff: 'TAKES THE HIGHS AWAY', reso: 'RINGS AT CUTOFF',
+  decay: 'HOW LONG IT RINGS', drive: 'SQUASHED AND DIRTY', level: 'HOW LOUD', noise: 'HOW MUCH NOISE', tone: 'COLOUR OF THE NOISE' };
+const GRAPH_Y = 3, KNOBS_Y = 11; // DRUM SYNTH: the picture, the line below it, two rows of knobs down to line 18
 const knobAt = (c) => (c.row ? DRUM_LAYOUT[c.row - 1][Math.min(c.col, 3)] : 'decay');
 /** The picture of the pad for the knob under the cursor (drumgraph.js). */
 function drumPic(app, kitId) {
   const { ui, project: p, engine } = app, kit = p.instruments[kitId], pad = kit.pads[ui.pad];
   const v = Object.fromEntries(DRUM_PARAMS.map((d) => [d.k, app.liveKnob?.(ui.track, `pad.${ui.pad}.${d.k}`, kitId) ?? pad.p[d.k] ?? d.def]));
   // (while a curve moves a knob the picture goes along, a few times a second)
-  return drumPicture({ engine, pad: { ...pad, p: { ...pad.p, ...v } }, own: pad, gap: app.player?.playing ? 150 : 0, kit, k: knobAt(ui.voice), v, keep: (ui.voice.keep ??= {}), done: () => app.dirty() });
+  return drumPicture({ engine, pad: { ...pad, p: { ...pad.p, ...v } }, gap: app.player?.playing ? 150 : 0, kit, k: knobAt(ui.voice), v, keep: (ui.voice.keep ??= {}), done: () => app.dirty() });
 }
 export const voice = {
   help: {
-    about: 'ONE DRUM SOUND. THE PICTURE SHOWS WHAT THE KNOB UNDER THE CURSOR DOES TO IT: PULL ITS SQUARES, OR TURN THE KNOB.',
+    about: 'ONE DRUM SOUND. THE PICTURE SHOWS WHAT THE KNOB AT THE CURSOR DOES. PULL ITS SQUARES OR TURN THE KNOB.',
     keys: [['ARROWS', 'CHOOSE A KNOB'], ['A+LEFT/RIGHT', 'TURN (FINE)'], ['A+UP/DOWN', 'TURN x16'], ['DRAG A SQUARE', 'CHANGE IT IN THE PICTURE'], ['TAP THE PICTURE', 'HEAR IT'], ['DRAG KNOB', 'TURN BY TOUCH'],
-      ['B+LEFT/RIGHT', 'PREV/NEXT PAD'], ['A ON LOAD', 'CLASSIC DRUM SOUNDS'], ['ACCENT', 'ON NOTES LOUDER THAN 64'], ['SHIFT+UP', 'LIVE PADS']],
+      ['B+LEFT/RIGHT', 'PREV/NEXT PAD'], ['A ON LOAD', 'CLASSIC DRUM SOUNDS'], ['ACCENT, WAVE, PAN ...', 'ENV▸ ON THE KIT\'S INST PAGE'], ['SHIFT+UP', 'LIVE PADS']],
   },
   enter(app, from) {
     if (from === 'pads' || from !== 'inst') { app.ui.voiceKit = voiceKitId(app); if (from === 'pads') app.ui.pad = app.ui.pads.i; }
@@ -1154,59 +1147,60 @@ export const voice = {
     ui.voiceKit = kitId;
     const pad = kit.pads[ui.pad];
     const c = ui.voice;
-    c.row = clamp(c.row, 0, 4);
+    c.row = clamp(c.row, 0, DRUM_LAYOUT.length);
     title(g, 'DRUM SYNTH');
     who(g, app, { inst: kitId });
-    // one line: the pad, its model and way out, its presets; then the picture and four rows of knobs
+    // one line: the pad, its model and way out, its presets; then the picture and two rows of knobs
     PAD_CELLS.forEach(({ id, x, text }, k) => {
       const on = c.row === 0 && c.col === k;
       g.put(x, 2, text(pad, ui), on ? 'i c' : id === 'route' && !pad.route ? 'd' : id === 'load' || id === 'save' ? 'a' : 'h');
     });
     const pic = drumPic(app, kitId);
-    g.gfx(0, GRAPH_Y, GRAPH_W, GRAPH_H, pic.svg).zone(0, GRAPH_Y, GRAPH_W, GRAPH_H, 'Picture of the sound: drag a square', 'data-drumgraph="1"');
+    g.gfx(0, GRAPH_Y, GRAPH_W, GRAPH_H, pic.svg, 'clip').zone(0, GRAPH_Y, GRAPH_W, GRAPH_H, 'Picture of the sound: drag a square', 'data-drumgraph="1"');
     pic.axis.forEach(([x, text, cls]) => g.put(x, GRAPH_Y + GRAPH_H, text, cls));
     g.zone(0, 2, 9, 1, 'Next pad', 'data-voice="pad"').zone(PAD_CELLS[4].x, 2, 5, 1, 'Load a drum sound', 'data-voice="load"');
     DRUM_LAYOUT.forEach((row, r) => row.forEach((key, k) => {
       const def = drumEncoder(app, kitId, pad, key, c.row === r + 1 && c.col === k, () => { c.row = r + 1; c.col = k; });
-      encoderSmall(g, k * 7, KNOBS_Y + r * 2, { ...def, short: DRUM_SHORT[key], dim: !!idleKnob(pad, key) });
+      encoder(g, k * 7, KNOBS_Y + r * 4, 7, { ...def, dim: !!idleKnob(pad, key) });
     }));
     rightPanel(g, app, 'voice');
     if (c.row === 0) {
       info(g, app, c.col === 1 && pad.model === DRUM_SAMPLE ? [[`SAMPLE ${sampleLabel(app, pad.sample)}`.slice(0, 30), 'h'], [' EDIT+←→: NEXT', 'd']]
         : [[[`PAD ${ui.pad + 1} OF 16`, pad.name, 'WHAT MAKES THE SOUND. EDIT+←→ NEXT MODEL', 'FX: THROUGH THE TRACK FX. DRY: PAST THEM', 'WELL-KNOWN DRUM SOUNDS AND KIT PADS', `SAVE "${pad.name}" AS USER SOUND`][c.col], 'd']]);
     } else {
-      const key = DRUM_LAYOUT[c.row - 1][c.col];
-      const row = key === 'noise' ? '' : key === 'pan' || key === 'choke' ? 'OUT ' : `${DRUM_ROW_NAMES[c.row - 1]} `;
+      // the knob at the cursor, or the one a finger pulls right now
+      const key = c.keep?.held && c.keep.k ? c.keep.k : knobAt(c), idle = idleKnob(pad, key);
       const pd = DRUM_PARAMS.find((x) => x.k === key), def = drumEncoder(app, kitId, pad, key, true);
-      info(g, app, [[row, 'd'], [key === 'choke' ? 'CHOKE ' : `${pd.label} `, ''], [String(def.fmt(def.get())), 'h'],
-        [`  ${idleKnob(pad, key) ?? DRUM_ABOUT[key] ?? ''}`, idleKnob(pad, key) ? 'a' : 'd']]);
+      info(g, app, [[`${pd.label} `, ''], [String(def.fmt(def.get())), 'h'], [`  ${idle ?? DRUM_ABOUT[key]}`, idle ? 'a' : 'd']]);
     }
     hints(g, c.row === 0 ? [c.col > 3 ? ['A', c.col === 4 ? 'OPEN LIST' : 'SAVE'] : ['A+←→', 'CHANGE'], ['B+←→', 'PAD'], ['SHIFT+↑', 'PADS']] : [['A+←→', 'TURN'], ['A+↑↓', 'x16'], ['B+←→', 'PAD'], ['A', 'PLAY']]);
     return g;
   },
-  /** A finger on the picture at (x, y), 0 to 1: the handle it takes, or the knob itself where there is none ({ enc }). */
+  /** A finger on the picture at (x, y), 0 to 1: the square it takes (null: there is none). */
   grab(app, x, y) {
-    const { ui, project: p } = app, kitId = voiceKitId(app), pad = p.instruments[kitId]?.pads[ui.pad], c = ui.voice;
-    if (!pad) return null;
-    if (!c.row) Object.assign(c, { row: 3, col: 0 }); // on the top line the picture is DECAY's
-    const got = grabHandle(drumPic(app, kitId), knobAt(c), x, y);
-    if (!got) return { enc: drumEncoder(app, kitId, pad, knobAt(c), true) };
-    c.keep.held = true;
+    const kitId = voiceKitId(app), c = app.ui.voice;
+    if (!app.project.instruments[kitId]?.pads[app.ui.pad]) return null;
+    if (!c.row) Object.assign(c, { row: 1, col: DRUM_LAYOUT[0].indexOf('decay') }); // on the top line the picture is DECAY's
+    const got = grabHandle(drumPic(app, kitId), x, y);
+    if (got) Object.assign(c.keep, { held: true, k: null });
     return got;
   },
-  /** The finger went on to (x, y): the knobs of that handle follow. The cursor goes to the one it moves more. */
+  /**
+   * The finger went on to (x, y): the knobs of that square follow. The cursor goes along to the one it moves more,
+   * but only among the knobs of this picture: it stays the same as long as the finger is down.
+   */
   pull(app, got, x, y) {
     const { ui, project: p } = app, kitId = voiceKitId(app), pad = p.instruments[kitId].pads[ui.pad], c = ui.voice;
-    let most = null;
-    for (const [k, byte] of pullHandle(got, x, y, pad.p)) {
-      const def = drumEncoder(app, kitId, pad, k, true), by = Math.abs(byte - pad.p[k]);
-      if (by > (most?.by ?? 0)) most = { k, by };
-      def.set(byte);
+    const sum = got.sum ??= {};
+    for (const [k, byte] of pullHandle(got, clamp(x, 0, 1), clamp(y, 0, 1), pad.p)) {
+      sum[k] = (sum[k] ?? 0) + Math.abs(byte - pad.p[k]);
+      drumEncoder(app, kitId, pad, k, true).set(byte);
     }
-    if (most && !got.h.x.k !== !got.h.y.k) got.k = most.k; // one knob: that one
-    else if (most) { (got.sum ??= {})[most.k] = (got.sum[most.k] ?? 0) + most.by; got.k = Object.entries(got.sum).sort((a, b) => b[1] - a[1])[0][0]; }
-    const r = DRUM_LAYOUT.findIndex((row) => row.includes(got.k));
-    if (r >= 0) Object.assign(c, { row: r + 1, col: DRUM_LAYOUT[r].indexOf(got.k) });
+    const [k, moved] = Object.entries(sum).sort((a, b) => b[1] - a[1])[0] ?? [];
+    if (!moved) return true;
+    c.keep.k = k;
+    const r = viewOf(k) === viewOf(knobAt(c)) ? DRUM_LAYOUT.findIndex((row) => row.includes(k)) : -1;
+    if (r >= 0) Object.assign(c, { row: r + 1, col: DRUM_LAYOUT[r].indexOf(k) });
     return true;
   },
   input(app, ev) {
@@ -1221,7 +1215,7 @@ export const voice = {
       // a page of the map: SHIFT + arrows leave it, OPT alone does nothing
       case 'b': return true;
       case 'move':
-        if (ev.dir === 'up' || ev.dir === 'down') { c.row = wrap(c.row + (ev.dir === 'up' ? -1 : 1), 5); c.col = Math.min(c.col, 3); }
+        if (ev.dir === 'up' || ev.dir === 'down') { c.row = wrap(c.row + (ev.dir === 'up' ? -1 : 1), DRUM_LAYOUT.length + 1); c.col = Math.min(c.col, 3); }
         else c.col = clamp(c.col + (ev.dir === 'left' ? -1 : 1), 0, cols - 1);
         return true;
       case 'opt': if (ev.dir === 'left' || ev.dir === 'right') { ui.pad = wrap(ui.pad + (ev.dir === 'left' ? -1 : 1), 16); ui.pads.i = ui.pad; } return true;
