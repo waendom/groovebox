@@ -10,6 +10,8 @@ import { nameKeyboard, nameTap } from './screens/project.js';
 import { renderMenu, menuInput, menuTap, menuState, helpState } from './screens/menu.js';
 import { createDemo, emptyProject, emptyChain, emptyPhrase } from './state/demo.js';
 import { randomDemo } from './state/demos.js';
+import { TakePlayer } from './sequencer/takeplay.js';
+import { takeSong } from './ensemble/take.js';
 import { migrateProject } from './state/migrate.js';
 import { hex, clamp, noteName, NOTE_OFF } from './state/notes.js';
 import { slotValues } from './state/fxdefs.js';
@@ -69,6 +71,7 @@ if (['lcd', 'vfd', 'crt'].includes(params.get('skin'))) project.skin = params.ge
 const engine = new Engine(project);
 const player = new Player(project, engine);
 const audition = new Audition(engine); // NOTE page: one step heard on its own (app.hearStep)
+const taken = new TakePlayer(engine); // TAKE page: bars that were kept, heard while the song is stopped
 let hearTimer = 0, hearNext = 0;
 /** Pages that tell with edits() which events change the song (NOTE, CURVES). */
 const screenEdits = () => !!SCREENS[ui.screen].edits;
@@ -333,7 +336,7 @@ const app = {
       for (const [j, job] of jobs.entries()) {
         const of = jobs.length > 1 ? ` ${j + 1}/${jobs.length}` : '';
         const r = await renderAudio(project, {
-          loops: o.loops, end: o.end, stem: job.stem, only: job.only, samples: engine.samples, sampleRate: o.sampleRate,
+          loops: o.loops, end: o.end, stem: job.stem, only: job.only, samples: engine.samples, sampleRate: o.sampleRate, salt: player.band.salt,
           onProgress: (x) => app.msg(`RENDERING ${job.label.toUpperCase()}${of}: ${Math.round(x * 100)}%`),
         });
         if (r.error) { app.msg(r.error); return; }
@@ -401,8 +404,40 @@ const app = {
     const ph = project.phrases[ui.phraseId];
     audition.play(project, { track: ui.track, phraseId: ui.phraseId, step: ui.phrase.row, inst: instAt(app, ph, ui.phrase.row), ...opts });
   },
+  /** TAKE page: hear kept bars (oldest first) of some tracks, on their tracks, as they sounded. */
+  hearTake(bars, tracks) {
+    if (player.playing) return;
+    engine.unlock();
+    audition.clear();
+    engine.wakeFx?.();
+    taken.play(takeSong(project, bars, tracks), bars.length);
+  },
+  /** HARMONY page: a chord on an instrument that plays chords, on the current track. */
+  hearNotes(inst, notes) {
+    if (player.playing || !project.instruments[inst]) return;
+    const w = { tracks: Array(8).fill(null) }, st = { n: notes[0], v: 90, i: inst, fx: [null, null, null], len: 48, notes: notes.slice(1).map((n) => ({ n, v: 84, len: 48 })) };
+    w.tracks[ui.track] = { p: 0, t: 0, steps: [{ st, transpose: 0, fired: { n: st.n, vel: 90 / 127 }, inst }, ...Array(15).fill(null)] };
+    engine.unlock();
+    audition.clear();
+    taken.play(takeSong(project, [w], [ui.track]), 0.25);
+  },
+  /** A song made by BAND or TAKE: the one that is open is saved first, then the new one opens. */
+  async openBand(fresh) {
+    const page = ui.screen;
+    fresh.name = freeName(fresh.name, (n) => n === project.name || storage.hasProject(n));
+    const saved = params.has('test') || await storage.saveProject(project).catch(() => false);
+    if (!saved) { app.msg('YOUR SONG COULD NOT BE SAVED. NOTHING OPENED'); return false; }
+    const old = project.name;
+    if (!await app.loadProject(fresh)) return false;
+    app.go(page);
+    app.msg(`"${old}" IS SAVED. PLAY STARTS "${project.name}"`);
+    return true;
+  },
+  /** For developers: say why every player does what it does (on: true), or read what was said. */
+  bandLog(on) { if (on !== undefined) player.band.debug = !!on; return player.band.log.map((x) => `${x.bar}.${x.beat} ${x.role} ${x.text}${x.because ? ` <- ${x.because} (${player.band.p?.band?.players[x.of]?.role ?? 'INST ' + hex(x.of)})` : ''}`); },
   audioReset() {
     audition.stop();
+    taken.stop();
     player.stop();
     stopRoll(app);
     engine.restart();
@@ -679,7 +714,7 @@ const app = {
   /** Snapshot before each edit; a held A+arrow (repeats, or edits in quick succession) is one step. */
   snapshot(ev = null) {
     const now = performance.now();
-    const merge = ev && (ev.repeat || (!screenEdits() && ev.type === 'edit' && lastSnapType === 'edit' && now - lastSnap < 800));
+    const merge = ev && (ev.repeat || ((!screenEdits() || SCREENS[ui.screen].mergeEdits) && ev.type === 'edit' && lastSnapType === 'edit' && now - lastSnap < 800));
     const snap = merge ? null : asOwn(() => JSON.stringify(project));
     if (snap && snap !== undoStack[undoStack.length - 1]) { undoStack.push(snap); if (undoStack.length > 40) undoStack.shift(); }
     lastSnap = now;
@@ -721,7 +756,8 @@ window.groovebox = app; // handy in the browser console
 engine.samples.onChange = () => { needsDraw = true; };
 engine.onFxChange = () => { needsDraw = true; scheduleAutosave(); };
 player.recording = () => ui.rec;
-player.onStart = () => { clearTimeout(hearTimer); audition.clear(); };
+player.onStart = () => { clearTimeout(hearTimer); audition.clear(); taken.stop(); };
+if (params.has('bandlog')) player.band.debug = true;
 player.clickOn = () => project.rec.click === 2 || (project.rec.click === 1 && ui.rec);
 
 engine.onSpeechError = e => app.msg(String(e.message || e).toUpperCase().slice(0,41));
@@ -757,6 +793,8 @@ function logNote(instId, n, vol, kind) {
   const now = performance.now();
   // len: the gate in 1/16 step, set when the key comes up (drums are one-shots)
   const x = { n, inst: instId, vol, wall: now, len: kind === 'kit' ? null : 16, pos: player.playing ? recPosition() : null };
+  // the band hears what is played by hand
+  if (!ui.rehearse) x.heard = player.band.live(player, instId, n, vol / 127, engine.heard);
   noteLog.push(x);
   while (noteLog.length && now - noteLog[0].wall > SKIP_SECONDS * 1000) noteLog.shift();
   return x;
@@ -790,7 +828,7 @@ player.onTuring = (x) => {
   else {
     // FREE writes one AUTO note per step: a chord or gate that was there goes
     delete st.notes; delete st.len; delete st.micro;
-    if (x.n === NOTE_OFF) { st.n = NOTE_OFF; st.v = null; st.i = null; } else { st.n = x.n; st.v = x.v; st.i = x.inst ?? ui.last.inst; }
+    if (x.n === NOTE_OFF) { st.n = NOTE_OFF; st.v = null; st.i = null; } else { st.n = x.n; st.v = x.v; st.i = x.inst ?? ui.last.inst; if (x.len) st.len = x.len; if (x.micro) st.micro = x.micro; }
   }
   scheduleAutosave();
 };
@@ -1039,6 +1077,8 @@ function useProject(fresh) {
   clearTypeCache();
   for (const k of Object.keys(project)) delete project[k];
   Object.assign(project, fresh);
+  taken.stop();
+  player.band.forget(); // the bars kept for TAKE belong to the song that is gone
   engine.reload();
   preloadSamples();
   app.applySkin();
@@ -1270,7 +1310,7 @@ function playKey(type) {
     case 'mute': t.mute = !t.mute; engine.updateTracks(); app.msg(`TRACK ${ui.track + 1} ${t.mute ? 'MUTED' : 'UNMUTED'}`); return;
     case 'clearMS': project.tracks.forEach((x) => { x.mute = false; x.solo = false; }); engine.updateTracks(); app.msg('MUTES AND SOLOS CLEARED'); return;
     case 'preview': {
-      if (screenEdits()) { SCREENS[ui.screen].hear(app); return; }
+      if (SCREENS[ui.screen].hear) { SCREENS[ui.screen].hear(app); return; }
       const inst = project.instruments[ui.instId];
       if (inst?.type === 'kit') app.hitPad(ui.instId, ui.pad);
       else if (inst) engine.preview(ui.instId, auditionKey(inst, inst.type === 'sampler' ? 60 : (ui.last.note < 60 ? ui.last.note : 45)));
@@ -1570,6 +1610,7 @@ function pianoUp(n) {
   const [{ v, rec, log }] = pianoHeld.splice(i, 1);
   v.noteOff(engine.now + 0.005);
   if (!pianoHeld.length) player.liveRelease(engine.now + 0.005, v.releaseTime?.() ?? 0.5);
+  player.band.liveEnd(log?.heard, engine.heard);
   if (log) log.len = clamp(Math.round((performance.now() - log.wall) / 1000 / (log.pos?.dur ?? engine.stepDur()) * 16), 1, 1024);
   recordRelease(rec);
 }
@@ -1750,7 +1791,7 @@ screenEl.addEventListener('pointerdown', (e) => {
   } else if (d.curvePick !== undefined && ui.screen === 'curves') { SCREENS.curves.pick(app, d.curvePick);
   } else if (d.curveShape !== undefined && ui.screen === 'curves') { app.snapshot(); SCREENS.curves.shape(app, +d.curveShape);
   } else if (d.curveReset !== undefined && ui.screen === 'curves') { app.snapshot(); SCREENS.curves.reset(app, d.curveReset === '1');
-  } else if (d.macro !== undefined) { SCREENS[ui.screen].tap?.(app, d.macro);
+  } else if (d.macro !== undefined || d.tap !== undefined) { SCREENS[ui.screen].tap?.(app, d.macro ?? d.tap);
   } else if (d.back !== undefined) { onInput({ type: 'b' });
   } else if (d.stepHear !== undefined && ui.screen === 'step') { SCREENS.step.hear(app);
   } else if (d.stepRoll !== undefined && ui.screen === 'step') { const r = z.getBoundingClientRect(); SCREENS.step.tapRoll(app, (e.clientX - r.left) / r.width);
@@ -1949,6 +1990,7 @@ Promise.allSettled([storage.init(), engine.samples.syncMetadata()]).then(() => {
   root.dataset.storage = 'ready';
 });
 document.fonts.ready.then(() => { needsDraw = true; root.dataset.ready = 'true'; });
+try { sessionStorage.removeItem('groovebox.rescue'); } catch { /* ok */ } // it stands (index.html)
 // A restored Safari tab may have lost its painted layers while the HTML
 // cache still looks current. Rebuild once after the viewport is visible.
 let wakeFrame = 0;

@@ -1,0 +1,73 @@
+# Own example, written for this tool. Nobody played it.
+session: SHUFFLE-5
+context: OWN SHUFFLE
+bpm: 120
+swing: 2.2
+hold: B L
+chords: Gm7 | C7 | Fmaj7 | Dm7 | Gm7 | C7 | F6 | D7
+time DRUMS: 0 0 1 2
+time B: -2 0 -3 0
+time K: 7 0 5 2
+time L: 10 0 12 2
+1
+r X...x..xX...x..x
+h ....x.......x...
+k x...............
+s ...........o....
+B X...x...x...x...|G2 A#2 D3 C#3
+K ...........x....|F3,A#3
+L X..xx..x........|D5 F5 G5 D5
+2
+r X...x..xX...x..x
+h =
+k ........o......o
+s ....x..o........
+B X...x...x...x...|C3 A#2 G2 E2
+K ...x...x........|E3,A#3 E3,A3
+L ........x..xx...|C5 E5 D5
+3
+r X...x..xX...x..x
+h =
+k x...............
+s ...............x
+B X...x...x..xx...|F2 A2 C3 C3 C#3
+K ........x..x....|E3,A3 E3,A3
+L x..x............|C5 A4
+4
+r X...x..xX...x..x
+h =
+k ...........o....
+s ...x...x....o...
+B X...x...x...x...|D3 C3 A2 G#2
+K ...x...x...x....|F3,C4 F3,C4 F3,B3
+5
+r X...x..xX...x..x
+h =
+k x......x........
+s ...........o....
+B X...x...x...x...|G2 D3 A#2 C#3
+K ...........x...x|F3,A#3 F3,A#3
+L X..xx..xx.......|A#4 D5 F5 D5 C5
+6
+r X...x..xX...x..x
+h =
+k ........x.......
+s ....o..x........
+B X...x...x...x...|C3 D3 E3 E2
+K ....x..x........|E3,A#3 E3,A#3
+L ............x..x|G4 A4
+7
+r X...x..xX...x..x
+h =
+k x..............o
+s ...........x...o
+B X...x...x...x...|F2 C3 A2 D#2
+K ...........x....|D3,A3
+L X..xx..x........|A4 C5 D5 C5
+8
+r X...x..xX..xX..x
+h =
+k ...x....x.......
+s ....x..x...xx..X
+B X...x...x...x...|D2 F#2 A2 F#2
+K ...x....x.......|F#3,C4 F#3,C4

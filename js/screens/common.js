@@ -1,4 +1,5 @@
 // Shared editing helpers: unused numbers, cloning, selection and clipboard.
+import { freeUid } from '../state/band.js';
 import { emptyChain, emptyPhrase } from '../state/demo.js';
 import { hex } from '../state/notes.js';
 import { clone } from '../state/presets.js';
@@ -61,7 +62,15 @@ export function clonePhrase(p, id) {
 }
 export function cloneInstrument(p, id) {
   const n = newInstrumentId(p);
-  if (n !== null) p.instruments[n] = clone(p.instruments[id]);
+  if (n === null) return n;
+  p.instruments[n] = clone(p.instruments[id]);
+  // a copy keeps the way it is played, but goes its own way from here on
+  if (p.machines?.[id]) { p.machines[n] = clone(p.machines[id]); delete p.machines[n].old; }
+  const player = p.band?.players[id];
+  if (player) {
+    p.band.players[n] = { ...clone(player), uid: freeUid(p.band) };
+    for (const l of p.band.links.filter((x) => x.b === id)) p.band.links.push({ ...l, b: n });
+  }
   return n;
 }
 

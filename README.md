@@ -13,6 +13,31 @@ of whoever uses it (localStorage and IndexedDB of this site's origin).
   (ES modules need a web server, `file://` does not work)
 - `?demo` loads the demo song, `?test` opens the app without loading or saving projects
 
+## The band
+
+Instruments can have a player. Players hear the notes you wrote, the piano, and each other, and play the next
+beat by what they heard: the bass goes with the kick, the keys make room for a melody, a horn takes up the end
+of a phrase, the drummer answers the bass. Your notes and OFF stay as they are.
+
+The quick way: TURING, OPTION (RHYTHM), BAND. EDIT + right picks a band set, EDIT puts it into the song, NEW SONG starts
+fresh. PLAY. To keep what you just heard: TURING, OPTION, TAKE, then TAKE THIS (one track) or TAKE ALL. The last
+two whole bars become ordinary phrases with their rests, loudness, lengths and timing; one undo takes them back.
+
+- LOAD opens FIRST CALL, 16 bars to compare LISTENING OFF and ON (BAND page).
+- AUTONOMY 0 plays exactly what is written, up to 33 only touch and timing change, above that players add notes. They show
+  dim with a ○ in PHRASE and are never written by themselves.
+- EVERY PASS: REPEAT is the same each time round, EVOLVE changes bit by bit, FREE JAM is always new.
+- RHYTHM gives a Turing machine its own places: the phrase, EUCLID (hits, cycle, rotate) or CUSTOM steps. Machines belong to
+  an instrument now; machines of older songs go on as they were.
+- `?bandlog` prints who answered whom in the browser console.
+
+Everything runs in the browser. There is no AI service, and nothing is trained or sent. How the players play is
+in small profiles. Most are designed or follow rules from interviews and studies; the register of sources, and what in each
+profile comes from where, is [tools/learn/SOURCES.md](tools/learn/SOURCES.md). No profile is a copy of a real player.
+[tools/learn](tools/learn/README.md) can estimate profiles from recorded events, such as your own takes or published data
+sets. The two learned bands in the app, OWN SHUFFLE and OWN BROKEN, come from ten short example sessions written for
+this repository. Nobody played those, so they show that the way works, not how a real band plays.
+
 ## Bluetooth gamepad
 
 Pair a controller in your device settings, open Groovebox over HTTPS or
@@ -508,6 +533,9 @@ The JS renderer and prosody rules are written for this project.
 - In the browser: PROJECT → SELF TEST, or open `tests/index.html`
 - Headless (Playwright + Chrome): `python3 tests/run.py`
   (`--update-baseline` stores new reference renders after an intended change of the sound)
+
+The band: `node tests/ensemble-node.mjs`, `node tests/learn-node.mjs`, `python3 tests/band.py` (also in `run.py`) and
+`python3 tests/bandaudio.py --wav FOLDER` (the same events live, as WAV and as single tracks; writes FIRST CALL as A and B).
 
 ## Structure
 

@@ -1607,7 +1607,7 @@ function demoCoverageTest() {
       if (inst.type === 'sampler') { mark(`PLAY ${PLAY_MODES[inst.p.play]}`, w); mark(`SLICES ${['OFF', '4', '8', '16', 'FREE'][inst.p.slice]}`, w); mark(`FILTER ${SAMPLER_FILTERS[inst.p.fmode]}`, w); }
     }
     p.fx.forEach((ch) => ch.slots.forEach((sl) => { if (sl.on || fxOn.has(sl.type)) mark(`EFFEKT ${sl.type.toUpperCase()}`, w); }));
-    for (const tm of p.turing) if (tm.mode) mark(`TURING ${['', 'PITCH', 'FREE'][tm.mode]}`, w);
+    for (const tm of [...p.turing, ...Object.values(p.machines ?? {})]) if (tm.mode) mark(`TURING ${['', 'PITCH', 'FREE'][tm.mode]}`, w);
     if (Object.keys(p.motion ?? {}).length) mark('MOTION', w);
     if (Object.values(p.chains).some((c) => c.some((r) => r.t))) mark('CHAIN-TRANSPOSE', w);
     if (p.key.scale) mark('TONART', w);

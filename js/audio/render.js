@@ -96,15 +96,18 @@ export function renderPlan(project, { loops = 1, end = 'ring' } = {}) {
  *   only: null, or tracks: these alone through the master, as if the others were muted (mute and solo
  *         of the project aside). Without stem and only: the whole mix, as mute and solo let it through
  *   samples: the live SampleLibrary (its samples are shared, not copied)
+ *   salt: the number of the FREE JAM run to play (Band.salt), 0 for a first one
  *   sampleRate, onProgress(0..1), raw (tests: also the whole render and where the cut lies)
  * Returns { channels: [left, right], sampleRate, rendered (seconds computed) } or { error }.
  */
-export async function renderAudio(project, { loops = 1, end = 'ring', stem = null, only = null, samples = null, sampleRate = 48000, onProgress = () => {}, raw = false, piece = PIECE } = {}) {
+export async function renderAudio(project, { loops = 1, end = 'ring', stem = null, only = null, samples = null, sampleRate = 48000, onProgress = () => {}, raw = false, piece = PIECE, salt = 0 } = {}) {
   const p = JSON.parse(JSON.stringify(project)); // commands change effect settings while they play
   p.rec = { ...p.rec, click: 0 };
   const plan = renderPlan(p, { loops, end });
   if (plan.error) return plan;
   const seamless = end === 'seamless';
+  // the musicians go by the mix even when one track is rendered alone: they hear what they hear there
+  const ears = p.tracks.map((t) => ({ mute: t.mute, solo: t.solo }));
   if (stem !== null || only) p.tracks.forEach((t, i) => { t.mute = only ? !only.includes(i) : false; t.solo = false; });
   const steps = plan.steps * plan.passes;
   const maxPlay = plan.seconds * plan.passes; // at the slowest tempo (TPO commands)
@@ -146,6 +149,9 @@ export async function renderAudio(project, { loops = 1, end = 'ring', stem = nul
   Object.defineProperty(e, 'now', { get: () => now, configurable: true });
   const pl = new Player(p, e);
   pl.worker?.terminate(); pl.worker = null;
+  pl.band.ears = ears;
+  // FREE JAM: the run that was heard last, as far as it only depends on its start (what was played live is not in it)
+  pl.band.salt = salt; pl.band.keepSalt = true;
   pl.lookahead = piece + 0.07; // the next piece is planned before the render reaches it
   const playStep = pl.playStep.bind(pl);
   // the blocks one after another: at the last row of a block the song goes on at the next block (after the

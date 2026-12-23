@@ -7,11 +7,12 @@ line numbers: they drift. Keep this file up to date when a file, view or concept
 
 | What | How |
 |---|---|
-| Full test run (≈140 s) | `timeout 700 python3 tests/run.py --json /tmp/r.json > /tmp/r.txt; grep -E "FEHLER\|WARNUNG\|Tests in" /tmp/r.txt` |
+| Full test run (≈6 min on two cores, up to 6 GB of memory) | `timeout 700 python3 tests/run.py --json /tmp/r.json > /tmp/r.txt; grep -E "FEHLER\|WARNUNG\|Tests in" /tmp/r.txt` |
 | One suite step only (browser) | `tests/index.html?auto&only=modsTest,loadTest` (function names in `steps` at the end of `tests/suite.js`; the instrument renders are `instruments`) |
 | Browser checks | `tests/run.py` → `app_checks(page, res)` (Playwright, headless Chrome, phone viewport), `wide_checks` (landscape), roundtrip |
 | Offline audio and logic tests | `tests/suite.js` → list `const steps = [...]` (export: `exportTest`, timing: `fxClockTest`) (OfflineAudioContext, stub engine `stubEngine`, helper `runPhrase`, `engineFor`, `renderInst`) |
 | Self test on the device (PROJECT > SELF TEST → `tests/index.html`) | buttons ALLES (offline suite, then device checks, stress test, scheduler), NUR GERÄT, STRESSTEST, MIKROFON; checks in `tests/device.js`: `deviceTests` (audio, worklet, wake lock, vibration, storage, downloads, sleeping voices, timing under load with `playbackStats`, `layoutCheck` in an iframe), `stressTest` (`LEVELS` tracks × chord voices, `stressProject`), `micTest`; capability gaps are `warn` on a phone, `known` under webdriver |
+| The band (musicians, takes, learning) | `node tests/ensemble-node.mjs` (≈6 s: what the players decide), `node tests/learn-node.mjs` (≈7 s: importers and estimates), `python3 tests/band.py` (≈25 s: pages, keys, touch, gamepad, take; part of run.py), `python3 tests/bandaudio.py [--wav DIR]` (≈95 s: live = WAV = single tracks, levels, cost, the A/B files) |
 | Local server for ad-hoc scripts | `from run import serve` (sys.path tests/) → `httpd, base = serve()`; open `{base}/index.html?demo&test#song` |
 | App handle in the page | `window.groovebox` = `app` (`app.go(id)`, `app.goView(id)`, `app.screenInput(ev)`, `app.dirty()`, `app.heldKeys()`, `app.player`, `app.engine`, `app.project`, `app.ui`) |
 | Deploy | `git -c push.negotiate=true push origin main`, then poll `gh api repos/waendom/groovebox/deployments` (+`/{id}/statuses`) until `success` |
@@ -23,6 +24,8 @@ line numbers: they drift. Keep this file up to date when a file, view or concept
   `song[64][8]` chain ids, `phrases{id:16 steps}`, `chains{id:16 rows}`, `instruments{id}`, `fx[ch].slots[2..4]` (0, 1 = A, B: the player's; 2, 3 = C, D: only while a macro moves them, `OWN` in fxdefs.js),
   `turing[8]` (`defaultTuring` in `js/state/turing.js`), `key`, `rec`, `master`, `morphs[track][0..3]` (macros, only once used),
   `motion` (knob moves recorded before 22.12.2026; new ones are points in `step.locks`).
+- The band: `band` (only once used; `js/state/band.js`: players, links, chords, form, conductor, `sanitizeBand`), Turing machines
+  per instrument: `machines[inst]` (`defaultMachine`, `sanitizeMachines` in `js/state/turing.js`; rhythm fields in `js/state/rhythm.js`).
 - Step ticks (TABLE): `st.tk = { spd, rows[6] }` → `js/screens/table.js` (`ticksOf`, `hasTicks`), played in `Player.playStep`.
 - Migration of stored projects: `js/state/migrate.js` (`migrateProject`, `migrateInst`). Add every new field there.
 - Storage: `js/state/storage.js` (localStorage autosave + IndexedDB `js/state/idb.js`), files: `js/state/transfer.js`.
@@ -33,6 +36,7 @@ line numbers: they drift. Keep this file up to date when a file, view or concept
 | Topic | Search string |
 |---|---|
 | Start project (autosave, else random demo) | `project: last session` |
+| Old and new files mixed right after an update: fetch all again and reload | `rescue` in `index.html` |
 | First-visit tour (14 speech bubbles, about 2 minutes, PROJECT > TOUR, `?tour`; started by itself it asks first: `ASK`, phase `ask`, YES = bubble 1, NO = end; from PROJECT no question) | `js/ui/tour.js`: `TOUR` (per bubble: page, text in short lines (`\n`, at most four lines with a task, five without; `[KEY]` = key picture; `*WORD*` bold (`.tour-b`); `{...}` a block that stands out (`.tour-fact`, the key sentence on the last page); a function of `{ fromProject }` for the last one), `group` (a chapter: one shared place), `look` = what is lit while you read (areas only on their own page: `AREA_PAGE`), `setup` (`s.remember(key, fn)`: what to put back when the tour ends), `act` = your turn: say, result (a quiet check `✓` + `chime`; none where you see and hear it, e.g. PLAY; then NEXT fills up in `FILL_MS` = 10 s, `.tour-fill`, and goes on by itself), `spots` (keys, live, hands), `watch`, codes, allow/done, `page` (your SHIFT + arrow opened it: straight on to the next bubble, no check), `nav` (SHIFT + that arrow, `SHIFT_TO`: a small hand on the map slides from this page's letter to the next, `placeMapHand`, `.tour-maphand`), `play` (PLAY, the very first task), `gesture` 2 (undo: fingers tapped twice anywhere, the whole screen lit, big fingertips `.tour-taps` in its middle, `gxDown`/`gxUp`; or Ctrl+Z), `free` (piano: NEXT open, no fill); `edit` start/keep shares one empty step, put back after; before the instrument page the cursor stands on the first note's I, lit with the name above (`instcell`, `inshead`); `last`: the closing page with the recap, one button LET'S GO); one thread along `tourTrack(p)`; phases `look` → `act` → `done` (or `read` without a task); NEXT (or a tap in the dark or on the bubble, not with two fingers) opens only after your turn, never by itself; SKIP (quiet) always; `frame` (every frame: done?, the right page (`goTo`), the edit step, anything moved → `place` at once and again when drawn); lights (`setLights`: at once to a new page, 110 ms after the cursor, 300 ms between bubbles; when done after a page change: that page and the map); the input gate (`app.setInputGate`: nothing but your turn's input, once, re-armed after 400 ms); `type` (letter by letter, a tap shows all), `pieces` / `keyHtml`, `HANDS` / `handFor` (`.small` for the map); `sizeNow(vw)` (one bubble size for the whole tour: the narrowest of 230/270/300 px that keeps every line whole, the height of the tallest text with its tallest line under it; grid: text on top, the line under it just above the buttons, buttons at the bottom); `chapter` + `layoutNow(vw, vh, members)` (one place per chapter over every light of all its phases, each light once; small lights weigh more; keys and the map clear; `M` = 20 px from the window's edges, near a corner costs a lot, off the middle a little; the last place unless clearly worse; else one place per bubble; the bubble glides: `.is-placed`); `place` (soft rounded holes: SVG mask `#tour-mask`, invisible `.tour-hit` path for taps, blocks, hands, `placeTaps`, `placeMapHand`); styles `.tour` in `css/device.css`. `app.startTour(fromProject)` in main.js: runs on a demo (`useProject`), holds the autosave (`tourHold`), gives song, pages and undo back (from PROJECT); the first visit keeps the demo; seen flag `groovebox.tour` in localStorage. `onInput` asks `inputGate` first |
 | Window fit, landscape zoom | `function fitWindow` |
 | `app` object (goView, togglePerf, toggleRec, skipBack, captureNotes, snapshot/undo …) | `const app = {` / method name |
@@ -106,6 +110,10 @@ Map (letters, positions, SHIFT+arrow neighbours, hidden views): `js/screens/map.
 | (OPT tap in phrase) | `phtools` | `tools.js` | euclid, rotate, reverse, humanize, fit to key |
 | G (above C, on the map only while on CHAIN: `CHAIN_VIEWS` in `hiddenViews`) | `groove` | `groove.js` | groove tables `p.grooves[0..15].t` (ticks per step, 00 straight and fixed), track choice `p.tracks[t].groove`; helpers `js/state/groove.js` (`groovePos`, `trackGroove`, `defaultGrooves`); timing in `playStep` (per-track `t` and `sdT`, no swing) and `grooveLead()` (plans earlier); MIXER SW shows `G<n>` |
 | T (below P) | `turing` | `turing.js` | knob left, beside it the notes as a piano roll (`rollSvg`), below LOOP (LEDs) and FLOW in the columns of the settings, LENGTH is the first of those; receiver `trackInst`/`nextReceiver`, mute `tmMuted` |
+| (OPT on T) | `rhythm`, `rsteps` | `rhythm.js` | RHYTHM: where a machine's notes fall (PHRASE, EUCLID, CUSTOM), and the doors to PLAYER, BAND, TAKE |
+| (PLAYER on RHYTHM) | `plr`, `plrknobs`, `plrprof`, `plrkit` | `musician.js` | role, profile, AUTONOMY, FEEL; its five knobs; what the profile is made of; which pad plays which part |
+| (BAND on RHYTHM) | `band`, `blinks`, `bchords`, `bform`, `bcond` | `band.js` | band sets, LISTENING, EVERY PASS; one connection; chords per song row; form per song row; conductor |
+| (TAKE on RHYTHM) | `btake` | `take.js` | the last two whole bars: listen, lock, take one track or all |
 | (EDIT+→ on a sample in SAMPLES) | `smpedit` | `smpedit.js` | sample editor: `openSampleEdit(app, id)`, `processSample(ch, sr, { from, to, fin, fout, norm, rev })` (always saved as a new sample via `samples.add`), listening via `engine.auditionChannels(ch, sr, note, root)` |
 | (A on SLICES FREE in the sampler) | `cuts` | `cuts.js` | slice editor; hit detection `js/audio/onsets.js` (`detectHits`, `evenCuts`, `cutsOf(inst, lib)` → `inst.cuts`, `inst.cutsFor`) |
 | (OPT tap or ENV zone on INST) | `env` | `envelope.js` | `envelopesOf(app, obj)`: every envelope (amp, ENV modules, FM mod env, MacrySyn decay, drum pad AMP/FILTER/PITCH, MODS envelopes) with shape, defs, values |
@@ -134,7 +142,7 @@ mini map, letters at `mx(c)`; `.s-m` in screen.css; `info` line 19, `hints` line
 | Commands of a step: 3-letter codes in 4 groups (`COMMANDS`, `GROUPS`, `COMMAND_ORDER`, old letters `LEGACY`, `VOICE_COMMANDS`, `PHRASE_ONLY` in `js/sequencer/commands.js`) | `trigger(` (sequencer, mixer) and `voiceCommands(` (VOL PIT FIN CUT RES PAN VIB PUP PDN VSL KIL, MA1-4 → `modBank.setAmount`, MR1-4 → `modBank.restart`; pitch offset per track `this.bend` → `voice.setBend(cents, t)`) ; HOP `hopOff`/`hopDone`, per-track step `ev.steps` ; CHD `chordNotes(`, extra voices `engine.voice(track, instId, k)` |
 | Instrument tables (every type; kits: RET hits the pad again, N tunes those hits, V = kit level) | `startTable(` (on a note; TIC 00 steps per note), `ticCommand(` (TIC in a step), `runTable(` (ticks of a step, `TICKS` = 6) → `tableTick(`, `nextRow(` (HOP), `tableRow(` (N, V, CHA, DEL, RET, TIC, TPO, FX, voice commands); state `this.tbl[tr]` |
 | Live tables (mini piano, live pads) | slot `LIVE` = 8 in the player's arrays; `player.liveNote(instId, n, vel, time, voice, pad)` from `pianoDown` / `app.hitPad(..., live)`, `liveRelease(` from `pianoUp`; playing: `playStep` runs `runTable(LIVE, …)`, stopped: `startLiveClock` (25 ms interval) |
-| Turing per step (receiver, mute, claim) | `turingStep(` |
+| Turing per step: machines of an instrument, and older ones of a track (receiver, mute, claim) | `machineStep(`, `turingStep(` |
 | Arpeggio | `runArp(`, `ARP_SHAPES` |
 | Clock worker | `js/sequencer/clock.js` (`startClock`) |
 
@@ -162,6 +170,34 @@ mini map, letters at `mx(c)`; `.s-m` in screen.css; `info` line 19, `hints` line
 | Click-free envelopes | `smooth.js` (`EnvParam`, `LineParam`) |
 | Worklets (crusher, tap, skip back ring buffer, master limiter `gb-limit`) | `worklet.js` |
 | Previews / auditions | `engine.js` `preview(`, `audition(`, `auditionSample(` |
+
+## The band: `js/ensemble/*`
+
+What it does, in the order it happens. No file in here draws, reads files, keeps time or uses `Math.random` (but for the
+one number of a FREE JAM run); `js/sequencer/player.js` calls it, so live, WAV and single tracks decide the same.
+
+| Topic | Where |
+|---|---|
+| Once per beat, before any track plays: everybody's next four 16ths, by role, never by track (`ORDER`) | `band.js` `before(` → `newBar(`, `plan(`, `decide(`; what really sounded comes back through `heard(` |
+| Numbers that never move: every question has its own (seed, player's `uid`, name, place) | `random.js` `roll(`, `version(` (REPEAT, EVOLVE, FREE JAM) |
+| Choosing a figure for a beat: 16 rhythms scored, relations added, the same nudge with and without them | `choose.js` `figure(` |
+| Who hears what: PLAY WITH, MAKE ROOM, ANSWER, FOLLOW LOUDNESS, AGAINST | `listen.js` `listen(`; calls: `band.js` `callOf(`; bars kept: `memory.js` |
+| Chords of a song row, chord tones, ways between them | `harmony.js` `chordsAt(`, `chordOn(` |
+| Sections, breaks, fills, conductor (a Turing register) | `form.js` |
+| Playing: drums and percussion, bass, chords, pads, arpeggios, lines | `drums.js`, `bass.js`, `keys.js` (`keys`, `pad`, `arp`), `lead.js` |
+| Profiles (role, `grid`, timing, `from` and `refs` → tools/learn/SOURCES.md), learned ones | `profiles.js`, `learned.js` (written by `tools/learn/learn.mjs`, never by hand) |
+| Band sets, putting one into a song, a new song with one | `styles.js` `STYLES`, `setup.js` `planBand(` / `applyBand(` / `bandSong(` |
+| Take: what was heard becomes phrases; full slots; a copy | `take.js` `planTake(`, `applyTake(`, `roomyCopy(`; listening `js/sequencer/takeplay.js` |
+| The song FIRST CALL (A/B, in the LOAD list) | `firstcall.js` |
+| Learning from recordings (offline, Node) | `tools/learn/` README.md, `import.mjs`, `estimate.mjs`, `interplay.mjs`, `learn.mjs`, own examples `sessions/` |
+
+- A generated step is an ordinary phrase step with `gen: 1` and its own `len` in 1/16 steps; it never gets into `phrases`.
+- AUTONOMY 0 leaves the input as it is; up to 33 only written notes get touch and timing; OFF is a rest that stays one.
+- `ev.gen`/`band.view` carry added notes to PHRASE (dim, ○ in column 1, `tracker.js`). Pages never call anything that decides.
+- Stems: `render.js` gives the band the mutes of the mix (`ears`), so each player hears what it hears there. `salt`: the FREE JAM run.
+- `?bandlog` prints who answered whom, where and why (`app.bandLog`, `band.log` with `band.debug`).
+- A setting page made of rows: `js/screens/rows.js` (`rowsPage`, `number`, `choice`, `door`). EDIT alone acts when it is let go
+  (`tapped`, `willEdit`), so EDIT + arrows only changes the value; TURING does the same.
 
 ## State helpers: `js/state/*`
 

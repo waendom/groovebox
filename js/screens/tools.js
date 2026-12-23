@@ -7,6 +7,8 @@ import { hex, clamp, noteName, NOTE_OFF } from '../state/notes.js';
 import { keyName, quantize, rng } from '../state/scale.js';
 import { duplicatePhrase, phraseCopyTarget } from './common.js';
 import { tighten } from '../state/steps.js';
+import { euclid } from '../state/rhythm.js';
+export { euclid };
 
 const ROWS = ['EUCLID', 'ROTATE', 'REVERSE', 'HUMANIZE', 'FIT TO KEY', 'TO GRID', 'DUPLICATE'];
 const ABOUT = [
@@ -16,13 +18,6 @@ const ABOUT = [
   'PULLS EARLY AND LATE NOTES TO THE GRID',
   'OPEN A COPY IN THE NEXT EMPTY CHAIN ROW.',
 ];
-
-/** Euclidean rhythm: k hits as even as possible over n steps, turned by rot. */
-export function euclid(k, n = 16, rot = 0) {
-  const hits = Array(n).fill(false);
-  for (let j = 0; j < k; j++) hits[Math.floor((j * n) / k)] = true;
-  return Array.from({ length: n }, (_, i) => hits[(((i - rot) % n) + n) % n]);
-}
 
 const isNote = (st) => st.n !== null && st.n !== NOTE_OFF;
 
