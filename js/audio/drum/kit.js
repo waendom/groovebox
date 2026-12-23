@@ -15,14 +15,14 @@ export const HIT = 1, SET = 2, DAMP = 3;
 export const MODELS = KINDS;
 // LEVEL 200 and a strong hit: as loud as that drum sits in a mix (the makes are measured to it, makes.js)
 const TRIM = 1.16;
-/** Straight up to 1.2, then ever flatter, never beyond 2.4. */
-const full = (v) => { const a = Math.abs(v); return a <= 1.2 ? v : Math.sign(v) * (1.2 + 1.2 * (a - 1.2) / (a)); };
+/** Straight up to 1.8 (no single hit of a factory sound gets there), then ever flatter, never beyond 3.6. */
+const full = (v) => { const a = Math.abs(v); return a <= 1.8 ? v : Math.sign(v) * (1.8 + 1.8 * (a - 1.8) / a); };
 const BLOCK = 64, SLEEP = 4e-5;
 
 class Place {
   constructor(sr) {
     const v = () => new Float64Array(BLOCK);
-    Object.assign(this, { sr, body: null, old: null, model: -1, awake: false, l: v(), r: v(), sent: v(), gain: 0, now: 0, pan: 0, route: 0, room: 0, drive: 0, cut: 0, res: 0, top: 0, fall: 0, sweep: 0, z: new Float64Array(8), key: '', age: 0, attack: 0, choke: 0, q: {} });
+    Object.assign(this, { sr, body: null, old: null, model: -1, awake: false, l: v(), r: v(), sent: v(), gain: 0, now: 0, pan: 0, route: 0, room: 0, drive: 0, cut: 0, res: 0, top: 0, fall: 0, sweep: 0, z: new Float64Array(8), bent: new Float64Array(2), key: '', age: 0, attack: 0, choke: 0, q: {} });
   }
 }
 
@@ -60,7 +60,7 @@ export class Kit {
     p.cut = n[F.cut]; p.res = n[F.q]; p.top = n[F.top]; p.fall = Math.exp(-1 / (Math.max(0.002, n[F.fall] / 3) * this.sr));
     if (n[F.what] === SET) { if (!p.awake) p.now = p.gain; return; }
     if (p.choke) for (const o of this.places) if (o !== p && o.choke === p.choke && o.awake) o.body.damp(o.body.kind === 'hat' ? 0.09 : 0.03);
-    if (!p.awake) { p.now = p.gain; p.z.fill(0); }
+    if (!p.awake) { p.now = p.gain; p.z.fill(0); p.bent.fill(0); }
     p.attack = n[F.attack] * this.sr; p.age = 0; p.sweep = 1;
     b.strike(q);
     p.awake = true; p.still = 0;
@@ -96,7 +96,7 @@ export class Kit {
       if (!b) continue;
       // the air goes one way only, from big to small: kicks move the toms, both move the snare. In a circle it would
       // feed itself (drums that hear each other howl like a microphone in front of its speaker)
-      const from = p.model === 2 ? 1 : p.model === 1 ? 2 : 0, wind = from && p.set && this.sway > 0.004 ? Math.max(this.airLoud[0], from > 1 ? this.airLoud[1] : 0) : 0, feels = wind > 1e-4;
+      const from = p.q.make?.mach ? 0 : p.model === 2 ? 1 : p.model === 1 ? 2 : 0, wind = from && p.set && this.sway > 0.004 ? Math.max(this.airLoud[0], from > 1 ? this.airLoud[1] : 0) : 0, feels = wind > 1e-4;
       if (!p.awake && wind * this.sway <= 0.004) continue;
       if (!p.awake) { p.awake = true; p.now = p.gain; p.age = 1e9; p.sweep = 0; p.still = 0; p.z.fill(0); }
       const { l, r } = p;
@@ -151,8 +151,17 @@ export class Kit {
     p.age += n;
     if (p.drive > 0.012) {
       // squashed towards the peak of a strong hit, which stays where it is: what is quieter comes up
-      const q = 60 * p.drive ** 1.5, top = p.body.peak ?? 0.4, w = q / top;
-      for (let k = 0; k < n; k++) { const a = l[k], b = r[k]; l[k] = (1 + q) * a / (1 + w * Math.abs(a)); r[k] = (1 + q) * b / (1 + w * Math.abs(b)); }
+      // between two samples the mean of the bent curve counts (its integral over the step): so nothing folds back from above
+      const q = 60 * p.drive ** 1.5, top = p.body.peak ?? 0.4, w = q / top, c = (1 + q) / (w * w), was = p.bent;
+      for (let s = 0; s < 2; s++) {
+        const x = s ? r : l; let v0 = was[s], u = w * Math.abs(v0), f0 = u - Math.log1p(u);
+        for (let k = 0; k < n; k++) {
+          const v = x[k], d = v - v0, z = w * Math.abs(v), f = z - Math.log1p(z);
+          if (d > 1e-7 || d < -1e-7) x[k] = c * (f - f0) / d; else { const m = v - d / 2; x[k] = (1 + q) * m / (1 + w * Math.abs(m)); }
+          v0 = v; f0 = f;
+        }
+        was[s] = v0;
+      }
     }
     if (p.cut > 0) {
       // two low passes in a row, the first one with resonance (as the pad filter of the electric models)
@@ -173,7 +182,7 @@ export class Kit {
       }
     }
     // a drum that is hit faster than it can calm down gets full, not endlessly loud
-    if (Math.max(p.gain, p.now) * loud > 1.2) for (let k = 0; k < n; k++) { l[k] = full(l[k] * p.gain) / (p.gain || 1); r[k] = full(r[k] * p.gain) / (p.gain || 1); }
+    if (Math.max(p.gain, p.now) * loud > 1.8) for (let k = 0; k < n; k++) { l[k] = full(l[k] * p.gain) / (p.gain || 1); r[k] = full(r[k] * p.gain) / (p.gain || 1); }
     // a level that changes glides there within the block
     const step = (p.gain - p.now) / n;
     for (let k = 0; k < n; k++) { p.now += step; l[k] *= p.now; r[k] *= p.now; }

@@ -140,4 +140,6 @@ export class Dense {
     this.on = any;
   }
   get energy() { let e = 0; for (let b = 0; b < NB; b++) e += this.fast[b] + this.wait[b] + this.slow[b]; return e; }
+  /** What sounds of it now (the rest still waits). */
+  get loud() { let e = 0; for (let b = 0; b < NB; b++) e += this.fast[b] + this.slow[b]; return e; }
 }

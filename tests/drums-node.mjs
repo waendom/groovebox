@@ -1,6 +1,6 @@
 // The simulated drums (js/audio/drum) without a browser: they stay calm at every setting, come to rest, sound the same in any
 // block size and at both sample rates, react to where and how hard they are hit as a drum does, every factory sound
-// has the loudness its kind needs in a mix, and every make still sounds like the recording it was measured on (drum-prints.json holds
+// has the loudness its kind needs in a mix, no kick scratches in its kit, and every make still sounds like the recording it was measured on (drum-prints.json holds
 // what was heard there: how loud 14 half octaves are in ten stretches of time). Physics, level and likeness, not taste.
 import assert from 'node:assert/strict';
 import { Kit, F, FIELDS, HIT, SET } from '../js/audio/drum/kit.js';
@@ -201,10 +201,48 @@ const db = (a, b) => 10 * Math.log10(a / b);
     const top = Math.max(...want.flat()), floor = top - 42; let off = 0, n = 0;
     want.forEach((row, b) => row.forEach((w, q) => { const v = now[b][q]; if (w < floor && v < floor) return; off += Math.abs(Math.max(v, floor) - Math.max(w, floor)); n++; }));
     off /= n; sum += off; count++; if (off > worst[0]) worst = [off, key];
-    assert.ok(off < 6.5, `${key} is ${off.toFixed(1)} dB away from its recording`);
+    assert.ok(off < (kind === 'kick' && !info.mach ? 7.5 : 6.5), `${key} is ${off.toFixed(1)} dB away from its recording`); // (kicks are cleaner than their recordings, on purpose)
   }
-  assert.ok(sum / count < 2.5, `on average ${(sum / count).toFixed(2)} dB`);
+  assert.ok(sum / count < 2.6, `on average ${(sum / count).toFixed(2)} dB`);
   ok(`${count} makes against their recordings: ${(sum / count).toFixed(1)} dB apart on average in half octaves over time, ${worst[1]} the furthest with ${worst[0].toFixed(1)}`);
+}
+{ // clear: what makes a kick scratch is noise in its body, a rhythm of the 64 samples a block has, drums that rattle along too loudly, or a top that is cut off
+  const real = [...REAL_KITS, ...MACHINE_KITS].map((m) => m()), kicks = REAL_LIST.filter(([, m]) => m === 'KICK').map(([n]) => n);
+  // in a whole kit, each drum hit twice, somewhere within a block: how much more happens at one place of a block than at the others (1: nothing)
+  const inKit = (kit, pad, { all = true, vel = 0.9, n = 24000, second = 9600 } = {}) => {
+    const k = new Kit(48000), l = new Float32Array(n), r = new Float32Array(n), out = [[l, r], [l, r]];
+    kit.pads.forEach((p, i) => { if (all || i === pad) k.message(i, numbersOf(p, 0.8, { what: SET, kit })); });
+    for (const [at, to] of [[37, second + 37], [second + 37, n]]) { if (at === 37) k.render(out, 0, 37); k.message(pad, numbersOf(kit.pads[pad], vel, { seed: 3 + at, kit })); for (let i = at; i < to; i += 128) k.render(out, i, Math.min(to, i + 128)); }
+    return l.map((v, i) => v + r[i]);
+  };
+  // (rendering starts at 0, then at 37: the blocks of 64 are counted from there)
+  const rough = (x, from, to) => { const S = new Float64Array(64); let c = 0, top = 0; for (let i = from; i + 64 <= to; i += 64) top = Math.max(top, energy(x, i, i + 64)); for (let i = from + 640; i + 64 <= to; i += 64) { if (energy(x, i, i + 64) < 1e-6 * top) continue; const y = Array.from({ length: 64 }, (_, k) => (x[i + k] - 3 * x[i + k - 1] + 3 * x[i + k - 2] - x[i + k - 3]) ** 2), e = y.reduce((a, v) => a + v, 1e-16); c++; for (let k = 0; k < 64; k++) S[k] += y[k] / e * 64; } return c > 40 ? Math.max(...S) / c : 1; };
+  let worst = [0, ''], along = [-99, ''];
+  for (const kit of real) kit.pads.forEach((p, i) => {
+    if (![DRUM_REAL, DRUM_REAL + 1, DRUM_REAL + 2].includes(p.model)) return;
+    const x = inKit(kit, i), v = Math.max(rough(x, 37, 9637), rough(x, 9637, 24000));
+    if (v > worst[0]) worst = [v, `${kit.name} ${p.name}`];
+    if (p.model === DRUM_REAL && i === 0) {
+      const a = inKit(kit, i, { all: false }), d = x.map((q, k) => q - a[k]), loud = db(band(d.subarray(960), 48000, 25, 12000) + 1e-12, band(a.subarray(960), 48000, 25, 12000));
+      if (loud > along[0]) along = [loud, kit.name];
+      if (kit.pads.every((q) => isMachine(q) || q.model > DRUM_REAL + 2)) assert.ok(loud < -90, `${kit.name}: a machine has no skins that swing along, ${loud.toFixed(0)}`);
+    }
+  });
+  assert.ok(worst[0] < 4, `${worst[1]}: ${worst[0].toFixed(1)} times as much at one place of a block`);
+  assert.ok(along[0] < -14, `${along[1]}: the rest of the kit ${along[0].toFixed(0)} dB under its kick`);
+  let hiss = [-99, ''], top = [0, ''], click = [0, ''];
+  for (const name of kicks) {
+    const pad = { ...realPad(name), route: 0 }; let e = 0, low = 0;
+    for (const seed of [1, 2, 3]) { const x = hit(pad, 0.8, { seed, s: 0.3 })[0].slice(1200); for (let i = 0; i < 960; i++) x[i] *= 0.5 - 0.5 * Math.cos((Math.PI * i) / 960); e += band(x, 48000, 900, 6000); low += band(x, 48000, 25, 200); const m = Math.max(...hit(pad, 1, { seed, s: 0.2 }).map(peak)); if (m > top[0]) top = [m, name]; }
+    if (!isMachine(pad) && db(e, low) > hiss[0]) hiss = [db(e, low), name];
+    // a second hit while it still rings is as clean as the first: no jump where it lands
+    const kit = { pads: [pad] }, x = inKit(kit, 0, { vel: 0.8, second: 4800 }), jump = (at) => { let m = 0; for (let i = at; i < at + 24; i++) m = Math.max(m, Math.abs(x[i] - 3 * (x[i - 1] ?? 0) + 3 * (x[i - 2] ?? 0) - (x[i - 3] ?? 0))); return m; }, j = jump(4837) < 0.001 * peak(x) ? 0 : jump(4837) / jump(37); // (sixty dB under its loudest nobody hears it)
+    if (j > click[0]) click = [j, name];
+  }
+  assert.ok(hiss[0] < -36, `${hiss[1]}: 30 ms after the beater its hiss is ${hiss[0].toFixed(0)} dB under its body`);
+  assert.ok(top[0] < 0.95, `${top[1]} reaches ${top[0].toFixed(2)}`);
+  assert.ok(click[0] < 2, `${click[1]}: the second hit jumps ${click[0].toFixed(1)} times as much as the first`);
+  ok(`clear kicks: at most ${top[0].toFixed(2)} at full force, hiss ${hiss[0].toFixed(0)} dB, the rest of a kit ${along[0].toFixed(0)} dB, block rhythm ${worst[0].toFixed(1)}, second hits as clean as first ones`);
 }
 { // songs: old pads keep model and numbers, electric kits can become real ones
   const p = emptyProject(); p.instruments[1] = bakedKit('808 KIT');
@@ -212,6 +250,13 @@ const db = (a, b) => 10 * Math.log10(a / b);
   migrateProject(p);
   p.instruments[1].pads.forEach((x, i) => { assert.equal(x.model, was[i].model); for (const [k, v] of Object.entries(was[i].p)) assert.equal(x.p[k], v); });
   for (const k of ['808 KIT', 'JUNGLE', 'LOFI KIT'].map(bakedKit)) { const r = k.pads.map(toReal); r.forEach((x, i) => { assert.ok(x.model >= DRUM_REAL && !isMachine(x) && x.name === k.pads[i].name && x.choke === k.pads[i].choke && x.route === k.pads[i].route); assert.ok(Object.values(x.p).every((v) => Number.isInteger(v) && v >= 0 && v <= 255), JSON.stringify(x)); }); }
+  // songs of version 6 hold kicks from before they were measured again: the same drum, and the clean sound where nobody had turned it
+  const kickWas = {tune: 40, pitch: 88, ptime: 40, wave: 0, cutoff: 255, reso: 0, envmod: 0, fdecay: 110, decay: 128, accent: 89, drive: 41, level: 148, noise: 163, tone: 158, pan: 128, attack: 0, hold: 0, spot: 26, body: 128, room: 41, wander: 26, make: 6}, tomWas = {tune: 72, pitch: 61, ptime: 40, wave: 0, cutoff: 255, reso: 0, envmod: 0, fdecay: 110, decay: 148, accent: 89, drive: 0, level: 200, noise: 128, tone: 128, pan: 128, attack: 0, hold: 0, spot: 64, body: 128, room: 0, wander: 26, make: 10};
+  const song = (v, ...pads) => { const q = emptyProject(); q.v = v; q.instruments[1] = { ...REAL_KITS[0](), pads: pads.map(([model, p]) => ({ name: 'X', model, route: 0, choke: 0, p: { ...p } })) }; migrateProject(q); return q.instruments[1].pads.map((x) => x.p); };
+  const near = (a, b) => Object.keys(b).filter((k) => Math.abs(a[k] - b[k]) > 1), own = { ...kickWas, drive: 90 };
+  const [k6, t6, o6] = song(6, [9, kickWas], [11, tomWas], [9, own]), [k7, o7] = song(7, [9, kickWas], [9, own]);
+  assert.deepEqual(near(k6, realPad('BREAK KICK').p), []); assert.deepEqual(near(t6, realPad('BIG TOM 18').p), []);
+  assert.ok(o6.drive === 90 && o6.noise === own.noise && o6.level === own.level && o6.tune === k6.tune); assert.deepEqual([k7, o7], [kickWas, own]);
   const sample = { name: 'S', model: 8, sample: 'F01', p: {} }; assert.equal(toReal(sample), sample);
-  ok('old songs as they were, electric kits converted');
+  ok('old songs as they were, electric kits converted, kicks from before the new measuring follow');
 }

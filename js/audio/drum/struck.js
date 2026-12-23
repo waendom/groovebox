@@ -51,15 +51,17 @@ const SKINS = {
 /** Sticks on metal and wood stay for less than a millisecond. */
 const STICK = { touch: 0.0005, soft: 6, wide: 0 };
 const WAITING = 12;
+/** How loud a skin sings along when another drum hits exactly its pitch, against that drum (AIR all the way up), however long it rings; and how much the wires rattle. */
+const PUSH = 0.1, RATTLE = 0.12;
 
 export class Struck {
   constructor(sr, kind) {
     const v = (n) => new Float64Array(n), T = TONES;
     this.skin = SKINS[kind] ? 1 : 0; this.K = SKINS[kind] ?? STICK;
-    Object.assign(this, { sr, kind, P: 0, x: v(T), y: v(T), c: v(T), s: v(T), th0: v(T), d: v(T), wl: v(T), wr: v(T), ph: v(T), base: v(T), f: v(T), gx: v(T), gy: v(T), ramp: v(2048),
+    Object.assign(this, { sr, kind, P: 0, x: v(T), y: v(T), c: v(T), s: v(T), th0: v(T), d: v(T), wl: v(T), wr: v(T), ph: v(T), base: v(T), f: v(T), gx: v(T), gy: v(T), off: v(T), luck: v(10), ramp: v(2048),
       a1: v(NB), a2: v(NB), t1: v(NB), ta: v(NB), t2: v(NB), al: v(64), ar: v(64), ca: v(9), cz: v(12), later: Array.from({ length: WAITING }, () => ({ at: -1, by: 0, q: null })),
       dense: new Dense(sr, kind !== 'kick'), make: null });
-    this.left = 0; this.long = 1; this.hold = 1; this.detune = 1; this.rng = 1; this.g = 1; this.stretch = 1; this.age = 1e9; this.staying = false; this.lift = 1; this.near = 0; this.top0 = 0; this.over = false; this.end = 0; this.gone = 0.02; this.held = 0;
+    this.left = 0; this.long = 1; this.hold = 1; this.turned = 1; this.detune = 1; this.rng = 1; this.g = 1; this.stretch = 1; this.age = 1e9; this.staying = false; this.lift = this.lift1 = 1; this.top0 = 0; this.push0 = 0; this.push1 = 0; this.over = false; this.end = 0; this.gone = 0.02; this.held = 0;
   }
   noise() { this.rng = (Math.imul(this.rng, 1664525) + 1013904223) | 0; return this.rng / 2147483648; }
 
@@ -92,26 +94,28 @@ export class Struck {
     const up = clip(q.hz / make.hz, 0.1, 10), long = clip(q.ring / (make.ringAt ? mul(A.ring ?? make.ring, Z.ring ?? make.ring) : make.ring), 0.02, 50), flat = skin ? q.body * 2 - 1 : 0, w = q.special;
     const last = (t) => (long > 1 ? Math.min(t * long, Math.max(t, q.ring * 3)) : t * long); // (RING turned up: a tone that outlasted the others does not do so for minutes)
     for (let p = 0; p < P; p++) {
-      const f = Math.min(sr * 0.45, q.hz * make.f[p] ** (1 + 0.1 * flat)), th = TAU * f / sr, t = Math.max(0.004, last(mul(A.t[p], Z.t[p])) * (flat ? 2 ** (-0.5 * flat * (p < 2 ? 1 : -0.4)) : 1));
+      const high = clip(Math.log2(make.f[p]) - 0.2, 0, 1); // (SHELL goes from the lowest tones to the ones above without a step: some of them only sound right together)
+      const f = Math.min(sr * 0.45, q.hz * make.f[p] ** (1 + 0.1 * flat)), th = TAU * f / sr, t = Math.max(0.004, last(mul(A.t[p], Z.t[p])) * (flat ? 2 ** (-0.5 * flat * (1 - 1.4 * high)) : 1));
       this.f[p] = f; this.th0[p] = th; this.d[p] = decayPerSample(t, sr);
       this.ph[p] = (k < 0.5 ? A : Z).ph?.[p] ?? 1.5 * Math.PI;
-      this.base[p] = dB(mix(A.a[p], Z.a[p]) + (flat ? -flat * (p < 2 ? 7 : -3) : 0));
+      this.base[p] = dB(mix(A.a[p], Z.a[p]) + (flat ? -flat * (7 - 10 * high) : 0));
     }
     this.full = 1e-12; for (let p = 0; p < P; p++) this.full += (this.base[p] / this.f[p]) ** 2;
     this.peak = mul(A.pk ?? 0.4, Z.pk ?? 0.4); // how far it swings at a strong hit (DRIVE is measured from there)
     const over = A.end || Z.end ? mul(A.end ?? Z.end * 3, Z.end ?? A.end * 3) : 0;
     this.end = over * sr * Math.max(0.05, long); this.gone = mul(A.gone ?? 0.05, Z.gone ?? 0.05) * Math.max(0.05, long);
     this.ceiling(make.top ? Math.min(make.top * up, sr * 0.45) : 0);
+    this.push0 = PUSH * 2 * (1 - this.d[0]); this.push1 = P > 1 ? PUSH * (1 - this.d[1]) : 0;
     this.turn(this.g);
     // the dense part. HARD tips it towards the highs; the model's own knob gives it more or less
     const tilt = (q.hard - 0.5) * 7, by = clip(up ** (skin ? 0.6 : 1), 0.3, 3);
     let one = 0, two = 0, wires = 1;
     if (kind === 'snare') { two = w < 0.008 ? -90 : 20 * Math.log10(w / 0.6) * (w < 0.6 ? 1.25 : 1.6); wires = 2 ** ((0.6 - w) * 0.9); } // the wires
     else if (kind === 'cymbal') two = (w - 0.5) * 22;
-    else if (kind !== 'hat' && kind !== 'clap' && kind !== 'shaker') { one = (w - 0.5) * 26 - (w < 0.02 ? 40 : 0); two = one * 0.35; }
+    else if (kind !== 'hat' && kind !== 'clap' && kind !== 'shaker') { one = (w - 0.5) * 26 - (w < 0.02 ? 40 : 0); two = one * 0.35; if (skin && two > 0) two = 0; } // (more CLICK: the first moment, not what rattles on)
     for (let b = 0; b < NB; b++) {
       const oct = b / 2 - 2, h = tilt * clip(oct, -1.5, 3.5) * 0.5, part = kind === 'snare' ? clip((b - 1) / 3, 0.3, 1) : kind === 'cymbal' ? 1 : clip((b - 2) / 3, 0.15, 1);
-      this.a1[b] = dB(mix(A.a1[b], Z.a1[b]) + h + one * part); this.a2[b] = dB(mix(A.a2[b], Z.a2[b]) + h * 0.7 + two * part);
+      this.a1[b] = dB(mix(A.a1[b], Z.a1[b]) + h + one * part); this.a2[b] = dB(mix(A.a2[b], Z.a2[b]) + h * (skin && kind !== 'snare' && h > 0 ? 0 : 0.7) + two * part);
       this.t1[b] = mul(A.t1[b], Z.t1[b]); this.ta[b] = mul(A.ta[b], Z.ta[b]) * long ** 0.3; this.t2[b] = Math.max(0.004, last(mul(A.t2[b], Z.t2[b])) / Math.max(1, long) ** 0.1 * wires);
     }
     let grains = make.gr ?? 0;
@@ -144,7 +148,7 @@ export class Struck {
   turn(g) {
     const { th0, c, s, d, P } = this;
     this.g = g;
-    for (let p = 0; p < P; p++) { const w = Math.min(3, th0[p] * g), r = this.staying ? 1 : d[p]; c[p] = r * Math.cos(w); s[p] = r * Math.sin(w); }
+    for (let p = 0; p < P; p++) { const w = Math.min(3, th0[p] * g), r = (this.staying ? 1 : d[p]) * this.hold; c[p] = r * Math.cos(w); s[p] = r * Math.sin(w); }
   }
 
   /** One hit. q.vel 0..1; seed: no two hits are quite the same. */
@@ -175,10 +179,18 @@ export class Struck {
     const keep = kind === 'cymbal' || kind === 'hat' ? 0.93 : 0.72; // it lies on what still rings for a moment
     if (skin) this.bend = q.bend;
     this.age = 0; this.over = false; this.held = q.hold ? (q.hold + (make.hold ?? 0)) * sr : 0; this.top0 = 0;
+    const { luck, off } = this;
+    for (let k = 0; k < 10; k++) luck[k] = 1 + 0.07 * this.noise();
+    if (make.ax !== 'spot') for (let p = 0; p < P; p++) off[p] = clip(this.reach(p, Math.min(0.97, spot), wide, turn) / this.reach(p, make.spot, K.wide, 0), 0.2, 4);
     for (let p = 0; p < P; p++) {
-      const f = this.f[p], oct = Math.log2(f / 1000), slow = (f * K.touch * 1.5) ** 2, off = make.ax === 'spot' ? 1 : clip(this.reach(p, Math.min(0.97, spot), wide, turn) / this.reach(p, make.spot, K.wide, 0), 0.2, 4);
-      const g = by * this.base[p] * off * dB(loud * clip(ev[0] + ev[1] * oct, 0.4, 2.2)) * Math.min(3.5, (1 + slow) / (1 + slow * soft * soft)) * (1 + 0.1 * this.noise());
-      x[p] *= keep; y[p] *= keep; this.gx[p] = g * Math.cos(this.ph[p]); this.gy[p] = g * Math.sin(this.ph[p]);
+      const f = this.f[p], oct = Math.log2(f / 1000), slow = (f * K.touch * 1.5) ** 2;
+      // Neighbours that beat against each other were measured together: one that alone got louder or softer would leave a rough rest of
+      // both. So no two hits are the same octave by octave, and the spot counts for all shapes within a few percent alike
+      const at = clip(oct + 5, 0, 8.999), i = Math.floor(at), dice = luck[i] + (luck[i + 1] - luck[i]) * (at - i);
+      let near = 1;
+      if (make.ax !== 'spot') { let a = 0, b = 0; for (let j = 0; j < P; j++) { const d = Math.abs(this.f[j] / f - 1); if (d < 0.12) { const w = this.base[j] * (1 - d / 0.12); a += w * off[j]; b += w; } } near = b > 0 ? a / b : off[p]; }
+      const g = by * this.base[p] * near * dB(loud * clip(ev[0] + ev[1] * oct, 0.4, 2.2)) * Math.min(3.5, (1 + slow) / (1 + slow * soft * soft)) * dice;
+      this.gx[p] = g * Math.cos(this.ph[p]) - (1 - keep) * x[p]; this.gy[p] = g * Math.sin(this.ph[p]) - (1 - keep) * y[p]; // (taken away as gently as the blow comes: at once it would click)
     }
     // it pushes for that long, softly at first: the force over time, in pieces that add up to one
     const n = this.long = clip(Math.round(Math.max(stay * 0.7, make.rise ?? 0) * sr), 4, 2048); // (a plate takes its time until all of it swings)
@@ -216,12 +228,11 @@ export class Struck {
   some(l, r, from, to, air = null) {
     const { x, y, c, s, wl, wr, al, ar, P, skin } = this, n = to - from;
     for (let k = 0; k < n; k++) { al[k] = 0; ar[k] = 0; }
-    if (this.hold < 1) { const q = this.hold ** n; for (let m = 0; m < P; m++) { x[m] *= q; y[m] *= q; } }
     let i = 0;
     // some machines stay loud for a moment before they let go
     const stay = this.make.hold > 0 && this.age < this.make.hold * this.sr;
     if (this.end > 0 && !this.over && this.age > this.end + this.held) { this.over = true; this.hold = decayPerSample(this.gone, this.sr); this.dense.hold(this.gone); } // here the machine lets go
-    if (stay !== this.staying) { this.staying = stay; this.turn(this.g); }
+    if (stay !== this.staying || this.hold !== this.turned) { this.staying = stay; this.turned = this.hold; this.turn(this.g); } // (a hand on it: every sample a little less, not every block a step)
     if (skin) {
       // the skin tightens with what swings in it
       let pitch = this.detune;
@@ -230,17 +241,16 @@ export class Struck {
       else {
         let e = 0;
         for (let m = 0; m < P; m++) e += (x[m] * x[m] + y[m] * y[m]) / (this.f[m] * this.f[m]);
-        const g = Math.sqrt(1 + clip(4.7 * this.bend * this.bend * e / this.full, 0, 3.5));
+        const g = Math.sqrt(1 + clip(4.7 * this.bend * this.bend * Math.min(1.6, e / this.full), 0, 3.5)); // (a skin gives only so much)
         this.stretch += (g - this.stretch) * (g > this.stretch ? 0.75 : 0.22);
         pitch *= Math.max(1, this.stretch);
       }
       if (Math.abs(pitch - this.g) > 2e-4) this.turn(pitch);
       // what the other drums push through the air: the lowest tones feel it, and the wires
       if (air) {
-        let q = 0, loud = 0;
-        for (let k = 0; k < n; k++) { q += air[k]; loud += air[k] * air[k]; }
-        for (let m = 0; m < 2 && m < P; m++) x[m] += q * 0.0016 * (m ? 0.5 : 1);
-        if (this.kind === 'snare') { const buzz = Math.min(0.3, 0.9 * Math.sqrt(loud / n)) ** 2 * n / this.sr / 0.05; for (let b = 3; b < NB; b++) this.dense.give(b, 0, this.a2[b] * Math.sqrt(buzz)); }
+        let loud = 0;
+        for (let k = 0; k < n; k++) loud += air[k] * air[k];
+        if (this.kind === 'snare') { const buzz = Math.min(0.3, 0.9 * Math.sqrt(loud / n)) ** 2 * n / this.sr / 0.05; for (let b = 3; b < NB; b++) this.dense.give(b, 0, RATTLE * this.a2[b] * Math.sqrt(buzz)); }
       }
     }
     // while the beater touches it everything goes sample by sample
@@ -248,6 +258,7 @@ export class Struck {
     for (; i < n && this.left > 0; i++) {
       const k = ramp[long - this.left--];
       let a = 0, b = 0;
+      if (air) { x[0] += air[i] * this.push0; if (P > 1) x[1] += air[i] * this.push1; }
       for (let m = 0; m < P; m++) { const xm = x[m] + gx[m] * k, ym = y[m] + gy[m] * k, nx = c[m] * xm - s[m] * ym; y[m] = s[m] * xm + c[m] * ym; x[m] = nx; const w = c[m], v = s[m], tx = gx[m]; gx[m] = w * tx - v * gy[m]; gy[m] = v * tx + w * gy[m]; a += wl[m] * nx; b += wr[m] * nx; }
       al[i] = a; ar[i] = b;
     }
@@ -255,8 +266,14 @@ export class Struck {
     if (i < n) for (let m = 0; m < P; m++) {
       let xm = x[m], ym = y[m];
       const L = wl[m], Q = wr[m];
-      if (xm * xm + ym * ym < 1e-13) { x[m] = y[m] = 0; continue; }
       const cm = c[m], sm = s[m];
+      if (air && m < 2) { // the air pushes at every sample: in one go for all of them it would rasp at 750 Hz and its multiples
+        const by = m ? this.push1 : this.push0;
+        for (let k = i; k < n; k++) { xm += air[k] * by; const nx = cm * xm - sm * ym; ym = sm * xm + cm * ym; xm = nx; al[k] += L * nx; ar[k] += Q * nx; }
+        x[m] = xm; y[m] = ym;
+        continue;
+      }
+      if (xm * xm + ym * ym < 1e-13) { x[m] = y[m] = 0; continue; }
       for (let k = i; k < n; k++) { const nx = cm * xm - sm * ym; ym = sm * xm + cm * ym; xm = nx; al[k] += L * nx; ar[k] += Q * nx; }
       x[m] = xm; y[m] = ym;
     }
@@ -270,14 +287,19 @@ export class Struck {
   }
   /** HOLD: for so long a hit stays as loud as it was right after the stick; from there it dies away as ever. */
   keep(l, r, n) {
-    let e = 0; for (let k = 0; k < n; k++) e += l[k] * l[k] + r[k] * r[k];
-    this.near += (e / n - this.near) * (1 - Math.exp(-n / this.sr / 0.012));
+    // how loud it is: the wave and what it is a quarter swing later (y). From the wave alone the loudness would tremble with every swing of a kick, and buzz
+    const { x, y, wl, wr, P } = this;
+    let a = 0, b = 0, c = 0, d = 0; for (let m = 0; m < P; m++) { a += wl[m] * x[m]; b += wl[m] * y[m]; c += wr[m] * x[m]; d += wr[m] * y[m]; }
+    const slow = 1 - Math.exp(-n / this.sr / 0.01), now = (a * a + b * b + c * c + d * d) * 0.5 + 2 * this.dense.loud;
+    this.near = this.age < 0.004 * this.sr ? now : this.near + (now - this.near) * slow;
     if (this.age > 0.008 * this.sr) this.top0 = Math.max(this.top0, this.near);
-    const was = this.lift, to = this.age >= this.held ? (this.top0 ? was : 1) : this.top0 && this.near > 1e-12 ? clip(Math.sqrt(this.top0 / this.near), 1, 300) : 1, step = (to - was) / n;
-    for (let k = 0; k < n; k++) { const g = was + step * (k + 1); l[k] *= g; r[k] *= g; }
-    this.lift = to;
+    const to = this.age >= this.held ? (this.top0 ? this.lift1 : 1) : this.top0 && this.near > 1e-12 ? clip(Math.sqrt(this.top0 / this.near), 1, 300) : 1, glide = 1 / (0.004 * this.sr);
+    let g = this.lift, h = this.lift1; // (two in a row: no corner where a new aim is set)
+    for (let k = 0; k < n; k++) { h += (to - h) * glide; g += (h - g) * glide; l[k] *= g; r[k] *= g; }
+    if (to === 1 && g < 1.001) g = h = 1;
+    this.lift = g; this.lift1 = h;
   }
-  reset() { this.lift = 1; this.near = 0; this.x.fill(0); this.y.fill(0); this.cz.fill(0); this.dense.reset(); this.left = 0; this.held = 0; this.stretch = 1; for (const o of this.later) o.at = -1; }
+  reset() { this.lift = this.lift1 = 1; this.x.fill(0); this.y.fill(0); this.cz.fill(0); this.dense.reset(); this.left = 0; this.held = 0; this.stretch = 1; for (const o of this.later) o.at = -1; }
   /** Somebody puts a hand on it, or the hi-hat closes: gone in about t seconds. */
   damp(t) { this.held = Math.min(this.held, this.age); this.hold = decayPerSample(t, this.sr); this.dense.hold(t); for (const o of this.later) o.at = -1; }
   /** Nothing left to hear. */

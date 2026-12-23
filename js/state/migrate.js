@@ -11,12 +11,13 @@ import { sanitizeBand } from './band.js';
 import { defaultFx, defaultSlots, FX_DEFS, fxSlot, CHANNELS, OWN, SLOT } from './fxdefs.js';
 import { DRUM_PARAMS, DRUM_MODELS, MACRY_PARAMS, FM_PARAMS, ACOUSTIC_PARAMS, ACOUSTIC_MODELS, defaults } from './schema.js';
 import { defaultMods, modSlot } from './mods.js';
+import { cleaned } from './realdrums.js';
 import { checkMacros } from './macros.js';
 import { LEGACY } from '../sequencer/commands.js';
 import { defaultGrooves, GROOVES, TICK_MAX } from './groove.js';
 
-// v6: three-letter commands (F becomes CUT ...), instrument tables (TABLE TIC), no more step ticks
-export const VERSION = 6;
+// v7: the simulated drums' kicks and toms were measured again. v6: three-letter commands (F becomes CUT ...), instrument tables (TABLE TIC), no more step ticks
+export const VERSION = 7;
 
 /** One FX column entry of a phrase or table, brought to the three-letter codes. */
 export function migrateFx(f) {
@@ -99,6 +100,8 @@ export function migrateProject(p) {
   for (const t of p.tracks ?? []) if (t.swing === undefined) t.swing = null; // own swing (MIXER SW), null = project SWING
   for (const t of p.tracks ?? []) if (!Number.isInteger(t.groove)) t.groove = 0; // GROOVE page: 0 = straight
   for (const inst of Object.values(p.instruments ?? {})) migrateInst(inst);
+  // v7: kicks and toms were measured again on the evening of 23.12.2026; pads of the simulated drums from before follow
+  if (p.v === 6) for (const inst of Object.values(p.instruments ?? {})) if (inst?.type === 'kit') inst.pads.forEach(cleaned);
   p.rec = { click: 1, countIn: 1, quant: 0, motion: 1, launch: 0, ...(p.rec ?? {}) };
   p.key = { root: 0, scale: 0, ...(p.key ?? {}) };
   if (p.rec.strength != null) p.rec.strength = Math.min(100, Math.max(0, p.rec.strength | 0));

@@ -30,8 +30,8 @@ import {
   SYNTH_PRESETS, KIT_PRESETS, VOICE_PRESETS, SAMPLER_PRESETS, MACRY_PRESETS, FM_PRESETS, VOCAL_PRESETS, ACOUSTIC_PRESETS, acousticDefault, CLASSIC_PRESETS, clone, synthPreset, kitPreset,
   samplerPreset, macryPreset, fmPreset, acousticPreset,
 } from '../state/presets.js';
-import { toReal, realStart, takeMake, isMachine } from '../state/realdrums.js';
-import { migrateInst, migratePad } from '../state/migrate.js';
+import { toReal, realStart, takeMake, isMachine, cleaned } from '../state/realdrums.js';
+import { migrateInst, migratePad, VERSION } from '../state/migrate.js';
 import { storage } from '../state/storage.js';
 import { macrosOf, macroValue, macroText, macroInfo, macroUsable, setMacro, initMacros } from '../state/macros.js';
 import { wrap, STEP } from './common.js';
@@ -195,13 +195,15 @@ function presetList(cat, tab = null) {
   const users = cat === 'choir' ? [...saved, ...storage.presets('acoustic').filter((x) => solo(x.data ?? {}))] : cat === 'acoustic' ? saved.filter((x) => !solo(x.data ?? {})) : saved;
   return [
     ...(FACTORY[cat] ?? []).filter((f) => !drum || ours(f())).map((f) => { const x = f(); return { src: 'F', name: x.label ?? x.name, kind: kindOf(x), note: x.note, group: cat === 'voice' ? drumTitle(x.model) : undefined, make: () => clone(x) }; }),
-    ...users.filter((x) => ours(x.data ?? {})).map((x) => ({ src: 'U', name: x.name, kind: kindOf(x.data ?? {}), make: () => (cat === 'voice' ? migrateVoice(clone(x.data)) : migrateInst(clone(x.data))) })),
+    ...users.filter((x) => ours(x.data ?? {})).map((x) => ({ src: 'U', name: x.name, kind: kindOf(x.data ?? {}), make: () => (cat === 'voice' ? migrateVoice(clone(x.data), x.v) : cat === 'kit' ? migrateKit(clone(x.data), x.v) : migrateInst(clone(x.data))) })),
   ];
 }
 export function previewInstrument(s) {
   return isVocalPage(s.cat) || s.cat === 'acoustic' ? presetList(s.cat, s.tab)[s.row]?.make() : null;
 }
-function migrateVoice(v) { return migratePad(v); }
+// (saved drums carry the version since v7; those without one are from before)
+function migrateVoice(pad, v = 6) { migratePad(pad); return v < 7 ? cleaned(pad) : pad; }
+function migrateKit(inst, v = 6) { migrateInst(inst); if (v < 7) inst.pads.forEach(cleaned); return inst; }
 function openPresets(app, cat) {
   const p = currentInst(app)?.p;
   const solo = cat === 'acoustic' && p?.model === VOCAL_MODEL; // its presets are those of VOCAL: CHOIR, SOLO MALE, SOLO FEMALE
@@ -209,7 +211,7 @@ function openPresets(app, cat) {
   app.go('presets');
 }
 function savePreset(app, cat, obj) {
-  const ok = storage.savePreset(cat, { name: obj.name, data: clone(obj) });
+  const ok = storage.savePreset(cat, { name: obj.name, v: VERSION, data: clone(obj) });
   app.msg(ok ? `SAVED ${obj.name} TO USER PRESETS` : 'SAVING NOT POSSIBLE IN THIS BROWSER');
 }
 
