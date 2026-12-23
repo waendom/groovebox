@@ -146,7 +146,7 @@ def app_checks(browser, base):
     nsteps = []
     page.evaluate("() => { groovebox.ui.instId = 2; groovebox.go('inst'); groovebox.dirty(); }")
     chord('[data-key=select]', '[data-key=down]'); nsteps.append(('INST mit Synth: SEL+↓ geht nicht zu PADS', st()['screen'] != 'pads'))
-    nsteps.append(('ohne Kit kein L und D auf der Mini-Karte', all(c not in page.inner_text('#screen').split('\n')[16][38:41] for c in 'L') and 'D' not in page.inner_text('#screen').split('\n')[17][38:41]))
+    nsteps.append(('ohne Kit kein L und D auf der Mini-Karte', all(c not in page.inner_text('#screen').split('\n')[15][38:41] for c in 'L') and 'D' not in page.inner_text('#screen').split('\n')[16][38:41]))
     page.evaluate("() => { groovebox.ui.instId = 1; groovebox.go('inst'); groovebox.dirty(); }")
     chord('[data-key=select]', '[data-key=down]'); nsteps.append(('INST mit Kit + SEL+↓ → PADS', st()['screen'] == 'pads'))
     chord('[data-key=select]', '[data-key=down]'); nsteps.append(('PADS + SEL+↓ → DRUM SYNTH', st()['screen'] == 'voice'))
@@ -154,24 +154,46 @@ def app_checks(browser, base):
     # GROOVE: G stands above C on the mini-map, only while on CHAIN; SEL+↑ on CHAIN goes there
     def map_row(y): return page.inner_text('#screen').split('\n')[y]
     page.evaluate("() => { groovebox.go('song'); groovebox.dirty(); }"); time.sleep(0.1)
-    no_g = 'G' not in map_row(14)[32:43] and 'G' not in map_row(16)[32:43]
+    no_g = 'G' not in map_row(13)[32:43] and 'G' not in map_row(15)[32:43]
     page.evaluate("() => { groovebox.go('chain'); groovebox.dirty(); }"); time.sleep(0.1)
-    g_top = map_row(14)[35:36] == 'G'
+    g_top = map_row(13)[35:36] == 'G'
     chord('[data-key=select]', '[data-key=up]'); to_g = st()['screen'] == 'groove'
     chord('[data-key=select]', '[data-key=down]'); back_c = st()['screen'] == 'chain'
     nsteps.append(('G über C, nur auf CHAIN; SEL+↑/↓ zwischen CHAIN und GROOVE', no_g and g_top and to_g and back_c))
-    # the mini-map stands centred under HELP MENU
+    # the mini-map stands centred under TRACK LEVEL, two free lines below the eighth track, with nothing above it
     cen = page.evaluate("""() => { const s = document.querySelector('#screen'), lines = s.querySelectorAll('.ln');
-      const box = (el) => el.getBoundingClientRect(); const span = [...lines[12].querySelectorAll('span')].find((x) => x.textContent.includes('HELP'));
+      const box = (el) => el.getBoundingClientRect(); const span = [...lines[2].querySelectorAll('span')].find((x) => x.textContent.includes('TRACK LEVEL'));
       const letters = [...s.querySelectorAll('.s-m')]; if (!span || !letters.length) return null;
-      const node = span.firstChild, i = node.textContent.indexOf('HELP'), rg = document.createRange(); rg.setStart(node, i); rg.setEnd(node, i + 'HELP MENU ↗'.length);
+      const node = span.firstChild, i = node.textContent.indexOf('TRACK LEVEL'), rg = document.createRange(); rg.setStart(node, i); rg.setEnd(node, i + 'TRACK LEVEL'.length);
       const h = rg.getBoundingClientRect(), l = Math.min(...letters.map((x) => box(x).left)), r = Math.max(...letters.map((x) => box(x).right));
       return { help: (h.left + h.right) / 2, map: (l + r) / 2, cell: box(lines[0]).width / 44 }; }""")
-    nsteps.append(('Mini-Karte mittig unter HELP MENU', bool(cen) and abs(cen['help'] - cen['map']) < cen['cell'] * 0.25))
+    nsteps.append(('Mini-Karte mittig unter TRACK LEVEL, kein HELP MENU', bool(cen) and 'HELP' not in page.inner_text('#screen') and abs(cen['help'] - cen['map']) < cen['cell'] * 0.25))
     # left and right always go on, to the nearest view that way
-    for frm, key, to in [('mixer', 'right', 'chain'), ('fx', 'right', 'chain'), ('pads', 'left', 'turing'), ('mods', 'left', 'phrase'), ('project', 'right', 'chain')]:
-        page.evaluate(f"() => {{ groovebox.go('{frm}'); groovebox.dirty(); }}")
+    for frm, key, to in [('mixer', 'right', 'chain'), ('fx', 'right', 'chain'), ('pads', 'left', 'phrase'), ('mods', 'left', 'phrase'), ('project', 'right', 'chain')]:
+        page.evaluate(f"() => {{ groovebox.go('song'); groovebox.go('{frm}'); groovebox.dirty(); }}")
         chord('[data-key=select]', f'[data-key={key}]'); nsteps.append((f'{frm.upper()} + SEL+{"→" if key == "right" else "←"} → {to.upper()}', st()['screen'] == to))
+    # what is on the map where: V and E below S or C (the one you came from), U T R B on P's column or while the phrase uses them
+    where = page.evaluate("""async () => { const a = groovebox, u = a.ui, keep = JSON.stringify(a.project), p = a.project, wait = () => new Promise((r) => setTimeout(r, 60)), out = {};
+      const shows = async (id) => { a.go(id); a.dirty(); await wait(); const lh = document.querySelector('#screen').getBoundingClientRect();
+        return [...document.querySelectorAll('#screen .s-m')].map((x) => { const r = x.getBoundingClientRect(); return x.textContent + Math.round(((r.left + r.right) / 2 - lh.left) / lh.width * 44 - 0.5) + ':' + Math.floor((r.top + r.bottom - 2 * lh.top) / 2 / lh.height * 21); }); };
+      const only = (l, letters) => l.filter((x) => letters.includes(x[0])).sort().join(' ');
+      delete p.machines; delete p.band; p.turing.forEach((t) => { t.mode = 0; }); delete p.motion; u.phraseId = 0x51; a.ensurePhrase(0x51); const ph = p.phrases[0x51];
+      ph.forEach((s, i) => { delete s.locks; s.n = i ? null : 60; s.i = i ? null : 2; }); u.phrase.row = 1; u.phrase.col = 0;
+      out.song = only(await shows('song'), 'VEUTRB'); out.mixS = only(await shows('mixer'), 'VE'); out.chain = only(await shows('chain'), 'VEUTRB'); out.mixC = only(await shows('fx'), 'VE');
+      out.project = only(await shows('project'), 'VEUTRB'); out.phrase = only(await shows('phrase'), 'VEUTRB'); out.turing = only(await shows('turing'), 'VEUTRB'); out.inst = only(await shows('inst'), 'VEUTRB');
+      p.machines = { 2: { ...(await import('./js/state/turing.js')).defaultMachine(2), mode: 1 } }; out.t = only(await shows('inst'), 'VEUTRB');
+      p.machines[2].src = 'EUCLID'; out.r = only(await shows('song'), 'UTRB'); p.machines[2].mode = 0; out.off = only(await shows('song'), 'UTRB');
+      ph[0].locks = [{ key: 'cutoff', value: 9, mode: 'LOCK' }]; out.u = only(await shows('inst'), 'UTRB'); delete ph[0].locks;
+      const { bandOf } = await import('./js/state/band.js'), { assign } = await import('./js/ensemble/setup.js'); assign(p, 2, 'BASS', { tr: null }); bandOf(p).on = 1; out.b = only(await shows('mods'), 'UTRB'); bandOf(p).on = 0; out.bOff = only(await shows('mods'), 'UTRB');
+      for (const k of Object.keys(p)) delete p[k]; Object.assign(p, JSON.parse(keep)); a.engine.reload?.(); a.go('song'); a.dirty(); await wait(); return out; }""")
+    want = {'song': 'E33:16 V33:15', 'mixS': 'E33:16 V33:15', 'chain': 'E35:16 V35:15', 'mixC': 'E35:16 V35:15', 'project': '', 'phrase': 'B37:17 R37:16 T37:15 U37:13', 'turing': 'B37:17 R37:16 T37:15 U37:13', 'inst': '',
+            't': 'T37:15', 'r': 'R37:16 T37:15', 'off': '', 'u': 'U37:13', 'b': 'B37:17', 'bOff': ''}
+    nsteps.append(('Karte zeigt V und E nur bei S oder C, U T R B nur bei P oder wenn die Phrase sie nutzt', where == want, str({k: v for k, v in where.items() if v != want[k]})))
+    # the beats in PHRASE: bold numbers and darker empty cells on 0, 4, 8 and C, also while the cursor is elsewhere
+    beats = page.evaluate("""async () => { const a = groovebox; a.ui.phraseId = 0x51; a.ensurePhrase(0x51); a.ui.phrase.row = 1; a.go('phrase'); a.dirty(); await new Promise((r) => setTimeout(r, 80));
+      const l = [...document.querySelectorAll('#screen .ln')].slice(3, 19), has = (el, c) => !!el.querySelector(c); const out = [l.map((x, i) => has(x, '.s-b') ? i : null).filter((x) => x !== null).join(), l.map((x, i) => has(x, '.s-q') ? i : null).filter((x) => x !== null).join()];
+      delete a.project.phrases[0x51]; a.ui.phraseId = 0; a.go('song'); a.dirty(); return out; }""")
+    nsteps.append(('PHRASE hebt 0, 4, 8 und C hervor', beats[1] == '0,4,8,12' and all(x in beats[0].split(',') for x in ['0', '4', '8', '12']) and len(beats[0].split(',')) <= 5, str(beats)))
     # PERFORM: SEL+← on SONG turns it on (badge, blinking F on the mini-map), SEL+→ turns it off
     page.evaluate("() => { groovebox.go('song'); groovebox.ui.perf = false; groovebox.dirty(); }")
     chord('[data-key=select]', '[data-key=left]')
@@ -179,14 +201,14 @@ def app_checks(browser, base):
     nsteps.append(('SONG + SEL+← schaltet PERFORM ein', on))
     seen = set()
     for _ in range(6):
-        seen.add('F' in page.inner_text('#screen').split('\n')[15][31:32]); time.sleep(0.2)
+        seen.add('F' in page.inner_text('#screen').split('\n')[14][31:32]); time.sleep(0.2)
     nsteps.append(('F blinkt auf der Mini-Karte', seen == {True, False}))
     chord('[data-key=select]', '[data-key=left]'); nsteps.append(('nochmal SEL+← bleibt in PERFORM', page.evaluate("() => groovebox.ui.perf")))
     page.evaluate("() => { groovebox.go('mixer'); groovebox.dirty(); }")
     chord('[data-key=select]', '[data-key=left]'); nsteps.append(('MIXER + SEL+← → F (Song in PERFORM)', st()['screen'] == 'song' and page.evaluate("() => groovebox.ui.perf")))
     chord('[data-key=select]', '[data-key=right]'); nsteps.append(('SEL+→ beendet PERFORM', st()['screen'] == 'song' and not page.evaluate("() => groovebox.ui.perf")))
     time.sleep(0.5)
-    nsteps.append(('ohne PERFORM kein F', all('F' not in l[31:32] for l in page.inner_text('#screen').split('\n')[14:17])))
+    nsteps.append(('ohne PERFORM kein F', all('F' not in l[31:32] for l in page.inner_text('#screen').split('\n')[13:16])))
     # the menu key: map and lists, no help entry; the ? key: help of the page; arrows reach neither
     page.locator('[data-menu]').click(); time.sleep(0.2)
     txt = page.inner_text('#screen'); nsteps.append(('Menü zeigt die Karte, ohne PERFORM und ohne HELP-Eintrag', all(w in txt for w in ['DRUMSYN', 'ALL KEYS']) and '[SONG]' in txt and 'PERFORM' not in txt and 'HELP' not in txt))
@@ -329,7 +351,7 @@ def app_checks(browser, base):
     page.evaluate("() => { const e = groovebox.engine, o = e.ctx.createOscillator(), g = e.ctx.createGain(); g.gain.value = 3; o.connect(g).connect(e.masterG); o.start(); o.stop(e.ctx.currentTime + 0.3); groovebox.go('song'); groovebox.dirty(); }")
     time.sleep(0.25)
     clip = 'CLIP' in page.inner_text('#screen')
-    add(res, 'App', 'CLIP-Anzeige bei Übersteuerung', clip, 'erscheint im rechten Feld' if clip else 'nicht erschienen')
+    add(res, 'App', 'CLIP-Anzeige bei Übersteuerung', clip, 'erscheint über den Pegeln' if clip else 'nicht erschienen')
 
     # scheduler inside the app, screen redrawing, CPU throttled 4x
     page.evaluate("""() => { window.__head = []; const p = groovebox.player; const orig = p.schedule.bind(p);
@@ -863,7 +885,7 @@ def app_checks(browser, base):
       await new Promise((r) => setTimeout(r, 300)); a.player.start({ mode: 'song', row: 0 }); await new Promise((r) => setTimeout(r, 1800)); a.player.stop();
       const id = await a.skipBack(); const e = S.info(id); const secs = e && e.ch ? e.ch[0].length / e.sr : null;
       a.ui.instId = 2; a.go('inst'); a.dirty(); const seen = new Set();
-      for (let k = 0; k < 6; k++) { await new Promise((r) => setTimeout(r, 160)); seen.add(document.querySelector('#screen').innerText.split('\\n')[16].slice(38, 40).trim()); }
+      for (let k = 0; k < 6; k++) { await new Promise((r) => setTimeout(r, 160)); seen.add(document.querySelector('#screen').innerText.split('\\n')[15].slice(38, 40).trim()); }
       const blinks = seen.has('S') && seen.has('');
       return { id, secs, users0, blinks, isNew: a.ui.skipNew }; }""")
     page.evaluate("() => { const a = groovebox; a.ui.instId = 2; a.go('inst'); a.dirty(); }")

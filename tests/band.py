@@ -226,6 +226,17 @@ def band_checks(browser, base, add=None):
     check('Gamepad allein: TURING, SHIFT+↓ zu RHYTHM und BAND, TAKE, OPTION zurück; nach Trennen und Wiederverbinden geht es weiter, keine Taste hängt', [g1, g2, g3] == ['rhythm', 'btake', 'band'] and not keys_left, f'{g1} {g2} {g3}, gehalten {keys_left}')
     js("() => connectPad(false)")
 
+    # 7b. a band put in while a rhythm of its own already plays, in the middle of a bar: it joins, nothing trips
+    n_err = len(errors)
+    joined = js("""async () => { const keep = JSON.stringify(a.project), wait = (ms) => new Promise((r) => setTimeout(r, ms)), p = a.project; delete p.band; delete p.machines;
+      const tr = p.song[0].findIndex((c) => c !== null); a.setTrack(tr); u.song.row = 0; a.go('song');
+      const { editMachine } = await import('./js/screens/turing.js'), { planBand, applyBand } = await import('./js/ensemble/setup.js'), m = editMachine(a); Object.assign(m, { mode: 1, src: 'EUCLID', hits: 5, cycle: 16 });
+      a.player.start({ mode: 'song', row: 0 }); for (let i = 0; i < 60 && a.player.stepIndex % 16 !== 6; i++) await wait(30);
+      const at = a.player.stepIndex, plan = planBand(p, 'FUNK', 0); if (!plan.error) applyBand(p, plan); a.engine.reload?.(); await wait(1500); const out = { at: at % 16, on: p.band?.on, here: !!a.player.band.here, moved: a.player.stepIndex - at };
+      a.player.stop(); for (const k of Object.keys(p)) delete p[k]; Object.assign(p, JSON.parse(keep)); a.engine.reload?.(); a.setTrack(1); a.go('phrase'); a.dirty(); return out; }""")
+    wait(200)
+    check('Band einsetzen, während ein Rhythmus schon läuft: sie steigt mitten im Takt ein, ohne Fehler', joined['at'] and joined['on'] and joined['here'] and joined['moved'] > 6 and len(errors) == n_err, f'{joined} {errors[n_err:][:2]}')
+
     # 8. another tab in front and back: the screen is there, the band goes on or can be started
     js("() => { a.go('song'); u.song.row = 0; a.dirty(); }")
     key('Space')

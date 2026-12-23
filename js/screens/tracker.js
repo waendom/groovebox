@@ -435,17 +435,19 @@ export const phrase = {
       const moved = stepHasMotion(p, ui.phraseId, s);
       const markStep = st.notes?.length ? '+' : st.locks?.length ? '~' : st.micro ? (st.micro < 0 ? '<' : '>') : st.len ? '·' : '';
       const ghost = added?.[s] ?? null, empty = st.n === null;
+      // the first step of each beat (0, 4, 8, C): a bold number and empty cells a shade darker
+      const beat = s % 4 === 0, none = beat ? 'q' : 'd';
       if (markStep) g.put(1, y, markStep, 'a'); else if (ghost) g.put(1, y, '○', 'd');
-      g.put(0, y, s.toString(16).toUpperCase(), s === play ? (moved ? 'i a' : 'i') : s === c.row ? (moved ? 'a b' : 'h b') : moved ? 'a' : s % 4 ? 'd' : '');
+      g.put(0, y, s.toString(16).toUpperCase(), s === play ? (moved ? 'i a' : 'i') : s === c.row ? (moved ? 'a b' : 'h b') : moved ? (beat ? 'a b' : 'a') : beat ? 'h b' : 'd');
       COLS.forEach((d, col) => {
         let text, cls;
         if (ghost && empty && (d.k === 'n' || (d.k === 'v' && st.v === null))) { text = d.k === 'n' ? noteName(ghost.n) : hex(ghost.v ?? 127); cls = 'd'; }
-        else if (d.k === 'n') { text = noteName(st.n); cls = st.n === null ? 'd' : st.n === NOTE_OFF ? 'r' : 'h'; }
-        else if (d.k) { const v = st[d.k]; text = v === null ? '--' : hex(v); cls = v === null ? 'd' : ''; }
+        else if (d.k === 'n') { text = noteName(st.n); cls = st.n === null ? none : st.n === NOTE_OFF ? 'r' : 'h'; }
+        else if (d.k) { const v = st[d.k]; text = v === null ? '--' : hex(v); cls = v === null ? none : ''; }
         else {
           const fx = st.fx[d.f];
           text = d.part === 'c' ? (fx ? fx.c : '---') : (fx ? hex(fx.a) : '--');
-          cls = fx ? 'a' : 'd';
+          cls = fx ? 'a' : none;
         }
         cls = mark(s, col) || (c.row === s && c.col === col ? 'i c' : cls);
         g.put(d.x, y, text, cls);

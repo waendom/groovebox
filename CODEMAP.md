@@ -98,7 +98,9 @@ every page (no key, SHIFT, EDIT, OPTION held), every menu level and manual page 
 ## Views (screens): `js/screens/*`, registry `js/screens/index.js` (`SCREENS`)
 
 Every view: `{ help:{about,keys}, render(app) → Grid, input(app, ev) → bool, pianoNote?, enter?, context? (on leave) }`.
-Map (letters, positions, SHIFT+arrow neighbours, hidden views): `js/screens/map.js` (`VIEWS`, `PARENT`, `neighbour`, `mapViews`, `hiddenViews`).
+Map (letters, positions, SHIFT+arrow neighbours, hidden views): `js/screens/map.js` (`VIEWS`, `PARENT`, `neighbour`, `mapViews`, `hiddenViews`). U, T, R, B: only in PHRASE's
+column (`COLUMN`) or while the phrase uses them (`phraseUses` in `js/state/inuse.js`); V, E: only on S, C, V, E (`UNDER`), below the one
+you came from (`underCol`, `ui.under` set in main.js `go`). The menu's map (`mapViews(app, cursor)`) shows them all.
 
 | Map | View id | File | Notes |
 |---|---|---|---|
@@ -284,7 +286,8 @@ Migration `migrate.js` (`VERSION` 7: pads of the simulated drums from songs of v
 - Where am I: `title()` sets the page in bold behind its path, `tabs()` the open tab (bold, no line under it), the cursor's row and column labels are
   `'h b'` (class `s-b`, letters struck twice). The dark field is the cursor's alone (and this page on the map). A page inside another
   has ◂ and its path before its name (`title`, a tap goes back) and OPT BACK at the end of the hint line (`hints`, so the
-  pages' own lists leave it out). `▸` stands on what opens a page. The map stays plain: no bold, nothing above it.
+  pages' own lists leave it out). `▸` stands on what opens a page. The map stays plain: no bold, nothing above it (line `MAP_Y` in panel.js; CLIP and NOT SAVED take the line
+  TRACK LEVEL). In PHRASE the steps 0, 4, 8, C have bold numbers and darker empty cells (style `q`).
   `ways` in tests/sequencer.py checks it on every page. Grey: `--dim` for text (3:1 at least), `--faint` for empty cells.
 - OPT alone never leaves a page that stands on the map. SHIFT + arrows do.
 - `step.edits` tells main.js which events need an undo snapshot: only an EDIT

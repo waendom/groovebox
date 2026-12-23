@@ -263,7 +263,7 @@ const app = {
   project, ui, engine, player,
   saveSpeechEdit() { needsDraw = true; scheduleAutosave(); },
   dirty() { needsDraw = true; },
-  go(id) { ui.screen = id; ui.sel = null; ui.place = null; needsDraw = true; },
+  go(id) { if (ui.screen === 'song' || ui.screen === 'chain') ui.under = ui.screen; ui.screen = id; ui.sel = null; ui.place = null; needsDraw = true; },
   msg(text) { ui.msg = { text, until: performance.now() + 1900 }; needsDraw = true; },
   ensureChain(id) { if (!project.chains[id]) project.chains[id] = emptyChain(); },
   ensurePhrase(id) { if (!project.phrases[id]) project.phrases[id] = emptyPhrase(); },

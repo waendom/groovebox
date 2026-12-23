@@ -9,7 +9,7 @@ import { conv } from '../state/schema.js';
 import { watch, turned } from '../state/morph.js';
 import { heldPairs } from './modhints.js';
 
-const X = 32, W = 11;
+const X = 32, W = 11, MAP_Y = 14; // MAP_Y: the line of SONG, CHAIN, PHRASE, INST, MACROS on the small map
 export const PAGE_X = 1, PAGE_W = 29;
 
 /**
@@ -80,6 +80,7 @@ export const rightPanel = (g, app, screenId) => g.screen(() => {
     meter(g, X + 6, y, lvl, W - 6);
   });
 
+  const views = mapViews(app);
   // live recording state (while a macro learns, its lines are taken: over the levels then)
   const ry = ui.learn ? 2 : 11;
   if (ui.rec) {
@@ -87,38 +88,40 @@ export const rightPanel = (g, app, screenId) => g.screen(() => {
     g.put(X, ry, ' '.repeat(W)).put(X, ry, counting ? 'COUNT-IN' : 'REC', 'i r').put(X + (counting ? 9 : 4), ry, `T${ui.track + 1}`, 'r');
     if (ui.rehearse && !counting) g.put(X + 7, ry, 'REH', 'a');
   } else if (ui.rehearse) g.put(X, ry, ' '.repeat(W)).put(X, ry, 'REHEARSAL', 'a');
-  // menu hint, or CLIP while the mix goes over 0 dBFS, or NOT SAVED when the autosave failed
-  if (ui.clipUntil > performance.now()) g.put(X, 12, 'CLIP >0 DB', 'i r');
-  else if (ui.saveError) g.put(X, 12, 'NOT SAVED!', 'i r');
-  else if (!ui.learn) g.put(X, 12, 'HELP MENU ↗', 'd');
   // LEARN of a macro (macros.js) runs over the pages until one goes back to K
   if (ui.learn) {
     const n = turned(p, ui.learn.tr, watch(p, ui.learn.tr, [ui.instId], ui.learn.was)).length;
-    g.put(X, 11, ` LEARN ${ui.learn.k + 1} `, ui.blink ? 'i a' : 'a b').put(X, 12, `${n} KNOB${n === 1 ? '' : 'S'}`, 'h').put(X + 8, 12, n ? '▸ K' : '', 'a b');
+    g.put(X, 11, ` LEARN ${ui.learn.k + 1} `, ui.blink ? 'i a' : 'a b');
+    // (short beside the U of CURVES, the one letter that stands as high as this line)
+    if (views.curves?.r === -2) g.put(X, 12, String(n), 'h').put(X + 3, 12, n ? '▸K' : '', 'a b');
+    else g.put(X, 12, `${n} KNOB${n === 1 ? '' : 'S'}`, 'h').put(X + 8, 12, n ? '▸ K' : '', 'a b');
     g.zone(X, 11, W, 2, 'Learning done', 'data-go="macros"');
   }
 
-  // mini-map: single letters like the M8 (rows -2..2, columns 0..5), two cells apart and centred under HELP
-  // MENU; the view you are in is inverse
+  // above the levels: CLIP while the mix goes over 0 dBFS, or NOT SAVED when the autosave failed
+  const alarm = ui.clipUntil > performance.now() ? 'CLIP >0 DB' : ui.saveError ? 'NOT SAVED!' : '';
+  if (alarm) g.put(X, 2, ' '.repeat(W)).put(X, 2, alarm, 'i r');
+
+  // mini-map: single letters like the M8 (rows -2..3, columns 0..5), two cells apart and centred under TRACK
+  // LEVEL; the view you are in is inverse
   const mx = (c) => X + 2 * c - 1;
   const here = home(screenId);
   const perfHere = ui.perf && here === 'song';
-  const views = mapViews(app);
   if (!views[here] && VIEWS[here]) views[here] = VIEWS[here];
   for (const [id, v] of Object.entries(views)) {
     const cls = id === here && !perfHere ? 'i' : v.r === views[here]?.r ? '' : 'd';
     // while a macro learns, the way back to it blinks
-    if (id === 'macros' && ui.learn) { if (ui.blink) g.put(mx(v.c), 15 + v.r, 'K', 'a m'); }
+    if (id === 'macros' && ui.learn) { if (ui.blink) g.put(mx(v.c), MAP_Y + v.r, 'K', 'a m'); }
     // a new skip back recording: its S blinks until you go there
-    else if (id === 'skip' && ui.skipNew && id !== here) { if (ui.blink) g.put(mx(v.c), 15 + v.r, 'S', 'a m'); }
-    else g.put(mx(v.c), 15 + v.r, v.code, cls ? `${cls} m` : 'm');
+    else if (id === 'skip' && ui.skipNew && id !== here) { if (ui.blink) g.put(mx(v.c), MAP_Y + v.r, 'S', 'a m'); }
+    else g.put(mx(v.c), MAP_Y + v.r, v.code, cls ? `${cls} m` : 'm');
     // the map can be tapped to go there, like the menu's list of views (S also ends PERFORM)
-    if (id !== here || perfHere) g.zone(mx(v.c) - 0.5, 15 + v.r, 2, 1, `Go to ${v.name}`, `data-go="${id}"`);
+    if (id !== here || perfHere) g.zone(mx(v.c) - 0.5, MAP_Y + v.r, 2, 1, `Go to ${v.name}`, `data-go="${id}"`);
   }
   // performance mode: a blinking F left of S, only while it is on
   if (ui.perf) {
-    if (ui.blink) g.put(mx(0), 15, 'F', perfHere ? 'i m' : 'a m');
-    if (!perfHere) g.zone(mx(0) - 0.5, 15, 2, 1, 'Go to PERFORM', 'data-go="perform"');
+    if (ui.blink) g.put(mx(0), MAP_Y, 'F', perfHere ? 'i m' : 'a m');
+    if (!perfHere) g.zone(mx(0) - 0.5, MAP_Y, 2, 1, 'Go to PERFORM', 'data-go="perform"');
   }
 });
 

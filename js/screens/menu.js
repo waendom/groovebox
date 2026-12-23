@@ -1,5 +1,5 @@
-// Menu over any view, in levels. Level 1 is a map of all views (the same map that SELECT+arrow
-// walks) with ALL KEYS and UNDO below it. The help of the view opens with the ? key of the top bar
+// Menu over any view, in levels. Level 1 is a map of all views (also of those the small map beside the pages
+// leaves out for the moment: hiddenViews in map.js) with ALL KEYS and UNDO below it. The help of the view opens with the ? key of the top bar
 // (helpState). The gamepad controls only the eight deck keys.
 // The view you are in is inverse everywhere; the menu cursor is a [ ] frame, never inverse.
 import { Grid } from '../ui/grid.js';

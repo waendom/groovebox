@@ -91,7 +91,8 @@ export class Band {
     this.interplay = band.play;
     this.abs = pl.stepIndex;
     const bar = Math.floor(this.abs / 16), beat = Math.floor(this.abs / 4);
-    if (bar !== this.bar) this.newBar(pl, bar);
+    // (a band put in while machines alone were playing, listen(), begins in the middle of the bar)
+    if (bar !== this.bar || !this.here) this.newBar(pl, bar);
     if (beat !== this.beat) { this.beat = beat; this.plan(pl); }
     return true;
   }

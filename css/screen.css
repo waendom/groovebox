@@ -18,6 +18,8 @@
 .s-d { color: var(--dim); }
 /* empty cells (--, ·, the rest of a bar): fainter than text one should read (grid.js put) */
 .s-e { color: var(--faint); }
+/* empty cells on the first step of a beat (PHRASE 0, 4, 8, C): a shade darker, so the beats show down the page */
+.s-q { color: var(--dim); }
 /* bold: where you are. The pixel font has no bold cut, so each letter is struck twice, one font pixel apart:
    the page's name (t) in full, a tab or the cursor's row and column (b) half as strong (the second strike is a
    lighter pixel on the same grid, as an LCD shows a grey). The dark field stays the cursor's alone */

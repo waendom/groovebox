@@ -1,5 +1,5 @@
 // Text-mode canvas: 44 x 21 character cells. Each cell holds a char and a style code.
-// Style codes: '' normal, d dim, e empty (put() uses it for dim -- and ·), h bright, b bold (where you are), t bolder (the page's name), a accent, r alert, i inverse, c the cursor (with i: it shows the held SHIFT, EDIT, OPTION), combinable: 'i a'.
+// Style codes: '' normal, d dim, e empty (put() uses it for dim -- and ·), q empty on a beat (PHRASE 0, 4, 8, C), h bright, b bold (where you are), t bolder (the page's name), a accent, r alert, i inverse, c the cursor (with i: it shows the held SHIFT, EDIT, OPTION), combinable: 'i a'.
 // ox, oy: where the coordinates of put, zone, enc, gfx and paint start. panel.js title() sets ox to 1: a page draws in
 // its own area (column 0 stands one cell from the frame), the furniture around it in cells of the screen (screen()).
 

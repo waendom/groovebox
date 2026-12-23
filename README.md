@@ -92,6 +92,10 @@ right column (32 to 42) is the same everywhere: transport, TRACK LEVEL with
 the note and level of each track, and the map. The strip above the screen
 shows the wave of the track and its peak in dB.
 
+The map shows what matters where you are: V and E below S or C while you are on one of these, U, T, R and B
+while you are on P. If the phrase uses one of those (curves, a Turing machine, a rhythm, a musician), its
+letter stays on every page. The menu always shows all pages.
+
 TABLE left the map on 22.12.2026. Instruments of older songs that bring a
 table still play it. TABLE on the first row of INST opens it there.
 
