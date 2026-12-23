@@ -75,7 +75,7 @@ export const song = {
     keys: [['A', 'INSERT LAST CHAIN'], ['A A', 'NEW UNUSED CHAIN'], ['A+ARROWS', 'CHANGE CHAIN NUMBER'],
       ['A+B', 'DELETE'], ['B+UP/DOWN', 'JUMP 16 ROWS'], ['B+LEFT/RIGHT', 'SOLO TRACKS TO ONE SIDE'],
       ['PLAY / LEFT+PLAY', 'PLAY / QUEUE ROW'], ['SHIFT+B', 'SELECT (GREEN), B COPY'], ['B+ARROWS', 'MOVE THE SELECTION'], ['SHIFT+A', 'PASTE, AGAIN FOR COPY'], ['SAME CHAIN', 'PASTE TO DUPLICATE'],
-      ['SHIFT+B, THEN A', 'CLONE (EDIT×2: DEEP)'], ['SHIFT+LEFT', 'PERFORM MODE (F)'], ['TAP A CELL', 'CURSOR THERE']],
+      ['SHIFT+B, THEN A', 'CLONE (EDIT×2: DEEP)'], ['SHIFT+LEFT', 'PERFORM MODE (F)'], ['TAP CELL', 'CURSOR THERE']],
   },
   render(app) { const spec = songSpec(app); return withPlacing(app, spec, () => song.draw(app, spec)); },
   draw(app, spec) {
@@ -568,7 +568,7 @@ export const phrase = {
         // a single delete writes OFF, a sweep (EDIT+OPT held + arrows) never does
         if (d.k === 'n') {
           const details = st.notes || st.len || st.micro || st.locks;
-          delete st.notes; delete st.len; delete st.micro; delete st.locks;
+          delete st.notes; delete st.len; delete st.micro; delete st.locks; delete st.rep; delete st.up;
           if (!details && st.n === null && !st.v && st.i === null && !st.fx.some(Boolean)) { if (!ev.sweep) st.n = NOTE_OFF; }
           else { if (st.v !== null) ui.last.vol = st.v; st.n = null; st.v = null; st.i = null; st.fx = [null, null, null]; }
         } else if (d.k) { if (d.k === 'v' && st.v !== null) ui.last.vol = st.v; st[d.k] = null; }

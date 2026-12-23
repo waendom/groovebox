@@ -1,13 +1,23 @@
 // A drum kit playing on one track: its hits pass through a small bus (filter, pan, level) so the
 // kit's modulators (MODS page) can move them, like a synth's. Pitch modulation reaches every
-// oscillator of each hit.
+// oscillator of each hit. Pads with a simulated drum play in one worklet that this voice owns (drum/node.js),
+// electric ones and samples are built hit by hit (drums.js); both go through the same bus.
 import { playDrum } from './drums.js';
+import { DrumNode } from './drum/node.js';
+import { isReal } from './drum/packet.js';
 import { ModBank } from './mods.js';
 import { lowpassHz, lowpassQ, conv } from '../state/schema.js';
 import { LineParam, SMOOTH } from './smooth.js';
 
 // the kit's own filter (INST, row FILTER): FF = 18 kHz, the open filter it always had
 const kitQ = (b) => 0.7 + (b / 255) * 19.3;
+
+/** Another pad of the choke group is hit: the electric sound fades, a simulated drum gets a hand on it. */
+function cut(prev, t, group = 0) {
+  if (prev instanceof DrumNode) { prev.inst.pads?.forEach((p, i) => { if (isReal(p) && p.choke === group) prev.damp(i, t); }); return; }
+  prev.gain.cancelScheduledValues(t);
+  prev.gain.setTargetAtTime(0, t, 0.006);
+}
 
 export class KitVoice {
   constructor(engine, inst, sends) {
@@ -59,6 +69,13 @@ export class KitVoice {
       reso: ch.filter((c) => c.filter).map((c) => c.filter.Q),
       pan: ch.map((c) => c.pan.pan),
     });
+    this.real = null;
+    if (this.inst.pads?.some(isReal)) this.realDrums();
+  }
+  /** The simulated drums of this kit; made when the first pad needs them. */
+  realDrums() {
+    this.real ??= new DrumNode(this.e, this.inst, this.chains.map((c) => c.input), (param) => { if (this.modBank?.hasPitch) this.modBank.connectPitch(param); });
+    return this.real;
   }
 
   hit(padIdx, t, vel, chokes, locks = null) {
@@ -71,6 +88,18 @@ export class KitVoice {
     if (this.velP.at(t) !== 1) this.velP.rampTo(1, t, SMOOTH.xfade);
     // PIT and FIN tune this hit's oscillators (or its sample); pitch modulation adds to that
     const bend = this.bendC ?? 0;
+    if (isReal(pad)) {
+      const real = this.realDrums(), group = pad.choke, prev = group ? chokes.get(group) : null;
+      // within the kit the worklet closes the hi-hat itself; anything else in this group is cut here
+      if (prev && prev !== real) cut(prev, t, group);
+      if (group) chokes.set(group, real);
+      real.hit(padIdx, pad, t, vel, bend);
+      return;
+    }
+    if (pad.choke) {
+      const prev = chokes.get(pad.choke);
+      if (prev instanceof DrumNode) { cut(prev, t, pad.choke); chokes.delete(pad.choke); }
+    }
     const onOsc = bend || bank.hasPitch ? (param, end) => { if (bend) param.value += bend; if (bank.hasPitch) bank.connectPitch(param, end); } : null;
     const chain = this.chains[pad.route ?? 0];
     if (!chain.hits) {
@@ -81,6 +110,7 @@ export class KitVoice {
   }
 
   endPass(t) {
+    this.real?.endPass(t);
     for (const chain of this.chains) if (chain.hits) {
       chain.hits.gain.setValueAtTime(1, t);
       chain.hits.gain.linearRampToValueAtTime(0, t + SMOOTH.xfade);
@@ -113,6 +143,8 @@ export class KitVoice {
   retime() { this.modBank?.retime(); }
 
   dispose() {
+    this.real?.dispose();
+    this.real = null;
     this.modBank?.dispose();
     this.modBank = null;
     for (const n of this.all ?? []) { try { n.disconnect(); } catch { /* ok */ } }

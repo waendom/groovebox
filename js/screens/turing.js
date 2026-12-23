@@ -14,7 +14,7 @@ import { hex, clamp, noteName, NOTE_OFF } from '../state/notes.js';
 import { keyName, SCALES } from '../state/scale.js';
 import {
   TM_MODES, TM_DIVS, TM_LENGTHS, turingNote, turingGate, previewTuring, defaultTuring,
-  setKnob, knobOf, knobClock, knobState, phraseInst, phraseInsts, flipChance, defaultMachine, bindMachine, bindable, maskHit, freshRun,
+  setKnob, knobOf, knobClock, knobState, phraseInst, phraseInsts, flipChance, defaultMachine, bindMachine, bindable, maskHit, freshRun, clockRun,
 } from '../state/turing.js';
 import { emptyStep } from '../state/demo.js';
 import { bandOf } from '../state/band.js';
@@ -169,6 +169,26 @@ export function toggleLock(app) {
   return `LOCKED: THE LAST ${tm.len} STEPS LOOP`;
 }
 
+/** The next bar of the lanes as notes of the phrase: chords of hits, bursts included. */
+function writeLanes(app, h, ph, bar) {
+  const { project: p, player, ui } = app, kit = p.instruments[h.inst]?.type === 'kit';
+  // (a copy of the run looks ahead, the one that plays is left alone)
+  const live = player.laneRuns.get(h.inst), own = player.lanes(h.inst), run = Object.assign(Object.create(Object.getPrototypeOf(own)), own);
+  if (run.now) { run.now = run.copy(run.now); run.before = run.copy(run.before); }
+  if (!live) player.laneRuns.delete(h.inst);
+  const steps = run.bar(h.tm, bar), reg = { ...(player.playing ? player.tmRun.get(`${ui.track}:${h.inst}`) : null) ?? freshRun(h.tm) };
+  let n = 0;
+  steps.forEach((hits, i) => {
+    if (!hits.length || ph[i].n !== null) return;
+    let list = hits.map((x) => ({ n: 60 + x.pad, v: x.v, len: 16, ...(x.rep ? { rep: x.rep, ...(x.up ? { up: 1 } : {}) } : {}) }));
+    if (!kit) { clockRun(h.tm, reg, p.seed ?? 1, h.inst); list = [{ ...list[0], n: turingNote({ ...h.tm, reg: reg.reg }, p.key) }]; }
+    const [a, ...rest] = list.slice(0, 8);
+    Object.assign(ph[i], { n: a.n, v: a.v, i: h.inst }, kit ? {} : { len: 16 }, a.rep ? { rep: a.rep } : {}, a.up ? { up: 1 } : {});
+    if (rest.length) ph[i].notes = rest;
+    n += list.length;
+  });
+  return `${n} NOTES WRITTEN INTO PHRASE ${hex(ui.phraseId)}`;
+}
 /** WRITE: the next 16 steps of the loop into the track's phrase (one undo step). */
 export function writeTuring(app) {
   const { project: p, ui } = app;
@@ -180,6 +200,7 @@ export function writeTuring(app) {
   if (!h.old && (tm.src ?? 'PHRASE') !== 'PHRASE') {
     // a mask: the next bar, into the steps where nothing is written
     const { player } = app, from = player?.playing ? (Math.floor(player.stepIndex / 16) + 1) * 16 : 0;
+    if (tm.src === 'LANES') return writeLanes(app, h, ph, from >> 4);
     const run = { ...(player?.playing ? player.tmRun.get(`${ui.track}:${h.inst}`) : null) ?? freshRun(tm) }, kit = p.instruments[h.inst]?.type === 'kit';
     if (player?.playing) for (let s = player.stepIndex; s < from; s++) maskHit(tm, run, s, { seed: p.seed ?? 1, inst: h.inst, kit });
     let n = 0;
@@ -291,7 +312,7 @@ export const turing = {
     g.enc(0, 2, KNOB_W, 6, { label: 'Big knob', get: () => knobOf(tmOf(app)) + 100, set: (v) => { const x = editMachine(app); if (!x) return; delete x.prevKnob; setKnob(x, v - 100); }, max: 200, fmt: () => knobClock(knobOf(tmOf(app))) });
     // the last notes it played (or, when stopped, the next ones)
     const hist = app.player.playing ? app.player.tmHist?.[ui.track] ?? [] : [];
-    const next = () => { if (!mask) return previewTuring(tm, p.key, 16).filter((o) => o.clock); const run = freshRun(tm); return Array.from({ length: 64 }, (_, s) => maskHit(tm, run, s, { seed: p.seed ?? 1, inst: h.inst, key: p.key })).filter(Boolean).map((o) => ({ n: o.n, gate: 1, fresh: o.fresh })).slice(0, 16); };
+    const next = () => { if (!mask || tm.src === 'LANES') return previewTuring(tm, p.key, 16).filter((o) => o.clock); const run = freshRun(tm); return Array.from({ length: 64 }, (_, s) => maskHit(tm, run, s, { seed: p.seed ?? 1, inst: h.inst, key: p.key })).filter(Boolean).map((o) => ({ n: o.n, gate: 1, fresh: o.fresh })).slice(0, 16); };
     const show = (hist.length ? hist : next()).slice(-16);
     g.put(ROLL_X, 2, hist.length ? 'LAST NOTES' : 'NEXT NOTES', 'd').put(ROLL_X + 13, 2, noteName(turingNote(tm, p.key)), turingGate(tm) ? 'a' : 'h');
     g.gfx(ROLL_X, ROLL_Y, 16, ROLL_H, rollSvg(show, hist.length ? tm.len : 16));

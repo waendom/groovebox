@@ -5,10 +5,13 @@
 //   CUTOFF         the filter over the sound's spectrum (the handle also moves RESO)
 //   DRIVE          a few cycles of the sound, close up
 //   NOISE TONE     the noise over the spectrum
+// A simulated drum has pictures of its own: DRUM is a line with all there are, TUNE stands in the spectrum, SPOT and HARD on the
+// drum seen from above, the hi-hat's two plates are seen from the side, and the rest is a slider beside the sound.
 // A handle is two axes, each { k: the knob, at(byte) → its place in px }: pulling looks for the byte whose place
 // is under the finger, so a handle follows it whatever the curve of the knob.
-import { conv, DRUM_MODELS, DRUM_PARAMS, DRUM_SAMPLE, drumAttack, drumHold } from '../state/schema.js';
-import { drumHit, hitSeconds } from '../audio/drumview.js';
+import { conv, DRUM_MODELS, DRUM_PARAMS, DRUM_SAMPLE, DRUM_REAL, drumAttack, drumHold, isRealDrum, drumParam, drumRing } from '../state/schema.js';
+import { makeInfo, makeNames } from '../audio/drum/makes.js';
+import { drumHit, hitSeconds, ringOf } from '../audio/drumview.js';
 
 export const GRAPH_W = 28, GRAPH_H = 7; // cells
 const W = GRAPH_W * 8, H = GRAPH_H * 17, COLS = W / 2, MID = 58, HALF = 54;
@@ -20,10 +23,23 @@ const hz = (f) => (f < 1000 ? `${Math.round(f)}HZ` : `${(f / 1000).toFixed(1)}K`
 
 /** Which picture shows a knob. */
 const VIEW = { tune: 'pitch', pitch: 'pitch', decay: 'hit', level: 'hit', cutoff: 'filter', drive: 'cycle', noise: 'noise', tone: 'noise' };
-export const viewOf = (k) => VIEW[k] ?? null;
+/** The same on a simulated drum; by model where they differ (kit.js MODELS). */
+const REAL_VIEW = { make: 'names', tune: 'tune', decay: 'hit', level: 'hit', spot: 'strike', tone: 'strike', noise: 'slider', room: 'slider' };
+const realView = (k, model) => {
+  const m = model - DRUM_REAL;
+  if (k === 'noise' && m === 3) return 'plates';
+  if ((k === 'spot' || k === 'tone') && (m === 5 || m === 9)) return 'slider'; // hands and shakers are not hit
+  return REAL_VIEW[k] ?? 'hit';
+};
+export const viewOf = (k, model = 0) => (isRealDrum(model) ? realView(k, model) : VIEW[k] ?? null);
 /** Knobs that do nothing on a model (drums.js playDrum). */
 const IDLE = { HAT: ['pitch'], CLAP: ['pitch', 'noise'], FM: ['noise', 'tone'], NOISE: ['tune', 'noise'], SAMPLE: ['pitch', 'noise', 'tone'] };
-export const idleKnob = (pad, k) => (IDLE[DRUM_MODELS[pad.model]]?.includes(k) ? `NOTHING TO DO ON ${DRUM_MODELS[pad.model]}` : null);
+export const idleKnob = (pad, k) => {
+  if (!isRealDrum(pad.model)) return IDLE[DRUM_MODELS[pad.model]]?.includes(k) ? `NOTHING TO DO ON ${DRUM_MODELS[pad.model]}` : null;
+  // (a machine is not hit anywhere, and its clap is as many as it is)
+  const make = makeInfo(pad.model - DRUM_REAL, pad.p.make ?? 0);
+  return make.mach && k === 'spot' && pad.model !== 18 ? 'A MACHINE HAS NO PLACE TO HIT' : make.beat && k === 'noise' ? 'THIS CLAP COUNTS BY ITSELF' : null;
+};
 
 /* ---------- places ---------- */
 const yHz = (f) => even(4 + (1 - Math.log10(clamp(f, 20, 20000) / 20) / 3) * (H - 12)); // 20 Hz at the bottom, 20 kHz on top
@@ -85,7 +101,9 @@ function handle(h, on) {
  * v: the knobs' values to draw (a curve may move them). keep: { id, T, held }, the seconds across: they stay while a
  * finger pulls (held) and as long as the hit fits, so the picture does not jump with every turn.
  */
-export function drumPicture({ engine, pad, kit, k, v, keep = {}, gap = 0, done }) {
+export function drumPicture(opts) { return isRealDrum(opts.pad.model) ? realPicture(opts) : electricPicture(opts); }
+
+function electricPicture({ engine, pad, kit, k, v, keep = {}, gap = 0, done }) {
   const view = VIEW[k] ?? 'hit', s = shape(pad, v);
   const seconds = hitSeconds(pad, engine.samples, { atk: s.atk, hold: s.hold, dec: s.dec });
   // (0.788: a note at the normal volume, 64, below the accent)
@@ -156,6 +174,103 @@ export function drumPicture({ engine, pad, kit, k, v, keep = {}, gap = 0, done }
   svg += handles.map((h) => handle(h, h.x.k === k || h.y.k === k)).join('');
   return { svg, axis, handles };
 }
+/* ---------- simulated drums ---------- */
+/** A round line of 2 px: every column's and every row's point on the circle. */
+function ring(cx, cy, r, cls = 'px') {
+  let d = '';
+  const seen = new Set(), dot = (x, y) => { const k = `${x},${y}`; if (!seen.has(k)) { seen.add(k); d += `M${x} ${y}h2v2h-2z`; } };
+  for (let a = 0; a <= r; a += 2) { const b = even(Math.sqrt(Math.max(0, r * r - a * a))); for (const [p, q] of [[a, b], [b, a]]) for (const sx of [1, -1]) for (const sy of [1, -1]) dot(even(cx) + sx * p - (sx < 0 ? 0 : 0), even(cy) + sy * q); }
+  return `<path class="${cls}" d="${d}"/>`;
+}
+const disc = (cx, cy, r, cls) => { let d = ''; for (let y = -even(r); y <= r; y += 2) { const w = even(Math.sqrt(Math.max(0, r * r - y * y))); d += `M${even(cx) - w} ${even(cy) + y}h${2 * w + 2}v2h-${2 * w + 2}z`; } return `<path class="${cls}" d="${d}"/>`; };
+/** The loudness of the hit in w px from x0 on, over `seconds`. */
+function smallWave(hit, seconds, x0, w) {
+  if (!hit) return '';
+  const n = w / 2, [l, r] = hit.peaks(seconds, n), top = hit.peak || 1;
+  let d = '';
+  for (let i = 0; i < n; i++) { const up = even(soft(l[i] / top) * HALF * 0.9), down = even(soft(r[i] / top) * HALF * 0.9); if (up + down) d += `M${x0 + i * 2} ${MID - up}h2v${up + down}h-2z`; }
+  return `<path class="px-e" d="${d}"/>`;
+}
+function smallBars(hit, x0, w) {
+  if (!hit) return '';
+  const n = w / 2, s = hit.spectrum(n), top = Math.max(...s);
+  let d = '';
+  s.forEach((v, i) => { const h = even(clamp((v - top + 66) / 66, 0, 1) * (H - 16)); if (h) d += `M${x0 + i * 2} ${H - 4 - h}h2v${h}h-2z`; });
+  return `<path class="px-e" d="${d}"/>`;
+}
+const DRAW = 112, CX = 54, RAD = 50; // the drum on the left, its sound on the right
+/** The knobs whose effect is heard over time rather than in the colour. */
+const OVER_TIME = { 13: ['body', 'noise'], 14: ['body', 'noise', 'decay'], 18: ['spot', 'noise'], 10: ['noise'] };
+
+function realPicture({ engine, pad, kit, k, v, keep = {}, gap = 0, done }) {
+  const model = pad.model, m = model - DRUM_REAL, view = realView(k, model), atk = drumAttack(v);
+  const seconds = hitSeconds(pad, engine.samples, {}), hit = drumHit(engine, pad, kit, { vel: 0.788, seconds, gap }, done);
+  const handles = [], add = (x, y) => handles.push({ x, y, px: x.at ? x.at(v[x.k]) : x.px, py: y.at ? y.at(v[y.k]) : y.px });
+  const text = (key) => { const d = drumParam(model, key); return `${d.label} ${d.fmt(v[key])}`; };
+  let svg = '', axis = [], T = null;
+  const time = (all) => {
+    const id = `${view}:${pad.name}:${model}`, same = keep.id === id && keep.T;
+    T = same && (keep.held || (all * 1.03 <= keep.T && all >= keep.T * 0.2)) ? keep.T : longer(all);
+    Object.assign(keep, { id, T });
+    return (t) => even((t / T) * (W - 2));
+  };
+  const scale = () => { axis = [[0, '20', 'd'], [6, '100', 'd'], [15, '1K', 'd'], [25, '10K', 'd']]; };
+  const right = (over, x0 = DRAW) => { svg += over ? smallWave(hit, longer(seconds), x0, W - x0) : smallBars(hit, x0, W - x0 - 2); };
+  // seen from above: skins and plates are round, bars are bars
+  if (view === 'tune') {
+    svg += bars(hit);
+    const x = { k: 'tune', at: (b) => xHz(conv.drumFreq(b)) }, px = x.at(v.tune);
+    svg += rect('px-d', px, 4, 2, H - 8);
+    add(x, { px: 16 });
+    scale();
+  } else if (view === 'strike') {
+    const bar = m === 7 || m === 8, spot = bar ? { k: 'spot', at: (b) => even(CX + (b / 255) * (RAD - 6)) } : { k: 'spot', at: (b) => even(CX + (b / 255) * (RAD - 4)) };
+    if (bar) svg += rect('px', 4, 40, RAD * 2, 2) + rect('px', 4, 74, RAD * 2, 2) + rect('px', 4, 40, 2, 36) + rect('px', 2 + RAD * 2, 40, 2, 36) + rect('px-d', 24, 58, 2, 2) + rect('px-d', 82, 58, 2, 2);
+    else { svg += ring(CX, MID, RAD); if (m === 3 || m === 4) svg += ring(CX, MID, 14, 'px-d') + rect('px', CX - 2, MID - 2, 4, 4); else svg += ring(CX, MID, RAD - 6, 'px-d'); }
+    // what hits it: a wide soft blot, or a small hard one
+    svg += disc(spot.at(v.spot), MID, 4 + (1 - v.tone / 255) * 12, 'px-e') + ring(spot.at(v.spot), MID, even(4 + (1 - v.tone / 255) * 12), 'px-d');
+    right(false, DRAW + 12);
+    const xs = DRAW + 1;
+    svg += rect('px-d', xs, MID - HALF + 4, 2, HALF * 2 - 8);
+    add(spot, { px: MID });
+    add({ px: xs + 1 }, { k: 'tone', at: (b) => even(MID + HALF - 8 - (b / 255) * (HALF * 2 - 16)) });
+    axis = [[0, text('spot').slice(0, 13), 'd'], [14, text('tone').slice(0, 13), 'd']];
+  } else if (view === 'plates') {
+    // the hi-hat from the side: NOISE is how far the pedal lets the upper plate up
+    const y0 = 82, up = { k: 'noise', at: (b) => even(y0 - 8 - (b / 255) * 48) }, y = up.at(v.noise), plate = (yy, flip) => { let d = ''; for (let x = 0; x < 96; x += 2) { const q = Math.abs(x - 47) / 48, bow = even(q < 0.25 ? 10 - q * 8 : 8 * (1 - q)); d += `M${6 + x} ${yy + (flip ? bow : -bow)}h2v2h-2z`; } return `<path class="px" d="${d}"/>`; };
+    svg += rect('px-d', 53, 4, 2, H - 10) + plate(y0, true) + plate(y, false);
+    right(true);
+    add({ px: 54 }, up);
+    axis = [[0, text('noise'), 'd'], [15, `${ms(longer(seconds))} OF IT`, 'd']];
+  } else if (view === 'names') {
+    // every drum of this kind on a line, the machines lower down; the names next to it left and right
+    const names = makeNames(m), n = names.length - 1, at = Math.min(n, Math.round(v.make ?? 0)), x = { k: 'make', at: (b) => (b > n ? 1e6 : even(10 + (b / n) * (W - 24))) };
+    svg += bars(hit) + rect('px-d', 10, 20, W - 22, 2);
+    names.forEach((_, i) => { const mach = makeInfo(m, i).mach; svg += rect(mach ? 'px-a' : 'px', x.at(i), mach ? 20 : 12, 2, 10); });
+    add(x, { px: 20 });
+    const l = names[at - 1] ?? '', r = names[at + 1] ?? '', name = names[at];
+    axis = [[0, l, 'd'], [Math.round((GRAPH_W - name.length) / 2), name, 'a'], [GRAPH_W - r.length, r, 'd']];
+  } else if (view === 'slider') {
+    const over = k === 'room' || k === 'decay' || OVER_TIME[model]?.includes(k), xs = W - 14;
+    svg += over ? smallWave(hit, longer(seconds), 0, W - 28) : smallBars(hit, 0, W - 28);
+    svg += rect('px-d', xs, MID - HALF, 2, HALF * 2) + rect('px-d', xs - 6, MID - HALF, 14, 2) + rect('px-d', xs - 6, MID + HALF, 14, 2);
+    add({ px: xs + 1 }, { k, at: (b) => even(MID + HALF - (b / 255) * HALF * 2) });
+    const right = text(k);
+    axis = [[0, over ? `${ms(longer(seconds))}` : 'ITS TONES', 'd'], [GRAPH_W - right.length, right, 'd']];
+  } else {
+    // the loudness over time; the line is the drum's own dying away
+    const x = time(seconds), rt = ringOf(model, v), y = (a) => even(MID - soft(a) * HALF), lv = (b) => conv.level(b) / conv.level(255);
+    svg += wave(hit, T, hit?.full ?? 1) + level(MID);
+    svg += line((px) => { const t = (px / (W - 2)) * T; return y(lv(v.level) * (t < atk ? t / atk : Math.exp((-6.9 * (t - atk)) / rt))); }, { to: x(atk + rt) + 2, thick: 4 });
+    add({ px: Math.max(4, x(atk)) }, { k: 'level', at: (b) => y(lv(b)) });
+    add({ k: 'decay', at: (b) => x(atk + ringOf(model, { ...v, decay: b })) }, { px: MID });
+    axis = [[0, '0', 'd'], [GRAPH_W - ms(T).length, ms(T), 'd']];
+  }
+  if (!hit) axis = [[0, 'LISTENING...', 'd']];
+  svg += handles.map((h) => handle(h, h.x.k === k || h.y.k === k)).join('');
+  return { svg, axis, handles };
+}
+
 /** The handle nearest to a finger at (x, y), both 0 to 1 over the picture; keeps the distance between the two. */
 export function grabHandle(pic, x, y) {
   const px = x * W, py = y * H, far = (h) => Math.hypot(h.px - px, h.py - py);

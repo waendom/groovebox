@@ -4,6 +4,7 @@ import { Grid } from '../ui/grid.js';
 import { keyName, SCALES } from '../state/scale.js';
 import { DEMOS } from '../state/demos.js';
 import { firstCall } from '../ensemble/firstcall.js';
+import { movingParts } from '../ensemble/moving.js';
 import { rightPanel, info, hints, title, who } from '../ui/panel.js';
 import { clamp } from '../state/notes.js';
 import { storage } from '../state/storage.js';
@@ -267,11 +268,14 @@ export const project = {
   },
 };
 
-/** The band's own song: sixteen bars to hear what LISTENING does (off and on). Not one of DEMOS: the tour and START never pick it. */
-const BAND_DEMO = { name: 'FIRST CALL', make: () => firstCall() };
+/**
+ * The band's own song, sixteen bars to hear what LISTENING does (off and on), and one that is all LANES and simulated
+ * drums. Not among DEMOS: the tour and START never pick them.
+ */
+const MORE = [{ name: 'FIRST CALL', make: () => firstCall() }, { name: 'MOVING PARTS', make: () => movingParts() }];
 /** Your saved songs (newest first), then the demo songs that come with the app. */
 function songList() {
-  return [...storage.projects(), ...[...DEMOS, BAND_DEMO].map((d) => ({ name: d.name, factory: true, make: d.make }))];
+  return [...storage.projects(), ...[...DEMOS, ...MORE].map((d) => ({ name: d.name, factory: true, make: d.make }))];
 }
 
 export const projects = {

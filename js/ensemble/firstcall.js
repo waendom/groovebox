@@ -18,7 +18,7 @@ export function firstCall({ listening = true } = {}) {
   p.seed = 11;
   p.key = { root: 0, scale: 1 };
   p.instruments = {
-    [drums]: kitPreset('BOOM BAP'), [bass]: CLASSIC_PRESETS.map((f) => f()).find((x) => x.name === 'FINGER'), [keys]: fmPreset('E.PIANO'),
+    [drums]: kitPreset('STUDIO'), [bass]: CLASSIC_PRESETS.map((f) => f()).find((x) => x.name === 'FINGER'), [keys]: fmPreset('E.PIANO'),
     [melody]: acousticPreset('TRUMPET'), [horn]: acousticPreset('SAX'),
   };
   p.phrases = {

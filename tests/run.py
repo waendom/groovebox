@@ -202,13 +202,22 @@ def app_checks(browser, base):
     page.evaluate("() => { groovebox.ui.menu.level = 'help'; groovebox.dirty(); }"); time.sleep(0.15)
     page.locator('[data-item=tabman]').click(); time.sleep(0.15)
     txt = page.inner_text('#screen'); nsteps.append(('Tab MANUAL zeigt die Kategorien', 'COMMANDS' in txt and 'TURING' in txt))
+    # the help of every page, of a kit and of each kind of drum: three lines about it, no key explained in half a sentence, no "A" that turns into EDIT
+    cut = page.evaluate("""async () => { const { SCREENS } = await import('./js/screens/index.js'), { keyText } = await import('./js/ui/panel.js'), { kitPreset } = await import('./js/state/presets.js'), a = groovebox, u = a.ui, P = a.project, bad = [];
+      const look = (w, h) => { let l = '', n = 1; for (const x of (h?.about ?? '').split(' ')) if ((l + ' ' + x).trim().length > 42) { n++; l = x; } else l += ' ' + x; if (n > 3) bad.push(w + ' ABOUT');
+        for (const [k, v] of h?.keys ?? []) { const t = keyText(k); if ([...v].length > 42 - Math.max(15, [...t].length + 1) || /(IN|TAP|DRAG|ON) EDIT /.test(t)) bad.push(`${w}: ${t} ${v}`); } };
+      for (const [k, s] of Object.entries(SCREENS)) look(k, s.help);
+      const keep = [P.instruments[1], u.instId, u.voiceKit, u.pad, u.screen], kit = kitPreset('STUDIO'); P.instruments[1] = kit; u.instId = u.voiceKit = 1; u.pad = 0; look('INST KIT', SCREENS.inst.helpFor(a));
+      for (let m = 8; m < 19; m++) { kit.pads[0].model = m; look('DRUM ' + m, SCREENS.voice.helpFor(a)); }
+      [P.instruments[1], u.instId, u.voiceKit, u.pad, u.screen] = keep; return bad; }""")
+    nsteps.append(('Hilfe: keine Zeile abgeschnitten', not cut, cut))
     man = page.evaluate("""async () => { const m = await import('./js/screens/menu.js'); const { MANUAL } = await import('./js/screens/manual.js');
       const all = MANUAL.map((c, i) => m.manualPages(i));
       return { pages: all.reduce((n, p) => n + p.length, 0), long: all.flat().filter((p) => p.length > 16).length,
         lonely: all.flat().filter((p) => p.length && p.at(-1).h).length, heads: all.flat(2).filter((l) => l.h).length,
         wide: all.flat(2).filter((l) => [...l.t].length > 42).length }; }""")
-    nsteps.append(('Handbuch: Zwischenüberschriften, Seiten ≤ 16 Zeilen, keine Überschrift am Seitenende, höchstens 54 Seiten',
-        man['heads'] >= 40 and man['long'] == 0 and man['lonely'] == 0 and man['wide'] == 0 and man['pages'] <= 54, man))
+    nsteps.append(('Handbuch: Zwischenüberschriften, Seiten ≤ 16 Zeilen, keine Überschrift am Seitenende, höchstens 57 Seiten',
+        man['heads'] >= 40 and man['long'] == 0 and man['lonely'] == 0 and man['wide'] == 0 and man['pages'] <= 57, man))
     page.locator('[data-item=man7]').click(); time.sleep(0.15)
     txt = page.inner_text('#screen'); nsteps.append(('Kategorie COMMANDS erklärt die Gruppen und Befehle', all(w in txt for w in ['THREE LETTERS', 'SEQUENCER', 'PAGE 1/'])))
     press('[data-key=right]'); nsteps.append(('Pfeil blättert', 'PAGE 2/' in page.inner_text('#screen')))
@@ -1176,7 +1185,7 @@ def app_checks(browser, base):
       a.screenInput({ type: 'b' }); const back = u.screen === 'inst';
       const syn = Number(Object.keys(p.instruments).find((k) => p.instruments[k].type === 'synth')); u.instId = syn; u.inst.row = 0; a.dirty(); await frame();
       const z = document.querySelector('.zone[data-go="env"]'); const r = z?.getBoundingClientRect();
-      return { opened, pad, graph: txt.includes('AMP') && txt.includes('ATTACK') && txt.includes('HOLD') && txt.includes('DECAY'), edited, cycled, back,
+      return { opened, pad, graph: txt.includes('AMP') && txt.includes('ATTACK') && txt.includes('HOLD') && /DECAY|RING/.test(txt), edited, cycled, back,
         zone: r ? [r.left + r.width / 2, r.top + r.height / 2] : null }; }""")
     if ev.get('zone'):
         page.mouse.click(*ev['zone']); time.sleep(0.2)
@@ -1304,7 +1313,7 @@ def app_checks(browser, base):
       const kit = Number(Object.keys(p.instruments).find((k) => p.instruments[k].type === 'kit')), pad = p.instruments[kit].pads[5];
       const keep = JSON.stringify(pad);
       u.instId = kit; u.pad = 5; u.pads.i = 5; a.go('voice'); u.voice.row = 0; u.voice.col = 2;
-      let guard = 0; while (pad.model !== 8 && guard++ < 12) a.screenInput({ type: 'edit', dir: 'right' });
+      let guard = 0; while (pad.model !== 8 && guard++ < 24) a.screenInput({ type: 'edit', dir: 'right' });
       const model = pad.model === 8, first = pad.sample;
       u.voice.row = 0; u.voice.col = 1; a.dirty(); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       const shown = document.querySelector('#screen').innerText.includes(first);
@@ -1315,8 +1324,10 @@ def app_checks(browser, base):
 
     # DRUM SYNTH's picture: the hit rendered with the pad's own settings, a square pulled with a finger turns its
     # knobs and stays under the finger, a tap plays the pad, one undo takes a pull back
-    page.evaluate("""() => { const a = groovebox, p = a.project, u = a.ui; const kit = Number(Object.keys(p.instruments).find((k) => p.instruments[k].type === 'kit'));
-      window.dk = { kit, keep: JSON.stringify(p.instruments[kit].pads[0]), pad: () => p.instruments[kit].pads[0].p, hits: 0, hit: a.hitPad }; a.hitPad = (...x) => { dk.hits++; return dk.hit.apply(a, x); };
+    # (an electric pad of an older song; the simulated drums' pictures: tests/drums.py)
+    page.evaluate("""async () => { const a = groovebox, p = a.project, u = a.ui; const kit = Number(Object.keys(p.instruments).find((k) => p.instruments[k].type === 'kit')), keep = JSON.stringify(p.instruments[kit].pads[0]);
+      p.instruments[kit].pads[0] = (await import('./js/state/bakedkits.js')).bakedKit('JUNGLE').pads[0];
+      window.dk = { kit, keep, pad: () => p.instruments[kit].pads[0].p, hits: 0, hit: a.hitPad }; a.hitPad = (...x) => { dk.hits++; return dk.hit.apply(a, x); };
       u.instId = kit; u.pad = 0; u.pads.i = 0; a.go('voice'); u.voice.keep = {}; Object.assign(dk.pad(), { cutoff: 255, reso: 0, envmod: 0, level: 180 }); a.dirty(); }""")
     squares = "() => [...document.querySelectorAll('#screen svg.gfx rect[width=\"10\"]')].map((r) => { const q = r.getBoundingClientRect(); return [q.x + q.width / 2, q.y + q.height / 2]; })"
     wave = "() => document.querySelector('#screen svg.gfx path.px-e')?.getAttribute('d') ?? ''"
@@ -1578,8 +1589,9 @@ def main():
         browser = pw.chromium.launch(executable_path=CHROME, args=['--autoplay-policy=no-user-gesture-required', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'])
         res, fp = suite(browser, base)
         res += app_checks(browser, base)
-        import band
+        import band, drums
         res += band.band_checks(browser, base, add)
+        res += drums.drum_checks(browser, base, add)
         browser.close()
         res += pixel_ratio_checks(pw, base)
     httpd.shutdown()

@@ -21,6 +21,7 @@
 // (`createDemo` in demo.js) stays the test fixture for `?test` pages.
 import { ph, emptyProject, emptyChain } from './demo.js';
 import { synthPreset, kitPreset, samplerPreset, macryPreset, fmPreset } from './presets.js';
+import { realPad } from './realdrums.js';
 import { defaultFx, fxSlot } from './fxdefs.js';
 import { defaults, DRUM_PARAMS, DRUM_SAMPLE, FM_ALGOS } from './schema.js';
 import { modSlot } from './mods.js';
@@ -62,6 +63,8 @@ function withTable(inst, tic, rows) {
   return inst;
 }
 const named = (inst, name, p = {}) => { inst.name = name; inst.p = { ...inst.p, ...p }; return inst; };
+/** A kit of single sounds, in this order on the pads. */
+const padsOf = (...sounds) => ({ type: 'kit', name: 'KIT', p: { cutoff: 255, reso: 0 }, pads: sounds.map((s) => { const { label, ...pad } = realPad(s); return pad; }) });
 /** A SAMPLE pad (SP-404 style) playing a sample of the library; TUNE 128 = as recorded, DECAY FF = whole. */
 const samplePad = (name, sample, p = {}) => ({ name, model: DRUM_SAMPLE, route: 0, choke: 0, sample, p: { ...defaults(DRUM_PARAMS), tune: 128, decay: 255, ...p } });
 /** A Turing machine: mode 1 = PITCH (the phrase's rhythm), 2 = FREE (its own gates); knob 100 = locked. */
@@ -259,7 +262,7 @@ function velvetHour() {
     tracks: trackList(['KIT', 'HATS', 'PERC', 'BASS', 'GTR', 'KEYS', 'LEAD', 'ARP'], [0xc8, 0xa0, 0x78, 0xc8, 0xa8, 0xa0, 0xc8, 0x98],
       { 1: { groove: 5 }, 2: { groove: 2 }, 3: { swing: 60 } }),
     instruments: {
-      0x01: named(kitPreset('80S KIT'), '80S KIT', { cutoff: 225, reso: 50 }),
+      0x01: named(padsOf('MIX KICK', 'TIGHT KICK', 'STUDIO SNR', 'SIDE STICK', 'CLAPS', 'CLOSED HAT', 'OPEN HAT', 'RIDE', 'HIGH TOM', 'TIMBALE', 'AGOGO HIGH', 'BLOCK', 'TRIANGLE', 'TAMBOURIN', 'BONGO HIGH', 'HAND BELL'), 'ROOM KIT', { cutoff: 240, reso: 20 }),
       0x02: named(fmPreset('FM BASS'), 'FM BASS', { vol: 230 }),
       0x03: withMods(named(synthPreset('PLUCK'), 'WAH PLUCK'), [[2, 'drum', 'cutoff', 50, { peak: 160, body: 60, d: 140 }]]),
       0x04: fmPreset('ORGAN'),
@@ -269,7 +272,7 @@ function velvetHour() {
       ]),
       0x06: withTable(named(synthPreset('PLUCK'), 'ARP PLUCK'), 0x00, { 0: '00', 1: '00', 2: '0C', 3: '07 -- HOP00' }),
       // the Turing machine's percussion, panned at random by an LFO
-      0x07: withMods(kitPreset('PERC KIT'), [[1, 'lfo', 'pan', 70, { shape: 6, trig: 0, rate: 3 }]]),
+      0x07: withMods(kitPreset('HANDS'), [[1, 'lfo', 'pan', 70, { shape: 6, trig: 0, rate: 3 }]]),
       0x08: fmPreset('BRASS'),
       0x09: stab,
       0x0a: named(macryPreset('INIT'), 'CHORD MIN7', { model: 5, harm: 133, timbre: 60, morph: 30, color: 120, decay: 120, vol: 150 }),
@@ -347,10 +350,10 @@ function rollingSoul() {
     chains,
     phrases,
     // the shaker pushes ahead on a reversed shuffle (groove 04)
-    tracks: trackList(['BREAK', 'KICK', 'SNARE', 'SHAKER', 'SUB', 'REESE', 'PAD', 'BELL'], [0xc8, 0xb0, 0x98, 0x90, 0xc8, 0xa0, 0xa8, 0xa8], { 3: { groove: 4 } }),
+    tracks: trackList(['BREAK', 'KICK', 'SNARE', 'SHAKER', 'SUB', 'REESE', 'PAD', 'BELL'], [0xc8, 0x98, 0x98, 0x90, 0xc8, 0xa0, 0xa8, 0xa8], { 3: { groove: 4 } }),
     instruments: {
       0x01: brk,
-      0x02: kitPreset('JUNGLE'),
+      0x02: kitPreset('BREAKS'),
       0x03: synthPreset('SUB BASS'),
       0x04: withMods(synthPreset('REESE'), [
         [0, 'ahd', 'cutoff', 45, { a: 20, h: 60, d: 180 }],
@@ -417,7 +420,8 @@ function nightBus() {
     0x0a: chain(0x0d, null, null, 0x0d),
     0x0b: chain(0x10, 0x10, 0x10, 0x10), 0x0c: chain(0x11, 0x11, 0x11, 0x11), 0x0d: chain(null, null, null, 0x12), 0x0e: chain(0x13, 0x14, 0x13, 0x14),
   };
-  const kit = kitPreset('HOUSE');
+  const kit = kitPreset('HOUSE'), eighties = kitPreset('80S KIT').pads;
+  kit.pads[13] = eighties[8]; kit.pads[14] = eighties[15]; // a syntom and a bell to play with
   kit.pads[4].p.hold = 60; // the clap holds a little longer (pad ATTACK / HOLD)
   const blip = named(fmPreset('PLUCK'), 'BLIP', { algo: FM_ALGOS.indexOf('BRANCH'), d: 70, r: 50 });
   const chops = named(samplerPreset('CHOPS'), 'ACID CHOP', { slice: 3, tune: 21 });

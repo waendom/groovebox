@@ -2,7 +2,7 @@
 import { Grid } from '../ui/grid.js';
 import { rightPanel, info, hints, title, who } from '../ui/panel.js';
 import { hex, clamp } from '../state/notes.js';
-import { DRUM_MODELS } from '../state/schema.js';
+import { drumTitle } from '../state/schema.js';
 import { FX_DEFS, slotValues, OWN } from '../state/fxdefs.js';
 import { fxEncoder, fxNow, setFxCtrl, toggleFxSlot, openFxList } from './fx.js';
 import { encoderCompact } from '../ui/knob.js';
@@ -110,7 +110,7 @@ export const pads = {
       hints(g, c.fx % 4 === 0 ? [['A', 'ON/OFF'], ['A+↑↓', 'LIST'], ['←→', 'NEXT'], ['↑', 'ROLL']] : [['A+←→', 'TURN'], ['A+↑↓', 'x16'], ['B+←→', 'TRACK']]);
     } else {
       info(g, app, c.zone === 'bar' ? [[c.item === 4 ? `REC WRITES HITS INTO TRACK ${ui.track + 1} WHILE PLAYING` : 'ROLL RATE FOR EDIT+OPT AND OPT+TAP', 'd']]
-        : [[`PAD ${c.i + 1} ${pad.name}`, 'h'], [`  ${DRUM_MODELS[pad.model]}${pad.route ? '  DRY' : ''}`, 'd']]);
+        : [[`PAD ${c.i + 1} ${pad.name}`, 'h'], [`  ${drumTitle(pad.model)}${pad.route ? '  DRY' : ''}`, 'd']]);
       hints(g, c.zone === 'bar' ? [['A', 'SELECT'], ['←→', 'ITEM'], ['↓', 'FX']] : [['TAP', 'PLAY'], ['A+B', 'ROLL'], ['SHIFT+↓', 'SYNTH']]);
     }
     return g;

@@ -1,10 +1,15 @@
 // Optional extensions. Old rows with no 'len' still use the mono tracker gate.
 // len is in sixteenths of a step; micro is in 96ths of a step.
 import { clamp, NOTE_MIN, NOTE_MAX } from './notes.js';
-import { DRUM_PARAMS, conv } from './schema.js';
+import { DRUM_PARAMS, conv, drumHas, drumParam, drumLayout, isRealDrum } from './schema.js';
 import { FX_DEFS, SLOT, OWN } from './fxdefs.js';
 import { macrosOf } from './macros.js';
 
+/** The knobs a curve can move on a pad of this model; a simulated drum's eight first. */
+const knobsOfPad = (model) => {
+  const keys = DRUM_PARAMS.map((x) => x.k).filter((k) => k !== 'make' && drumHas(model, k)), first = isRealDrum(model) ? drumLayout(model).flat().filter((k) => k !== 'make') : []; // (another drum is not a movement of this one)
+  return [...first, ...keys.filter((k) => !first.includes(k))].map((k) => drumParam(model, k));
+};
 export const MODES = ['LOCK', 'HOLD', 'SLIDE'];
 export const MAX_NOTES = 8, MAX_LOCKS = 16; // MAX_LOCKS: knobs with a point on one step
 export const strength = rec => rec.strength ?? (rec.quant ? 0 : 100);
@@ -31,19 +36,26 @@ export function writeNote(st, { n, i, v, micro = 0, len = 16 }, chord = false) {
     return x;
   }
   delete st.notes;
-  delete st.len;
+  delete st.len; delete st.rep; delete st.up;
   Object.assign(st, { n, i, v, micro });
   if (len != null) st.len = len;
   return st;
 }
 
+/** rep (drums): a hit that is struck 2 to 4 times inside its step (a burst), up: getting louder instead of softer. */
+function repeats(x) {
+  const n = x.rep | 0;
+  if (n >= 2 && n <= 4) { x.rep = n; if (x.up) x.up = 1; else delete x.up; } else { delete x.rep; delete x.up; }
+  return x;
+}
 export function sanitizeStep(st) {
   if (st.micro != null) st.micro = clamp(st.micro | 0, -48, 48);
   if (st.len != null) st.len = clamp(st.len | 0, 1, 1024);
+  repeats(st);
   if (st.notes !== undefined) {
     st.notes = (Array.isArray(st.notes) ? st.notes : []).slice(0, MAX_NOTES - 1)
       .filter(x => Number.isInteger(x?.n) && x.n >= NOTE_MIN && x.n <= NOTE_MAX)
-      .map(x => ({ n: x.n, v: clamp((x.v ?? 127) | 0, 0, 127), len: clamp((x.len ?? 16) | 0, 1, 1024) }));
+      .map(x => repeats({ n: x.n, v: clamp((x.v ?? 127) | 0, 0, 127), len: clamp((x.len ?? 16) | 0, 1, 1024), ...(x.rep ? { rep: x.rep, up: x.up } : {}) }));
     if (!st.notes.length || st.n == null || st.n < 0) delete st.notes;
   }
   if (st.locks !== undefined) {
@@ -90,7 +102,7 @@ export function targets(p, tr, id, pads = []) {
       const pad = inst.pads[n];
       if (!pad) continue;
       group = 'PAD ' + (n + 1);
-      for (const d of DRUM_PARAMS) add('pad.' + n + '.' + d.k, pad.name + ' ' + d.label, pad.p[d.k] ?? d.def, d.max, d.fmt, d.k === 'pan' ? 128 : 0);
+      for (const d of knobsOfPad(pad.model)) add('pad.' + n + '.' + d.k, pad.name + ' ' + d.label, pad.p[d.k] ?? d.def, d.max, d.fmt, d.k === 'pan' ? 128 : 0);
     }
   } else if (inst) {
     const out = inst.modules?.find(m => m.type === 'output')?.p ?? b;

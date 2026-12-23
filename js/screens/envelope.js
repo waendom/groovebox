@@ -13,7 +13,9 @@ import { rightPanel, info, hints, title, who } from '../ui/panel.js';
 import { paramRows, editParam } from '../ui/params.js';
 import { levelGraph } from '../ui/graphs.js';
 import { hex, clamp } from '../state/notes.js';
-import { VOCAL_MODEL, acousticParams, conv, MODULES, SAMPLER_PARAMS, FM_PARAMS, MACRY_PARAMS, DRUM_PARAMS } from '../state/schema.js';
+import { VOCAL_MODEL, acousticParams, conv, MODULES, SAMPLER_PARAMS, FM_PARAMS, MACRY_PARAMS, DRUM_PARAMS, isRealDrum, drumParam, drumHas } from '../state/schema.js';
+import { ringOf } from '../audio/drumview.js';
+import { slow } from '../state/wander.js';
 import { MOD_TYPES, MOD_DEST_NAMES } from '../state/mods.js';
 import { currentInst, portLabel, typeName } from './instrument.js';
 import { wrap, STEP } from './common.js';
@@ -82,8 +84,12 @@ export function envelopesOf(app, obj) {
     // one pad at a time, as on drum machines: amp attack / hold / decay, the filter and the pitch envelope; beside
     // them the settings that have no knob on DRUM SYNTH (ACCENT, PAN, RESO, WAVE)
     const padOf = () => obj.pads[app.ui.pad ?? 0];
-    const D = (keys) => pick(DRUM_PARAMS, keys);
-    list.push({
+    const real = isRealDrum(padOf()?.model), D = (keys) => (real ? keys.map((k) => drumParam(padOf().model, k)) : pick(DRUM_PARAMS, keys));
+    if (real) list.push({
+      name: 'AMP', sub: 'ATTACK, HOLD, RING, DRIVE', defs: D(['attack', 'hold', 'decay', 'drive', 'accent', 'pan']), pad: true, values: null,
+      shape: (v) => ahd(v.attack ? T(v.attack) : 1, v.hold ? T(v.hold) : 0, ringOf(padOf().model, v) * 1000, 6.9), about: 'SHAPES THE WHOLE HIT OF THIS PAD',
+    });
+    else list.push({
       name: 'AMP', sub: 'ATTACK, HOLD, DECAY', defs: D(['attack', 'hold', 'decay', 'accent', 'pan']), pad: true, values: null,
       shape: (v) => ahd(v.attack ? T(v.attack) : 1, v.hold ? T(v.hold) : 0, conv.drumDecay(v.decay), 9.2), about: 'SHAPES THE WHOLE HIT OF THIS PAD',
     });
@@ -92,10 +98,24 @@ export function envelopesOf(app, obj) {
       shape: (v) => { const d = conv.drumDecay(v.fdecay ?? 110), m = (v.envmod ?? 0) / 255; return { total: d * 1.6 + 10, release: null, level: (ms) => (m ? m * Math.exp((-3 * ms) / d) : 0) }; },
       about: 'CUTOFF JUMPS UP, THEN FALLS BACK',
     });
-    list.push({
+    if (real && drumHas(padOf().model, 'pitch')) list.push({
+      name: 'BEND', sub: 'HARD HITS STRETCH THE SKIN', defs: D(['pitch', 'tune', 'body']), pad: true, values: null,
+      shape: (v) => { const d = ringOf(padOf().model, v) * 500; return { total: d, release: null, level: (ms) => (v.pitch / 255) ** 2 * Math.exp((-6 * ms) / d) }; },
+      about: 'PITCH FALLS WHILE THE SKIN CALMS DOWN',
+    });
+    else if (real && drumHas(padOf().model, 'body')) {
+      const d = drumParam(padOf().model, 'body');
+      list.push({ name: d.label, sub: d.about, defs: D(['body']), pad: true, values: null, shape: (v) => { const t = ringOf(padOf().model, v) * 1000; return { total: t, release: null, level: (ms) => Math.exp((-6.9 * ms) / t) * (1 - 0.35 * (v.body / 255) * (0.5 + 0.5 * Math.sin(ms / t * 60))) }; }, about: `${d.label === 'APART' ? '50%' : '0%'}: AS IT WAS MEASURED` });
+    } else if (!real) list.push({
       name: 'PITCH', sub: 'DROP IN SEMITONES', defs: D(['pitch', 'ptime', 'wave']), pad: true, values: null,
       shape: (v) => { const pt = 1 + v.ptime * 0.8, s = v.pitch / 255; return { total: Math.max(50, pt * 1.5), release: null, level: (ms) => (ms < pt ? s * (1 - ms / pt) : 0) }; },
       about: 'STARTS HIGHER, SLIDES DOWN IN P.TIME',
+    });
+    // the sound's own life: the line its SPOT (or TONE) takes over the next four bars
+    list.push({
+      name: 'WANDER', sub: 'THE SOUND MOVES BY ITSELF', defs: D(['wander']), pad: true, values: null,
+      shape: (v) => { const a = (v.wander ?? 0) / 255; return { total: 8000, release: null, level: (ms) => 0.5 + 0.5 * a ** 1.3 * slow(ms / 125, 23, 1, obj.pads.indexOf(padOf()), 'spot') }; },
+      about: 'LOW: LIKE A HAND. HIGH: LIKE ANOTHER DRUM',
     });
     for (const e of list) { Object.defineProperty(e, 'values', { get: () => padOf().p }); }
   }
@@ -115,7 +135,7 @@ export function envelopesOf(app, obj) {
 
 export const env = {
   help: {
-    about: 'ENVELOPES OF THIS INSTRUMENT, DRAWN. DRUMS: PER PAD.',
+    about: 'ENVELOPES OF THIS INSTRUMENT, DRAWN. DRUMS: PER PAD, WITH HOLD, DRIVE, BEND AND WANDER.',
     keys: [['LEFT/RIGHT ON TOP', 'WHICH ENVELOPE'], ['LEFT/RIGHT ON PAD', 'WHICH PAD'], ['A+ARROWS', 'CHANGE VALUE'], ['A', 'PLAY'], ['OPT', 'BACK TO INST']],
   },
   render(app) {

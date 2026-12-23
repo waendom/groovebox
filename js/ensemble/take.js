@@ -31,8 +31,9 @@ function written(rec, t) {
   out.v = loud || (st.v === null && fired.vel === 1) ? st.v : Math.round(fired.vel * 127);
   out.i = rec.inst;
   if (st.len) out.len = st.len;
+  if (st.rep) { out.rep = st.rep; if (st.up) out.up = 1; }
   if (st.micro) out.micro = st.micro;
-  if (st.notes?.length) out.notes = st.notes.map((x) => ({ n: x.n + transpose - t, v: x.v, len: x.len ?? 16 }));
+  if (st.notes?.length) out.notes = st.notes.map((x) => ({ n: x.n + transpose - t, v: x.v, len: x.len ?? 16, ...(x.rep ? { rep: x.rep, ...(x.up ? { up: 1 } : {}) } : {}) }));
   if (!fits(out.n) || out.notes?.some((x) => !fits(x.n)) || (out.notes?.length ?? 0) > 7) return null;
   return out;
 }

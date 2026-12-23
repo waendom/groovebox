@@ -27,8 +27,8 @@ two whole bars become ordinary phrases with their rests, loudness, lengths and t
 - AUTONOMY 0 plays exactly what is written, up to 33 only touch and timing change, above that players add notes. They show
   dim with a ○ in PHRASE and are never written by themselves.
 - EVERY PASS: REPEAT is the same each time round, EVOLVE changes bit by bit, FREE JAM is always new.
-- RHYTHM gives a Turing machine its own places: the phrase, EUCLID (hits, cycle, rotate) or CUSTOM steps. Machines belong to
-  an instrument now; machines of older songs go on as they were.
+- RHYTHM gives a Turing machine its own places: the phrase, EUCLID (hits, cycle, rotate), CUSTOM steps or LANES (below).
+  Machines belong to an instrument now; machines of older songs go on as they were.
 - `?bandlog` prints who answered whom in the browser console.
 
 Everything runs in the browser. There is no AI service, and nothing is trained or sent. How the players play is
@@ -37,6 +37,25 @@ profile comes from where, is [tools/learn/SOURCES.md](tools/learn/SOURCES.md). N
 [tools/learn](tools/learn/README.md) can estimate profiles from recorded events, such as your own takes or published data
 sets. The two learned bands in the app, OWN SHUFFLE and OWN BROKEN, come from ten short example sessions written for
 this repository. Nobody played those, so they show that the way works, not how a real band plays.
+
+## Lanes: a rhythm that keeps developing
+
+TURING, OPTION (RHYTHM), SOURCE: LANES, then LANES. Up to eight lanes make one rhythm, patched together as on a modular
+system. A lane plays one pad of a kit, or one part of a melody (the Turing machine's line, root, third, fifth, octave), beside
+what is written in the phrase. LOAD opens MOVING PARTS, a song that is mostly lanes.
+
+- Where its steps come from: EUCLID, PLACES (where such a drum is usually hit), COINS (thrown once, then kept), DIVIDE
+  (every so many steps) or LANE (an echo of another lane). Beside it a condition with another lane: AND, NOT, OR, XOR.
+- Eight knobs: HITS, CYCLE (1 to 32 steps, its own for each lane), SHIFT, CHANCE, BURST (a hit rolls 2 to 4 times inside the
+  step), PUNCH, DRIFT and WANDER.
+- DRIFT moves some hits every time the cycle comes round, and the farther a pattern has gone, the stronger it is pulled
+  home. Hits in the accent colour have moved. At 0 the lane is a loop, at 100 nothing pulls.
+- WANDER belongs to the pad (also under ENV on INST): its sound changes from hit to hit and drifts over the bars, where it
+  is struck, how hard, its pitch and ring. It works for written hits and for the band as well.
+- On RHYTHM: FORM and SPAN let the lanes get fuller and emptier over some bars, HOLD keeps the pattern as it plays now,
+  NEW throws other dice. TAKE writes the last bars as ordinary phrases.
+
+Everything is worked out from the song's seed: the same song develops the same way again, live, in an export and as stems.
 
 ## Bluetooth gamepad
 
@@ -77,9 +96,44 @@ table still play it. TABLE on the first row of INST opens it there.
 
 ## Drum synth
 
-Page D shapes one pad of a kit. The picture on top is the hit itself, rendered
-offline with the code that plays it, and in front of it what the knob under
-the cursor does:
+Page D shapes one pad of a kit. A pad is a simulated drum or a sample; EDIT +
+left/right on its model goes through them.
+
+### Drums and drum machines
+
+KICK, SNARE, TOM, HAT, CYMBL, CLAP, SKIN, WOOD, METAL and SHAKE are simulated:
+no samples, but the numbers of real ones. Each has a list of drums (kits by
+DRSDrums, Tama, Szpaderski and others, percussion) and of drum machines (808,
+909, 707, 606, CR-78, LinnDrum, DMX, Simmons and others), measured on
+recordings. How, on which, and how close each comes:
+[js/audio/drum/README.md](js/audio/drum/README.md). A hard hit on
+a tom or a crash is brighter, not only louder, a second hit meets a drum that
+still rings, and no two hits are the same. Eight knobs each:
+
+| Knob | Picture |
+| --- | --- |
+| DRUM | All drums of this kind on a line, machines lower down. Another one brings its own pitch, ring, spot and bend; what was turned stays turned |
+| TUNE (SIZE) | Its strongest low tone in the spectrum |
+| SPOT, HARD | The drum from above: where it is struck, and by what |
+| RING, LEVEL | Loudness over time |
+| OPEN (hat) | The two plates from the side: one knob is the pedal |
+| CLICK, WIRES, STICK, WASH, HANDS, SLAP, BEANS, ROOM | The sound with a slider |
+
+HARD in the middle, and so CLICK, STICK, SLAP, WASH and BEANS, WIRES at 60%,
+leave a drum as it was measured. ENV on the INST page of the kit has the rest:
+ATTACK, HOLD, DRIVE, ACCENT, PAN, the filter, BEND, SHELL (LOOSE, RIVETS, APART) and
+WANDER. New songs start with the kit STUDIO. In LOAD the drum machines, and
+kits put together from them, have a tab of their own.
+
+### Electric pads of older songs
+
+The electric models of the first versions (E.KIK, E.SNR ...) are in no list any
+more, but songs that use them sound as before. ACOUST on the PRESET line of
+such a kit turns its pads into the drums they stand for (one undo takes it
+back). Their page D:
+
+The picture on top is the hit itself, rendered offline with the code that plays
+it, and in front of it what the knob under the cursor does:
 
 | Knob | Picture | Its squares pull |
 | --- | --- | --- |
@@ -533,6 +587,9 @@ The JS renderer and prosody rules are written for this project.
 - In the browser: PROJECT → SELF TEST, or open `tests/index.html`
 - Headless (Playwright + Chrome): `python3 tests/run.py`
   (`--update-baseline` stores new reference renders after an intended change of the sound)
+
+Drums and lanes: `node tests/drums-node.mjs`, `node tests/lanes-node.mjs`, `python3 tests/drums.py` (also in `run.py`; with
+`--wav FOLDER` it writes MOVING PARTS).
 
 The band: `node tests/ensemble-node.mjs`, `node tests/learn-node.mjs`, `python3 tests/band.py` (also in `run.py`) and
 `python3 tests/bandaudio.py --wav FOLDER` (the same events live, as WAV and as single tracks; writes FIRST CALL as A and B).

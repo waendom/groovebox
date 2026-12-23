@@ -36,7 +36,6 @@ function state(app) {
   c.row = clamp(c.row, 0, rows - 1);
   if (!notes[c.row]) c.col = 0;
   else if (c.col === 3 && c.row) c.col = 2;         // START belongs to the step: only on its first line
-  else if (kit && c.col === 2) c.col = c.row ? 1 : 3; // a drum hit has no length
   c.top = clamp(c.top ?? 0, Math.max(0, c.row - SHOWN + 1), Math.min(c.row, Math.max(0, rows - SHOWN)));
   // the chord this page wrote keeps its name; other notes are recognised
   const pitches = notes.map((x) => x.n);
@@ -53,7 +52,7 @@ export const step = {
     about: 'ONE STEP IN DEPTH: ITS NOTES, WHEN THEY START, HOW LONG THEY RING, AND CHORDS TO PICK.',
     keys: [['A', 'HEAR THE STEP / ADD AT +'], ['A+ARROWS', 'CHANGE THE VALUE'], ['DOWN, LEFT/RIGHT', 'PICTURE: OTHER STEP'], ['SHIFT+UP', 'CURVES: KNOBS THAT MOVE'],
       ['SHIFT+DOWN', 'BACK TO THE PHRASE'], ['A+B', 'REMOVE OR RESET'], ['PLAY', 'LOOP THE PHRASE'],
-      ['LENGTH', 'STEPS + SIXTEENTHS'], ['AUTO', 'UNTIL NEXT NOTE OR OFF'], ['START', 'EARLY (-) OR LATE (+)'],
+      ['LENGTH', 'STEPS + SIXTEENTHS'], ['BURST (DRUMS)', 'A ROLL INSIDE THE STEP'], ['AUTO', 'UNTIL NEXT NOTE OR OFF'], ['START', 'EARLY (-) OR LATE (+)'],
       ['CHORDS', 'WRITES REAL NOTES'], ['CHD IN FX', 'BUILT WHILE PLAYING']],
   },
   enter(app) { app.ui.detail = { area: 'list', row: 0, col: 0, top: 0 }; },
@@ -77,12 +76,12 @@ export const step = {
     who(g, app, { inst: id });
     // the notes
     const here = c.area === 'list';
-    [kit ? 'PAD' : 'PITCH', 'VOL', 'LENGTH', 'START'].forEach((label, i) => { if (!(kit && i === 2)) g.put(COL_X[i], 2, label, here && c.col === i && notes[c.row] ? 'h b' : 'd'); });
+    [kit ? 'PAD' : 'PITCH', 'VOL', kit ? 'BURST' : 'LENGTH', 'START'].forEach((label, i) => { g.put(COL_X[i], 2, label, here && c.col === i && notes[c.row] ? 'h b' : 'd'); });
     for (let r = c.top; r < Math.min(rows, c.top + SHOWN); r++) {
       const y = LIST_Y + r - c.top, x = notes[r];
       g.put(0, y, x ? String(r + 1) : '+', here && c.row === r ? 'h b' : x ? 'd' : 'a');
       const m = st.micro ?? 0;
-      const vals = x ? [kit ? (S.inst.pads[x.n - 60]?.name ?? '-').slice(0, 5) : noteName(x.n), hex(x.v ?? 127), kit ? '' : x.len ? gate(x.len) : `AUTO (${ringSteps(ph, ui.phrase.row)})`,
+      const vals = x ? [kit ? (S.inst.pads[x.n - 60]?.name ?? '-').slice(0, 5) : noteName(x.n), hex(x.v ?? 127), kit ? burstName(x) : x.len ? gate(x.len) : `AUTO (${ringSteps(ph, ui.phrase.row)})`,
         r ? '' : m ? `${m < 0 ? '-' : '+'}${late(app, st)} MS` : 'ON GRID'] : ['ADD NOTE'];
       vals.forEach((text, i) => {
         if (!text) return;
@@ -134,7 +133,7 @@ export const step = {
         const r = c.row + dr;
         if (r >= rows) c.area = 'roll';
         else if (r < 0) Object.assign(c, melodic ? { area: 'chords', pick: Math.min(list.length - 1, last * PER_ROW) } : { area: 'roll' });
-        else { c.row = r; c.col = clamp(c.col + (S.kit && dc && c.col !== (dc > 0 ? 0 : 1) ? 2 * dc : dc), 0, 3); }
+        else { c.row = r; c.col = clamp(c.col + dc, 0, 3); }
       } else if (c.area === 'roll') {
         if (dc) ui.phrase.row = wrap(ui.phrase.row + dc, 16);
         if (dr < 0) Object.assign(c, { area: 'list', row: rows - 1, col: 0 });
@@ -175,6 +174,8 @@ export const step = {
   },
 };
 
+/** A burst in the list: 3x▼ gets softer, 3x▲ louder. */
+const burstName = (x) => (x.rep ? `${x.rep}x${x.up ? '▲' : '▼'}` : '1x');
 const rect = (cls, x, y, w, h) => `<rect class="${cls}" x="${x}" y="${y}" width="${w}" height="${h}"/>`;
 /**
  * The notes of the phrase as bars, 12 px a step: where each starts (START moves it off the line) and how long
@@ -229,6 +230,7 @@ function about(app, { c, ph, st, notes, kit, now, root, list }) {
   const x = notes[c.row], n = ringSteps(ph, ui.phrase.row);
   if (!x) return { tip: 'EDIT ADDS A NOTE THAT PLAYS WITH THE STEP', keys: [['A', 'ADD NOTE']] };
   if (c.col === 1) return { tip: `VOLUME OF THIS NOTE ONLY: ${Math.round((x.v ?? 127) / 127 * 100)}%`, keys: [['A+←→', '±1'], ['A+↑↓', '±10'], ['A+B', 'FULL']] };
+  if (c.col === 2 && kit) return { tip: x.rep ? `HIT ${x.rep} TIMES IN THIS STEP, GETTING ${x.up ? 'LOUDER' : 'SOFTER'}` : 'ONE HIT. A BURST ROLLS INSIDE THE STEP', keys: [['A+←→', 'HITS'], ['A+↑↓', 'SOFTER, LOUDER'], ['A+B', 'ONE']] };
   if (c.col === 2) {
     return { tip: x.len ? `RINGS ${gate(x.len)} STEP${x.len === 16 ? '' : 'S'}, THEN LETS GO` : `AUTO: RINGS ${n} STEP${n === 1 ? '' : 'S'}, ${n < 16 ? `UP TO STEP ${step1(ui.phrase.row + n)}` : 'ONCE ROUND'}`,
       keys: [['A+←→', '1/16'], ['A+↑↓', '1 STEP'], ['A+B', x === st ? 'AUTO' : 'RESET']] };
@@ -280,16 +282,20 @@ function editNotes(app, S, { tap, reset, d, dr, dc }) {
     }
   } else if (reset) {
     if (c.col === 3) st.micro = 0;
+    else if (c.col === 2 && S.kit) { delete x.rep; delete x.up; }
     else if (c.col === 2) { if (x === st) delete st.len; else x.len = 16; }
     else if (c.col === 1) x.v = 127;
     else if (c.row) st.notes.splice(c.row - 1, 1);
-    else if (st.notes?.length) Object.assign(st, st.notes.shift());
-    else { st.n = st.v = null; delete st.len; }
+    else if (st.notes?.length) { delete st.rep; delete st.up; Object.assign(st, st.notes.shift()); }
+    else { st.n = st.v = null; delete st.len; delete st.rep; delete st.up; }
     if (!st.notes?.length) { if (notes.length > 1) single(); else delete st.notes; }
   } else if (!tap) {
     if (c.col === 0) x.n = inRange(x.n + (dc || -dr * 12));
     if (c.col === 1) x.v = clamp((x.v ?? 127) + d, 0, 127);
-    if (c.col === 2) { x.len = clamp((x.len ?? 16 * ringSteps(ph, ui.phrase.row)) + d, 1, 1024); if (x === st) c.auto = null; }
+    if (c.col === 2 && S.kit) {
+      const n = clamp((x.rep ?? 1) + dc, 1, 4), up = dr ? (dr < 0 ? 1 : 0) : x.up;
+      if (n > 1) { x.rep = n; if (up) x.up = 1; else delete x.up; } else { delete x.rep; delete x.up; }
+    } else if (c.col === 2) { x.len = clamp((x.len ?? 16 * ringSteps(ph, ui.phrase.row)) + d, 1, 1024); if (x === st) c.auto = null; }
     if (c.col === 3) st.micro = clamp((st.micro ?? 0) + (dc || -dr * 12), -48, 48);
   }
 }

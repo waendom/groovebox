@@ -54,7 +54,7 @@ export function sourceGain(o) {
   }
 }
 export function drumGain(pad, kit) {
-  if (originals.has(kit)) return 1;
+  if (originals.has(kit) || pad.model > 8) return 1; // (simulated drums are measured to one loudness: js/audio/drum/makes.js)
   const d = kits[kit?.tag];
   return gain((pads[pad.model] ?? 0) + (Number.isFinite(d) ? d : 0));
 }

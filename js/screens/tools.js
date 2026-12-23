@@ -31,7 +31,7 @@ export function applyTool(app, row) {
     const pat = euclid(t.hits, 16, t.rot);
     ph.forEach((st, i) => {
       if (pat[i]) { if (!isNote(st)) { st.n = ui.last.note; st.i = ui.last.inst; } }
-      else if (isNote(st)) { st.n = null; st.v = null; st.i = null; delete st.len; delete st.notes; }
+      else if (isNote(st)) { st.n = null; st.v = null; st.i = null; delete st.len; delete st.notes; delete st.rep; delete st.up; }
     });
     return `EUCLID ${t.hits} OF 16${t.rot ? `, TURNED ${t.rot}` : ''}`;
   }
