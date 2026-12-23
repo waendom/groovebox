@@ -124,7 +124,7 @@ export function emptyProject() {
     chains: {},
     phrases: { 0x00: emptyPhrase() },
     tracks: Array.from({ length: 8 }, (_, i) => ({ name: `TRACK${i + 1}`, vol: 0xc0, mute: false, solo: false })),
-    instruments: { 0x01: kitPreset('808 KIT'), 0x02: synthPreset('INIT') },
+    instruments: { 0x01: kitPreset('STUDIO'), 0x02: synthPreset('INIT') },
     fx: defaultFx(),
     motion: {},
     rec: { click: 1, countIn: 1, quant: 0, motion: 1, launch: 0 },

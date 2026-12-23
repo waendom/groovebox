@@ -4,10 +4,10 @@ import { VocoderVoice, prepareSpeech } from './vocoder.js';
 //   master -> master slot A -> slot B -> compressor -> (+ reverb send) -> output
 // The preview voices (piano, auditions) play into the track under the cursor, so you hear
 // that track's effects while you play or record.
-import { playDrum } from './drums.js';
 import { SynthVoice } from './voice.js';
 import { SamplerVoice } from './sampler.js';
 import { KitVoice } from './kitvoice.js';
+import { wandered } from '../state/wander.js';
 import { MacryVoice } from './macry.js';
 import { FmVoice } from './fmvoice.js';
 import { PmVoice } from './pmvoice.js';
@@ -223,6 +223,10 @@ export class Engine {
         await ctx.audioWorklet.addModule(new URL('./worklet.js', import.meta.url).href);
         if (ctx === this.ctx) { this.worklet = true; this.rebuildType('crusher'); }
       } catch { /* no worklets: fallbacks are used */ }
+      try {
+        await ctx.audioWorklet.addModule(new URL('./drum/processor.js', import.meta.url).href);
+        if (ctx === this.ctx) this.drumsReady = true;
+      } catch { /* the simulated drums stay silent, everything else plays */ }
       return this.worklet;
     })();
     return this.workletP;
@@ -266,7 +270,7 @@ export class Engine {
     if (!this.ctx) return;
     for (const v of this.voices.values()) v.dispose();
     this.voices.clear();
-    this.auditionVoice = null;
+    this.auditionVoice = this.auditionKit = null;
     this.sampleSrc = null;
     this.fading = null;
     this.fxFadeToken = (this.fxFadeToken ?? 0) + 1;
@@ -276,7 +280,7 @@ export class Engine {
     const old = this.ctx;
     this.ctx = null;
     this.worklet = false;
-    this.pm = false;
+    this.pm = this.drumsReady = false;
     this.workletP = this.pmP = null;
     this.needsRestart = false;
     this.ch = null;
@@ -592,11 +596,12 @@ export class Engine {
   }
 
   /* ---------- sound sources ---------- */
-  drum(track, instId, padIdx, time, vel, locks = null) {
+  /** at: the step it falls on (for WANDER); a pad tapped by hand goes by the clock. */
+  drum(track, instId, padIdx, time, vel, locks = null, at = time * 8) {
     const kit = this.p.instruments[instId];
     const pad = kit?.pads?.[padIdx];
     if (!pad || !this.ctx || kit.type !== 'kit') return;
-    this.voice(track, instId).hit(padIdx, Math.max(time, this.ctx.currentTime), vel, this.chokes[track], locks);
+    this.voice(track, instId).hit(padIdx, Math.max(time, this.ctx.currentTime), vel, this.chokes[track], wandered(pad, locks, { seed: this.p.seed ?? 1, inst: instId, i: padIdx, at }));
     this.hit(track, time, vel * Math.min(1, conv.level(pad.p.level)));
   }
 
@@ -777,12 +782,13 @@ export class Engine {
     this.wakeFx();
     const t = this.ctx.currentTime + 0.02;
     const out = this.tracks[PREVIEW_TRACK];
-    if (kind === 'voice') { playDrum(this.ctx, out[obj.route ?? 0], obj, t, 0.9, this.chokes[PREVIEW_TRACK], null, this.samples); return; }
-    if (kind === 'kit') {
-      [0, 5, 2, 5, 0, 0, 2, 6].forEach((pi, i) => {
-        const pad = obj.pads[pi];
-        if (pad) playDrum(this.ctx, out[pad.route ?? 0], pad, t + i * this.stepDur() * 2, 0.9, this.chokes[PREVIEW_TRACK], null, this.samples, obj);
-      });
+    if (kind === 'voice' || kind === 'kit') {
+      // a kit of its own to listen on; one sound after the other rings out on four places
+      const k = this.auditionKit?.ctx === this.ctx ? this.auditionKit : (this.auditionKit = new KitVoice(this, { type: 'kit', name: '', tag: '', pads: [], p: { cutoff: 255, reso: 0 } }, out));
+      const say = (i, pad, at) => { k.inst.pads[i] = pad; k.hit(i, at, 0.9, this.chokes[PREVIEW_TRACK]); };
+      if (kind === 'voice') { k.inst.tag = ''; this.auditionAt = ((this.auditionAt ?? 0) + 1) % 4; say(12 + this.auditionAt, obj, t); return; }
+      k.inst.tag = obj.tag;
+      [0, 5, 2, 5, 0, 0, 2, 6].forEach((pi, i) => { if (obj.pads[pi]) say(pi, obj.pads[pi], t + i * this.stepDur() * 2); });
       return;
     }
     this.auditionVoice?.dispose();

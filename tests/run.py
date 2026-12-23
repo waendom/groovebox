@@ -207,8 +207,8 @@ def app_checks(browser, base):
       return { pages: all.reduce((n, p) => n + p.length, 0), long: all.flat().filter((p) => p.length > 16).length,
         lonely: all.flat().filter((p) => p.length && p.at(-1).h).length, heads: all.flat(2).filter((l) => l.h).length,
         wide: all.flat(2).filter((l) => [...l.t].length > 42).length }; }""")
-    nsteps.append(('Handbuch: Zwischenüberschriften, Seiten ≤ 16 Zeilen, keine Überschrift am Seitenende, höchstens 54 Seiten',
-        man['heads'] >= 40 and man['long'] == 0 and man['lonely'] == 0 and man['wide'] == 0 and man['pages'] <= 54, man))
+    nsteps.append(('Handbuch: Zwischenüberschriften, Seiten ≤ 16 Zeilen, keine Überschrift am Seitenende, höchstens 57 Seiten',
+        man['heads'] >= 40 and man['long'] == 0 and man['lonely'] == 0 and man['wide'] == 0 and man['pages'] <= 57, man))
     page.locator('[data-item=man7]').click(); time.sleep(0.15)
     txt = page.inner_text('#screen'); nsteps.append(('Kategorie COMMANDS erklärt die Gruppen und Befehle', all(w in txt for w in ['THREE LETTERS', 'SEQUENCER', 'PAGE 1/'])))
     press('[data-key=right]'); nsteps.append(('Pfeil blättert', 'PAGE 2/' in page.inner_text('#screen')))
@@ -1304,7 +1304,7 @@ def app_checks(browser, base):
       const kit = Number(Object.keys(p.instruments).find((k) => p.instruments[k].type === 'kit')), pad = p.instruments[kit].pads[5];
       const keep = JSON.stringify(pad);
       u.instId = kit; u.pad = 5; u.pads.i = 5; a.go('voice'); u.voice.row = 0; u.voice.col = 2;
-      let guard = 0; while (pad.model !== 8 && guard++ < 12) a.screenInput({ type: 'edit', dir: 'right' });
+      let guard = 0; while (pad.model !== 8 && guard++ < 24) a.screenInput({ type: 'edit', dir: 'right' });
       const model = pad.model === 8, first = pad.sample;
       u.voice.row = 0; u.voice.col = 1; a.dirty(); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       const shown = document.querySelector('#screen').innerText.includes(first);
@@ -1578,8 +1578,9 @@ def main():
         browser = pw.chromium.launch(executable_path=CHROME, args=['--autoplay-policy=no-user-gesture-required', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'])
         res, fp = suite(browser, base)
         res += app_checks(browser, base)
-        import band
+        import band, drums
         res += band.band_checks(browser, base, add)
+        res += drums.drum_checks(browser, base, add)
         browser.close()
         res += pixel_ratio_checks(pw, base)
     httpd.shutdown()

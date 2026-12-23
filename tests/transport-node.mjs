@@ -24,23 +24,27 @@ const ctx={
 };
 for(const name of ['Gain','BiquadFilter','Oscillator','StereoPanner','ConstantSource','BufferSource','Convolver','DynamicsCompressor','WaveShaper','Analyser','Delay'])
   ctx['create'+name]=node;
-let PM;
+const PROC={};
 globalThis.sampleRate=48000;
 globalThis.AudioWorkletProcessor=class{ constructor(){this.port={};} };
-globalThis.registerProcessor=(_,Class)=>{PM=Class;};
+globalThis.registerProcessor=(id,Class)=>{PROC[id]=Class;};
 await import('../js/audio/pm/processor.js');
+await import('../js/audio/drum/processor.js');
 globalThis.AudioWorkletNode=class{
   constructor(context,id,opts){
-    assert.equal(id,'gb-pm');
+    const PM=PROC[id];
+    assert.ok(PM);
     const n=node();
+    n.port={postMessage(){}};
     n.processor=new PM(opts);
     n.parameters=new Map(PM.parameterDescriptors.map(d=>[d.name,param(d.defaultValue)]));
     return n;
   }
 };
-import {ACOUSTIC_PRESETS} from '../js/state/presets.js';
-for(const kits of [false,true]) {
+import {ACOUSTIC_PRESETS,kitPreset} from '../js/state/presets.js';
+for(const kits of [false,'808 KIT','STUDIO']) {
  const p=emptyProject();
+ if(kits)p.instruments[1]=kitPreset(kits);
  for(let i=0;i<8;i++){
    p.song[0][i]=i;
    p.chains[i]=chain(i);
@@ -50,7 +54,7 @@ for(const kits of [false,true]) {
    p.fx[i].slots=[fxSlot('filterdrive',true),fxSlot('syncdelay',true)];
  }
  migrateProject(p);const before=JSON.stringify(p);
- const e=new Engine(p,ctx);e.pm=true;e.unlock=()=>{};
+ const e=new Engine(p,ctx);e.pm=e.drumsReady=true;e.unlock=()=>{};
  const player=new Player(p,e);
  player.startClock=player.schedule=()=>{};
  assert.ok(player.start({mode:'song',row:0}));
@@ -61,7 +65,15 @@ for(const kits of [false,true]) {
     const ch=e.ch[tr], v=e.voice(tr,kits?1:tr+3), [a,b]=ch.slots;
     assert.ok(ch.fxIn.out.has(a.in)&&a.out.out.has(b.in)&&b.out.out.has(ch.vol)&&ch.vol.out.has(e.masterIn));
     assert.ok(a.on&&b.on);
-    if(kits){
+    if(kits==='STUDIO'){
+     // simulated drums: one worklet per track that stays, told to come to rest at every wrap; every hit is a packet of sound
+     assert.ok(v.real.node.out.has(v.chains[0].input)&&v.real.node.out.has(v.chains[1].input));
+     assert.equal(v.real.node.parameters.get('flush').value,step/16);
+     assert.equal(v.real.count,1);
+     assert.ok(v.real.last[0]>=Math.round(step*.125*48000)-14&&v.real.last[0]<Math.round(step*.125*48000)+48000*.2);
+     if(step>0)assert.equal(old[tr],v.real.node);
+     old[tr]=v.real.node;
+    }else if(kits){
      const g=v.chains[0].hits;
      assert.ok(g&&g.out.has(v.chains[0].input));
      if(step>0){assert.notEqual(old[tr],g);assert.equal(old[tr].gain.value,0);}
@@ -85,5 +97,5 @@ for(const kits of [false,true]) {
  assert.equal(newVoice.velP.at(.11),1);
  player.stop();
  assert.equal(JSON.stringify(p),before);
- console.log('8 tracks, FX A+B, two wraps, project identical:',kits?'808':'eight new instruments');
+ console.log('8 tracks, FX A+B, two wraps, project identical:',kits||'eight new instruments');
 }

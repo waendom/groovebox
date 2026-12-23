@@ -568,7 +568,7 @@ export const phrase = {
         // a single delete writes OFF, a sweep (EDIT+OPT held + arrows) never does
         if (d.k === 'n') {
           const details = st.notes || st.len || st.micro || st.locks;
-          delete st.notes; delete st.len; delete st.micro; delete st.locks;
+          delete st.notes; delete st.len; delete st.micro; delete st.locks; delete st.rep; delete st.up;
           if (!details && st.n === null && !st.v && st.i === null && !st.fx.some(Boolean)) { if (!ev.sweep) st.n = NOTE_OFF; }
           else { if (st.v !== null) ui.last.vol = st.v; st.n = null; st.v = null; st.i = null; st.fx = [null, null, null]; }
         } else if (d.k) { if (d.k === 'v' && st.v !== null) ui.last.vol = st.v; st[d.k] = null; }

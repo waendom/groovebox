@@ -84,7 +84,7 @@ export class Band {
   /* ---------- before a step: once per beat everybody decides ---------- */
   before(pl) {
     const band = this.get(pl.p);
-    if (!band) { this.p = null; return false; }
+    if (!band) { this.p = null; return this.listen(pl); }
     this.p = pl.p;
     this.pl = pl;
     this.links = band.links;
@@ -94,6 +94,28 @@ export class Band {
     if (bar !== this.bar) this.newBar(pl, bar);
     if (beat !== this.beat) { this.beat = beat; this.plan(pl); }
     return true;
+  }
+
+  /**
+   * Without a band nobody plays or decides anything, but what a machine with a rhythm of its own adds to the song is
+   * still written down, for TAKE and for the PHRASE page.
+   */
+  listen(pl) {
+    if (!Object.values(pl.p.machines ?? {}).some((m) => m.mode && m.src !== 'PHRASE')) return false;
+    this.abs = pl.stepIndex;
+    this.out.fill(null);
+    const bar = Math.floor(this.abs / 16);
+    if (bar !== this.bar) {
+      this.bar = bar;
+      if (this.windows.length) this.windows.at(-1).full = this.windows.at(-1).bar === bar - 1;
+      this.keep(pl, { bar, pass: 0, pos: 0, round: 0 });
+    }
+    return true;
+  }
+  /** Two whole bars stay, with the one that is being played. */
+  keep(pl, form) {
+    this.windows.push({ ...form, row: pl.pos.row, crow: pl.pos.crow, mode: pl.mode.mode, tracks: Array(8).fill(null) });
+    if (this.windows.length > 3) this.windows.shift();
   }
 
   /** Where in the song the chords and the form are read: the lockstep, or the chosen part's own chain. */
@@ -138,9 +160,7 @@ export class Band {
       drummer: this.playersNow.find((x) => x.role === 'DRUMS')?.inst ?? null, fillers: new Set(this.playersNow.map((x) => x.inst)),
     });
     this.chords(pl);
-    // two whole bars stay, with the one that is being played
-    this.windows.push({ bar, pass: form.pass, pos: form.pos, round: this.form.round, row: pl.pos.row, crow: pl.pos.crow, mode: pl.mode.mode, tracks: Array(8).fill(null) });
-    if (this.windows.length > 3) this.windows.shift();
+    this.keep(pl, { bar, pass: form.pass, pos: form.pos, round: this.form.round });
   }
 
   /** The chord of every 16th for the next bars: this.harm[i] = { chord, id }. */
@@ -233,7 +253,8 @@ export class Band {
         x.cell = m?.mode && m.src !== 'PHRASE' ? maskAt(m, now + k) : null;
         if (heard && !free) this.expect(tr, k, x, m, pl);
         const player = band.players[x.inst];
-        if (!player || fixed || free || m?.mode === 2 && m.src === 'PHRASE') continue;
+        // (LANES play the whole instrument: its musician rests)
+        if (!player || fixed || free || m?.mode && (m.src === 'LANES' || m.mode === 2 && m.src === 'PHRASE')) continue;
         if (!seen.has(x.inst)) { seen.set(x.inst, { tr, inst: x.inst, player, ks: [] }); jobs.push(seen.get(x.inst)); }
         seen.get(x.inst).ks.push(k);
       }
@@ -264,6 +285,8 @@ export class Band {
       }
       if (sure >= .5) for (const y of [row, ...(row.notes ?? [])]) list.push({ k, n: y.n + x.at.t, v: (y.v ?? 127) / 127, sure, len: (y.len ?? row.len ?? 32) / 16 });
     } else if (x.cell?.on && !(row && row.n === NOTE_OFF)) list.push({ k, n: 60, v: x.cell.acc ? .9 : .7, sure: x.cell.cha / 100, len: x.cell.len });
+    // what the lanes of a patch play in this bar stands from its beginning
+    if (m?.mode && m.src === 'LANES' && !(row && row.n === NOTE_OFF)) { const kit = this.isKit(x.inst); for (const h of pl.lanes(x.inst).hits(m, this.now + k)) list.push({ k, n: kit ? 60 + h.pad : 60, v: h.v / 127, sure: 1, len: 1 }); }
     for (const e of list) this.know(x.inst, { ...e, off: row?.micro ?? 0, src: 'W' });
   }
   know(inst, e) {
@@ -606,6 +629,7 @@ export class Band {
     v[ps] = gen && st && st.n !== NOTE_OFF ? { n: st.n + transpose - (row && isNote(row) ? transpose : 0), v: st.v, notes: st.notes, len: st.len, micro: st.micro, with: !!(row && isNote(row)), at: this.abs } : null;
     if (!fired || fired.skip || fired.n === NOTE_OFF || fired.n === undefined || inst === null) return;
     t.insts.add(inst);
+    if (!this.p) return; // (nobody listens)
     if (!loud) return;
     const kit = p.instruments[inst]?.type === 'kit';
     const add = (n, vel, len) => this.mem.add({ at: this.abs, off: st.micro ?? 0, tr, inst, part: kit ? partOfPad(this.p ? this.parts(inst) : kitParts(p.instruments[inst]), n - 60) : null, n, v: vel, len, src: gen ? 'G' : 'W' });

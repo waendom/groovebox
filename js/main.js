@@ -824,11 +824,12 @@ player.onTuring = (x) => {
   const st = project.phrases[x.pid]?.[x.step];
   if (!st) return;
   if (!recTake) { app.snapshot(); recTake = true; }
+  if (x.add) { st.notes = [...(st.notes ?? []), ...x.add].slice(0, 7).map((y) => ({ ...y })); scheduleAutosave(); return; } // (LANES beside a written hit)
   if (x.mode === 1) { st.n = x.n; if (x.notes) st.notes = x.notes.map((y) => ({ ...y })); }
   else {
     // FREE writes one AUTO note per step: a chord or gate that was there goes
-    delete st.notes; delete st.len; delete st.micro;
-    if (x.n === NOTE_OFF) { st.n = NOTE_OFF; st.v = null; st.i = null; } else { st.n = x.n; st.v = x.v; st.i = x.inst ?? ui.last.inst; if (x.len) st.len = x.len; if (x.micro) st.micro = x.micro; }
+    delete st.notes; delete st.len; delete st.micro; delete st.rep; delete st.up;
+    if (x.n === NOTE_OFF) { st.n = NOTE_OFF; st.v = null; st.i = null; } else { st.n = x.n; st.v = x.v; st.i = x.inst ?? ui.last.inst; if (x.len) st.len = x.len; if (x.micro) st.micro = x.micro; if (x.notes) st.notes = x.notes.map((y) => ({ ...y })); if (x.rep) st.rep = x.rep; if (x.up) st.up = 1; }
   }
   scheduleAutosave();
 };
@@ -1826,6 +1827,8 @@ screenEl.addEventListener('pointerdown', (e) => {
   else if (d.tblrow !== undefined) { SCREENS.table.input(app, { type: 'tapRow', row: +d.tblrow }); }
   else if (d.ptab !== undefined) { SCREENS.presets.input(app, { type: 'tapTab', tab: d.ptab }); }
   else if (d.exrow !== undefined) { SCREENS.export.input(app, { type: 'tapRow', key: d.exrow }); }
+  else if (d.toreal !== undefined) { app.snapshot(); SCREENS.inst.acoustic(app); }
+  else if (d.lanes !== undefined) { SCREENS.lanes.tapLane(app, d.lanes); }
   else if (d.instview !== undefined) { SCREENS.inst.input(app, { type: 'instView' }); }
   else if (d.exch !== undefined) { SCREENS.export.input(app, { type: 'tapCh', t: +d.exch }); }
   else if (d.groovetrack !== undefined) { SCREENS.groove.input(app, { type: 'tapTrack', track: +d.groovetrack }); }

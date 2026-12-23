@@ -2,8 +2,10 @@
 // rendered offline by the very code that plays it (playDrum), so every knob shows what it does to the sound,
 // filter, drive and noise included. One render at a time, the newest settings next; what was heard last stays
 // on the screen until then. A pad is some milliseconds of work, off the audio thread.
+// A simulated drum is worked out by the code of its worklet (drum/one.js) in a worker of its own.
 import { playDrum } from './drums.js';
-import { conv, DRUM_SAMPLE, padSemis } from '../state/schema.js';
+import { isReal, numbersOf } from './drum/packet.js';
+import { conv, DRUM_SAMPLE, padSemis, drumRing, drumAttack } from '../state/schema.js';
 
 const MAX = 3.2; // seconds at most
 let shown = null, busy = false, want = null, failed = null, last = -1e9, timer = 0;
@@ -14,7 +16,16 @@ export function hitSeconds(pad, lib, env) {
     const e = lib?.info?.(pad.sample);
     if (e?.ch) return e.ch[0].length / e.sr / 2 ** (padSemis(pad.p.tune) / 12);
   }
+  if (isReal(pad)) return drumAttack(pad.p) + ringOf(pad.model, pad.p) + (pad.p.room > 2 ? 0.12 : 0);
   return env.atk + env.hold + env.dec;
+}
+/** How long a simulated drum is heard (about 60 dB): a closed hi-hat stops itself, wires and claps are short. */
+export function ringOf(model, p) {
+  const t = drumRing(model, p.decay);
+  if (model === 12) { const shut = 1 - p.noise / 255; return 1 / (1 / t + shut ** 4 * 8.5 * (0.9 / t) ** 0.7) + 0.02; } // (plate.js)
+  if (model === 14) return 0.05 + t * 0.5 + (p.body / 255) * 0.05;
+  if (model === 18) return 0.06 + t;
+  return t;
 }
 
 class Hit {
@@ -106,7 +117,22 @@ function fft(re, im) {
   }
 }
 
+let worker = null, asked = 0;
+/** One hit of a simulated drum: [left, right], from the worker, or worked out here where there is none. */
+function realHit(numbers, sr, n) {
+  if (worker === null) { try { worker = typeof Worker === 'undefined' ? false : new Worker(new URL('./drum/worker.js', import.meta.url), { type: 'module' }); } catch { worker = false; } }
+  const here = () => import('./drum/one.js').then((m) => m.oneHit(numbers, sr, n));
+  if (!worker) return here();
+  return new Promise((done, fail) => {
+    const id = ++asked, end = () => { worker.removeEventListener('message', got); worker.removeEventListener('error', bad); };
+    const got = (e) => { if (e.data.id === id) { end(); done([e.data.l, e.data.r]); } };
+    const bad = () => { end(); worker = false; here().then(done, fail); }; // (an old browser without modules in workers)
+    worker.addEventListener('message', got); worker.addEventListener('error', bad);
+    worker.postMessage({ id, numbers, sr, n });
+  });
+}
 async function render({ key, pad, kit, lib, sr, vel, seconds }) {
+  if (isReal(pad)) { const [l, r] = await realHit(numbersOf(pad, vel, { kit, sr, seed: 1 }), sr, Math.ceil(Math.min(MAX, seconds + 0.03) * sr)); return new Hit(key, l, r, sr, pad.p, vel); }
   const ctx = new OfflineAudioContext(2, Math.ceil(Math.min(MAX, seconds + 0.03) * sr), sr);
   playDrum(ctx, ctx.destination, { ...pad, choke: 0 }, 0, vel, new Map(), null, lib, kit);
   const b = await ctx.startRendering();

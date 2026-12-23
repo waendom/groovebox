@@ -1,6 +1,7 @@
 // Rhythm masks: which steps are played. CYCLE is the length of the mask (1 to 32 steps); it runs on from
 // bar to bar, so 15 steps against a phrase of 16 meet again after 240.
 import { clamp } from './notes.js';
+import { sanitizeLanes } from './lanes.js';
 
 /** Euclidean rhythm: k hits as even as possible over n steps, turned by rot. */
 export function euclid(k, n = 16, rot = 0) {
@@ -9,7 +10,7 @@ export function euclid(k, n = 16, rot = 0) {
   return Array.from({ length: n }, (_, i) => hits[(((i - rot) % n) + n) % n]);
 }
 
-export const SOURCES = ['PHRASE', 'EUCLID', 'CUSTOM'];
+export const SOURCES = ['PHRASE', 'EUCLID', 'CUSTOM', 'LANES'];
 export const CYCLE_MAX = 32;
 /** A step of a CUSTOM rhythm: on, accent, length in steps, chance in %, micro in 1/96 step, rest: kept free. */
 export const emptyCell = () => ({ on: 0, acc: 0, len: 1, cha: 100, mic: 0, rest: 0 });
@@ -23,6 +24,8 @@ export function sanitizeRhythm(m) {
   m.hits = clamp((m.hits ?? 5) | 0, 0, m.cycle);
   m.rot = ((((m.rot ?? 0) | 0) % m.cycle) + m.cycle) % m.cycle;
   if (!['HITS', 'STEPS'].includes(m.count)) m.count = 'HITS';
+  if (m.src === 'LANES' && !m.lanes) m.src = 'PHRASE';
+  sanitizeLanes(m); // (LANES: a patch of its own, state/lanes.js)
   if (m.cells !== undefined) {
     m.cells = (Array.isArray(m.cells) ? m.cells : []).slice(0, CYCLE_MAX).map((c) => ({
       on: c?.on ? 1 : 0, acc: c?.acc ? 1 : 0, len: clamp((c?.len ?? 1) | 0, 1, 16), cha: clamp((c?.cha ?? 100) | 0, 0, 100),

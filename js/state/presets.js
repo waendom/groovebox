@@ -1,5 +1,6 @@
 // Factory presets: synth patches, drum kits and single drum voices (taken from the kits).
 // Values are bytes (see schema.js); helpers convert musical units into bytes.
+import { REAL_KITS, REAL_LIST, realPad } from './realdrums.js';
 import { MODULES, DRUM_PARAMS, DRUM_MODELS, SAMPLER_PARAMS, MACRY_PARAMS, FM_PARAMS, FM_ALGOS, FM_RATIOS, ACOUSTIC_PARAMS, VOCAL_MODEL, VOICES, VOWELS, defaults } from './schema.js';
 import { VOICE_REGISTERS } from './acoustic.js';
 import { modSlot } from './mods.js';
@@ -259,7 +260,8 @@ const classic = (name) => {
 };
 const fromClassics = (name, tag, names) => () => ({ type: 'kit', name, tag, pads: names.map(classic) });
 
-export const KIT_PRESETS = [
+/** Drum machines and electric drums; the simulated ones (realdrums.js) come first in every list. */
+const ELECTRIC_KITS = [
   () => kit('JUNGLE', 'JUNG', [
     pad('KICK', 'KICK', { tune: 0x16, decay: 0xac, pitch: 0x80, ptime: 0x2e, tone: 0x80, noise: 0x30, drive: 0x30, level: 0xd8 }),
     pad('KIK 2', 'KICK', { tune: 0x1c, decay: 0x90, pitch: 0x70, ptime: 0x20, noise: 0x50, drive: 0x60, level: 0xb8 }),
@@ -414,10 +416,13 @@ export const KIT_PRESETS = [
   ]),
 ];
 
-/** The well-known sounds first, then every pad of every factory kit ("JUNG KICK"). */
+export const KIT_PRESETS = [...REAL_KITS, ...ELECTRIC_KITS];
+
+/** The simulated drums, the well-known electric sounds, then every pad of the electric kits ("JUNG KICK"). */
 export const VOICE_PRESETS = [
+  ...REAL_LIST.map(([name]) => () => realPad(name)),
   ...CLASSIC_LIST.map((c) => () => ({ ...classic(c[0]), label: c[0] })),
-  ...KIT_PRESETS.flatMap((mk) => {
+  ...ELECTRIC_KITS.flatMap((mk) => {
   const k = mk();
   return k.pads.map((p) => () => ({ ...JSON.parse(JSON.stringify(p)), name: p.name, label: `${k.tag} ${p.name}` }));
   }),

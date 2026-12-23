@@ -21,8 +21,8 @@ import { cutsOf } from '../audio/onsets.js';
 import { openSampleEdit } from './smpedit.js';
 import { hex, clamp } from '../state/notes.js';
 import {
-  MODULES, WAVES, FILTER_MODES, ROUTES, DRUM_MODELS, DRUM_PARAMS, DRUM_LAYOUT, SAMPLER_PARAMS, SLICE_COUNTS, SLICE_FREE, DRUM_SAMPLE, padSemis, portType,
-  MACRY_PARAMS, MACRY_ABOUT, FM_PARAMS, VOCAL_MODEL, VOICES, VOWELS, acousticParams, ACOUSTIC_ABOUT, FM_ALGOS, FM_WIRING, KIT_FILTER,
+  MODULES, WAVES, FILTER_MODES, ROUTES, DRUM_NAMES, DRUM_PARAMS, drumLayout, drumParam, drumTitle, nextDrum, isRealDrum, SAMPLER_PARAMS, SLICE_COUNTS, SLICE_FREE, DRUM_SAMPLE, padSemis, portType,
+  MACRY_PARAMS, MACRY_ABOUT, FM_PARAMS, VOCAL_MODEL, VOICES, VOWELS, acousticParams, ACOUSTIC_ABOUT, FM_ALGOS, FM_WIRING, KIT_FILTER, defaults,
 } from '../state/schema.js';
 import { encoder } from '../ui/knob.js';
 import { drumPicture, grabHandle, pullHandle, idleKnob, viewOf, GRAPH_W, GRAPH_H } from './drumgraph.js';
@@ -30,6 +30,7 @@ import {
   SYNTH_PRESETS, KIT_PRESETS, VOICE_PRESETS, SAMPLER_PRESETS, MACRY_PRESETS, FM_PRESETS, VOCAL_PRESETS, ACOUSTIC_PRESETS, acousticDefault, CLASSIC_PRESETS, clone, synthPreset, kitPreset,
   samplerPreset, macryPreset, fmPreset, acousticPreset,
 } from '../state/presets.js';
+import { toReal, realStart } from '../state/realdrums.js';
 import { migrateInst, migratePad } from '../state/migrate.js';
 import { storage } from '../state/storage.js';
 import { macrosOf, macroValue, macroText, macroInfo, macroUsable, setMacro, initMacros } from '../state/macros.js';
@@ -87,7 +88,7 @@ export function defaultOf(type) {
   if (type === 'macry') return macryPreset('INIT');
   if (type === 'fm') return fmPreset('INIT');
   if (type === 'acoustic') { const x = acousticPreset('NYLON'); delete x.note; return x; }
-  return type === 'kit' ? kitPreset('808 KIT') : type === 'sampler' ? samplerPreset('CHOPS') : synthPreset('INIT');
+  return type === 'kit' ? kitPreset('STUDIO') : type === 'sampler' ? samplerPreset('CHOPS') : synthPreset('INIT');
 }
 export function setInstType(app, id, type) {
   const p = app.project;
@@ -168,8 +169,10 @@ function editName(obj, ui, dir) {
 function presetRow(g, y, active, col, label = 'PRESET', cables = false) {
   g.put(0, y, label, active ? 'h b' : 'd');
   g.put(9, y, ' LOAD▸', active && col === 0 ? 'i c' : '').put(16, y, ' SAVE ', active && col === 1 ? 'i c' : '');
-  if (cables) g.put(22, y, ' PATCH▸', active && col === 2 ? 'i c' : 'a');
+  if (cables) g.put(22, y, cables, active && col === 2 ? 'i c' : 'a');
 }
+/** A kit with electric pads can be turned into simulated drums with one press (PRESET row). */
+const electricPads = (obj) => (obj?.type === 'kit' ? obj.pads.filter((x) => x.model < DRUM_SAMPLE).length : 0);
 
 /* ---------- preset browser ---------- */
 const FACTORY = { synth: SYNTH_PRESETS, kit: KIT_PRESETS, voice: VOICE_PRESETS, sampler: SAMPLER_PRESETS, macry: MACRY_PRESETS, fm: FM_PRESETS, acoustic: ACOUSTIC_PRESETS, choir: voicePresets, vocoder: speechPresets };
@@ -177,20 +180,22 @@ const FACTORY = { synth: SYNTH_PRESETS, kit: KIT_PRESETS, voice: VOICE_PRESETS, 
 // the preset list of every synth type: its presets are FM SYNTH or SYNTH patches, and loading one sets the type
 const CLASSIC_CATS = new Set(['synth', 'fm', 'macry']);
 /** The second tab of a preset list, or null. */
-const altTab = (cat) => (CLASSIC_CATS.has(cat) ? 'classic' : null);
+const altTab = (cat) => (CLASSIC_CATS.has(cat) ? 'classic' : cat === 'kit' || cat === 'voice' ? 'electric' : null);
 const classicTab = (s) => CLASSIC_CATS.has(s.cat) && s.tab === 'classic';
 function presetList(cat, tab = null) {
   if (tab === 'classic') {
     return CLASSIC_PRESETS.map((f) => { const x = f(); return { src: 'F', name: x.name, kind: x.type, note: x.note, group: x.group, make: () => clone(x) }; });
   }
+  // drums: the simulated ones, and on the second tab the electric ones
+  const real = (x) => (cat === 'voice' ? isRealDrum(x.model) : !!x.pads?.some((q) => isRealDrum(q.model))), drum = cat === 'kit' || cat === 'voice', ours = (x) => !drum || real(x) === (tab !== 'electric');
   // VOCAL: the choir and the solo voices together. A solo voice loads, and is kept, as type 'acoustic'
   const solo = (x) => x.type !== 'choir' && x.p?.model === VOCAL_MODEL;
   const kindOf = (x) => (cat === 'choir' && solo(x) ? 'acoustic' : undefined);
   const saved = storage.presets(cat);
   const users = cat === 'choir' ? [...saved, ...storage.presets('acoustic').filter((x) => solo(x.data ?? {}))] : cat === 'acoustic' ? saved.filter((x) => !solo(x.data ?? {})) : saved;
   return [
-    ...(FACTORY[cat] ?? []).map((f) => { const x = f(); return { src: 'F', name: x.label ?? x.name, kind: kindOf(x), note: x.note, make: () => clone(x) }; }),
-    ...users.map((x) => ({ src: 'U', name: x.name, kind: kindOf(x.data ?? {}), make: () => (cat === 'voice' ? migrateVoice(clone(x.data)) : migrateInst(clone(x.data))) })),
+    ...(FACTORY[cat] ?? []).filter((f) => !drum || ours(f())).map((f) => { const x = f(); return { src: 'F', name: x.label ?? x.name, kind: kindOf(x), note: x.note, make: () => clone(x) }; }),
+    ...users.filter((x) => ours(x.data ?? {})).map((x) => ({ src: 'U', name: x.name, kind: kindOf(x.data ?? {}), make: () => (cat === 'voice' ? migrateVoice(clone(x.data)) : migrateInst(clone(x.data))) })),
   ];
 }
 export function previewInstrument(s) {
@@ -295,7 +300,8 @@ export const inst = {
     if (macrosOf(obj)) g.put(18, 2, knobs ? 'PARAMS' : 'KNOBS', 'a').zone(17, 2, 7, 1, knobs ? 'Show the parameters' : 'Show the knobs', 'data-instview="1"');
     typeRow(g, 1, obj, c.row === 0, hasTable(obj) ? c.tcol ?? 0 : 0);
     nameRow(g, 2, obj.name, c.char, c.row === 1);
-    presetRow(g, 3, c.row === 2, c.col, 'PRESET', obj.type === 'synth');
+    presetRow(g, 3, c.row === 2, c.col, 'PRESET', obj.type === 'synth' ? ' PATCH▸' : electricPads(obj) ? ' ACOUST' : false);
+    if (electricPads(obj)) g.zone(22, 3, 7, 1, 'Electric pads become acoustic drums', 'data-toreal="1"');
     if (obj.type === 'acoustic' && obj.p.model) g.put(0, 4, 'KEYS ' + rangeLabel(obj), 'd');
     if (obj.type === 'acoustic' && obj.p.model === VOCAL_MODEL) {
       g.put(15, 4, VOICES[obj.p.voice] + ' ' + VOWELS[obj.p.vowel], 'a');
@@ -334,7 +340,7 @@ export const inst = {
       if (isKit) {
         const s = (col) => cur && c.col === col;
         g.put(0, y, hex(idx + 1), cur ? 'h b' : 'd').put(3, y, it.name.padEnd(6).slice(0, 6), s(0) ? 'i c' : cur ? 'h' : '');
-        g.put(10, y, DRUM_MODELS[it.model].slice(0, 5), s(1) ? 'i c' : '');
+        g.put(10, y, DRUM_NAMES[it.model], s(1) ? 'i c' : '');
         g.put(16, y, hex(it.p.level), s(2) ? 'i c' : '');
         const on = Math.round((it.p.level / 255) * 4);
         g.put(19, y, '■'.repeat(on), 'a').put(19 + on, y, '·'.repeat(4 - on), 'd');
@@ -355,7 +361,7 @@ export const inst = {
     } else if (isKit) {
       const pad = obj.pads[sel];
       if (c.col === 3) info(g, app, [['ROUTE: FX = THROUGH THE TRACK FX, DR = DRY', 'd']]);
-      else info(g, app, [[`PAD ${sel + 1} ${pad.name}`, 'h'], [`  ${DRUM_MODELS[pad.model]}  NOTE ${['C-', 'C#', 'D-', 'D#', 'E-', 'F-', 'F#', 'G-', 'G#', 'A-', 'A#', 'B-'][sel % 12]}${4 + Math.floor(sel / 12)}`, 'd']]);
+      else info(g, app, [[`PAD ${sel + 1} ${pad.name}`, 'h'], [`  ${drumTitle(pad.model)}  NOTE ${['C-', 'C#', 'D-', 'D#', 'E-', 'F-', 'F#', 'G-', 'G#', 'A-', 'A#', 'B-'][sel % 12]}${4 + Math.floor(sel / 12)}`, 'd']]);
       hints(g, c.col === 0 ? [['A', 'SYNTH'], ['A+PLAY', 'PLAY'], ['→', 'COLUMNS']] : [['A+←→', 'CHANGE'], ['A', 'PLAY'], ['←', 'NAME']]);
     } else {
       const m = obj.modules[sel];
@@ -364,6 +370,18 @@ export const inst = {
       hints(g, [['A', 'OPEN'], ...(m.type === 'note' || m.type === 'output' ? [] : [['A+B', m.off ? 'ON' : 'BYPASS']]), ['SHIFT+↑', 'MODS']]);
     }
     return g;
+  },
+  /** Every electric pad of this kit becomes the simulated drum it stands for; samples stay. */
+  acoustic(app) {
+    const { ui, project: p, engine } = app, obj = currentInst(app), n = electricPads(obj);
+    if (!n) return;
+    const pads = obj.pads.map(toReal);
+    p.instruments[ui.instId] = { ...obj, pads };
+    delete p.instruments[ui.instId].trimDb;
+    ui.inst.col = 0;
+    engine.instrumentReplaced(ui.instId);
+    app.hitPad(ui.instId, 0);
+    app.msg(`${n} PADS ARE ACOUSTIC DRUMS NOW`);
   },
   input(app, ev) {
     const { ui, project: p, engine } = app;
@@ -442,13 +460,14 @@ export const inst = {
       case 'move':
         if (ev.dir === 'up' || ev.dir === 'down') { c.row = wrap(c.row + (ev.dir === 'up' ? -1 : 1), rows); return true; }
         if (c.row === 1) c.char = clamp(c.char + (ev.dir === 'left' ? -1 : 1), 0, 7);
-        else if (c.row === 2) c.col = clamp(c.col + (ev.dir === 'left' ? -1 : 1), 0, isKit ? 1 : 2);
+        else if (c.row === 2) c.col = clamp(c.col + (ev.dir === 'left' ? -1 : 1), 0, isKit && !electricPads(obj) ? 1 : 2);
         else if (isKit) c.col = clamp(c.col + (ev.dir === 'left' ? -1 : 1), 0, 4);
         return true;
       case 'a':
         if (c.row === 2) {
           const cat = isKit ? 'kit' : 'synth';
           if (c.col === 2 && !isKit) { app.goView('cables'); return true; }
+          if (c.col === 2) { inst.acoustic(app); return true; }
           if (c.col === 0) openPresets(app, cat); else savePreset(app, cat, obj);
           return true;
         }
@@ -463,7 +482,7 @@ export const inst = {
         if (c.row >= first && isKit) {
           const pad = obj.pads[sel];
           const s = Math.sign(STEP[ev.dir]);
-          if (c.col === 1) setPadModel(app, pad, wrap(pad.model + s, DRUM_MODELS.length));
+          if (c.col === 1) setPadModel(app, pad, nextDrum(pad.model, s));
           if (c.col === 2) pad.p.level = clamp(pad.p.level + STEP[ev.dir], 0, 255);
           if (c.col === 3) pad.route = (pad.route ?? 0) ? 0 : 1;
           if (c.col === 4) pad.choke = wrap(pad.choke + s, 4);
@@ -509,8 +528,8 @@ function headerInfo(app, g, obj) {
     info(g, app, [['NAME: ←→ MOVES, EDIT+ARROWS CHANGES', 'd']]);
     hints(g, [['A+←→', 'LETTER'], ['B+←→', 'INSTRUMENT']]);
   } else {
-    info(g, app, [[[`LOAD A ${TYPE_NAMES[cat]} PRESET (FACTORY OR YOURS)`, `SAVE AS USER PRESET "${obj.name}"`, 'THE CABLES BETWEEN THE SYNTH MODULES'][c.col] ?? '', 'd']]);
-    hints(g, [['A', ['OPEN LIST', 'SAVE', 'PATCH'][c.col] ?? ''], ['←→', 'CHOOSE'], ['SHIFT+↑', 'MODS']]);
+    info(g, app, [[[`LOAD A ${TYPE_NAMES[cat]} PRESET (FACTORY OR YOURS)`, `SAVE AS USER PRESET "${obj.name}"`, cat === 'kit' ? 'ELECTRIC PADS BECOME SIMULATED DRUMS' : 'THE CABLES BETWEEN THE SYNTH MODULES'][c.col] ?? '', 'd']]);
+    hints(g, [['A', ['OPEN LIST', 'SAVE', cat === 'kit' ? 'DO IT' : 'PATCH'][c.col] ?? ''], ['←→', 'CHOOSE'], ['SHIFT+↑', 'MODS']]);
   }
 }
 
@@ -1069,13 +1088,24 @@ function audition(app, kitId) {
   lastAudition = performance.now();
   app.hitPad(kitId, app.ui.pad);
 }
+const padMemory = new WeakMap();
+const ELECTRIC_START = { tune: 84, decay: 140, tone: 180, noise: 90 };
 /**
  * A pad's model. SAMPLE (SP-404 style: one sample per pad) takes a sample of the library the first
  * time (the sampler's, else the first one) and TUNE to 0 semitones.
  */
 export function setPadModel(app, pad, model) {
   const was = pad.model;
+  if (model === was) return;
   pad.model = model;
+  // a simulated drum has its own numbers: it starts as a typical one of its kind, and coming back finds what was there
+  if (isRealDrum(model) || isRealDrum(was)) {
+    if (!padMemory.has(pad)) padMemory.set(pad, new Map());
+    const mem = padMemory.get(pad), fam = (m) => (isRealDrum(m) ? m : m === DRUM_SAMPLE ? 's' : 'e'); // electric models share theirs, as ever
+    mem.set(fam(was), { ...pad.p });
+    const { level, pan } = pad.p, next = mem.get(fam(model)) ?? (isRealDrum(model) ? { ...realStart(model), pan } : { ...defaults(DRUM_PARAMS), ...ELECTRIC_START, level: isRealDrum(was) ? 200 : level, pan });
+    pad.p = { ...next };
+  }
   if (model !== DRUM_SAMPLE || was === DRUM_SAMPLE) return;
   pad.p.tune = 128;
   pad.p.decay = 255; // the whole sample
@@ -1095,7 +1125,7 @@ export function setPadSample(app, pad, id) {
 }
 
 function drumEncoder(app, kitId, pad, key, active, focus) {
-  const pd = DRUM_PARAMS.find((x) => x.k === key);
+  const pd = drumParam(pad.model, key);
   // SAMPLE pads: TUNE in semitones, DECAY at the top plays the sample whole
   const smp = pad.model === DRUM_SAMPLE;
   const fmt = smp && key === 'tune' ? (v) => `${padSemis(v) > 0 ? '+' : ''}${padSemis(v)}ST` : smp && key === 'decay' ? (v) => (v >= 250 ? 'WHOLE' : pd.fmt(v)) : pd.fmt;
@@ -1112,7 +1142,7 @@ function drumEncoder(app, kitId, pad, key, active, focus) {
 const PAD_CELLS = [
   { id: 'pad', x: 0, text: (pad, ui) => hex(ui.pad + 1) },
   { id: 'name', x: 3, text: (pad) => pad.name.padEnd(6).slice(0, 6) },
-  { id: 'model', x: 10, text: (pad) => DRUM_MODELS[pad.model].slice(0, 5) },
+  { id: 'model', x: 10, text: (pad) => DRUM_NAMES[pad.model].padEnd(5) },
   { id: 'route', x: 16, text: (pad) => ROUTE_SHORT[pad.route ?? 0] },
   { id: 'load', x: 19, text: () => 'LOAD▸' },
   { id: 'save', x: 25, text: () => 'SAVE' },
@@ -1121,13 +1151,13 @@ const PAD_CELLS = [
 const DRUM_ABOUT = { tune: 'ITS PITCH', pitch: 'STARTS HIGHER, FALLS TO TUNE', ptime: 'HOW FAST IT FALLS', cutoff: 'TAKES THE HIGHS AWAY', reso: 'RINGS AT CUTOFF',
   decay: 'HOW LONG IT RINGS', drive: 'SQUASHED AND DIRTY', level: 'HOW LOUD', noise: 'HOW MUCH NOISE', tone: 'COLOUR OF THE NOISE' };
 const GRAPH_Y = 3, KNOBS_Y = 11; // DRUM SYNTH: the picture, the line below it, two rows of knobs down to line 18
-const knobAt = (c) => (c.row ? DRUM_LAYOUT[c.row - 1][Math.min(c.col, 3)] : 'decay');
+const knobAt = (c, pad) => (c.row ? drumLayout(pad.model)[c.row - 1][Math.min(c.col, 3)] : 'decay');
 /** The picture of the pad for the knob under the cursor (drumgraph.js). */
 function drumPic(app, kitId) {
   const { ui, project: p, engine } = app, kit = p.instruments[kitId], pad = kit.pads[ui.pad];
   const v = Object.fromEntries(DRUM_PARAMS.map((d) => [d.k, app.liveKnob?.(ui.track, `pad.${ui.pad}.${d.k}`, kitId) ?? pad.p[d.k] ?? d.def]));
   // (while a curve moves a knob the picture goes along, a few times a second)
-  return drumPicture({ engine, pad: { ...pad, p: { ...pad.p, ...v } }, gap: app.player?.playing ? 150 : 0, kit, k: knobAt(ui.voice), v, keep: (ui.voice.keep ??= {}), done: () => app.dirty() });
+  return drumPicture({ engine, pad: { ...pad, p: { ...pad.p, ...v } }, gap: app.player?.playing ? 150 : 0, kit, k: knobAt(ui.voice, pad), v, keep: (ui.voice.keep ??= {}), done: () => app.dirty() });
 }
 export const voice = {
   help: {
@@ -1147,7 +1177,8 @@ export const voice = {
     ui.voiceKit = kitId;
     const pad = kit.pads[ui.pad];
     const c = ui.voice;
-    c.row = clamp(c.row, 0, DRUM_LAYOUT.length);
+    const LAYOUT = drumLayout(pad.model);
+    c.row = clamp(c.row, 0, LAYOUT.length);
     title(g, 'DRUM SYNTH');
     who(g, app, { inst: kitId });
     // one line: the pad, its model and way out, its presets; then the picture and two rows of knobs
@@ -1159,19 +1190,20 @@ export const voice = {
     g.gfx(0, GRAPH_Y, GRAPH_W, GRAPH_H, pic.svg, 'clip').zone(0, GRAPH_Y, GRAPH_W, GRAPH_H, 'Picture of the sound: drag a square', 'data-drumgraph="1"');
     pic.axis.forEach(([x, text, cls]) => g.put(x, GRAPH_Y + GRAPH_H, text, cls));
     g.zone(0, 2, 9, 1, 'Next pad', 'data-voice="pad"').zone(PAD_CELLS[4].x, 2, 5, 1, 'Load a drum sound', 'data-voice="load"');
-    DRUM_LAYOUT.forEach((row, r) => row.forEach((key, k) => {
+    LAYOUT.forEach((row, r) => row.forEach((key, k) => {
       const def = drumEncoder(app, kitId, pad, key, c.row === r + 1 && c.col === k, () => { c.row = r + 1; c.col = k; });
       encoder(g, k * 7, KNOBS_Y + r * 4, 7, { ...def, dim: !!idleKnob(pad, key) });
     }));
     rightPanel(g, app, 'voice');
     if (c.row === 0) {
       info(g, app, c.col === 1 && pad.model === DRUM_SAMPLE ? [[`SAMPLE ${sampleLabel(app, pad.sample)}`.slice(0, 30), 'h'], [' EDIT+←→: NEXT', 'd']]
-        : [[[`PAD ${ui.pad + 1} OF 16`, pad.name, 'WHAT MAKES THE SOUND. EDIT+←→ NEXT MODEL', 'FX: THROUGH THE TRACK FX. DRY: PAST THEM', 'WELL-KNOWN DRUM SOUNDS AND KIT PADS', `SAVE "${pad.name}" AS USER SOUND`][c.col], 'd']]);
+        : [[[`PAD ${ui.pad + 1} OF 16`, pad.name, isRealDrum(pad.model) ? 'A SIMULATED DRUM. EDIT+←→ NEXT MODEL' : 'WHAT MAKES THE SOUND. EDIT+←→ NEXT MODEL', 'FX: THROUGH THE TRACK FX. DRY: PAST THEM', 'ACOUSTIC AND ELECTRIC DRUM SOUNDS', `SAVE "${pad.name}" AS USER SOUND`][c.col], 'd']]);
     } else {
       // the knob at the cursor, or the one a finger pulls right now
-      const key = c.keep?.held && c.keep.k ? c.keep.k : knobAt(c), idle = idleKnob(pad, key);
-      const pd = DRUM_PARAMS.find((x) => x.k === key), def = drumEncoder(app, kitId, pad, key, true);
-      info(g, app, [[`${pd.label} `, ''], [String(def.fmt(def.get())), 'h'], [`  ${idle ?? DRUM_ABOUT[key]}`, idle ? 'a' : 'd']]);
+      const key = c.keep?.held && c.keep.k ? c.keep.k : knobAt(c, pad), idle = idleKnob(pad, key);
+      const pd = drumParam(pad.model, key), def = drumEncoder(app, kitId, pad, key, true);
+      const about = (`  ${idle ?? pd.about ?? DRUM_ABOUT[key]}`).slice(0, 43 - pd.label.length - 1 - String(def.fmt(def.get())).length);
+      info(g, app, [[`${pd.label} `, ''], [String(def.fmt(def.get())), 'h'], [about, idle ? 'a' : 'd']]);
     }
     hints(g, c.row === 0 ? [c.col > 3 ? ['A', c.col === 4 ? 'OPEN LIST' : 'SAVE'] : ['A+←→', 'CHANGE'], ['B+←→', 'PAD'], ['SHIFT+↑', 'PADS']] : [['A+←→', 'TURN'], ['A+↑↓', 'x16'], ['B+←→', 'PAD'], ['A', 'PLAY']]);
     return g;
@@ -1179,8 +1211,9 @@ export const voice = {
   /** A finger on the picture at (x, y), 0 to 1: the square it takes (null: there is none). */
   grab(app, x, y) {
     const kitId = voiceKitId(app), c = app.ui.voice;
-    if (!app.project.instruments[kitId]?.pads[app.ui.pad]) return null;
-    if (!c.row) Object.assign(c, { row: 1, col: DRUM_LAYOUT[0].indexOf('decay') }); // on the top line the picture is DECAY's
+    const pad = app.project.instruments[kitId]?.pads[app.ui.pad];
+    if (!pad) return null;
+    if (!c.row) Object.assign(c, { row: 1, col: drumLayout(pad.model)[0].indexOf('decay') }); // on the top line the picture is DECAY's
     const got = grabHandle(drumPic(app, kitId), x, y);
     if (got) Object.assign(c.keep, { held: true, k: null });
     return got;
@@ -1199,8 +1232,8 @@ export const voice = {
     const [k, moved] = Object.entries(sum).sort((a, b) => b[1] - a[1])[0] ?? [];
     if (!moved) return true;
     c.keep.k = k;
-    const r = viewOf(k) === viewOf(knobAt(c)) ? DRUM_LAYOUT.findIndex((row) => row.includes(k)) : -1;
-    if (r >= 0) Object.assign(c, { row: r + 1, col: DRUM_LAYOUT[r].indexOf(k) });
+    const LAYOUT = drumLayout(pad.model), r = viewOf(k, pad.model) === viewOf(knobAt(c, pad), pad.model) ? LAYOUT.findIndex((row) => row.includes(k)) : -1;
+    if (r >= 0) Object.assign(c, { row: r + 1, col: LAYOUT[r].indexOf(k) });
     return true;
   },
   input(app, ev) {
@@ -1215,7 +1248,7 @@ export const voice = {
       // a page of the map: SHIFT + arrows leave it, OPT alone does nothing
       case 'b': return true;
       case 'move':
-        if (ev.dir === 'up' || ev.dir === 'down') { c.row = wrap(c.row + (ev.dir === 'up' ? -1 : 1), DRUM_LAYOUT.length + 1); c.col = Math.min(c.col, 3); }
+        if (ev.dir === 'up' || ev.dir === 'down') { c.row = wrap(c.row + (ev.dir === 'up' ? -1 : 1), 3); c.col = Math.min(c.col, 3); }
         else c.col = clamp(c.col + (ev.dir === 'left' ? -1 : 1), 0, cols - 1);
         return true;
       case 'opt': if (ev.dir === 'left' || ev.dir === 'right') { ui.pad = wrap(ui.pad + (ev.dir === 'left' ? -1 : 1), 16); ui.pads.i = ui.pad; } return true;
@@ -1233,13 +1266,13 @@ export const voice = {
             const i = list.findIndex((x) => x.id === pad.sample);
             setPadSample(app, pad, list[wrap((i < 0 ? 0 : i) + s, list.length)]?.id);
           }
-          if (c.col === 2) setPadModel(app, pad, wrap(pad.model + s, DRUM_MODELS.length));
+          if (c.col === 2) setPadModel(app, pad, nextDrum(pad.model, s));
           if (c.col === 3) pad.route = pad.route ? 0 : 1;
           if (c.col < 4) audition(app, kitId);
           return true;
         }
         {
-          const key = DRUM_LAYOUT[c.row - 1][c.col];
+          const key = drumLayout(pad.model)[c.row - 1][c.col];
           const def = drumEncoder(app, kitId, pad, key, true);
           def.set(def.get() + (def.max < 16 ? s : STEP[ev.dir]));
         }
@@ -1268,7 +1301,7 @@ export const presets = {
     who(g, app, { inst: s.cat === 'voice' ? voiceKitId(app) : app.ui.instId });
     if (alt) {
       const selected = s.tab === alt;
-      const own = TYPE_NAMES[s.cat];
+      const own = alt === 'electric' ? 'ACOUSTIC' : TYPE_NAMES[s.cat];
       drawTabs(g, 2, [[0, own, 'data-ptab="own"'], [own.length + 2, alt.toUpperCase(), `data-ptab="${alt}"`]], selected ? 1 : 0);
       putArrows(g, own.length + alt.length + 4, 2, '←→', 'a');
     }
