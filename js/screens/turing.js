@@ -250,7 +250,7 @@ function knobSvg(k, w) {
 function rollSvg(hist, len) {
   const h = ROLL_H * LH, n = hist.length;
   let s = '';
-  for (let i = 0; i <= 16; i++) for (let y = 0; y < h; y += i % 4 ? 12 : 4) s += bar('px-e', i * CW, y, 2, 2);
+  for (let i = 0; i <= 16; i++) for (let y = 0; y < h; y += i % 4 ? 12 : 4) s += bar('px-e', Math.min(i * CW, 16 * CW - 2), y, 2, 2); // (the last line inside the picture: it ends where the page does)
   if (!n) return s;
   const hi = Math.max(...hist.map((o) => o.n)), lo = Math.min(...hist.map((o) => o.n)), span = Math.max(7, hi - lo);
   hist.forEach((o, i) => {

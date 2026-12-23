@@ -7,6 +7,7 @@ export const COLS = 44;
 export const ROWS = 21;
 export const CW = 8;
 export const LH = 17;
+const DOTTED = { Ä: 'A', Ö: 'O', Ü: 'U' };
 
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;' };
 export const hex = (n) => n.toString(16).toUpperCase().padStart(2, '0');
@@ -43,7 +44,11 @@ export class Grid {
     if (cls === 'd' && /^[-·░ ]+$/.test(text)) cls = 'e';
     [...String(text)].forEach((ch, i) => {
       const cx = x + i;
-      if (cx >= 0 && cx < COLS) this.rows[y][cx] = [ch, cls];
+      if (cx < 0 || cx >= COLS) return;
+      // Ä Ö Ü (on German keys) are not in the pixel font, and another font's would be wider than a cell: the letter and two dots
+      const under = DOTTED[ch];
+      if (under) this.gfx(cx - this.ox, y - this.oy, 1, 1, '<rect x="2" y="1" width="1" height="2"/><rect x="5" y="1" width="1" height="2"/>', `arrow${/^[dha]$/.test(cls) ? ` arrow-${cls}` : ''}`);
+      this.rows[y][cx] = [under ?? ch, cls];
     });
     return this;
   }
