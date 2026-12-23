@@ -6,8 +6,8 @@
 // PITCH: the phrase keeps its rhythm and the register gives the notes; FREE: rhythm and notes.
 // With REC armed the notes are written into the phrase; WRITE prints the next 16 steps at once.
 // A machine belongs to the instrument the track plays (p.machines, state/turing.js); a track of an older
-// song may still have one of its own (p.turing[track]), then the page is about that one. OPTION opens
-// RHYTHM (rhythm.js): which steps the machine plays, and the musicians.
+// song may still have one of its own (p.turing[track]), then the page is about that one. Below it on
+// the map: RHYTHM (rhythm.js), which steps the machine plays, and BAND (band.js), the musicians.
 import { Grid, CW, LH } from '../ui/grid.js';
 import { rightPanel, info, hints, title, who } from '../ui/panel.js';
 import { hex, clamp, noteName, NOTE_OFF } from '../state/notes.js';
@@ -292,7 +292,7 @@ export const turing = {
     about: 'TURING MACHINE OF THE INSTRUMENT. TURN THE BIG KNOB; LOCK WHAT YOU LIKE.',
     keys: [['UP/DOWN', 'CHOOSE'], ['A ON KNOB', 'LOCK THE LAST NOTES / BACK'], ['A+LEFT/RIGHT', 'TURN, CHANGE VALUE'], ['A+UP/DOWN', 'KNOB: NEXT MARK'],
       ['A ON MODE', 'OFF / PITCH / FREE'], ['A ON WRITE', 'PRINT INTO PHRASE'], ['REC', 'RECORDS IT LIKE A KEYBOARD'],
-      ['B', 'RHYTHM, PLAYER, BAND, TAKE'], ['B+LEFT/RIGHT', 'PREV/NEXT TRACK'], ['A+B ON KEY', 'BACK TO THE SONG KEY']],
+      ['SHIFT+DOWN', 'RHYTHM: WHICH STEPS PLAY'], ['B+LEFT/RIGHT', 'PREV/NEXT TRACK'], ['A+B ON KEY', 'BACK TO THE SONG KEY']],
   },
   render(app) {
     const { project: p, ui } = app;
@@ -302,8 +302,6 @@ export const turing = {
     const g = new Grid();
     const k = knobOf(tm);
     title(g, 'TURING');
-    // the way on: OPTION
-    g.screen(() => g.put(19, 0, 'RHYTHM', tm.mode && mask ? 'h' : 'd').put(26, 0, '▸', 'a').zone(18, 0, 10, 1, 'Open RHYTHM', 'data-go="rhythm"'));
     who(g, app);
     // the big knob (drag it to turn) with its marks, beside it the notes that come out
     g.gfx(0, 2, KNOB_W, 6, knobSvg(k, KNOB_W * CW));
@@ -346,8 +344,8 @@ export const turing = {
     const says = k <= -97 ? `THE LOOP REPEATS EVERY ${2 * tm.len} STEPS` : locked ? `THE LAST ${tm.len} STEPS REPEAT`
       : `CHANCE OF SOMETHING NEW EACH STEP: ${Math.max(1, Math.round(flipChance(tm.rnd) * 100))}%`;
     info(g, app, c.row === 6 && mask ? [['A NEW NOTE EVERY 1, 2, 4 HITS (↑↓ STEPS)', 'd']] : c.row === 7 && !h.old ? [[inst === null ? 'WRITE AN INSTRUMENT OR GIVE IT A PLAYER' : 'THE MACHINE BELONGS TO THIS INSTRUMENT', 'd']] : c.row === 7 && muted && inst !== null ? [[`INST ${hex(inst)} IS NOT IN PHRASE ${pid === null ? '--' : hex(pid)}: SILENT`, 'a']] : [[c.row === 0 ? says : ABOUT[c.row], 'd']]);
-    hints(g, c.row === 0 ? [['A', locked ? 'UNLOCK' : 'LOCK'], ['A+←→', 'TURN'], ['B', 'RHYTHM']]
-      : [...(c.row === 8 ? [['A', 'WRITE']] : c.row === 7 ? [['A+←→', h.old ? 'RECEIVER' : 'INST']] : c.row === 2 ? [['A', 'MODE']] : [['A+←→', 'CHANGE']]), ['B+←→', 'TRACK'], ['B', 'RHYTHM']]);
+    hints(g, c.row === 0 ? [['A', locked ? 'UNLOCK' : 'LOCK'], ['A+←→', 'TURN'], ['SHIFT+↓', 'RHYTHM']]
+      : [...(c.row === 8 ? [['A', 'WRITE']] : c.row === 7 ? [['A+←→', h.old ? 'RECEIVER' : 'INST']] : c.row === 2 ? [['A', 'MODE']] : [['A+←→', 'CHANGE']]), ['SHIFT+↓', 'RHYTHM'], ['B+←→', 'TRACK']]);
     return g;
   },
   input(app, ev) {
@@ -358,7 +356,6 @@ export const turing = {
     const tm = changes && c.row !== 2 && c.row !== 7 ? editMachine(app) : tmOf(app);
     if (!tm) return true;
     switch (ev.type) {
-      case 'b': app.goView('rhythm'); return true;
       case 'move':
         if (ev.dir === 'up' || ev.dir === 'down') c.row = (c.row + (ev.dir === 'up' ? ROWS.length - 1 : 1)) % ROWS.length;
         return true;

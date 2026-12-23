@@ -11,7 +11,7 @@ import { VIEWS, home, mapViews, neighbour } from '../screens/map.js';
 
 const NAME = { select: 'SHIFT', a: 'EDIT', b: 'OPT' };
 const TOKENS = { select: /^(SHIFT|SEL)$/, a: /^(A|EDIT)$/, b: /^(B|OPT|OPTION)( ×2)?$/ };
-const PAGE = { song: 'SONG', chain: 'CHAIN', phrase: 'PHRASE', inst: 'INST', project: 'PROJECT', mixer: 'MIXER', fx: 'FX', mods: 'MODS', pads: 'PADS', voice: 'DRUMS', turing: 'TURING', groove: 'GROOVE', skip: 'SKIP', step: 'NOTE', curves: 'CURVES', macros: 'MACROS' };
+const PAGE = { song: 'SONG', chain: 'CHAIN', phrase: 'PHRASE', inst: 'INST', project: 'PROJECT', mixer: 'MIXER', fx: 'FX', mods: 'MODS', pads: 'PADS', voice: 'DRUMS', turing: 'TURING', rhythm: 'RHYTHM', band: 'BAND', groove: 'GROOVE', skip: 'SKIP', step: 'NOTE', curves: 'CURVES', macros: 'MACROS' };
 
 // per view; keys: 'select', 'a', 'b', and two held as 'a b' (always in the order select, a, b)
 const VIEW = {

@@ -2,6 +2,7 @@
 // PROJECT sits above SONG, MIXER and the track FX below it. The instrument has a column of its
 // own: MODS above it, the LIVE PADS below it (they play the instrument you just saw) and the
 // DRUM SYNTH below the pads. MACROS (knobs moved together) is right of INST. Above PHRASE it goes into depth:
+// TURING is below PHRASE, and in the same column RHYTHM (when its machine plays) and BAND (the musicians).
 // NOTE while its cursor is on a note, above that CURVES (what knobs do over the phrase). GROOVE sits above CHAIN and is on the map only while you are on CHAIN. The performance mode is not a view of its own: SELECT+LEFT on SONG
 // switches the song view into it, and only then the maps show a blinking F in column 0.
 export const VIEWS = {
@@ -16,6 +17,8 @@ export const VIEWS = {
   pads: { r: 1, c: 4, code: 'L', name: 'LIVE PADS' },
   voice: { r: 2, c: 4, code: 'D', name: 'DRUM SYNTH' },
   turing: { r: 1, c: 3, code: 'T', name: 'TURING' },
+  rhythm: { r: 2, c: 3, code: 'R', name: 'RHYTHM' },
+  band: { r: 3, c: 3, code: 'B', name: 'BAND' },
   groove: { r: -1, c: 2, code: 'G', name: 'GROOVE' },
   step: { r: -1, c: 3, code: 'N', name: 'NOTE' },
   curves: { r: -2, c: 3, code: 'U', name: 'CURVES' },
@@ -24,7 +27,7 @@ export const VIEWS = {
 
 /** Sub-views are opened with EDIT and closed with OPT; the mini-map shows their parent. */
 /** (TABLE left the map on 22.12.2026: an instrument that has one opens it from INST.) */
-export const PARENT = { rhythm: 'turing', rsteps: 'rhythm', lanes: 'rhythm', plr: 'rhythm', plrknobs: 'plr', plrkit: 'plr', plrprof: 'plr', band: 'rhythm', blinks: 'band', bchords: 'band', bform: 'band', bcond: 'band', btake: 'rhythm', table: 'inst', smpedit: 'samples', cuts: 'inst', env: 'inst', module: 'inst', cables: 'inst', presets: 'inst', samples: 'inst', fxhelp: 'phrase', projects: 'project', export: 'project', fxlist: 'fx', phtools: 'phrase', macro: 'macros', macropre: 'macro' };
+export const PARENT = { rsteps: 'rhythm', lanes: 'rhythm', plr: 'band', plrknobs: 'plr', plrkit: 'plr', plrprof: 'plr', blinks: 'band', bchords: 'band', bform: 'band', bcond: 'band', btake: 'band', table: 'inst', smpedit: 'samples', cuts: 'inst', env: 'inst', module: 'inst', cables: 'inst', presets: 'inst', samples: 'inst', fxhelp: 'phrase', projects: 'project', export: 'project', fxlist: 'fx', phtools: 'phrase', macro: 'macros', macropre: 'macro' };
 /** The map view a page belongs to (a sub-view of a sub-view, like SAMPLES/EDIT, goes up twice). */
 export const home = (id) => { let v = id; for (let k = 0; k < 4 && PARENT[v]; k++) v = PARENT[v]; return v; };
 /** LIVE PADS and DRUM SYNTH belong to a drum kit: without one on INST they leave the map. */
@@ -63,7 +66,7 @@ export function mapViews(app, at = null) {
 }
 
 /** Title of a view; a sub-view shows its path, like INST/MODULE. */
-const SUB_NAMES = { rhythm: 'RHYTHM', rsteps: 'STEPS', lanes: 'LANES', plr: 'PLAYER', plrknobs: 'DETAILS', plrkit: 'PADS', plrprof: 'PROFILE', band: 'BAND', blinks: 'CONNECTIONS', bchords: 'HARMONY', bform: 'FORM', bcond: 'CONDUCTOR', btake: 'TAKE', table: 'TABLE', smpedit: 'EDIT', cuts: 'SLICES', env: 'ENVELOPES', module: 'MODULE', cables: 'CABLES', presets: 'PRESETS', samples: 'SAMPLES', fxhelp: 'COMMANDS', projects: 'PROJECTS', export: 'EXPORT', fxlist: 'FX LIST', phtools: 'TOOLS', macro: 'SETUP', macropre: 'PRESETS' };
+const SUB_NAMES = { rsteps: 'STEPS', lanes: 'LANES', plr: 'PLAYER', plrknobs: 'DETAILS', plrkit: 'PADS', plrprof: 'PROFILE', blinks: 'CONNECTIONS', bchords: 'HARMONY', bform: 'FORM', bcond: 'CONDUCTOR', btake: 'TAKE', table: 'TABLE', smpedit: 'EDIT', cuts: 'SLICES', env: 'ENVELOPES', module: 'MODULE', cables: 'CABLES', presets: 'PRESETS', samples: 'SAMPLES', fxhelp: 'COMMANDS', projects: 'PROJECTS', export: 'EXPORT', fxlist: 'FX LIST', phtools: 'TOOLS', macro: 'SETUP', macropre: 'PRESETS' };
 const SHORT = { rhythm: 'RHYTHM', plr: 'PLAYER', band: 'BAND', inst: 'INST', phrase: 'PHRASE', project: 'PROJECT', fx: 'FX', samples: 'SAMPLES', macro: 'MACRO' };
 export function viewPath(id) {
   const parent = PARENT[id];

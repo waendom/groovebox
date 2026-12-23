@@ -1,6 +1,6 @@
 // Pages that are a list of settings: one line each, a cursor, a line that says what the row does. The band
 // pages (rhythm.js, band.js) are made of these, so they all work the same: ↑↓ choose, EDIT+arrows change,
-// EDIT acts or opens, EDIT+OPT takes back, OPTION goes back a level, OPT+←→ is the track.
+// EDIT acts or opens, EDIT+OPT takes back, OPTION goes back a level (a page of the map has none: SHIFT+arrows), OPT+←→ is the track.
 import { Grid } from '../ui/grid.js';
 import { rightPanel, info, hints, title, who } from '../ui/panel.js';
 import { clamp } from '../state/notes.js';
@@ -73,7 +73,7 @@ export function rowsPage(def) {
         y++;
       });
       def.draw?.(app, g, y, c, row);
-      rightPanel(g, app, 'turing');
+      rightPanel(g, app, def.id);
       info(g, app, row?.info?.() ?? [[row?.about ?? '', 'd']]);
       hints(g, [...(row?.hint ?? []), ...(def.hint?.(app, row) ?? [])]);
       return g;
@@ -91,7 +91,7 @@ export function rowsPage(def) {
         case 'edit': row?.edit?.(ev.dir); return true;
         case 'a': case 'aDouble': case 'aUp': if (tapped(c, ev)) row?.act?.(); return true;
         case 'del': row?.del?.(); return true;
-        case 'b': app.go(def.parent); return true;
+        case 'b': if (def.parent) app.go(def.parent); return true;
         default: return false;
       }
     },

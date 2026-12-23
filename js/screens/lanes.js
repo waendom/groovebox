@@ -101,7 +101,7 @@ export const lanes = {
     const { ui, player } = app, c = cur(app), g = new Grid(), { h, m } = patch(app), kit = kitOf(app);
     title(g, 'RHYTHM/LANES');
     who(g, app, { inst: h.inst ?? false });
-    rightPanel(g, app, 'turing');
+    rightPanel(g, app, 'lanes');
     if (!m) {
       g.put(0, 3, h.old ? 'THIS TRACK HAS AN OLDER' : 'NO INSTRUMENT ON THIS TRACK.', 'h').put(0, 4, h.old ? 'TURING MACHINE. MOVE IT ON' : 'WRITE A NOTE OR CHOOSE A', 'd').put(0, 5, h.old ? 'THE RHYTHM PAGE.' : 'TRACK THAT PLAYS ONE.', 'd');
       info(g, app, [['LANES BELONG TO AN INSTRUMENT', 'd']]);

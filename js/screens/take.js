@@ -1,4 +1,4 @@
-// TAKE (from RHYTHM): the last two whole bars, as they were heard. Listen to one, lock a player to it, or
+// TAKE (from BAND): the last two whole bars, as they were heard. Listen to one, lock a player to it, or
 // take it: the notes become phrases, linked by a new chain at the same place of the song; what was there
 // stays in the song's pool. Planning, writing and locking: ensemble/take.js.
 import { LH } from '../ui/grid.js';
@@ -43,7 +43,7 @@ function take(app, tracks) {
 }
 
 export const btake = rowsPage({
-  id: 'btake', path: 'RHYTHM/TAKE', parent: 'rhythm', inst: instHere,
+  id: 'btake', path: 'BAND/TAKE', parent: 'band', inst: instHere,
   help: {
     about: 'THE LAST TWO WHOLE BARS AS YOU HEARD THEM. NOTHING IS ROLLED AGAIN WHEN YOU TAKE THEM.',
     keys: [['BAR', 'THE LAST, THE OTHER, BOTH'], ['LISTEN', 'WHILE THE SONG IS STOPPED'], ['LOCK', 'THE PLAYER REPEATS THE BAR'], ['TAKE THIS', 'ONE TRACK BECOMES A PHRASE'], ['TAKE ALL', 'EVERY PLAYER AT ONCE'], ['OLD PHRASES', 'STAY, NEW ONES ARE LINKED'], ['CTRL+Z, TWO FINGERS', 'UNDO'], ['B', 'BACK']],
@@ -74,7 +74,7 @@ export const btake = rowsPage({
   },
   draw(app, g) {
     const { bars } = picked(app), { ui } = app;
-    if (!bars.length) { g.put(0, 4, 'NOTHING HEARD YET', 'd').put(0, 5, 'PLAY A SONG WITH PLAYERS', 'd'); return; }
+    if (!bars.length) { g.put(0, 4, 'NOTHING HEARD YET', 'd').put(0, 5, 'PLAY A SONG WITH PLAYERS OR', 'd').put(0, 6, 'LANES, THEN COME BACK', 'd'); return; }
     // one line per track: what sounded in the chosen bar (the last of the two)
     const w = bars.at(-1), shown = [...Array(8).keys()].filter((tr) => w.tracks[tr]);
     shown.slice(0, 8).forEach((tr, i) => {

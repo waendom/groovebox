@@ -19,15 +19,16 @@ Instruments can have a player. Players hear the notes you wrote, the piano, and 
 beat by what they heard: the bass goes with the kick, the keys make room for a melody, a horn takes up the end
 of a phrase, the drummer answers the bass. Your notes and OFF stay as they are.
 
-The quick way: TURING, OPTION (RHYTHM), BAND. EDIT + right picks a band set, EDIT puts it into the song, NEW SONG starts
-fresh. PLAY. To keep what you just heard: TURING, OPTION, TAKE, then TAKE THIS (one track) or TAKE ALL. The last
+The quick way: BAND, the B on the map (PHRASE, then SHIFT + down three times). EDIT + right picks a band set, EDIT puts it into the song, NEW SONG starts
+fresh. PLAY. To keep what you just heard: TAKE on the same page, then TAKE THIS (one track) or TAKE ALL. The last
 two whole bars become ordinary phrases with their rests, loudness, lengths and timing; one undo takes them back.
 
 - LOAD opens FIRST CALL, 16 bars to compare LISTENING OFF and ON (BAND page).
 - AUTONOMY 0 plays exactly what is written, up to 33 only touch and timing change, above that players add notes. They show
   dim with a ○ in PHRASE and are never written by themselves.
 - EVERY PASS: REPEAT is the same each time round, EVOLVE changes bit by bit, FREE JAM is always new.
-- RHYTHM gives a Turing machine its own places: the phrase, EUCLID (hits, cycle, rotate), CUSTOM steps or LANES (below).
+- PLAYER on BAND: one musician, for the instrument of the track you are on.
+- RHYTHM, the R on the map between TURING and BAND, gives a Turing machine its own places: the phrase, EUCLID (hits, cycle, rotate), CUSTOM steps or LANES (below).
   Machines belong to an instrument now; machines of older songs go on as they were.
 - `?bandlog` prints who answered whom in the browser console.
 
@@ -40,7 +41,7 @@ this repository. Nobody played those, so they show that the way works, not how a
 
 ## Lanes: a rhythm that keeps developing
 
-TURING, OPTION (RHYTHM), SOURCE: LANES, then LANES. Up to eight lanes make one rhythm, patched together as on a modular
+RHYTHM (R on the map, below TURING), LANES, then LANES again. Up to eight lanes make one rhythm, patched together as on a modular
 system. A lane plays one pad of a kit, or one part of a melody (the Turing machine's line, root, third, fifth, octave), beside
 what is written in the phrase. LOAD opens MOVING PARTS, a song that is mostly lanes.
 
@@ -53,7 +54,7 @@ what is written in the phrase. LOAD opens MOVING PARTS, a song that is mostly la
 - WANDER belongs to the pad (also under ENV on INST): its sound changes from hit to hit and drifts over the bars, where it
   is struck, how hard, its pitch and ring. It works for written hits and for the band as well.
 - On RHYTHM: FORM and SPAN let the lanes get fuller and emptier over some bars, HOLD keeps the pattern as it plays now,
-  NEW throws other dice. TAKE writes the last bars as ordinary phrases.
+  NEW throws other dice. TAKE (on BAND) writes the last bars as ordinary phrases.
 
 Everything is worked out from the song's seed: the same song develops the same way again, live, in an export and as stems.
 

@@ -1,4 +1,4 @@
-// PLAYER (from RHYTHM): who plays the instrument of this track, and how freely. The knobs of a player are
+// PLAYER (from BAND): who plays the instrument of this track, and how freely. The knobs of a player are
 // one page further (DETAILS), as are the pads of a drummer (PADS) and what the profile itself says (PROFILE,
 // where a profile can be changed, saved, copied and put back). State: p.band.players[instrument]; profiles
 // in ensemble/profiles.js, the user's own in the song (p.band.profiles) and in this browser (storage).
@@ -25,7 +25,7 @@ const about = (auto) => (auto <= 0 ? 'EXACTLY WHAT IS WRITTEN, NOTHING ELSE' : a
 const mine = () => storage.presets('player');
 
 export const plr = rowsPage({
-  id: 'plr', path: 'RHYTHM/PLAYER', parent: 'rhythm', inst: instHere,
+  id: 'plr', path: 'BAND/PLAYER', parent: 'band', inst: instHere,
   help: {
     about: 'WHO PLAYS THIS INSTRUMENT. YOUR NOTES AND OFF STAY AS THEY ARE; THE PLAYER ADDS TO THEM.',
     keys: [['ROLE', 'WHAT IT DOES IN THE BAND'], ['PROFILE', 'THE WAY OF PLAYING'], ['AUTONOMY 0', 'EXACTLY WHAT IS WRITTEN'], ['AUTONOMY 1 TO 33', 'TOUCH AND TIMING ONLY'], ['34 TO 66', 'ORNAMENTS AND ANSWERS'], ['67 TO 100', 'FREE PLAYING'],

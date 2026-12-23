@@ -62,17 +62,20 @@ def band_checks(browser, base, add=None):
 
     EDIT, OPT, SHIFT = 'KeyX', 'KeyZ', 'ShiftLeft'
 
-    # 1. with keys alone: PHRASE, TURING, OPTION to RHYTHM, BAND, a set into the song that is there
+    # 1. with keys alone: PHRASE, then SHIFT+down to TURING, RHYTHM and BAND (OPTION leaves none of them), a set into the song
     js("""() => { a.player.stop(); const p = a.project; delete p.band; delete p.machines; a.setTrack(1); a.go('phrase'); a.dirty(); }""")
     held(SHIFT, 'ArrowDown')
     one = screen()
     key(OPT)
+    one += screen()
+    held(SHIFT, 'ArrowDown')
     two = screen()
+    key(OPT)
+    two += screen()
     before = js("() => JSON.stringify(a.project.phrases)")
-    ok = row('BAND')
-    key(EDIT)
+    held(SHIFT, 'ArrowDown')
     three = screen()
-    row('BAND SET')
+    ok = row('BAND SET')
     held(EDIT, 'ArrowRight')
     style = js("() => u.band.band?.style ?? null")
     key(EDIT)
@@ -80,12 +83,25 @@ def band_checks(browser, base, add=None):
     set_up = js("() => ({ players: Object.values(a.project.band?.players ?? {}).map((x) => x.role).sort().join(' '), style: a.project.band?.style, on: a.project.band?.on, links: a.project.band?.links.length ?? 0 })")
     kept = js("(b) => { const was = JSON.parse(b), now = a.project.phrases; return Object.keys(was).every((k) => JSON.stringify(was[k]) === JSON.stringify(now[k])); }", before)
     key(OPT)
-    back, focus = screen(), js("() => u.band.rhythm.row")
-    key(OPT)
+    three += screen()
+    held(SHIFT, 'ArrowUp')
+    back = screen()
+    held(SHIFT, 'ArrowUp')
     top = screen()
-    check('Nur mit Tasten: PHRASE, TURING, OPTION zu RHYTHM, BAND, Band-Set in den Song, geschriebene Phrasen bleiben, OPTION zurück mit Fokus',
-          [one, two, three, back, top] == ['turing', 'rhythm', 'band', 'rhythm', 'turing'] and ok and style == 'FUNK' and set_up['on'] and set_up['links'] >= 5 and 'DRUMS' in set_up['players'] and kept and focus > 0,
-          f'{one} {two} {three} {back} {top}, {style}, {set_up}, Phrasen gleich {kept}, Zeile {focus}')
+    check('Nur mit Tasten: PHRASE, SHIFT+↓ zu TURING, RHYTHM und BAND, OPTION verlässt keine davon, Band-Set in den Song, geschriebene Phrasen bleiben, SHIFT+↑ zurück',
+          [one, two, three, back, top] == ['turing' * 2, 'rhythm' * 2, 'band' * 2, 'rhythm', 'turing'] and ok and style == 'FUNK' and set_up['on'] and set_up['links'] >= 5 and 'DRUMS' in set_up['players'] and kept,
+          f'{one} {two} {three} {back} {top}, {style}, {set_up}, Phrasen gleich {kept}')
+    # RHYTHM with SOURCE PHRASE offers the other sources: EDIT puts one to work, the cursor is on its first setting
+    js("() => { a.project.machines = {}; a.setTrack(1); a.go('rhythm'); a.dirty(); }")
+    used = []
+    for name in ['EUCLID', 'CUSTOM', 'LANES']:
+        js("() => { a.project.machines = {}; u.band.rhythm.row = 0; a.dirty(); }")
+        wait(60)
+        row(name)
+        key(EDIT)
+        used.append(js("() => { const m = Object.values(a.project.machines)[0]; return `${m?.src} ${m?.mode} ${u.band.rhythm.row}`; }"))
+    check('RHYTHM: EUCLID, CUSTOM und LANES stehen als Zeilen da, EDIT setzt sie ein und schaltet die Maschine an', used == ['EUCLID 1 1', 'CUSTOM 1 1', 'LANES 1 1'], used)
+    js("() => { delete a.project.machines; }")
     # EDIT with an arrow only changes a value: it neither locks the knob nor puts a band in first
     alone = js("""async () => { const { editMachine } = await import('./js/screens/turing.js'); a.go('turing'); u.turing = { row: 0 }; const tm = editMachine(a); tm.knob = 40; tm.rnd = 60; tm.dbl = 0; window.TMX = tm; a.dirty(); return tm.knob; }""")
     held(EDIT, 'ArrowRight')
@@ -170,8 +186,13 @@ def band_checks(browser, base, add=None):
     check('LISTEN spielt die gemerkten Takte, Song und Stand bleiben stehen', heard, f'Stimmen {sounding}')
     wait(3000)
 
-    # 6. touch: a tap on a row chooses it, a second one opens or changes
-    js("() => { a.go('rhythm'); u.band.rhythm = { row: 0 }; a.dirty(); }")
+    # 6. touch: B on the map opens BAND, a tap on PLAYER opens it
+    js("() => { a.go('phrase'); a.dirty(); }")
+    wait(120)
+    b = page.locator('#screen [aria-label="Go to BAND"]').bounding_box()
+    page.touchscreen.tap(b['x'] + b['width'] / 2, b['y'] + b['height'] / 2)
+    wait(150)
+    by_map = screen()
     wait(120)
     labels = js("() => [...document.querySelectorAll('[data-tap]')].map((z) => z.getAttribute('aria-label') ?? z.title ?? '')")
     def tap(label):
@@ -180,22 +201,21 @@ def band_checks(browser, base, add=None):
         page.touchscreen.tap(b['x'] + b['width'] * .3, b['y'] + b['height'] / 2)
         wait(150)
     tap('PLAYER')
-    if screen() == 'rhythm':
-        tap('PLAYER')
     opened = screen()
-    check('Touch: RHYTHM öffnet PLAYER mit dem Finger', opened == 'plr', f'{opened}, Zeilen {labels}')
+    check('Touch: B auf der Karte öffnet BAND, dort PLAYER mit dem Finger', by_map == 'band' and opened == 'plr', f'{by_map} {opened}, Zeilen {labels}')
 
     # 7. a gamepad alone, taken away and connected again
     js("() => { a.setTrack(1); a.go('turing'); u.turing = { row: 0 }; connectPad(true); }")
     def pad(*keys):
         js("(k) => padFrame(k)", list(keys)); js("() => padFrame([])"); wait(40)
     js("() => padFrame([])")
-    pad(3)  # X: OPTION
+    pad(0, 13)  # B with down: SHIFT + down
     g1 = screen()
     js("() => connectPad(false)"); wait(80)
     js("() => connectPad(true)"); js("() => padFrame([])"); wait(80)
+    pad(0, 13)
     for _ in range(20):
-        if js("() => document.querySelector(`[data-tap='${u.band.rhythm.row}']`)?.getAttribute('aria-label') === 'TAKE'"):
+        if js("() => document.querySelector(`[data-tap='${u.band.band.row}']`)?.getAttribute('aria-label') === 'TAKE'"):
             break
         pad(13)
     pad(2)  # Y: EDIT
@@ -203,7 +223,7 @@ def band_checks(browser, base, add=None):
     pad(3)
     g3 = screen()
     keys_left = js("() => a.heldKeys?.().length ?? 0")
-    check('Gamepad allein: TURING, OPTION, RHYTHM, TAKE, zurück; nach Trennen und Wiederverbinden geht es weiter, keine Taste hängt', [g1, g2, g3] == ['rhythm', 'btake', 'rhythm'] and not keys_left, f'{g1} {g2} {g3}, gehalten {keys_left}')
+    check('Gamepad allein: TURING, SHIFT+↓ zu RHYTHM und BAND, TAKE, OPTION zurück; nach Trennen und Wiederverbinden geht es weiter, keine Taste hängt', [g1, g2, g3] == ['rhythm', 'btake', 'band'] and not keys_left, f'{g1} {g2} {g3}, gehalten {keys_left}')
     js("() => connectPad(false)")
 
     # 8. another tab in front and back: the screen is there, the band goes on or can be started

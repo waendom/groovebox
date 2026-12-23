@@ -1,4 +1,5 @@
-// BAND (from RHYTHM): a ready-made band, whether it plays and listens, and its parts one page further:
+// BAND (map: B below RHYTHM), the musicians: a ready-made band, whether it plays and listens, and one page further
+// PLAYER (who plays the instrument of this track, musician.js), TAKE (keep what was heard, take.js) and its parts:
 // CONNECTIONS (one at a time), HARMONY (chords per song row), FORM (what is agreed per song row), CONDUCTOR.
 // State: p.band (state/band.js). Nothing on these pages decides a note: they only change what the band
 // goes by from the next beat on.
@@ -13,6 +14,7 @@ import { STYLES, planBand, applyBand, bandSong, roster, rowBars, chordsFor } fro
 import { styleOf } from '../ensemble/styles.js';
 import { CHORD_NAMES, chordLabel, chordRow } from '../ensemble/harmony.js';
 import { voicing } from '../state/chords.js';
+import { heardBars } from '../ensemble/take.js';
 import { BREAKS, conduct } from '../ensemble/form.js';
 import { setKnob, knobOf, knobState, TM_LENGTHS } from '../state/turing.js';
 import { rowsPage, number, choice, door, marks, tapped, willEdit } from './rows.js';
@@ -24,11 +26,11 @@ const roleOf = (p, inst) => p.band?.players[inst]?.role ?? 'WRITTEN';
 const voices = (p) => [...new Set([...roster(p).map((x) => x.inst), ...Object.keys(p.instruments).map(Number)])];
 
 export const band = rowsPage({
-  id: 'band', path: 'RHYTHM/BAND', parent: 'rhythm',
+  id: 'band', path: 'BAND',
   help: {
-    about: 'SEVERAL PLAYERS AT ONCE. A BAND SET LOOKS FOR PARTS YOU HAVE AND ADDS THE MISSING ONES.',
-    keys: [['A ON BAND SET', 'PUT IT INTO THIS SONG'], ['LISTENING OFF', 'EVERYBODY PLAYS ALONE'], ['REPEAT', 'THE SAME EVERY TIME'], ['EVOLVE', 'CHANGES BIT BY BIT'], ['FREE JAM', 'NEW EVERY TIME'],
-      ['A ON NEW DICE', 'ANOTHER VERSION OF ALL'], ['A ON NEW SONG', 'YOUR SONG IS SAVED'], ['B', 'BACK']],
+    about: 'THE MUSICIANS. A BAND SET LOOKS FOR PARTS YOU HAVE AND ADDS THE MISSING ONES. THEN PLAY.',
+    keys: [['A ON BAND SET', 'PUT IT INTO THIS SONG'], ['PLAYER', 'WHO PLAYS THIS TRACK'], ['TAKE', 'KEEP THE BARS YOU HEARD'], ['LISTENING OFF', 'EVERYBODY PLAYS ALONE'], ['REPEAT', 'THE SAME EVERY TIME'], ['EVOLVE', 'CHANGES BIT BY BIT'], ['FREE JAM', 'NEW EVERY TIME'],
+      ['A ON NEW DICE', 'ANOTHER VERSION OF ALL'], ['A ON NEW SONG', 'YOUR SONG IS SAVED'], ['B+LEFT/RIGHT', 'PREV/NEXT TRACK'], ['SHIFT+UP', 'RHYTHM']],
   },
   rows(app) {
     const { project: p, ui } = app, b = p.band, c = (ui.band ??= {}).band ??= { row: 0 };
@@ -50,10 +52,14 @@ export const band = rowsPage({
     rows.push(choice('EVERY PASS', { REPEAT: 'THE SAME NOTES EVERY TIME ROUND', EVOLVE: 'IDEAS CHANGE A LITTLE, PASS BY PASS', 'FREE JAM': 'NEVER THE SAME TWICE. TAKE WHAT YOU LIKE' }[b?.mode ?? 'REPEAT'], PLAY_MODES, b?.mode ?? 'REPEAT', (v) => { bandOf(p).mode = v; }));
     rows.push({ label: 'NEW DICE', value: `NO. ${b?.seed ?? p.seed ?? 1}`, about: 'ANOTHER VERSION OF EVERYTHING THEY PLAY', act: () => { const x = bandOf(p); x.seed = (x.seed % 9999) + 1; }, edit: (dir) => { const x = bandOf(p); x.seed = clamp(x.seed + { left: -1, right: 1, up: 10, down: -10 }[dir], 1, 9999); }, hint: [['A', 'NEXT'], ['A+←→', '±1']] });
     const row = ui.song.row, chords = chordRow(p, row), links = b?.links.length ?? 0;
-    rows.push({ ...door(app, 'CONNECTIONS', 'WHO LISTENS TO WHOM, AND HOW MUCH', 'blinks', links ? String(links) : 'NONE'), gap: 1, cls: links ? 'h' : 'd' });
+    const mine = b?.players[instHere(app)];
+    rows.push({ ...door(app, 'PLAYER', 'WHO PLAYS THIS TRACK, AND HOW FREELY', 'plr', `T${ui.track + 1} ${mine?.role ?? 'NOBODY'}`), gap: 1, cls: mine ? 'h' : 'd' });
+    rows.push({ ...door(app, 'CONNECTIONS', 'WHO LISTENS TO WHOM, AND HOW MUCH', 'blinks', links ? String(links) : 'NONE'), cls: links ? 'h' : 'd' });
     rows.push({ ...door(app, 'HARMONY', 'THE CHORDS OF A SONG ROW', 'bchords', chords === null ? 'YOUR KEY' : `ROW ${hex(chords)}`), cls: chords === null ? 'd' : 'h' });
     rows.push({ ...door(app, 'FORM', 'BREAKS, FILLS, SOLOS, PER SONG ROW', 'bform', b?.form[row] ? `ROW ${hex(row)} SET` : 'FREE'), cls: b?.form[row] ? 'h' : 'd' });
     rows.push({ ...door(app, 'CONDUCTOR', 'A TURING MACHINE THAT LEADS THE FORM', 'bcond', b?.cond.on ? 'ON' : 'OFF'), cls: b?.cond.on ? 'a' : 'd' });
+    const heard = heardBars(app.player.band).length;
+    rows.push({ ...door(app, 'TAKE', 'KEEP THE BARS YOU JUST HEARD', 'btake', heard ? `${heard} BAR${heard > 1 ? 'S' : ''} HEARD` : 'NOTHING YET'), gap: 1, cls: heard ? 'h' : 'd' });
     rows.push({ label: 'NEW SONG', value: `WITH ${c.style}`, gap: 1, about: 'YOUR SONG IS SAVED FIRST, THEN IT OPENS', hint: [['A ×2', 'OPEN']],
       act: () => { if (!(performance.now() - (c.sure ?? -1e9) < 2500)) { c.sure = performance.now(); app.msg('EDIT AGAIN: SAVE THIS SONG AND OPEN THE BAND'); return; } c.sure = null; app.openBand(bandSong(c.style)); } });
     return rows;
@@ -203,7 +209,7 @@ function drawChords(app, x, HEAD) {
     }
   }
   if (len > SHOWN) g.put(0, 15, `${c.top + 1}-${c.top + SHOWN} OF ${len}`, 'd');
-  rightPanel(g, app, 'turing');
+  rightPanel(g, app, 'bchords');
   const line = c.row === 0 ? 'WHICH ROW OF THE SONG (ALSO OPTION+↑↓)' : c.row === 1 ? 'BARS UNTIL THEY START AGAIN' : c.row === 2 ? 'WHOSE CHAIN SAYS WHERE WE ARE, IN PERFORM'
     : !at ? 'NO CHORDS: THE KEY OF THE SONG COUNTS' : own ? 'EMPTY PLACES GO ON WITH THE CHORD BEFORE' : `FROM ROW ${hex(from)}. A CHANGE MAKES THEM ITS OWN`;
   info(g, app, [[line, 'd']]);
