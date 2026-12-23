@@ -361,13 +361,13 @@ function instLabel(p, id) {
  * A new note brings the last volume and an instrument along. The instrument is the one already
  * playing in this phrase above the cursor; in a phrase without one, the last instrument used.
  */
-export function fillNote(ui, st, n, ph = null, row = 0) {
+export function fillNote(ui, st, n, ph = null, row = 0, home = null) {
   st.n = n;
   if (st.v === null) st.v = ui.last.vol;
   if (st.i === null) {
     let ctx = null;
     if (ph) for (let r = row - 1; r >= 0; r--) if (ph[r].i !== null) { ctx = ph[r].i; break; }
-    st.i = ctx ?? ui.last.inst;
+    st.i = ctx ?? home ?? ui.last.inst;
   }
   ui.last.note = n;
 }
@@ -381,8 +381,10 @@ function pickUp(ui, st) {
 /** Instrument in effect at a step: its own, else the last one above it, else the last used. */
 export function instAt(app, ph, row) {
   for (let r = row; r >= 0; r--) if (ph[r].i !== null) return ph[r].i;
-  return app.ui.last.inst;
+  return homeInst(app) ?? app.ui.last.inst;
 }
+/** The instrument whose musician has this track (BAND), or null. */
+const homeInst = ({ project: p, ui }) => { const i = p.band?.home?.[ui.track]; return i != null && p.instruments[i] ? i : null; };
 
 export const phrase = {
   help: {
@@ -425,16 +427,20 @@ export const phrase = {
     [[2, 'N'], [6, 'V'], [9, 'I'], [12, 'FX1'], [18, 'FX2'], [24, 'FX3']].forEach(([x, name], i) => g.put(x, 2, name, (COLS[c.col].f === undefined ? c.col : 3 + COLS[c.col].f) === i ? 'h b' : 'd'));
     const e = ui.play;
     const play = e && e.phrases[ui.track] === ui.phraseId ? (e.steps?.[ui.track] ?? e.step) : -1;
+    // what a musician or a machine added here last: dark, with a ring; nothing of it is written
+    const added = app.player.band?.shown(p, ui.phraseId);
     for (let s = 0; s < 16; s++) {
       const y = 3 + s;
       const st = ph[s];
       const moved = stepHasMotion(p, ui.phraseId, s);
       const markStep = st.notes?.length ? '+' : st.locks?.length ? '~' : st.micro ? (st.micro < 0 ? '<' : '>') : st.len ? '·' : '';
-      if (markStep) g.put(1, y, markStep, 'a');
+      const ghost = added?.[s] ?? null, empty = st.n === null;
+      if (markStep) g.put(1, y, markStep, 'a'); else if (ghost) g.put(1, y, '○', 'd');
       g.put(0, y, s.toString(16).toUpperCase(), s === play ? (moved ? 'i a' : 'i') : s === c.row ? (moved ? 'a b' : 'h b') : moved ? 'a' : s % 4 ? 'd' : '');
       COLS.forEach((d, col) => {
         let text, cls;
-        if (d.k === 'n') { text = noteName(st.n); cls = st.n === null ? 'd' : st.n === NOTE_OFF ? 'r' : 'h'; }
+        if (ghost && empty && (d.k === 'n' || (d.k === 'v' && st.v === null))) { text = d.k === 'n' ? noteName(ghost.n) : hex(ghost.v ?? 127); cls = 'd'; }
+        else if (d.k === 'n') { text = noteName(st.n); cls = st.n === null ? 'd' : st.n === NOTE_OFF ? 'r' : 'h'; }
         else if (d.k) { const v = st[d.k]; text = v === null ? '--' : hex(v); cls = v === null ? 'd' : ''; }
         else {
           const fx = st.fx[d.f];
@@ -454,7 +460,8 @@ export const phrase = {
     if (d.k === 'n') {
       const inst = p.instruments[instAt(app, ph, c.row)];
       const n = st.n;
-      let txt = n === null ? `EMPTY. EDIT INSERTS ${noteName(limitKey(inst, ui.last.note))}` : n === NOTE_OFF ? 'NOTE OFF' : noteName(n);
+      const ghost = added?.[c.row], who = p.band?.players?.[instAt(app, ph, c.row)]?.role ?? 'TURING';
+      let txt = n === null && ghost ? `${who} PLAYED ${noteName(ghost.n)}. TAKE KEEPS IT` : n === null ? `EMPTY. EDIT INSERTS ${noteName(limitKey(inst, ui.last.note))}` : n === NOTE_OFF ? 'NOTE OFF' : noteName(n);
       if (n !== null && n !== NOTE_OFF && inst?.type === 'kit') txt += `  PAD ${n - 59} ${inst.pads[n - 60]?.name ?? '-'}`;
       if (n !== null && n !== NOTE_OFF && inst?.type === 'sampler' && sliceCountOf(inst)) txt += n - 60 >= 0 && n - 60 < sliceCountOf(inst) ? `  SLICE ${n - 59}` : '  NO SLICE HERE';
       if (inst?.type === 'vocoder' && n != null && n >= 0) {
@@ -521,7 +528,7 @@ export const phrase = {
       }
       case 'a':
         if (d.k === 'n') {
-          if (st.n === null) fillNote(ui, st, inRange(ui.last.note), ph, c.row);
+          if (st.n === null) fillNote(ui, st, inRange(ui.last.note), ph, c.row, homeInst(app));
           else if (st.n !== NOTE_OFF) pickUp(ui, st);
           preview();
         } else if (d.k === 'v') { if (st.v === null) st.v = ui.last.vol; else ui.last.vol = st.v; }
@@ -540,7 +547,7 @@ export const phrase = {
         return true;
       case 'edit':
         if (d.k === 'n') {
-          if (st.n === null || st.n === NOTE_OFF) fillNote(ui, st, inRange(ui.last.note), ph, c.row);
+          if (st.n === null || st.n === NOTE_OFF) fillNote(ui, st, inRange(ui.last.note), ph, c.row, homeInst(app));
           else st.n = inRange(clamp(st.n + { left: -1, right: 1, up: 12, down: -12 }[ev.dir], NOTE_MIN, NOTE_MAX));
           ui.last.note = st.n;
           preview();
@@ -590,7 +597,7 @@ export const phrase = {
     if (COLS[ui.phrase.col].k !== 'n') return false;
     const ph = app.project.phrases[ui.phraseId];
     const st = ph[ui.phrase.row];
-    fillNote(ui, st, n, ph, ui.phrase.row);
+    fillNote(ui, st, n, ph, ui.phrase.row, homeInst(app));
     ui.phrase.row = wrap(ui.phrase.row + 1, 16);
     return true;
   },

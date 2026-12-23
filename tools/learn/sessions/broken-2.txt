@@ -1,0 +1,62 @@
+# Own example, written for this tool. Nobody played it.
+session: BROKEN-2
+context: OWN BROKEN
+bpm: 106
+chords: Am7 | D7 | Am7 | D7
+time DRUMS: 0 4 0 5
+time B: 4 6 7 6
+time K: 1 5 2 6
+time L: 7 5 8 4
+1
+h x.o.x.o.x.o.x.o.
+k X..x...x..X.....
+s ....X.......X..o
+B X-.x...x..X-....|A2 A2 G2 E2
+K .........x....x.|G3,C4 G3,C4
+L X..x.x..........|A5 G5 E5
+2
+h x.o.x.o.x.o.x.oo
+k X.....x...X..x..
+s ....X..o.o..X...
+B X--...x...X--x..|D3 C3 A2 C3
+K ...x....x.......|F#3,C4 F#3,C4
+3
+h x.o.x.o.x.o.x.o.
+k X..x...x..X.....
+s ....X.......X..o
+B X-.x...x..X-..x.|A2 A2 G2 E2 G2
+K .........x....x.|G3,C4 G3,C4
+L X..x.xx.........|C6 A5 G5 E5
+4
+h x.o.x.o.x.o.x.o.
+k X.....x...X.....
+s ....X..o.xx.X.xX
+B X--...x...X-....|D3 C3 A2
+K ...x....x......x|F#3,C4 F#3,C4 F#3,C4
+5
+h x.o.x.o.x.o.x.o.
+k X..x......X..x..
+s ....X..o....X...
+B X-.x......X--x..|A2 C3 E3 D3
+K ......x..x......|G3,C4 G3,C4
+L ................
+6
+h x.o.x.o.x.o.x.oo
+k X.....x...X.....
+s ....X..o.o..X..o
+B X--...x...X-..xx|D3 C3 A2 F#2 G2
+K ...x....x.....x.|F#3,C4 F#3,C4 F#3,C4
+L X.xx............|F#5 A5 C6
+7
+h x.o.x.o.x.o.x.o.
+k X..x...x..X.....
+s ....X.......X...
+B X-.x...x..X-....|A2 A2 G2 E2
+K .........x......|G3,C4
+L X..x.x..........|A5 G5 E5
+8
+h x.o.x.o.x.o.....
+k X.....x...X.x..x
+s ....X..x..x.XxXX
+B X--...x...X.x..x|D3 C3 A2 F#2 G2
+K ...x............|F#3,C4

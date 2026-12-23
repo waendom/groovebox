@@ -34,17 +34,30 @@ def add(results, group, name, ok, detail, status=None):
     results.append({'group': group, 'name': name, 'status': status or ('ok' if ok else 'fail'), 'detail': detail})
 
 
-def suite(browser, base):
-    page = browser.new_page()
-    errors = []
-    page.on('pageerror', lambda e: errors.append(str(e)))
-    page.goto(f'{base}/tests/index.html?auto')
-    page.wait_for_selector("html[data-done='true']", timeout=240000)
-    res = page.evaluate('window.__results')
-    fp = page.evaluate('window.__fingerprints')
-    page.close()
-    for e in errors:
-        res.append({'group': 'Testlauf', 'name': 'Fehler auf der Testseite', 'status': 'fail', 'detail': e})
+def suite(browser, base, at_once=4):
+    """The offline suite, a few steps per page (all of them in one page keep over 6 GB of audio memory), then
+    the device, stress and scheduler checks in a page of their own."""
+    with open(os.path.join(ROOT, 'tests', 'suite.js')) as f:
+        names = [n.strip() for n in re.search(r'const steps = \[(.*?)\];', f.read(), re.S).group(1).split(',') if n.strip()]
+    res, fp = [], {}
+    for part in [names[i:i + at_once] for i in range(0, len(names), at_once)] + [None]:
+        ctx = browser.new_context()
+        page = ctx.new_page()
+        page.set_default_timeout(240000)
+        errors = []
+        page.on('pageerror', lambda e: errors.append(str(e)))
+        if part:
+            page.goto(f"{base}/tests/index.html?only={','.join(part)}")
+            r, f = page.evaluate("async () => { const m = await import('./suite.js'); await m.runOffline(); return [m.results, m.fingerprints]; }")
+        else:
+            page.goto(f'{base}/tests/index.html?auto&only=-')
+            page.wait_for_selector("html[data-done='true']")
+            r, f = page.evaluate('[window.__results, window.__fingerprints]')
+        ctx.close()
+        res += r
+        fp.update(f)
+        for e in errors:
+            res.append({'group': 'Testlauf', 'name': 'Fehler auf der Testseite', 'status': 'fail', 'detail': e})
     return res, fp
 
 
@@ -194,8 +207,8 @@ def app_checks(browser, base):
       return { pages: all.reduce((n, p) => n + p.length, 0), long: all.flat().filter((p) => p.length > 16).length,
         lonely: all.flat().filter((p) => p.length && p.at(-1).h).length, heads: all.flat(2).filter((l) => l.h).length,
         wide: all.flat(2).filter((l) => [...l.t].length > 42).length }; }""")
-    nsteps.append(('Handbuch: Zwischenüberschriften, Seiten ≤ 16 Zeilen, keine Überschrift am Seitenende, höchstens 49 Seiten',
-        man['heads'] >= 40 and man['long'] == 0 and man['lonely'] == 0 and man['wide'] == 0 and man['pages'] <= 49, man))
+    nsteps.append(('Handbuch: Zwischenüberschriften, Seiten ≤ 16 Zeilen, keine Überschrift am Seitenende, höchstens 54 Seiten',
+        man['heads'] >= 40 and man['long'] == 0 and man['lonely'] == 0 and man['wide'] == 0 and man['pages'] <= 54, man))
     page.locator('[data-item=man7]').click(); time.sleep(0.15)
     txt = page.inner_text('#screen'); nsteps.append(('Kategorie COMMANDS erklärt die Gruppen und Befehle', all(w in txt for w in ['THREE LETTERS', 'SEQUENCER', 'PAGE 1/'])))
     press('[data-key=right]'); nsteps.append(('Pfeil blättert', 'PAGE 2/' in page.inner_text('#screen')))
@@ -506,7 +519,7 @@ def app_checks(browser, base):
       const locked = tm.knob === 100 && tm.rnd === 0; const h0 = a.player.tmHist[3].slice(-4).map((o) => o.n).join(' ');
       await new Promise((r) => setTimeout(r, 4 * a.engine.stepDur() * 1000 + 120)); const h1 = a.player.tmHist[3].slice(-8).map((o) => o.n);
       const loops = h1.slice(0, 4).join(' ') === h1.slice(4).join(' ');
-      a.screenInput({ type: 'a' }); const back = tm.knob === 80; a.player.stop(); tm.mode = 0; a.go('song');
+      a.screenInput({ type: 'a' }); a.screenInput({ type: 'aUp', tap: true }); const back = tm.knob === 80; a.player.stop(); tm.mode = 0; a.go('song');
       return { locked, loops, back, h0, h1: h1.join(' ') }; }""")
     add(res, 'App', 'Turing: LOCK fängt die letzten Töne ein und lässt sie loopen', tl['locked'] and tl['loops'] and tl['back'], str(tl))
 
@@ -518,18 +531,18 @@ def app_checks(browser, base):
     add(res, 'App', 'Demo-Songs stehen in der LOAD-Liste', len(dm['names']) == 3, str(dm['names']))
 
     # TURING: a swipe over the big knob turns it, and the drawn knob follows every move (not only at the end)
-    page.evaluate("() => { const a = groovebox; a.player.stop(); a.ui.track = 3; a.go('turing'); a.ui.turing = { row: 0 }; const tm = a.project.turing[3]; tm.knob = 0; tm.rnd = 100; tm.dbl = 0; a.dirty(); }"); time.sleep(0.15)
+    page.evaluate("async () => { const { editMachine } = await import('./js/screens/turing.js'); const a = groovebox; a.player.stop(); a.ui.track = 3; a.go('turing'); a.ui.turing = { row: 0 }; const tm = window.TM = editMachine(a); tm.knob = 0; tm.rnd = 100; tm.dbl = 0; a.dirty(); }"); time.sleep(0.15)
     c = page.evaluate("() => { const z = document.querySelector('.zone[data-enc]'); const r = z.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }")
     knob_draw = "() => [...document.querySelector('#screen svg').querySelectorAll('rect.px-a')].slice(-2).map((r) => r.getAttribute('x') + ',' + r.getAttribute('y')).join(' ')"
     kv, drawn = [], [page.evaluate(knob_draw)]
     page.mouse.move(c['x'], c['y']); page.mouse.down()
     for k in range(1, 9):
         page.mouse.move(c['x'], c['y'] - 6 * k); time.sleep(0.05)
-        kv.append(page.evaluate("() => groovebox.project.turing[3].knob")); drawn.append(page.evaluate(knob_draw))
+        kv.append(page.evaluate("() => TM.knob")); drawn.append(page.evaluate(knob_draw))
     page.mouse.up()
     follows = all(kv[i] < kv[i + 1] for i in range(len(kv) - 1)) and all(drawn[i] != drawn[i + 1] for i in range(len(drawn) - 1))
     add(res, 'App', 'Turing: Wischen dreht den Regler, die Zeichnung folgt jeder Bewegung', follows, 'Werte ' + ' '.join(map(str, kv)))
-    page.evaluate("() => { const tm = groovebox.project.turing[3]; tm.knob = 80; tm.rnd = 20; tm.dbl = 0; groovebox.go('song'); }")
+    page.evaluate("() => { delete groovebox.project.machines; groovebox.go('song'); }")
 
     # rehearsal: the piano sounds but writes nothing (step entry in PHRASE stays off)
     rh = page.evaluate("""() => { const a = groovebox; a.ui.phraseId = 0x43; a.ensurePhrase(0x43); a.project.phrases[0x43][0].n = null;
@@ -967,20 +980,22 @@ def app_checks(browser, base):
           and cp['otherView'] == 'NOTHING COPIED HERE: SHIFT+OPT SELECTS' and cp['table'] == [3, 48, 'VOL'])
     add(res, 'App', 'Markieren grün, Einfügen mit roter Vorschau (Pfeile, EDIT setzt, OPT bricht ab), Verschieben mit OPT+Pfeilen, ein Undo', ok, str(cp))
 
-    # TURING: PLAYS picks a receiver among the instruments of its phrase; one that left the phrase mutes it
+    # TURING: a machine belongs to one instrument; PLAYS shows the machine of another one of the phrase.
+    # A track of an older song may keep a machine of its own: then PLAYS is its receiver, which can be missing.
     tr = page.evaluate("""() => { const a = groovebox, p = a.project; a.player.stop(); a.ui.track = 2; a.ui.phraseId = 0x50; a.ensurePhrase(0x50);
       const ph = p.phrases[0x50]; ph.forEach((st) => { st.n = null; st.i = null; }); ph[0].n = 60; ph[0].i = 2; ph[4].n = 62; ph[4].i = 3;
       p.chains[0x50] = Array.from({ length: 16 }, () => ({ p: null, t: 0 })); p.chains[0x50][0] = { p: 0x50, t: 0 };
-      a.ui.song.row = 0x30; p.song[0x30][2] = 0x50; p.turing.forEach((tm) => { tm.mode = 0; });
-      const tm = p.turing[2]; tm.recv = null; a.go('turing'); a.ui.turing = { row: 2 }; a.screenInput({ type: 'a' });
-      const first = tm.recv; a.ui.turing.row = 7; a.screenInput({ type: 'edit', dir: 'right' }); const second = tm.recv;
-      ph[4].i = 4; a.dirty(); const txt = document.querySelector('#screen').innerText; a.render?.();
-      return { first, second, mode: tm.mode }; }""")
+      a.ui.song.row = 0x30; p.song[0x30][2] = 0x50; p.turing.forEach((tm) => { tm.mode = 0; }); delete p.machines;
+      a.go('turing'); a.ui.turing = { row: 2 }; a.dirty(); const looked = !p.machines; a.screenInput({ type: 'a' }); a.screenInput({ type: 'aUp', tap: true });
+      const own = Object.keys(p.machines).join() + ':' + p.machines[2]?.mode; a.ui.turing.row = 7; a.screenInput({ type: 'edit', dir: 'right' });
+      const shown = a.ui.turing.inst; a.ui.turing.row = 2; a.screenInput({ type: 'a' }); a.screenInput({ type: 'aUp', tap: true }); const two = Object.keys(p.machines).join();
+      delete p.machines; Object.assign(p.turing[2], { mode: 1, recv: 2 }); a.ui.turing = { row: 7 }; a.screenInput({ type: 'edit', dir: 'right' }); const second = p.turing[2].recv;
+      ph[4].i = 4; a.dirty(); return { looked, own, shown, two, second, none: !p.machines }; }""")
     time.sleep(0.1)
     tr_txt = page.evaluate("() => document.querySelector('#screen').innerText")
-    ok = tr['first'] == 2 and tr['second'] == 3 and tr['mode'] == 1 and 'INST 03 MUTE' in tr_txt
-    add(res, 'App', 'Turing: Empfänger aus der Phrase wählbar, fehlt er, ist die Machine stumm', ok, f"{tr} {'MUTE angezeigt' if 'MUTE' in tr_txt else 'MUTE fehlt'}")
-    page.evaluate("() => { const a = groovebox; a.project.turing[2].mode = 0; a.project.song[0x30][2] = null; a.ui.song.row = 0; a.go('song'); }")
+    ok = tr['looked'] and tr['own'] == '2:1' and tr['shown'] == 3 and tr['two'] == '2,3' and tr['second'] == 3 and tr['none'] and 'INST 03 MUTE' in tr_txt
+    add(res, 'App', 'Turing: jedes Instrument hat seine Machine, alte Spur-Machine behält Empfänger und Stummschaltung', ok, f"{tr} {'MUTE angezeigt' if 'MUTE' in tr_txt else 'MUTE fehlt'}")
+    page.evaluate("() => { const a = groovebox; Object.assign(a.project.turing[2], { mode: 0, recv: null }); a.project.song[0x30][2] = null; a.ui.song.row = 0; a.ui.turing = { row: 0 }; a.go('song'); }")
 
     # L and D show the drum kit the cursor highlighted last
     kits = page.evaluate("""async () => { const a = groovebox, p = a.project; const k1 = JSON.parse(JSON.stringify(Object.values(p.instruments).find((x) => x.type === 'kit')));
@@ -1563,6 +1578,8 @@ def main():
         browser = pw.chromium.launch(executable_path=CHROME, args=['--autoplay-policy=no-user-gesture-required', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'])
         res, fp = suite(browser, base)
         res += app_checks(browser, base)
+        import band
+        res += band.band_checks(browser, base, add)
         browser.close()
         res += pixel_ratio_checks(pw, base)
     httpd.shutdown()

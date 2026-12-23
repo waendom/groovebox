@@ -1133,7 +1133,7 @@ export const voice = {
   help: {
     about: 'ONE DRUM SOUND. THE PICTURE SHOWS WHAT THE KNOB AT THE CURSOR DOES. PULL ITS SQUARES OR TURN THE KNOB.',
     keys: [['ARROWS', 'CHOOSE A KNOB'], ['A+LEFT/RIGHT', 'TURN (FINE)'], ['A+UP/DOWN', 'TURN x16'], ['DRAG A SQUARE', 'CHANGE IT IN THE PICTURE'], ['TAP THE PICTURE', 'HEAR IT'], ['DRAG KNOB', 'TURN BY TOUCH'],
-      ['B+LEFT/RIGHT', 'PREV/NEXT PAD'], ['A ON LOAD', 'CLASSIC DRUM SOUNDS'], ['ACCENT, WAVE, PAN ...', 'ENV▸ ON THE KIT\'S INST PAGE'], ['SHIFT+UP', 'LIVE PADS']],
+      ['B+LEFT/RIGHT', 'PREV/NEXT PAD'], ['A ON LOAD', 'CLASSIC DRUM SOUNDS'], ['ACCENT, WAVE ...', 'ENV▸ ON THE KIT PAGE'], ['SHIFT+UP', 'LIVE PADS']],
   },
   enter(app, from) {
     if (from === 'pads' || from !== 'inst') { app.ui.voiceKit = voiceKitId(app); if (from === 'pads') app.ui.pad = app.ui.pads.i; }

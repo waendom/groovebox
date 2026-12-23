@@ -1,0 +1,73 @@
+# Own example, written for this tool. Nobody played it. A slow one: longer notes, more air.
+session: SHUFFLE-3
+context: OWN SHUFFLE
+bpm: 104
+swing: 2.4
+hold: B L
+chords: Cm7 | Cm7 | Fm7 | Cm7 | Abmaj7 | G7 | Cm7 | G7
+time DRUMS: 0 0 -1 3
+time B: -1 0 -1 0
+time K: 8 0 6 4
+time L: 12 0 11 3
+1
+r x...x..xx...x..x
+h ....x.......x...
+k x...............
+s ................
+B x...x...x...x...|C2 D#2 G2 A#2
+K ........x-..x...|D#3,A#3 D#3,A#3
+L X-.xx...........|G4 A#4 C5
+2
+r x...x..xx...x..x
+h =
+k ...........o....
+s ...o...x........
+B x...x...x..xx...|C3 A#2 G2 F#2 E2
+K ...x...x........|D#3,A#3 D#3,G3
+L ............x..x|D#5 D5
+3
+r x...x..xx...x..x
+h =
+k x.......o.......
+s ...........o....
+B x...x...x...x...|F2 G#2 C3 B2
+K ...........x....|D#3,G#3
+L X..xx-..........|C5 G#4 F4
+4
+r x...x..xx...x..x
+h =
+k ...............o
+s ....o......x...x
+B x...x...x...x...|C3 G2 D#2 G2
+K ...x....x..x....|D#3,A#3 D#3,A#3 D3,A#3
+5
+r x...x..xx...x..x
+h =
+k x...............
+s ............o..o
+B x...x...x...x...|G#2 C3 D#3 C3
+K ...........x...x|G3,C4 G3,C4
+L X..xx..xx.......|C5 D#5 G5 F5 D#5
+6
+r x...x..xx...x..x
+h =
+k ........x.......
+s ...x...o........
+B x...x...x...x...|G2 B2 D3 C#3
+K ...x...x........|F3,B3 F3,B3
+L ...........x...x|D5 B4
+7
+r x...x..xx...x..x
+h =
+k x......o........
+s ...........x....
+B x...x...x...x...|C3 A#2 G2 F2
+K ........x..x....|D#3,A#3 D#3,A#3
+L x..xx...........|C5 A#4 G4
+8
+r x...x..xx..xx..X
+h =
+k ........x......x
+s ....x..xx..xX...
+B x...x...x..xx...|G2 F2 D2 D2 C#2
+K ...x............|F3,B3

@@ -1,0 +1,62 @@
+# Own example, written for this tool. Nobody played it: notes, loudness and timing are set by hand.
+session: BROKEN-1
+context: OWN BROKEN
+bpm: 98
+chords: Em7 | Em7 | A7 | A7
+time DRUMS: 0 5 1 4
+time B: 5 8 6 7
+time K: 2 6 1 5
+time L: 8 4 9 6
+1
+h x.o.x.o.x.o.x.o.
+k X......x..X.....
+s ....X..o....X...
+B X--....x..X-....|E2 E2 G2
+K ...x.....x....x.|G3,D4 G3,D4 G3,D4
+L ................
+2
+h x.o.x.o.x.o.x.oo
+k X..x......X..x..
+s ....X....o..X...
+B X--x......X--x..|E2 E2 A2 B2
+K ......x........x|G3,D4 F#3,D4
+L X.xx............|E5 G5 E5
+3
+h x.o.x.o.x.o.x.o.
+k X......x..X.....
+s ....X..o....X..o
+B X--....x..X-..xx|A2 A2 C#3 D3 C#3
+K ...x.....x......|G3,C#4 G3,C#4
+4
+h x.o.x.o.x.o.x...
+k X.....x...X..x..
+s ....X....x.xX.xX
+B X-....x...X--x..|A2 G2 E2 D2
+K .........x....x.|G3,C#4 G3,C#4
+L X.xxx...........|C#5 E5 G5 E5
+5
+h x.o.x.o.x.o.x.o.
+k X......x..X.....
+s ....X..o....X...
+B X--....x..X-....|E2 E2 G2
+K ...x.....x....x.|G3,D4 G3,D4 G3,D4
+6
+h x.o.x.o.x.o.x.oo
+k X..x......X..x..
+s ....X....o..X..o
+B X--x......X--xx.|E2 E2 A2 B2 D3
+K ......x........x|G3,D4 F#3,D4
+L X.xx.x..........|E5 G5 A5 G5
+7
+h x.o.x.o.x.o.x.o.
+k X......x..X.....
+s ....X..o....X...
+B X--....x..X-..xx|A2 A2 C#3 D3 C#3
+K ...x.....x......|G3,C#4 G3,C#4
+8
+h x.o.x.o.x...x...
+k X.....x...X.....
+s ....X..o.xx.XxxX
+B X-....x...X-....|A2 G2 E2
+K .........x......|G3,C#4
+L X.xxx...........|C#5 E5 D5 C#5

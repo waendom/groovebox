@@ -1,0 +1,127 @@
+// The drummer and the percussionist. A kit is asked by parts, so any kit can be played: k kick, s snare,
+// g ghost notes, p rim or clave, h closed hat, o open hat, r ride, c percussion, t toms (high to low), x crash.
+import { grid } from './profiles.js';
+import { figure, logit, bits, clamp01 } from './choose.js';
+
+export const PARTS = ['k', 's', 'g', 'p', 'h', 'o', 'r', 'c', 't', 'x'];
+export const PART_NAMES = { k: 'KICK', s: 'SNARE', g: 'GHOST', p: 'RIM', h: 'HAT', o: 'OPEN HAT', r: 'RIDE', c: 'PERC', t: 'TOMS', x: 'CRASH' };
+const FIND = {
+  k: /^(KICK|KIK|808|PUNCH|BD|SURDO)/, s: /^(SNARE|SNR|SD)/, g: /^(GHOST|BRUSH)/, p: /^(RIM|CLAVE|WOODBL|STICK)/, h: /^(CL HH|HAT|HH|CH)/, o: /^(OP HH|OH)/, r: /^(RIDE|CYMB)/,
+  c: /^(CONGA|CNG|LO CNG|BONGO|TIMB|AGO|SHAKE|MARACA|TAMB|COWBL|TRIANG)/, t: /^(TOM|SYNTOM)/, x: /^(CRASH)/,
+};
+/** Which pads of a kit play which part, from the pads' names (null: the kit has none). */
+export function kitParts(inst) {
+  const out = {};
+  const pads = inst?.pads ?? [];
+  for (const part of PARTS) out[part] = pads.map((p, i) => (FIND[part].test(p?.name ?? '') ? i : -1)).filter((i) => i >= 0);
+  if (!out.s.length) out.s = pads.map((p, i) => (/^(CLAP|SNAP)/.test(p?.name ?? '') ? i : -1)).filter((i) => i >= 0);
+  out.t.sort((a, b) => (pads[b].p?.tune ?? 0) - (pads[a].p?.tune ?? 0));
+  if (!out.k.length && pads[0]) out.k = [0];
+  return out;
+}
+/** Stand-ins where a kit lacks a part. */
+const STAND = { g: 's', p: 'c', o: 'h', r: 'h', c: 'p', t: 's', x: 'o', h: 'c' };
+export const padsOf = (parts, part) => (parts[part]?.length ? parts[part] : parts[STAND[part]] ?? []);
+/** The part a pad belongs to (the first that names it), for listening to a kit someone else plays. */
+export function partOfPad(parts, pad) {
+  for (const part of PARTS) if (parts[part]?.includes(pad)) return part;
+  return 'c';
+}
+
+const LEAD_PART = ['x', 's', 'k', 'g', 'p', 't', 'r', 'o', 'c', 'h']; // whose timing a step takes
+const HAND = { h: [1, .62, .8, .66], r: [1, .7, .72, .84], c: [1, .7, .85, .74], o: [1, 1, 1, 1] };
+
+export function drums(c) {
+  const { P, L, step0, S } = c;
+  const hits = [[], [], [], []];
+  const put = (k, part, v, why = null) => { if (!hits[k].some((h) => h.part === part)) hits[k].push({ part, v, why }); };
+  const perc = c.m.role === 'PERC';
+
+  /* the fill at the end of a section: only for the one who leads it, and not while somebody sings */
+  const f = c.cue.fill;
+  let fill = f && f.by === c.m.inst ? f : null;
+  const hush = clamp01(L.act * 1.15);
+  if (fill && hush > .5 && !c.cue.stop) { if (step0 + 3 >= fill.from) c.say('FILL HELD BACK', L.actBy); fill = null; }
+  const filling = (k) => fill && step0 + k >= fill.from;
+
+  for (const part of ['k', 's', 'g', 'p', 'h', 'o', 'r', 'c']) {
+    if (!P[part] || !padsOf(c.kit, part).length) continue;
+    // a part the user wrote in this phrase is the user's (WRITTEN: FREE gives it back)
+    if (c.ownParts.has(part) || (part === 'g' && c.ownParts.has('s') && !c.kit.g?.length && c.orn < .5)) continue;
+    const g = grid(P[part]);
+    const base = [0, 0, 0, 0], rel = [0, 0, 0, 0];
+    const quiet = 'gco'.includes(part);
+    for (let k = 0; k < 4; k++) {
+      const p = g[(c.pos * 16 + step0 + k) % g.length], core = p > .9;
+      base[k] = logit(p) + (core ? 0 : (c.E - .55) * (quiet ? 5 : 2.4));
+      if (part === 'g') base[k] += (c.K.skill - .55) * 2 + (c.orn - .8) * 3;
+      if (filling(k) && part !== 'k') base[k] = -20;
+      if (part === 'k' || part === 'p') rel[k] += 2.6 * L.with[k] - (L.hasWith && !core ? .7 * L.hasWith * (1 - L.with[k]) : 0);
+      rel[k] -= 2.8 * L.against[k];
+      if (quiet || (part === 's' && !core)) rel[k] -= 3.2 * L.act + 1.2 * L.busy[k];
+      if (!c.open[k]) base[k] = -40;
+    }
+    const { mask, changed } = figure(c, part, base, rel);
+    const vel = (P.vel[part] ?? .5) * (.72 + .5 * c.E);
+    for (const k of bits(mask)) {
+      const at = HAND[part]?.[k] ?? 1;
+      put(k, part, vel * (1 + (at - 1) * (.6 + .8 * c.K.expr)) * (1 + .22 * c.K.expr * c.wobble(part, k)), changed && rel[k] > .3 ? 'WITH' : null);
+    }
+    if (changed) c.say(`${PART_NAMES[part]} MOVED`, part === 'k' || part === 'p' ? L.withBy : L.actBy);
+  }
+
+  /* an answer: the rhythm of what another player just closed with, on the snare, the rim or the hands */
+  if (L.call && !fill) {
+    const part = padsOf(c.kit, P.answer ?? 's').length ? P.answer ?? 's' : 's';
+    let n = 0;
+    L.call.on.forEach((at, i) => {
+      const k = L.call.start + at - c.now;
+      if (k < 0 || k > 3 || !c.open[k]) return;
+      for (const q of [part, 'g']) { const j = hits[k].findIndex((h) => h.part === q && h.v < .6); if (j >= 0) hits[k].splice(j, 1); }
+      put(k, part, clamp01((part === 'g' ? .42 : .5) + .5 * L.call.acc[i] + .25 * L.callAmt * c.E), 'ANSWER');
+      n++;
+    });
+    if (n) c.say(`ANSWERS ${n} NOTE${n > 1 ? 'S' : ''}`, L.callBy);
+  }
+
+  if (fill && step0 + 3 >= fill.from) {
+    // short gestures from the drums down to the floor, louder towards the next bar
+    const from = Math.max(0, fill.from - step0), beats = Math.ceil((16 - step0) / 4);
+    const cells = P.fill ?? ['x.xx'];
+    const cell = cells[Math.floor(c.once('fill', c.rel(c.now)) * cells.length) % cells.length];
+    const way = perc ? 'c' : c.once('fillway', c.pos) < .5 && c.kit.t?.length ? 't' : 's';
+    for (let k = from; k < 4; k++) {
+      if (cell[k] !== 'x' || !c.open[k]) continue;
+      const part = way === 't' && (step0 + k) % 2 === 0 ? 't' : perc ? 'c' : way === 't' && beats < 2 ? 't' : 's';
+      hits[k] = hits[k].filter((h) => h.part === 'k');
+      put(k, part, clamp01((.42 + .3 * c.E) * (1 + .12 * (step0 + k - 12))));
+      hits[k].at(-1).seq = step0 + k;
+    }
+    c.say('FILL', null);
+  }
+  if (c.cue.entry && step0 === 0 && c.open[0] && !perc) {
+    if (c.kit.x?.length || c.kit.o?.length || c.kit.r?.length) put(0, 'x', .62 + .2 * c.E);
+    if (!c.ownParts.has('k')) { put(0, 'k', Math.min(1, (P.vel.k ?? .7) * 1.1)); }
+  }
+
+  const out = [];
+  for (let k = 0; k < 4; k++) {
+    let list = hits[k];
+    if (!list.length) continue;
+    // one hand plays the hats: an open one takes the closed one's place, a full snare its ghost's
+    if (list.some((h) => h.part === 'o')) list = list.filter((h) => h.part !== 'h');
+    if (list.some((h) => h.part === 's')) list = list.filter((h) => h.part !== 'g');
+    const pads = new Map();
+    for (const h of list) {
+      const choice = padsOf(c.kit, h.part);
+      const i = h.part === 't' ? Math.min(choice.length - 1, Math.floor(((h.seq ?? 12) % 8) / 8 * choice.length)) : h.part === 'c' ? Math.floor(c.noise('pad', step0 + k) * Math.min(3, choice.length)) : 0;
+      const pad = choice[i] ?? choice[0];
+      pads.set(pad, Math.max(pads.get(pad) ?? 0, clamp01(h.v)));
+    }
+    const lead = LEAD_PART.find((p) => list.some((h) => h.part === p));
+    const at = c.time(k, P.late?.[lead] ?? 0);
+    out.push({ ...at, pads: [...pads].map(([pad, v]) => ({ pad, v })), parts: list.map((h) => h.part), why: list.find((h) => h.why)?.why ?? null });
+  }
+  S.last = c.now;
+  return out;
+}

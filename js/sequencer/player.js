@@ -11,7 +11,10 @@ import { MOTION_KEYS } from '../state/fxdefs.js';
 import { pluckedStrings } from '../state/acoustic.js';
 import { NOTE_OFF, NOTE_MIN, NOTE_MAX } from '../state/notes.js';
 import { shiftDegrees, quantize, rng } from '../state/scale.js';
-import { clockTuring, turingNote, turingGate, turingVel, phraseInst, phraseInsts } from '../state/turing.js';
+import { clockTuring, turingNote, turingGate, turingVel, phraseInst, phraseInsts, maskHit, freshRun, clockRun } from '../state/turing.js';
+import { instOn } from '../state/steps.js';
+import { Band } from '../ensemble/band.js';
+import { chordsAt, chordOn, snap } from '../ensemble/harmony.js';
 import { SMOOTH } from '../audio/smooth.js';
 import { trackGroove, groovePos } from '../state/groove.js';
 
@@ -77,6 +80,9 @@ export class Player {
     this.tmPhrase = Array(8).fill(null); // the phrase each Turing machine plays now
     this.tmBlocked = Array(8).fill(null); // track whose Turing machine already plays that instrument
     this.tmClaim = new Map();
+    this.tmRun = new Map(); // machines of an instrument (p.machines): a run of its own per track, `track:instrument`
+    this.band = new Band(); // the musicians (ensemble/band.js), silent unless the song has a band
+    this.fired = null; // what trigger() played last: { n, vel } or { skip } when chance left it out
     // per track: null = follows the song, { cid, row, crow } = loops its own chain, { stop: true } = silent
     this.live = Array(8).fill(null);
     // per track, waiting for the next bar: { cid, row } = start that chain, { stop: true }, { song: true }
@@ -147,11 +153,11 @@ export class Player {
     this.lastTick = null;
     this.liveLead = LOOKAHEAD;
     const start = this.e.now + 0.08;
-    this.next = start + countIn * 16 * sd;
+    this.next = start + countIn * 16 * sd + (o.pickup ? sd / 2 : 0); // pickup: a first note may come early (a bar out of a song)
     this.roundoff = 0;
     for (let b = 0; b < countIn * 4; b++) this.e.click(start + b * 4 * sd, b % 4 === 0);
     this.countInEnd = this.next;
-    this.firstTime = this.next; // nothing sounds before the first step (countInEnd also moves while playing: REC×2)
+    this.firstTime = this.next - (o.pickup ? sd / 2 : 0); // nothing sounds before the first step (countInEnd also moves while playing: REC×2)
     this.stepIndex = 0;
     this.lastGate.fill(null);
     this.early = this.earlyLead();
@@ -172,6 +178,8 @@ export class Player {
     this.arp.fill(null);
     this.passes.forEach((m) => m.clear());
     this.rand = rng(this.p.seed ?? 1); // same song, same random choices on every play
+    this.tmRun.clear();
+    this.band.start(this);
     this.curVoice.fill(null);
     this.chordV.fill(null);
     this.tbl.fill(null);
@@ -395,6 +403,7 @@ export class Player {
 
   /** How far before the grid an early step can start (in steps, 0 without any). */
   earlyLead() {
+    if (this.p.band?.on || Object.values(this.p.machines ?? {}).some((m) => m.mode)) return .5;
     return Object.values(this.p.phrases ?? {}).some(ph => ph?.some(st => st?.micro < 0)) ? .5 : 0;
   }
 
@@ -456,7 +465,10 @@ export class Player {
     const ev = { time: t0 + (odd ? sd * (2 * this.p.swing / 100 - 1) : 0), dur: sd, mode: this.mode.mode, row, crow, step, steps: [], notes: [], phrases: [], chains: [], crows: [] };
     ev.auto = [];
     ev.grid = []; // per track: where its step stands before the step's own offset (live recording)
+    ev.index = this.stepIndex;
     if (step % 4 === 0 && this.clickOn?.()) this.e.click(t0, step === 0);
+    // the band decides for everybody before the first track plays
+    const band = this.band.before(this) ? this.band : null;
     for (let tr = 0; tr < 8; tr++) {
       // a track with a groove: its step starts where the groove puts it and lasts as long as the
       // groove says (no swing); otherwise the straight grid with its swing
@@ -486,21 +498,30 @@ export class Player {
       }
       const ps = (step + this.hopOff[tr]) % 16; // the phrase step this track plays (HOP moves it)
       const row = ph?.[ps];
-      const start = Math.max(this.firstTime ?? 0, this.wrapPending ? t0 : 0, t + (row?.micro ?? 0) / 96 * sdT);
+      // what really plays here: the row, a hit of its instrument's machine, or what a musician adds
+      const made = this.p.machines ? this.machineStep(tr, ph, ps, at, row, t) : null;
+      const play = made?.st ? null : band?.at(tr, ps, row) ?? null;
+      const take = made?.st ?? play?.st ?? null;
+      const start = Math.max(this.firstTime ?? 0, this.wrapPending ? t0 : 0, t + ((take ?? row)?.micro ?? 0) / 96 * sdT);
       const dur = Math.max(.001, Math.min(sdT, this.passEnd[tr] - start));
       ev.steps[tr] = ps;
       ev.grid[tr] = { time: t, dur: sdT, step: ps, pid: at.p };
       this.finishNotes(tr, start, 0);
-      const own = row?.i ?? this.lastInst[tr];
+      const own = row?.i ?? take?.i ?? this.lastInst[tr];
       locks.begin(ph, ps, start, { inst: own, morphs: this.p.morphs?.[tr], hold: this.e.knobHold ? (key, i) => this.e.knobHold(tr, key, i) : null });
       ev.auto[tr] = locks.values; // for the screen: knobs move with their curves
       let st = row, transpose = at.t;
       // Turing machine of this track: PITCH gives the phrase's notes its pitches, FREE plays on its own
       const tm = this.p.turing?.[tr];
-      if (tm?.mode) ({ st, transpose } = this.turingStep(tr, tm, st, ps, at, start));
+      if (tm?.mode && !this.p.band?.fixed[at.p]) ({ st, transpose } = this.turingStep(tr, tm, st, ps, at, start));
+      if (take) { st = take; transpose = made?.transpose ?? play.transpose; }
+      // one voice: a new note ends the added ones before it, a break ends them all
+      if (play?.stop || (st && st.n !== null && (st.n === NOTE_OFF || this.p.band || this.p.machines))) this.cutAdded(tr, start, dur);
       this.tblFrom = null;
       this.stepT = start;
+      this.fired = null;
       if (st) ev.notes[tr] = this.trigger(tr, st, transpose, start, dur, at.p);
+      if (band) band.heard(this, tr, { row, ps, at, st, transpose, gen: take?.gen, fired: this.fired, inst: this.lastInst[tr] });
       // HOP: the next step of this track is another step of the phrase; high digit = how often
       const hop = row?.fx.find(f => f?.c === 'HOP');
       if (hop && (!(hop.a >> 4) || this.hopDone[tr] < hop.a >> 4)) {
@@ -530,6 +551,19 @@ export class Player {
     if (this.tbl[LIVE]) this.runTable(LIVE, t0, sd, 0);
     this.wrapPending = false;
     this.events.push(ev);
+  }
+
+  /** Notes that were added (not written) let go where the next one starts, on the grid of gates (1/16 step). */
+  cutAdded(tr, time, sd) {
+    for (const x of this.poly[tr]) {
+      if (!x.src?.gen || x.end <= time + 1e-9) continue;
+      const len = Math.max(1, Math.floor((time - x.from) / x.sd * 16 + 1e-6));
+      x.end = Math.min(x.end, x.from + len * x.sd / 16);
+      // the step says what sounded, so a take of it sounds the same
+      if (x.src.len > len) x.src.len = len;
+      for (const y of x.src.notes ?? []) if (y.len > len) y.len = len;
+    }
+    this.finishNotes(tr, time, 0);
   }
 
   // Reserve slots 0..3 for the legacy mono/CHD path. A timed note owns
@@ -593,10 +627,10 @@ export class Player {
     let rnd = 0, arp = null;
     for (const f of st.fx) {
       if (!f) continue;
-      if (f.c === 'CHA' && this.rand() * 255 >= f.a) return undefined;
+      if (f.c === 'CHA' && this.rand() * 255 >= f.a) { this.fired = { skip: true }; return undefined; }
       if (f.c === 'NTH' && f.a >> 4 && f.a & 15) {
         const pass = this.passes[tr].get(phraseId) ?? 1;
-        if (((pass - 1) % (f.a >> 4)) + 1 !== (f.a & 15)) return undefined;
+        if (((pass - 1) % (f.a >> 4)) + 1 !== (f.a & 15)) { this.fired = { skip: true }; return undefined; }
       }
       if (f.c === 'RND') rnd = f.a;
       if (f.c === 'ARP') arp = f.a;
@@ -656,6 +690,7 @@ export class Player {
     let n = st.n + transpose;
     // RND: random note, ± high digit steps of the song's key (drum kits keep their pad)
     if (rnd >> 4 && inst.type !== 'kit') n = shiftDegrees(n, Math.floor(this.rand() * ((rnd >> 4) * 2 + 1)) - (rnd >> 4), this.p.key);
+    this.fired = { n, vel };
     if (inst.type === 'kit') {
       const padIdx = n - 60;
       const hits = [[padIdx, vel], ...(st.notes ?? []).map(x => [x.n + transpose - 60, vol ?? x.v / 0x7f])].filter(([pad]) => pad >= 0 && pad < 16);
@@ -683,7 +718,7 @@ export class Player {
         .map(pitch => this.timedNote(tr, instId, pitch, vel, st.len, time, sd, offset, st.fx, slide));
       const gated = [...main, ...(st.notes ?? []).map(x => this.timedNote(tr, instId, x.n + transpose, vol ?? x.v / 0x7f, x.len, time, sd, offset, st.fx))].filter(Boolean);
       const voices = gated.map(x => x.voice);
-      for (const x of gated) x.alone = alone;
+      for (const x of gated) { x.alone = alone; if (st.gen) { x.src = st; x.from = time; x.sd = sd; } }
       if (st.len) {
         for (const x of sounding) x.noteOff(time);
         this.curVoice[tr] = this.chordV[tr] = this.arp[tr] = this.tbl[tr] = null;
@@ -973,6 +1008,60 @@ export class Player {
     const v = turingVel(tm);
     this.onTuring?.({ tr, pid: at.p, step, n: gate ? n : NOTE_OFF, v, inst, mode: 2, time: t });
     return { st: gate ? { n, v, i: inst, fx } : { n: NOTE_OFF, v: null, i: null, fx }, transpose: 0 };
+  }
+
+  /**
+   * The Turing machine of the instrument that plays here (p.machines, by instrument): every track that
+   * uses it has a run of its own (register, count of hits), the settings are shared. PHRASE: the phrase's
+   * notes get its pitches (PITCH), or its gates play (FREE); EUCLID and CUSTOM: its mask plays where the
+   * phrase leaves room. Returns { st, transpose } for a step it plays or changes, else null.
+   */
+  machineStep(tr, ph, ps, at, row, t) {
+    if (this.p.band?.fixed[at.p] || this.p.turing?.[tr]?.mode) return null;
+    const inst = instOn(ph, ps, null) ?? this.p.band?.home?.[tr] ?? null, m = inst === null ? null : this.p.machines[inst];
+    if (!m?.mode || !this.p.instruments[inst]) { this.tmInst[tr] ??= null; return null; }
+    this.tmPhrase[tr] = at.p; this.tmInst[tr] = inst; this.tmMuted[tr] = false; this.tmBlocked[tr] = null;
+    const key = tr + ':' + inst, abs = this.stepIndex;
+    let run = this.tmRun.get(key);
+    // a machine that came over from an older song goes on with its register and the song's random numbers
+    if (!run) this.tmRun.set(key, run = m.old ? m : freshRun(m));
+    const clock = () => (m.old ? clockTuring(m, this.rand) : clockRun(m, run, this.p.seed ?? 1, inst));
+    const read = () => { const x = { ...m, reg: run.reg }; return this.inHarmony(turingNote(x, this.p.key), inst, m, at); };
+    const show = (n, gate, fresh) => { const h = this.tmHist[tr]; h.push({ n, gate, fresh }); if (h.length > 16) h.shift(); };
+    const div = m.div || 1;
+    if (m.src === 'PHRASE') {
+      const due = ps % div === 0, fresh = due ? clock() : false, n = read();
+      if (due) show(n, turingGate(run), fresh);
+      if (m.mode === 1) {
+        if (!row || row.n === null || row.n === NOTE_OFF) return null;
+        const notes = row.notes?.map((x) => ({ ...x, n: Math.min(NOTE_MAX, Math.max(NOTE_MIN, quantize(x.n + n - row.n, this.p.key))) }));
+        this.onTuring?.({ tr, pid: at.p, step: ps, n, notes, mode: 1, time: t });
+        return { st: notes ? { ...row, n, notes } : { ...row, n }, transpose: 0 };
+      }
+      if (!due) return m.old || (row && row.n !== null) ? { st: { n: null, v: null, i: null, fx: m.old ? [null, null, null] : row.fx }, transpose: 0 } : null;
+      const fx = row?.fx ?? [null, null, null], gate = turingGate(run), v = turingVel(run);
+      this.onTuring?.({ tr, pid: at.p, step: ps, n: gate ? n : NOTE_OFF, v, inst, mode: 2, time: t });
+      return { st: gate ? { n, v, i: inst, fx } : { n: NOTE_OFF, v: null, i: null, fx }, transpose: 0 };
+    }
+    const kit = this.p.instruments[inst].type === 'kit';
+    const hit = maskHit(m, run, abs, { seed: this.p.seed ?? 1, inst, kit, key: this.p.key, pitch: (n) => this.inHarmony(n, inst, m) });
+    if (!hit) return null;
+    show(hit.n, 1, hit.fresh);
+    // written notes and rests come first
+    if (row && row.n !== null) return null;
+    for (let s = ps - 1; s >= 0; s--) if (ph?.[s]?.n !== null && ph?.[s] !== undefined) { if (ph[s].n === NOTE_OFF) return null; break; }
+    const st = { n: hit.n, v: hit.v, i: inst, fx: (row?.fx ?? [null, null, null]).map((f) => (f?.c === 'HOP' ? null : f)), gen: 1 };
+    if (hit.len) st.len = hit.len;
+    if (hit.micro) st.micro = hit.micro;
+    this.onTuring?.({ tr, pid: at.p, step: ps, n: hit.n, v: hit.v, inst, len: st.len, micro: st.micro, mode: 2, time: t });
+    return { st, transpose: 0 };
+  }
+  /** A machine's note in the chord of the moment (HARMONY: FOLLOW), if the song has chords. */
+  inHarmony(n, inst, m) {
+    if (m.old || m.key || (this.p.band?.players?.[inst]?.harm ?? m.harm ?? 'FOLLOW') !== 'FOLLOW' || !this.p.band?.chords || this.p.instruments[inst]?.type === 'kit') return n;
+    const song = this.mode.mode === 'song';
+    const x = chordsAt(this.p, song ? this.pos.row : this.mode.row ?? 0, song || this.mode.mode === 'chain' ? this.pos.crow : Math.floor(this.stepIndex / 16), this.pos.step);
+    return x ? snap(n, chordOn(x.now.r, x.now.n, this.p.key).scale) : n;
   }
 
   /** The arpeggio's next notes inside this step, on the tick grid (TICKS per step). */
