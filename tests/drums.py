@@ -14,7 +14,7 @@ from playwright.sync_api import sync_playwright
 WORKLET = """async () => {
   const { KitVoice } = await import('./js/audio/kitvoice.js'), { Kit } = await import('./js/audio/drum/kit.js'), { numbersOf, SET } = await import('./js/audio/drum/packet.js');
   const { kitPreset } = await import('./js/state/presets.js');
-  const real = kitPreset('STUDIO').pads.slice(0, 7), electric = kitPreset('808 KIT').pads[5], out = {};
+  const real = kitPreset('STUDIO').pads.slice(0, 7), electric = (await import('./js/state/bakedkits.js')).bakedKit('808 KIT').pads[5], out = {};
   for (const sr of [44100, 48000]) {
     const c = new OfflineAudioContext(2, sr * 2, sr), e = { ctx: c, samples: null, drumsReady: true, loadCore: async () => true };
     await c.audioWorklet.addModule('./js/audio/drum/processor.js');
@@ -96,7 +96,7 @@ def drum_checks(browser, base, add=None, wav=None):
           pad.p[keys[i]] = was;
           // pull each square of the picture to a corner: only knobs of this model move, all inside 0..255
           for (const [x, y] of [[0.02, 0.05], [0.3, 0.9], [0.98, 0.5]]) { const before = { ...pad.p }, h = SCREENS.voice.grab(a, 0.5, 0.5); if (!h) { bad.push(names[k] + ' ' + keys[i] + ' keine Griffe'); continue; } SCREENS.voice.pull(a, h, x, y); u.voice.keep.held = false;
-            for (const q of Object.keys(pad.p)) if (pad.p[q] !== before[q] && (!keys.includes(q) || !(pad.p[q] >= 0 && pad.p[q] <= 255))) bad.push(names[k] + ' ' + q);
+            for (const q of Object.keys(pad.p)) if (pad.p[q] !== before[q] && (!(keys.includes(q) || (keys[i] === 'make' && q === 'pitch')) || !(pad.p[q] >= 0 && pad.p[q] <= 255))) bad.push(names[k] + ' ' + q);
             Object.assign(pad.p, before); }
           Object.assign(u.voice, { row: 1 + (i >> 2), col: i & 3 }); a.dirty(); await wait(30);
           const txt = document.querySelector('#screen').innerText; if (/undefined|NaN/.test(txt)) bad.push(names[k] + ' ' + keys[i] + ' Text');
@@ -111,7 +111,7 @@ def drum_checks(browser, base, add=None, wav=None):
     check('MODEL weiter und zurück: die eigenen Werte sind noch da', back['same'] and back['own'] != 99, back)
 
     # 3. an electric kit becomes acoustic with one press, one undo takes it back
-    js("() => { a.project.instruments[1] = PR.kitPreset('909 KIT'); a.go('phrase'); u.instId = 1; a.go('inst'); u.inst.row = 2; u.inst.col = 0; a.dirty(); }")
+    js("async () => { const { bakedKit } = await import('./js/state/bakedkits.js'); a.project.instruments[1] = bakedKit('808 KIT'); a.go('phrase'); u.instId = 1; a.go('inst'); u.inst.row = 2; u.inst.col = 0; a.dirty(); }")
     key('ArrowRight', 2)
     line = js("() => document.querySelector('#screen').innerText.includes('ELECTRIC PADS BECOME SIMULATED DRUMS')")
     before = js("() => JSON.stringify(a.project.instruments[1].pads)")
@@ -121,11 +121,11 @@ def drum_checks(browser, base, add=None, wav=None):
     js("() => a.undo()")
     check('ACOUST macht aus einem elektrischen Kit simulierte Trommeln, UNDO bringt es zurück', line and min(models) >= 9 and names[0] == 'KICK' and js("() => JSON.stringify(a.project.instruments[1].pads)") == before, f'{line} {models}')
 
-    # 4. the preset lists: simulated drums first, the electric ones on their own tab
+    # 4. the preset lists: real drums first, the machines on their own tab
     r = js("""async () => { const { SCREENS } = await import('./js/screens/index.js'), wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {};
-      for (const cat of ['kit', 'voice']) { u.presets = { cat, tab: 'own', row: 0, top: 0, back: 'inst' }; a.go('presets'); await wait(60); const one = document.querySelector('#screen').innerText; SCREENS.presets.input(a, { type: 'move', dir: 'right' }); a.dirty(); await wait(60); out[cat] = [one.includes('STUDIO') && !one.includes('808'), /808/.test(document.querySelector('#screen').innerText)]; }
+      for (const cat of ['kit', 'voice']) { u.presets = { cat, tab: 'own', row: 0, top: 0, back: 'inst' }; a.go('presets'); await wait(60); const one = document.querySelector('#screen').innerText.split('\\n').slice(3).join(' '); SCREENS.presets.input(a, { type: 'move', dir: 'right' }); a.dirty(); await wait(60); out[cat] = [one.includes('STUDIO') && !one.includes('808'), /808/.test(document.querySelector('#screen').innerText)]; }
       SCREENS.presets.input(a, { type: 'move', dir: 'left' }); SCREENS.presets.input(a, { type: 'play' }); await wait(300); out.heard = !!a.engine.auditionKit?.real; u.pad = 2; u.presets.row = 11; SCREENS.presets.input(a, { type: 'a' }); out.pad = a.project.instruments[1].pads[2]; a.go('inst'); return out; }""")
-    check('Presets: ACOUSTIC und ELECTRIC getrennt, Anhören und Laden', all(r['kit']) and all(r['voice']) and r['heard'] and r['pad']['model'] >= 9 and len(r['pad']['name']) <= 6, r)
+    check('Presets: ACOUSTIC und MACHINES getrennt, Anhören und Laden', all(r['kit']) and all(r['voice']) and r['heard'] and r['pad']['model'] >= 9 and len(r['pad']['name']) <= 6, r)
 
     # 5. LANES with keys alone, from an empty phrase that only names the kit
     js("""() => { const p = a.project; delete p.machines; delete p.band; p.instruments[1] = PR.kitPreset('STUDIO'); a.setTrack(0); a.go('phrase');

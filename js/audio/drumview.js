@@ -5,7 +5,8 @@
 // A simulated drum is worked out by the code of its worklet (drum/one.js) in a worker of its own.
 import { playDrum } from './drums.js';
 import { isReal, numbersOf } from './drum/packet.js';
-import { conv, DRUM_SAMPLE, padSemis, drumRing, drumAttack } from '../state/schema.js';
+import { makeInfo, makeHeard } from './drum/makes.js';
+import { conv, DRUM_SAMPLE, DRUM_REAL, padSemis, drumRing, drumAttack, drumHold } from '../state/schema.js';
 
 const MAX = 3.2; // seconds at most
 let shown = null, busy = false, want = null, failed = null, last = -1e9, timer = 0;
@@ -16,16 +17,13 @@ export function hitSeconds(pad, lib, env) {
     const e = lib?.info?.(pad.sample);
     if (e?.ch) return e.ch[0].length / e.sr / 2 ** (padSemis(pad.p.tune) / 12);
   }
-  if (isReal(pad)) return drumAttack(pad.p) + ringOf(pad.model, pad.p) + (pad.p.room > 2 ? 0.12 : 0);
+  if (isReal(pad)) return drumAttack(pad.p) + drumHold(pad.p) + ringOf(pad.model, pad.p) + (pad.p.room > 2 ? 0.12 : 0);
   return env.atk + env.hold + env.dec;
 }
-/** How long a simulated drum is heard (about 60 dB): a closed hi-hat stops itself, wires and claps are short. */
+/** How long a simulated drum is heard: as measured, longer or shorter with RING, a hi-hat by how far it is open. */
 export function ringOf(model, p) {
-  const t = drumRing(model, p.decay);
-  if (model === 12) { const shut = 1 - p.noise / 255; return 1 / (1 / t + shut ** 4 * 8.5 * (0.9 / t) ** 0.7) + 0.02; } // (plate.js)
-  if (model === 14) return 0.05 + t * 0.5 + (p.body / 255) * 0.05;
-  if (model === 18) return 0.06 + t;
-  return t;
+  const m = model - DRUM_REAL, at = p.make ?? 0, make = makeInfo(m, at), long = drumRing(model, p.decay) / make.ring;
+  return 0.02 + makeHeard(m, at, (make.ax === 'open' ? p.noise ?? 0 : p.spot ?? 0) / 255) * Math.max(0.05, long) ** 0.9;
 }
 
 class Hit {

@@ -30,7 +30,7 @@ import {
   SYNTH_PRESETS, KIT_PRESETS, VOICE_PRESETS, SAMPLER_PRESETS, MACRY_PRESETS, FM_PRESETS, VOCAL_PRESETS, ACOUSTIC_PRESETS, acousticDefault, CLASSIC_PRESETS, clone, synthPreset, kitPreset,
   samplerPreset, macryPreset, fmPreset, acousticPreset,
 } from '../state/presets.js';
-import { toReal, realStart } from '../state/realdrums.js';
+import { toReal, realStart, takeMake, isMachine } from '../state/realdrums.js';
 import { migrateInst, migratePad } from '../state/migrate.js';
 import { storage } from '../state/storage.js';
 import { macrosOf, macroValue, macroText, macroInfo, macroUsable, setMacro, initMacros } from '../state/macros.js';
@@ -186,15 +186,15 @@ function presetList(cat, tab = null) {
   if (tab === 'classic') {
     return CLASSIC_PRESETS.map((f) => { const x = f(); return { src: 'F', name: x.name, kind: x.type, note: x.note, group: x.group, make: () => clone(x) }; });
   }
-  // drums: the simulated ones, and on the second tab the electric ones
-  const real = (x) => (cat === 'voice' ? isRealDrum(x.model) : !!x.pads?.some((q) => isRealDrum(q.model))), drum = cat === 'kit' || cat === 'voice', ours = (x) => !drum || real(x) === (tab !== 'electric');
+  // drums: the real ones, and on the second tab the drum machines (and what was saved with the old electric models)
+  const real = (x) => (cat === 'voice' ? !isMachine(x) : (x.pads ?? []).filter(isMachine).length < 3), drum = cat === 'kit' || cat === 'voice', ours = (x) => !drum || real(x) === (tab !== 'electric');
   // VOCAL: the choir and the solo voices together. A solo voice loads, and is kept, as type 'acoustic'
   const solo = (x) => x.type !== 'choir' && x.p?.model === VOCAL_MODEL;
   const kindOf = (x) => (cat === 'choir' && solo(x) ? 'acoustic' : undefined);
   const saved = storage.presets(cat);
   const users = cat === 'choir' ? [...saved, ...storage.presets('acoustic').filter((x) => solo(x.data ?? {}))] : cat === 'acoustic' ? saved.filter((x) => !solo(x.data ?? {})) : saved;
   return [
-    ...(FACTORY[cat] ?? []).filter((f) => !drum || ours(f())).map((f) => { const x = f(); return { src: 'F', name: x.label ?? x.name, kind: kindOf(x), note: x.note, make: () => clone(x) }; }),
+    ...(FACTORY[cat] ?? []).filter((f) => !drum || ours(f())).map((f) => { const x = f(); return { src: 'F', name: x.label ?? x.name, kind: kindOf(x), note: x.note, group: cat === 'voice' ? drumTitle(x.model) : undefined, make: () => clone(x) }; }),
     ...users.filter((x) => ours(x.data ?? {})).map((x) => ({ src: 'U', name: x.name, kind: kindOf(x.data ?? {}), make: () => (cat === 'voice' ? migrateVoice(clone(x.data)) : migrateInst(clone(x.data))) })),
   ];
 }
@@ -1134,7 +1134,8 @@ function drumEncoder(app, kitId, pad, key, active, focus) {
     mark: app.knobMoves?.(app.ui.track, curve, kitId) ? '~' : '',
     label: pd.label, max: pd.max, fmt, active, bipolar: smp && key === 'tune',
     get: () => app.liveKnob?.(app.ui.track, curve, kitId) ?? pad.p[key],
-    set: (v) => { const nv = clamp(Math.round(v), 0, pd.max); if (nv !== pad.p[key]) { pad.p[key] = nv; audition(app, kitId); } },
+    // (another drum comes with its own pitch and ring; how far they were turned stays)
+    set: (v) => { const nv = clamp(Math.round(v), 0, pd.max); if (nv === (pad.p[key] ?? 0)) return; if (key === 'make') Object.assign(pad.p, takeMake(pad, nv)); else pad.p[key] = nv; audition(app, kitId); },
     focus,
   };
 }
@@ -1163,7 +1164,7 @@ export const voice = {
   help: {
     about: 'ONE DRUM SOUND. THE PICTURE SHOWS WHAT THE KNOB AT THE CURSOR DOES. PULL ITS SQUARES OR TURN THE KNOB.',
     keys: [['ARROWS', 'CHOOSE A KNOB'], ['A+LEFT/RIGHT', 'TURN (FINE)'], ['A+UP/DOWN', 'TURN x16'], ['DRAG A SQUARE', 'CHANGE IT IN THE PICTURE'], ['TAP THE PICTURE', 'HEAR IT'], ['DRAG KNOB', 'TURN BY TOUCH'],
-      ['B+LEFT/RIGHT', 'PREV/NEXT PAD'], ['A ON LOAD', 'CLASSIC DRUM SOUNDS'], ['ACCENT, WAVE ...', 'ENV▸ ON THE KIT PAGE'], ['SHIFT+UP', 'LIVE PADS']],
+      ['B+LEFT/RIGHT', 'PREV/NEXT PAD'], ['A ON LOAD', 'DRUMS AND MACHINES'], ['ACCENT, WAVE ...', 'ENV▸ ON THE KIT PAGE'], ['SHIFT+UP', 'LIVE PADS']],
   },
   enter(app, from) {
     if (from === 'pads' || from !== 'inst') { app.ui.voiceKit = voiceKitId(app); if (from === 'pads') app.ui.pad = app.ui.pads.i; }
@@ -1197,7 +1198,7 @@ export const voice = {
     rightPanel(g, app, 'voice');
     if (c.row === 0) {
       info(g, app, c.col === 1 && pad.model === DRUM_SAMPLE ? [[`SAMPLE ${sampleLabel(app, pad.sample)}`.slice(0, 30), 'h'], [' EDIT+←→: NEXT', 'd']]
-        : [[[`PAD ${ui.pad + 1} OF 16`, pad.name, isRealDrum(pad.model) ? 'A SIMULATED DRUM. EDIT+←→ NEXT MODEL' : 'WHAT MAKES THE SOUND. EDIT+←→ NEXT MODEL', 'FX: THROUGH THE TRACK FX. DRY: PAST THEM', 'ACOUSTIC AND ELECTRIC DRUM SOUNDS', `SAVE "${pad.name}" AS USER SOUND`][c.col], 'd']]);
+        : [[[`PAD ${ui.pad + 1} OF 16`, pad.name, isRealDrum(pad.model) ? 'A SIMULATED DRUM. EDIT+←→ NEXT MODEL' : 'WHAT MAKES THE SOUND. EDIT+←→ NEXT MODEL', 'FX: THROUGH THE TRACK FX. DRY: PAST THEM', 'REAL DRUMS AND DRUM MACHINES', `SAVE "${pad.name}" AS USER SOUND`][c.col], 'd']]);
     } else {
       // the knob at the cursor, or the one a finger pulls right now
       const key = c.keep?.held && c.keep.k ? c.keep.k : knobAt(c, pad), idle = idleKnob(pad, key);
@@ -1274,7 +1275,7 @@ export const voice = {
         {
           const key = drumLayout(pad.model)[c.row - 1][c.col];
           const def = drumEncoder(app, kitId, pad, key, true);
-          def.set(def.get() + (def.max < 16 ? s : STEP[ev.dir]));
+          def.set(def.get() + (def.max < 16 ? s : key === 'make' ? Math.sign(STEP[ev.dir]) * (Math.abs(STEP[ev.dir]) > 1 ? 5 : 1) : STEP[ev.dir]));
         }
         return true;
       }
@@ -1301,9 +1302,9 @@ export const presets = {
     who(g, app, { inst: s.cat === 'voice' ? voiceKitId(app) : app.ui.instId });
     if (alt) {
       const selected = s.tab === alt;
-      const own = alt === 'electric' ? 'ACOUSTIC' : TYPE_NAMES[s.cat];
-      drawTabs(g, 2, [[0, own, 'data-ptab="own"'], [own.length + 2, alt.toUpperCase(), `data-ptab="${alt}"`]], selected ? 1 : 0);
-      putArrows(g, own.length + alt.length + 4, 2, '←→', 'a');
+      const own = alt === 'electric' ? 'ACOUSTIC' : TYPE_NAMES[s.cat], other = alt === 'electric' ? 'MACHINES' : alt.toUpperCase();
+      drawTabs(g, 2, [[0, own, 'data-ptab="own"'], [own.length + 2, other, `data-ptab="${alt}"`]], selected ? 1 : 0);
+      putArrows(g, own.length + other.length + 4, 2, '←→', 'a');
     }
     list.slice(s.top, s.top + 16).forEach((x, i) => {
       const r = s.top + i;
@@ -1315,6 +1316,7 @@ export const presets = {
         return;
       }
       g.put(0, 3 + i, x.src, x.src === 'U' ? 'a' : 'd').put(2, 3 + i, x.name.slice(0, 24), r === s.row ? 'i c' : 'h');
+      if (s.cat === 'voice' && x.src === 'F' && (i === 0 || list[r - 1].group !== x.group)) g.put(15, 3 + i, x.group, 'a'); // what they are, at the first of each kind
       if (s.cat === 'choir') { const keys = rangeLabel(x.make()); g.put(28 - keys.length, 3 + i, keys, 'd'); } // the keys this voice sings
     });
     if (s.cat === 'choir' && list.length < 9) ['VOWEL, BREATH, VIBRATO AND', 'THE REST ARE KNOBS AND', 'SLIDERS ONCE IT IS LOADED.'].forEach((line, i) => g.put(2, 5 + list.length + i, line, 'd'));

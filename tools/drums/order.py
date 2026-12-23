@@ -1,0 +1,15 @@
+# (name in specs.py, name on the screen: up to 7 characters)
+import os, sys; HERE=os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0,HERE)
+ORDER = dict(
+ kick=[('STUDIO','STUDIO'),('ROCK 22','ROCK 22'),('BIG 24','BIG 24'),('OPEN 24','OPEN 24'),('JAZZ','JAZZ'),('FUNK 20','FUNK 20'),('DUSTY','DUSTY'),('BOOM','BOOM'),('MARCH','CONCERT'),('808','808'),('909','909'),('909 B','909 HRD'),('707','707'),('606','606'),('CR-78','CR-78'),('LINN','LINN'),('DMX','DMX'),('SIMMONS','SIMMONS'),('DR-110','DR-110'),('SP-12','SP-12')],
+ snare=[('STUDIO','STUDIO'),('MAPLE','MAPLE'),('MUTED','MUTED'),('ALUMIN','ALU'),('RIM AL','ALU RIM'),('BRIGHT','SLIM'),('WARM','BIRCH'),('OLD','OLD'),('THUMP','THUMP'),('RIM 13','RIM 13'),('STEEL 12','STEEL12'),('ASH 10','POPCORN'),('BIG 14','BIG 14'),('DUSTY','DUSTY'),('JAZZ','JAZZ'),('JAZZ RIM','JAZZRIM'),'808','909','707','606','CR-78','LINN','LM-1','DMX','SP-12','SIMMONS','DR-110'],
+ tom=[('HIGH','STUD HI'),('FLOOR 1','STUD MI'),('FLOOR 2','STUD LO'),('ROCK 1','ROCK 1'),('ROCK 2','ROCK 2'),('ROCK 3','ROCK 3'),('ROCK 4','ROCK 4'),('JAZZ HI','JAZZ HI'),('JAZZ LO','JAZZ LO'),('BIG 14','BIG 14'),('BIG 18','BIG 18'),('BIG 22','BIG 22'),('DUSTY H','DUST HI'),('DUSTY M','DUST MI'),('DUSTY L','DUST LO'),'808','909','707','606','LINN','DMX','SIMMONS','TIMBALE'],
+ hat=['STUDIO','BIG 14','JAZZ','DUSTY','PEDAL','808','606','DR-110','909','707','CR-78','LINN','DMX'],
+ cymbal=['RIDE','RIDE 22','JAZZ','FLAT','SIZZLE','CRASH L','CRASH R',('CRASH 17','CRASH17'),('JAZZ CR','JAZZ CR'),'CHINA','MALLET','808','606','909 CR','909 RD','707 CR','LINN CR','LINN RD'],
+ clap=['SOLO','GROUP','808','909','707','LINN','DR-110'],
+ skin=['CONGA',('CONGA MT','CNG MUT'),'QUINTO','TUMBA','BONGO H','BONGO L',('BONGO MT','BNG MUT'),'DJEMBE','DARBUKA',('DARB RIM','DRB RIM'),'CAJON',('CAJON SL','CAJ SLP'),'FRAME','808','LINN','CR-78','727 BNG','727 TMB'],
+ wood=['CLAVES','BLOCK','BLOCK 2','SIDE ST','LOG LOW','MARIMBA','808 RIM','808 CLV','909 RIM','LINN SS','CR78 WB','707 RIM'],
+ metal=['COWBELL','COWBL 2','AGOGO H','AGOGO L',('TRIANGLE','TRIANGL'),('TRI MUTE','TRI MUT'),'ANVIL','BRAKE','HAND BL','808 CB','707 CB','CR78 CB','LINN CB','727 AGO'],
+ shaker=['SHAKER','EGG','BIG SHK','CABASA','TAMB',('TAMB SHK','TAMBSHK'),'SLEIGH','808 MA','LINN CB','LINN TB','707 TB','CR78 TB','727 MA'],
+)
+SOURCES = {}

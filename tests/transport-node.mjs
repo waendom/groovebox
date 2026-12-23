@@ -1,5 +1,6 @@
 // Use the production sequencer, voices, effect builders and worklet. The
 // Web Audio stand-ins record connections and scheduled values, not DSP.
+import {bakedKit} from '../js/state/bakedkits.js';
 import assert from 'node:assert/strict';
 import {Engine} from '../js/audio/engine.js';
 import {Player} from '../js/sequencer/player.js';
@@ -44,7 +45,7 @@ globalThis.AudioWorkletNode=class{
 import {ACOUSTIC_PRESETS,kitPreset} from '../js/state/presets.js';
 for(const kits of [false,'808 KIT','STUDIO']) {
  const p=emptyProject();
- if(kits)p.instruments[1]=kitPreset(kits);
+ if(kits)p.instruments[1]=kits==='808 KIT'?bakedKit(kits):kitPreset(kits); // (the 808 as old songs hold it, on the electric models)
  for(let i=0;i<8;i++){
    p.song[0][i]=i;
    p.chains[i]=chain(i);

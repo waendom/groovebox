@@ -21,7 +21,7 @@
 // (`createDemo` in demo.js) stays the test fixture for `?test` pages.
 import { ph, emptyProject, emptyChain } from './demo.js';
 import { synthPreset, kitPreset, samplerPreset, macryPreset, fmPreset } from './presets.js';
-import { toReal } from './realdrums.js';
+import { realPad } from './realdrums.js';
 import { defaultFx, fxSlot } from './fxdefs.js';
 import { defaults, DRUM_PARAMS, DRUM_SAMPLE, FM_ALGOS } from './schema.js';
 import { modSlot } from './mods.js';
@@ -63,8 +63,8 @@ function withTable(inst, tic, rows) {
   return inst;
 }
 const named = (inst, name, p = {}) => { inst.name = name; inst.p = { ...inst.p, ...p }; return inst; };
-/** An electric kit played on simulated drums, pad by pad (NIGHT BUS keeps its drum machine). */
-const asReal = (kit) => ({ ...kit, pads: kit.pads.map(toReal) });
+/** A kit of single sounds, in this order on the pads. */
+const padsOf = (...sounds) => ({ type: 'kit', name: 'KIT', p: { cutoff: 255, reso: 0 }, pads: sounds.map((s) => { const { label, ...pad } = realPad(s); return pad; }) });
 /** A SAMPLE pad (SP-404 style) playing a sample of the library; TUNE 128 = as recorded, DECAY FF = whole. */
 const samplePad = (name, sample, p = {}) => ({ name, model: DRUM_SAMPLE, route: 0, choke: 0, sample, p: { ...defaults(DRUM_PARAMS), tune: 128, decay: 255, ...p } });
 /** A Turing machine: mode 1 = PITCH (the phrase's rhythm), 2 = FREE (its own gates); knob 100 = locked. */
@@ -149,7 +149,7 @@ function dustyCrates() {
     0x05: chain(0x08, 0x09), 0x06: chain([0x0a, 0], [0x0a, 5]), 0x07: chain(0x0c, 0x0d), 0x08: chain(0x0c, 0x0e), 0x09: chain(0x11, 0x12),
     0x0a: chain(0x13, 0x14), 0x0b: chain(0x13, 0x15), 0x0c: chain(0x16, 0x16), 0x0d: chain(0x0f, 0x0f), 0x0e: chain(0x06, 0x10),
   };
-  const kit = asReal(kitPreset('LOFI KIT'));
+  const kit = kitPreset('LOFI KIT');
   kit.pads[12] = samplePad('STAB', 'F05', { level: 170 });
   kit.pads[13] = samplePad('BOOM', 'F07', { level: 205 });
   const chop = named(samplerPreset('BELL'), 'CHOP CM9', { cutoff: 190 });
@@ -262,7 +262,7 @@ function velvetHour() {
     tracks: trackList(['KIT', 'HATS', 'PERC', 'BASS', 'GTR', 'KEYS', 'LEAD', 'ARP'], [0xc8, 0xa0, 0x78, 0xc8, 0xa8, 0xa0, 0xc8, 0x98],
       { 1: { groove: 5 }, 2: { groove: 2 }, 3: { swing: 60 } }),
     instruments: {
-      0x01: named(asReal(kitPreset('80S KIT')), 'ROOM KIT', { cutoff: 225, reso: 50 }),
+      0x01: named(padsOf('MIX KICK', 'TIGHT KICK', 'STUDIO SNR', 'SIDE STICK', 'CLAPS', 'CLOSED HAT', 'OPEN HAT', 'RIDE', 'HIGH TOM', 'TIMBALE', 'AGOGO HIGH', 'BLOCK', 'TRIANGLE', 'TAMBOURIN', 'BONGO HIGH', 'HAND BELL'), 'ROOM KIT', { cutoff: 240, reso: 20 }),
       0x02: named(fmPreset('FM BASS'), 'FM BASS', { vol: 230 }),
       0x03: withMods(named(synthPreset('PLUCK'), 'WAH PLUCK'), [[2, 'drum', 'cutoff', 50, { peak: 160, body: 60, d: 140 }]]),
       0x04: fmPreset('ORGAN'),
@@ -363,7 +363,7 @@ function rollingSoul() {
       0x05: withMods(named(samplerPreset('PAD'), 'PAD', { cutoff: 200 }), [[0, 'ahd', 'reso', 25, { a: 160, h: 120, d: 220 }]]),
       0x06: fmPreset('FM BELL'),
       0x07: named(macryPreset('INIT'), 'SWARM', { model: 6, harm: 90, timbre: 120, morph: 160, color: 100, decay: 255, vol: 140 }),
-      0x08: withTable(asReal(kitPreset('DNB')), 0x02, { 0: '00 -- RET02', 1: '02 -- RET02', 2: '04 -- RET03', 3: '07 50 RET04', 4: '00 -- HOP04' }),
+      0x08: withTable(kitPreset('DNB'), 0x02, { 0: '00 -- RET02', 1: '02 -- RET02', 2: '04 -- RET03', 3: '07 50 RET04', 4: '00 -- HOP04' }),
       0x09: named(macryPreset('INIT'), 'AIR', { model: 7, harm: 180, timbre: 100, morph: 60, color: 200, decay: 255, vol: 120 }),
     },
     fx: effects([

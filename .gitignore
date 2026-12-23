@@ -1,1 +1,6 @@
 __pycache__/
+tools/drums/out/
+tools/drums/lev/
+tools/drums/final/
+tools/drums/refs/
+tools/drums/report.json

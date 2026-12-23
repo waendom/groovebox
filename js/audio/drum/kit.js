@@ -2,22 +2,19 @@
 // out (drive, filter, level, pan), the room all of them stand in and the air between them: a kick makes the
 // snare wires rattle. Used by the audio worklet (processor.js) and, sample for sample the same, to draw a hit
 // (js/audio/drumview.js) and in tests. Nothing here knows the project; everything comes in one list of numbers per hit.
-import { Drumhead } from './head.js';
-import { Plate } from './plate.js';
-import { Bar, Clap, Shaker, Room } from './pieces.js';
+import { Struck } from './struck.js';
+import { Room } from './room.js';
+import { makeOf, KINDS } from './makes.js';
 
 /** The list of numbers (packet.js writes it). */
-export const F = Object.fromEntries(['what', 'model', 'vel', 'hz', 'spot', 'hard', 'ring', 'bend', 'body', 'special', 'room', 'gain', 'pan', 'route', 'drive', 'cut', 'q', 'top', 'fall', 'attack', 'seed', 'choke', 'sway', 'on', 'check'].map((k, i) => [k, i]));
+export const F = Object.fromEntries(['what', 'model', 'vel', 'hz', 'spot', 'hard', 'ring', 'bend', 'body', 'special', 'room', 'gain', 'pan', 'route', 'drive', 'cut', 'q', 'top', 'fall', 'attack', 'seed', 'choke', 'sway', 'make', 'hold', 'on', 'check'].map((k, i) => [k, i]));
 export const FIELDS = Object.keys(F).length;
 /** what: a hit, only the settings (it may be ringing), or a hand on it. */
 export const HIT = 1, SET = 2, DAMP = 3;
-export const MODELS = ['kick', 'snare', 'tom', 'hat', 'cymbal', 'clap', 'skin', 'wood', 'metal', 'shaker'];
-const make = (model, sr) => {
-  const kind = MODELS[model] ?? 'kick';
-  return kind === 'hat' || kind === 'cymbal' ? new Plate(sr, kind) : kind === 'wood' || kind === 'metal' ? new Bar(sr, kind) : kind === 'clap' ? new Clap(sr) : kind === 'shaker' ? new Shaker(sr) : new Drumhead(sr, kind);
-};
-// so that LEVEL means about the same loudness on every model (measured, see tests/drums-node.mjs)
-const TRIM = [0.45, 0.37, 0.2, 0.84, 0.4, 0.4, 0.27, 0.5, 0.4, 0.33];
+/** The kinds of drum in the order of the models from DRUM_REAL on (state/schema.js); which one of its kind: makes.js. */
+export const MODELS = KINDS;
+// LEVEL 200 and a strong hit: as loud as that drum sits in a mix (the makes are measured to it, makes.js)
+const TRIM = 1.16;
 /** Straight up to 1.2, then ever flatter, never beyond 2.4. */
 const full = (v) => { const a = Math.abs(v); return a <= 1.2 ? v : Math.sign(v) * (1.2 + 1.2 * (a - 1.2) / (a)); };
 const BLOCK = 64, SLEEP = 4e-5;
@@ -25,7 +22,7 @@ const BLOCK = 64, SLEEP = 4e-5;
 class Place {
   constructor(sr) {
     const v = () => new Float64Array(BLOCK);
-    Object.assign(this, { sr, body: null, model: -1, awake: false, l: v(), r: v(), sent: v(), gain: 0, now: 0, pan: 0, route: 0, room: 0, drive: 0, cut: 0, res: 0, top: 0, fall: 0, sweep: 0, z: new Float64Array(8), key: '', age: 0, attack: 0, choke: 0, q: {} });
+    Object.assign(this, { sr, body: null, old: null, model: -1, awake: false, l: v(), r: v(), sent: v(), gain: 0, now: 0, pan: 0, route: 0, room: 0, drive: 0, cut: 0, res: 0, top: 0, fall: 0, sweep: 0, z: new Float64Array(8), key: '', age: 0, attack: 0, choke: 0, q: {} });
   }
 }
 
@@ -38,26 +35,31 @@ export class Kit {
     this.sway = 0; this.cents = 0;
     const n = Math.round(sr * 0.008); this.tail = [0, 1].map(() => [new Float64Array(n), new Float64Array(n)]); this.tailAt = -1;
   }
-  equip(p, model) { if (p.model !== model) { p.body = make(model, this.sr); p.model = model; p.set = null; p.awake = false; } }
+  /** Another drum in this place: what rings of the one before dies away behind it. */
+  equip(p, model, make) {
+    if (p.model === model && p.make === make) return;
+    if (p.body && p.awake) { p.old = p.body; p.old.damp(0.05); p.oldGain = p.now; } else p.old = null;
+    p.body = new Struck(this.sr, MODELS[model] ?? 'kick'); p.model = model; p.make = make; p.set = null; p.awake = false;
+  }
 
   /** The numbers of one message for place i. */
   message(i, n) {
     const p = this.places[i];
     if (!p) return;
     if (n[F.what] === DAMP) { p.body?.damp(n[F.ring]); return; }
-    this.equip(p, n[F.model]);
-    const q = p.q, b = p.body, bent = 2 ** (this.cents / 1200);
-    for (const k of ['vel', 'hz', 'spot', 'hard', 'ring', 'bend', 'body', 'special', 'room', 'seed']) q[k] = n[F[k]];
-    const plate = b instanceof Plate;
-    if (!(b instanceof Drumhead)) q.hz *= bent;
+    this.equip(p, n[F.model], n[F.make]);
+    const q = p.q, b = p.body;
+    q.make = makeOf(p.model, p.make);
+    for (const k of ['vel', 'hz', 'spot', 'hard', 'ring', 'bend', 'body', 'special', 'room', 'hold', 'seed']) q[k] = n[F[k]];
+    if (!b.skin) q.hz *= 2 ** (this.cents / 1200);
     // the drum itself is only set up again when something about it has changed
-    const s = p.set, same = s && s[0] === q.hz && s[1] === q.ring && s[2] === q.body && s[3] === q.special && s[4] === q.room && (s[5] === q.hard || plate);
-    if (!same) { b.tune(q); p.set = [q.hz, q.ring, q.body, q.special, q.room, q.hard]; }
+    const s = p.set, place = q.make.ax === 'spot' ? q.spot : 0, same = s && s[0] === q.hz && s[1] === q.ring && s[2] === q.body && s[3] === q.special && s[4] === place && s[5] === q.hard;
+    if (!same) { b.tune(q); p.set = [q.hz, q.ring, q.body, q.special, place, q.hard]; }
     this.sway = n[F.sway];
-    Object.assign(p, { pan: n[F.pan], route: n[F.route], room: n[F.room], drive: n[F.drive], choke: n[F.choke], gain: n[F.gain] * TRIM[p.model] });
+    Object.assign(p, { pan: n[F.pan], route: n[F.route], room: n[F.room], drive: n[F.drive], choke: n[F.choke], gain: n[F.gain] * TRIM });
     p.cut = n[F.cut]; p.res = n[F.q]; p.top = n[F.top]; p.fall = Math.exp(-1 / (Math.max(0.002, n[F.fall] / 3) * this.sr));
     if (n[F.what] === SET) { if (!p.awake) p.now = p.gain; return; }
-    if (p.choke) for (const o of this.places) if (o !== p && o.choke === p.choke && o.awake) o.body.damp(o.body.hat ? 0.09 : 0.03);
+    if (p.choke) for (const o of this.places) if (o !== p && o.choke === p.choke && o.awake) o.body.damp(o.body.kind === 'hat' ? 0.09 : 0.03);
     if (!p.awake) { p.now = p.gain; p.z.fill(0); }
     p.attack = n[F.attack] * this.sr; p.age = 0; p.sweep = 1;
     b.strike(q);
@@ -74,7 +76,7 @@ export class Kit {
     this.tailAt = -1;
     this.render(this.tail, 0, n);
     for (const o of this.tail) for (const c of o) for (let i = 0; i < n; i++) c[i] *= 1 - i / n;
-    for (const p of this.places) if (p.body) { p.body.reset(); p.awake = false; }
+    for (const p of this.places) if (p.body) { p.body.reset(); p.old = null; p.awake = false; }
     for (const o of this.rooms) o?.reset();
     this.roomOn.fill(0); this.airLoud.fill(0);
     this.tailAt = 0;
@@ -99,11 +101,12 @@ export class Kit {
       if (!p.awake) { p.awake = true; p.now = p.gain; p.age = 1e9; p.sweep = 0; p.still = 0; p.z.fill(0); }
       const { l, r } = p;
       l.fill(0); r.fill(0);
-      if (b instanceof Drumhead) {
+      if (b.skin) {
         b.detune = 2 ** (this.cents / 1200);
         if (feels) for (let k = 0; k < n; k++) p.sent[k] = (air[0][k] + (from > 1 ? air[1][k] * 0.45 : 0)) * this.sway;
       }
-      const loud = b instanceof Drumhead ? b.render(l, r, 0, n, feels ? p.sent : null) : b.render(l, r, 0, n);
+      let loud = b.render(l, r, 0, n, feels ? p.sent : null);
+      if (p.old) loud = this.fade(p, l, r, n, loud);
       if (loud < SLEEP && b.quiet()) { if (++p.still > 8) { p.awake = false; b.reset(); continue; } } else p.still = 0;
       any = true;
       const blow = p.model === 0 ? mine[0] : p.model === 2 ? mine[1] : null;
@@ -132,12 +135,25 @@ export class Kit {
     return any;
   }
 
+  /** The drum that stood here before, dying away. */
+  fade(p, l, r, n, loud) {
+    const { sent } = p, g = p.gain > 1e-6 ? Math.min(4, p.oldGain / p.gain) : 0, side = p.side ??= new Float64Array(BLOCK);
+    sent.fill(0); side.fill(0);
+    const was = p.old.render(sent, side, 0, n);
+    for (let k = 0; k < n; k++) { l[k] += sent[k] * g; r[k] += side[k] * g; }
+    if (was < SLEEP) p.old = null;
+    return Math.max(loud, was * g);
+  }
   /** From the drum to the outside: fade in, drive, the pad's filter with its envelope, level. */
   out(p, n, loud) {
     const { l, r, z } = p, sr = this.sr;
     if (p.attack > 1 && p.age < p.attack) for (let k = 0; k < n; k++) { const g = Math.min(1, (p.age + k) / p.attack); l[k] *= g; r[k] *= g; }
     p.age += n;
-    if (p.drive > 0.012) { const q = Math.round(p.drive * 50) * 1.2; for (let k = 0; k < n; k++) { const a = l[k], b = r[k]; l[k] = (1 + q) * a / (1 + q * Math.abs(a)); r[k] = (1 + q) * b / (1 + q * Math.abs(b)); } }
+    if (p.drive > 0.012) {
+      // squashed towards the peak of a strong hit, which stays where it is: what is quieter comes up
+      const q = 60 * p.drive ** 1.5, top = p.body.peak ?? 0.4, w = q / top;
+      for (let k = 0; k < n; k++) { const a = l[k], b = r[k]; l[k] = (1 + q) * a / (1 + w * Math.abs(a)); r[k] = (1 + q) * b / (1 + w * Math.abs(b)); }
+    }
     if (p.cut > 0) {
       // two low passes in a row, the first one with resonance (as the pad filter of the electric models)
       for (let k = 0; k < n;) {

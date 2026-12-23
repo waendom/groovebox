@@ -86,8 +86,8 @@ export function envelopesOf(app, obj) {
     const padOf = () => obj.pads[app.ui.pad ?? 0];
     const real = isRealDrum(padOf()?.model), D = (keys) => (real ? keys.map((k) => drumParam(padOf().model, k)) : pick(DRUM_PARAMS, keys));
     if (real) list.push({
-      name: 'AMP', sub: 'FADE IN, RING, DRIVE', defs: D(['attack', 'decay', 'drive', 'accent', 'pan']), pad: true, values: null,
-      shape: (v) => ahd(v.attack ? T(v.attack) : 1, 0, ringOf(padOf().model, v) * 1000, 6.9), about: 'WHAT COMES AFTER THE DRUM ITSELF',
+      name: 'AMP', sub: 'ATTACK, HOLD, RING, DRIVE', defs: D(['attack', 'hold', 'decay', 'drive', 'accent', 'pan']), pad: true, values: null,
+      shape: (v) => ahd(v.attack ? T(v.attack) : 1, v.hold ? T(v.hold) : 0, ringOf(padOf().model, v) * 1000, 6.9), about: 'SHAPES THE WHOLE HIT OF THIS PAD',
     });
     else list.push({
       name: 'AMP', sub: 'ATTACK, HOLD, DECAY', defs: D(['attack', 'hold', 'decay', 'accent', 'pan']), pad: true, values: null,
@@ -99,11 +99,14 @@ export function envelopesOf(app, obj) {
       about: 'CUTOFF JUMPS UP, THEN FALLS BACK',
     });
     if (real && drumHas(padOf().model, 'pitch')) list.push({
-      name: 'BEND', sub: 'HARD HITS STRETCH THE SKIN', defs: D(['pitch', 'tune']), pad: true, values: null,
+      name: 'BEND', sub: 'HARD HITS STRETCH THE SKIN', defs: D(['pitch', 'tune', 'body']), pad: true, values: null,
       shape: (v) => { const d = ringOf(padOf().model, v) * 500; return { total: d, release: null, level: (ms) => (v.pitch / 255) ** 2 * Math.exp((-6 * ms) / d) }; },
       about: 'PITCH FALLS WHILE THE SKIN CALMS DOWN',
     });
-    else if (!real) list.push({
+    else if (real && drumHas(padOf().model, 'body')) {
+      const d = drumParam(padOf().model, 'body');
+      list.push({ name: d.label, sub: d.about, defs: D(['body']), pad: true, values: null, shape: (v) => { const t = ringOf(padOf().model, v) * 1000; return { total: t, release: null, level: (ms) => Math.exp((-6.9 * ms) / t) * (1 - 0.35 * (v.body / 255) * (0.5 + 0.5 * Math.sin(ms / t * 60))) }; }, about: d.about });
+    } else if (!real) list.push({
       name: 'PITCH', sub: 'DROP IN SEMITONES', defs: D(['pitch', 'ptime', 'wave']), pad: true, values: null,
       shape: (v) => { const pt = 1 + v.ptime * 0.8, s = v.pitch / 255; return { total: Math.max(50, pt * 1.5), release: null, level: (ms) => (ms < pt ? s * (1 - ms / pt) : 0) }; },
       about: 'STARTS HIGHER, SLIDES DOWN IN P.TIME',

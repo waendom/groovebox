@@ -5,11 +5,12 @@
 //   CUTOFF         the filter over the sound's spectrum (the handle also moves RESO)
 //   DRIVE          a few cycles of the sound, close up
 //   NOISE TONE     the noise over the spectrum
-// A simulated drum has pictures of its own: TUNE stands in the spectrum, SPOT and HARD on the drum seen from above, the
-// SHELL and the hi-hat's two plates seen from the side, KIND on a line of names, and the rest on a slider beside the sound.
+// A simulated drum has pictures of its own: DRUM is a line with all there are, TUNE stands in the spectrum, SPOT and HARD on the
+// drum seen from above, the hi-hat's two plates are seen from the side, and the rest is a slider beside the sound.
 // A handle is two axes, each { k: the knob, at(byte) → its place in px }: pulling looks for the byte whose place
 // is under the finger, so a handle follows it whatever the curve of the knob.
-import { conv, DRUM_MODELS, DRUM_PARAMS, DRUM_SAMPLE, DRUM_REAL, drumAttack, drumHold, isRealDrum, drumParam, drumRing, WOOD_KINDS, METAL_KINDS, SHAKE_KINDS } from '../state/schema.js';
+import { conv, DRUM_MODELS, DRUM_PARAMS, DRUM_SAMPLE, DRUM_REAL, drumAttack, drumHold, isRealDrum, drumParam, drumRing } from '../state/schema.js';
+import { makeInfo, makeNames } from '../audio/drum/makes.js';
 import { drumHit, hitSeconds, ringOf } from '../audio/drumview.js';
 
 export const GRAPH_W = 28, GRAPH_H = 7; // cells
@@ -23,11 +24,9 @@ const hz = (f) => (f < 1000 ? `${Math.round(f)}HZ` : `${(f / 1000).toFixed(1)}K`
 /** Which picture shows a knob. */
 const VIEW = { tune: 'pitch', pitch: 'pitch', decay: 'hit', level: 'hit', cutoff: 'filter', drive: 'cycle', noise: 'noise', tone: 'noise' };
 /** The same on a simulated drum; by model where they differ (kit.js MODELS). */
-const REAL_VIEW = { tune: 'tune', decay: 'hit', level: 'hit', spot: 'strike', tone: 'strike', body: 'slider', noise: 'slider', room: 'slider' };
-const KIND = { 16: WOOD_KINDS, 17: METAL_KINDS, 18: SHAKE_KINDS };
+const REAL_VIEW = { make: 'names', tune: 'tune', decay: 'hit', level: 'hit', spot: 'strike', tone: 'strike', noise: 'slider', room: 'slider' };
 const realView = (k, model) => {
   const m = model - DRUM_REAL;
-  if (k === 'body') return KIND[model] ? 'kind' : [0, 1, 2, 6].includes(m) ? 'side' : 'slider';
   if (k === 'noise' && m === 3) return 'plates';
   if ((k === 'spot' || k === 'tone') && (m === 5 || m === 9)) return 'slider'; // hands and shakers are not hit
   return REAL_VIEW[k] ?? 'hit';
@@ -35,7 +34,12 @@ const realView = (k, model) => {
 export const viewOf = (k, model = 0) => (isRealDrum(model) ? realView(k, model) : VIEW[k] ?? null);
 /** Knobs that do nothing on a model (drums.js playDrum). */
 const IDLE = { HAT: ['pitch'], CLAP: ['pitch', 'noise'], FM: ['noise', 'tone'], NOISE: ['tune', 'noise'], SAMPLE: ['pitch', 'noise', 'tone'] };
-export const idleKnob = (pad, k) => (isRealDrum(pad.model) ? (pad.model === 12 && k === 'body' && (pad.p.noise < 8 || pad.p.noise > 247) ? 'ONLY WHILE HALF OPEN' : null) : IDLE[DRUM_MODELS[pad.model]]?.includes(k) ? `NOTHING TO DO ON ${DRUM_MODELS[pad.model]}` : null);
+export const idleKnob = (pad, k) => {
+  if (!isRealDrum(pad.model)) return IDLE[DRUM_MODELS[pad.model]]?.includes(k) ? `NOTHING TO DO ON ${DRUM_MODELS[pad.model]}` : null;
+  // (a machine is not hit anywhere, and its clap is as many as it is)
+  const make = makeInfo(pad.model - DRUM_REAL, pad.p.make ?? 0);
+  return make.mach && k === 'spot' && pad.model !== 18 ? 'A MACHINE HAS NO PLACE TO HIT' : make.beat && k === 'noise' ? 'THIS CLAP COUNTS BY ITSELF' : null;
+};
 
 /* ---------- places ---------- */
 const yHz = (f) => even(4 + (1 - Math.log10(clamp(f, 20, 20000) / 20) / 3) * (H - 12)); // 20 Hz at the bottom, 20 kHz on top
@@ -231,15 +235,6 @@ function realPicture({ engine, pad, kit, k, v, keep = {}, gap = 0, done }) {
     add(spot, { px: MID });
     add({ px: xs + 1 }, { k: 'tone', at: (b) => even(MID + HALF - 8 - (b / 255) * (HALF * 2 - 16)) });
     axis = [[0, text('spot').slice(0, 13), 'd'], [14, text('tone').slice(0, 13), 'd']];
-  } else if (view === 'side') {
-    // the shell from the side: BODY pulls its lower edge
-    const top = 14, low = { k: 'body', at: (b) => even(top + 12 + (1 - b / 255) * 78) }, y = low.at(v.body), w = 84, x0 = 10;
-    svg += rect('px', x0, top, w, 4) + rect('px', x0, top, 2, y - top) + rect('px', x0 + w - 2, top, 2, y - top) + (m === 6 ? '' : rect('px', x0, y, w, 2));
-    for (let i = 1; i < 6; i++) svg += rect('px-d', x0 + i * 14, top + 6, 2, Math.max(2, y - top - 8));
-    if (m === 1 && v.noise > 1) for (let i = 0; i < 9; i++) svg += rect('px-a', x0 + 14 + i * 6, y + 4 + even((1 - v.noise / 255) * 6), 4, 2);
-    right(false);
-    add({ px: x0 + w / 2 }, low);
-    axis = [[0, text('body'), 'd'], [15, 'ITS TONES', 'd']];
   } else if (view === 'plates') {
     // the hi-hat from the side: NOISE is how far the pedal lets the upper plate up
     const y0 = 82, up = { k: 'noise', at: (b) => even(y0 - 8 - (b / 255) * 48) }, y = up.at(v.noise), plate = (yy, flip) => { let d = ''; for (let x = 0; x < 96; x += 2) { const q = Math.abs(x - 47) / 48, bow = even(q < 0.25 ? 10 - q * 8 : 8 * (1 - q)); d += `M${6 + x} ${yy + (flip ? bow : -bow)}h2v2h-2z`; } return `<path class="px" d="${d}"/>`; };
@@ -247,14 +242,14 @@ function realPicture({ engine, pad, kit, k, v, keep = {}, gap = 0, done }) {
     right(true);
     add({ px: 54 }, up);
     axis = [[0, text('noise'), 'd'], [15, `${ms(longer(seconds))} OF IT`, 'd']];
-  } else if (view === 'kind') {
-    const names = KIND[model], x = { k: 'body', at: (b) => even(10 + (b / 255) * (W - 24)) };
+  } else if (view === 'names') {
+    // every drum of this kind on a line, the machines lower down; the names next to it left and right
+    const names = makeNames(m), n = names.length - 1, at = Math.min(n, Math.round(v.make ?? 0)), x = { k: 'make', at: (b) => (b > n ? 1e6 : even(10 + (b / n) * (W - 24))) };
     svg += bars(hit) + rect('px-d', 10, 20, W - 22, 2);
-    names.forEach((_, i) => { svg += rect('px', x.at((i / (names.length - 1)) * 255), 16, 2, 10); });
+    names.forEach((_, i) => { const mach = makeInfo(m, i).mach; svg += rect(mach ? 'px-a' : 'px', x.at(i), mach ? 20 : 12, 2, 10); });
     add(x, { px: 20 });
-    // the names under their places, as far as they fit
-    const short = names.map((n) => n.slice(0, Math.floor(GRAPH_W / names.length) - 1)), n = names.length - 1;
-    axis = short.map((t, i) => [Math.round(i === n ? GRAPH_W - t.length : i ? (i / n) * GRAPH_W - t.length / 2 : 0), t, i === Math.round((v.body / 255) * n) ? 'a' : 'd']);
+    const l = names[at - 1] ?? '', r = names[at + 1] ?? '', name = names[at];
+    axis = [[0, l, 'd'], [Math.round((GRAPH_W - name.length) / 2), name, 'a'], [GRAPH_W - r.length, r, 'd']];
   } else if (view === 'slider') {
     const over = k === 'room' || k === 'decay' || OVER_TIME[model]?.includes(k), xs = W - 14;
     svg += over ? smallWave(hit, longer(seconds), 0, W - 28) : smallBars(hit, 0, W - 28);

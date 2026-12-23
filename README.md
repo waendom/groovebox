@@ -96,33 +96,41 @@ table still play it. TABLE on the first row of INST opens it there.
 
 ## Drum synth
 
-Page D shapes one pad of a kit. A pad is a simulated drum, an electric one or
-a sample; EDIT + left/right on its model goes through them.
+Page D shapes one pad of a kit. A pad is a simulated drum or a sample; EDIT +
+left/right on its model goes through them.
 
-### Simulated drums
+### Drums and drum machines
 
-KICK, SNARE, TOM, HAT, CYMBL, CLAP, SKIN, WOOD, METAL and SHAKE are worked out
-from what swings and what hits it, without samples. How, and what is only an
-estimate: [js/audio/drum/README.md](js/audio/drum/README.md). A hard hit is
-brighter, not only louder, a second hit meets a drum that still rings, and no
-two hits are the same. Eight knobs each:
+KICK, SNARE, TOM, HAT, CYMBL, CLAP, SKIN, WOOD, METAL and SHAKE are simulated:
+no samples, but the numbers of real ones. Each has a list of drums (kits by
+DRSDrums, Tama, Szpaderski and others, percussion) and of drum machines (808,
+909, 707, 606, CR-78, LinnDrum, DMX, Simmons and others), measured on
+recordings. How, on which, and how close each comes:
+[js/audio/drum/README.md](js/audio/drum/README.md). A hard hit on
+a tom or a crash is brighter, not only louder, a second hit meets a drum that
+still rings, and no two hits are the same. Eight knobs each:
 
 | Knob | Picture |
 | --- | --- |
-| TUNE (SIZE) | Its lowest tone in the spectrum |
+| DRUM | All drums of this kind on a line, machines lower down. Another one brings its own pitch, ring, spot and bend; what was turned stays turned |
+| TUNE (SIZE) | Its strongest low tone in the spectrum |
 | SPOT, HARD | The drum from above: where it is struck, and by what |
 | RING, LEVEL | Loudness over time |
-| SHELL, or KIND | The shell from the side; the kinds of wood, metal and shaker |
 | OPEN (hat) | The two plates from the side: one knob is the pedal |
 | CLICK, WIRES, STICK, WASH, HANDS, SLAP, BEANS, ROOM | The sound with a slider |
 
-ENV on the INST page of the kit has the rest: ATTACK, DRIVE, ACCENT, PAN, the
-filter, BEND and WANDER. New songs start with the simulated kit STUDIO. Kits
-of older songs sound as before; ACOUST on the PRESET line of an electric kit
-turns its pads into the drums they stand for (one undo takes it back). In LOAD
-the electric kits and sounds have a tab of their own.
+HARD in the middle, and so CLICK, STICK, SLAP, WASH and BEANS, WIRES at 60%,
+leave a drum as it was measured. ENV on the INST page of the kit has the rest:
+ATTACK, HOLD, DRIVE, ACCENT, PAN, the filter, BEND, SHELL (LOOSE, RIVETS, APART) and
+WANDER. New songs start with the kit STUDIO. In LOAD the drum machines, and
+kits put together from them, have a tab of their own.
 
-### Electric drums
+### Electric pads of older songs
+
+The electric models of the first versions (E.KIK, E.SNR ...) are in no list any
+more, but songs that use them sound as before. ACOUST on the PRESET line of
+such a kit turns its pads into the drums they stand for (one undo takes it
+back). Their page D:
 
 The picture on top is the hit itself, rendered offline with the code that plays
 it, and in front of it what the knob under the cursor does:

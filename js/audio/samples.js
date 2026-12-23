@@ -4,7 +4,8 @@
 import { atSourceLevel } from '../state/levels.js';
 import { SynthVoice } from './voice.js';
 import { playDrum } from './drums.js';
-import { synthPreset, kitPreset } from '../state/presets.js';
+import { synthPreset } from '../state/presets.js';
+import { bakedKit } from '../state/bakedkits.js';
 import { idb, db } from '../state/idb.js';
 
 const META_KEY = 'groovebox.samples.v1';
@@ -35,7 +36,7 @@ export const FACTORY = [
 const fakeEngine = (ctx, bpm) => ({ ctx, stepDur: () => 60 / bpm / 4, gridPhase: () => 0 });
 
 function drumLoop(ctx, kitName, bpm, steps, list, len) {
-  const kit = atSourceLevel(kitPreset(kitName));
+  const kit = atSourceLevel(bakedKit(kitName));
   const sd = 60 / bpm / 4;
   const chokes = new Map();
   for (const [s, pad, vel] of list) playDrum(ctx, ctx.destination, kit.pads[pad], 0.005 + s * sd, vel / 100, chokes, null, null, kit);

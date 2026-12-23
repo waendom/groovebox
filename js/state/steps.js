@@ -7,7 +7,7 @@ import { macrosOf } from './macros.js';
 
 /** The knobs a curve can move on a pad of this model; a simulated drum's eight first. */
 const knobsOfPad = (model) => {
-  const keys = DRUM_PARAMS.map((x) => x.k).filter((k) => drumHas(model, k)), first = isRealDrum(model) ? drumLayout(model).flat() : [];
+  const keys = DRUM_PARAMS.map((x) => x.k).filter((k) => k !== 'make' && drumHas(model, k)), first = isRealDrum(model) ? drumLayout(model).flat().filter((k) => k !== 'make') : []; // (another drum is not a movement of this one)
   return [...first, ...keys.filter((k) => !first.includes(k))].map((k) => drumParam(model, k));
 };
 export const MODES = ['LOCK', 'HOLD', 'SLIDE'];

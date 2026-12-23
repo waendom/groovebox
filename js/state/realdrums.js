@@ -1,159 +1,172 @@
-// Ready-made simulated drums (js/audio/drum): sounds, kits, what a model starts with, and how an electric pad is
-// turned into a real one. Units as on a drum: hz the lowest tone, ring seconds until it has died away (60 dB), the rest
-// 0 to 1 (x: the model's own knob, WIRES, OPEN, CLICK ...). lvl is measured, so that every kind of drum sits where it does
-// in a mix (tools: tests/drums-node.mjs checks it). Which numbers make which drum is an
-// estimate from sizes and pitches common for such drums, not measured on instruments and not a copy of any.
+// Ready-made simulated drums (js/audio/drum): sounds, kits, what a model starts with, and how a pad of the old electric
+// models is turned into one. Every sound stands on a make (js/audio/drum/makes.js), a drum or a machine's voice as
+// measured on recordings; what is written here is only what it is asked to do differently. Units as on a drum: hz the
+// strongest low tone, ring seconds until it has died away (60 dB), the rest 0 to 1. In the middle hard, body and x (the model's own
+// knob: CLICK, STICK ...) leave the make as it was measured; so do WIRES at 0.6 and a hi-hat's or a cymbal's body at 0.
 import { DRUM_PARAMS, DRUM_MODELS, DRUM_REAL, DRUM_SAMPLE, defaults, drumRing } from './schema.js';
+import { makeNames, makeInfo } from '../audio/drum/makes.js';
 
 const b8 = (x) => Math.max(0, Math.min(255, Math.round(x))), lg2 = Math.log2;
 /** Bytes of a simulated drum from musical units. */
-export function rv(model, { hz = 200, ring = 0.5, spot = 0.3, hard = 0.5, body = 0.5, x = 0.5, room = 0, bend = 0, drive = 0, cut = 0, res = 0, atk = 0, pan = 0, lvl = 200, acc = 0.35, alive = 0.1 }) {
+export function rv(model, { make = 0, hz = 200, ring = 0.5, spot = 0.3, hard = 0.5, body = 0.5, x = 0.5, room = 0, bend = 0, drive = 0, cut = 0, res = 0, atk = 0, pan = 0, lvl = 200, acc = 0.35, alive = 0.1 }) {
   return {
-    tune: b8(32 * lg2(hz / 30)), decay: b8(32 * lg2((ring * 1000) / drumRing(model, 0) / 1000)), spot: b8(spot * 255), tone: b8(hard * 255), body: b8(body * 255), noise: b8(x * 255), room: b8(room * 255),
+    make, tune: b8(32 * lg2(hz / 30)), decay: b8(32 * lg2((ring * 1000) / drumRing(model, 0) / 1000)), spot: b8(spot * 255), tone: b8(hard * 255), body: b8(body * 255), noise: b8(x * 255), room: b8(room * 255),
     pitch: b8(bend * 255), drive: b8(drive * 255), cutoff: cut ? b8(25.5 * lg2(cut / 20)) : 255, reso: b8(res * 255), envmod: 0, attack: atk ? b8(22 * lg2(atk / 0.5)) : 0, pan: b8(128 + pan * 127), level: b8(lvl), accent: b8(acc * 255), wander: b8(alive * 255),
   };
 }
 const M = (m) => DRUM_MODELS.indexOf(`REAL ${m}`);
-const real = (name, m, units, choke = 0) => ({ name, model: M(m), route: 0, choke, p: { ...defaults(DRUM_PARAMS), ...rv(M(m), units) } });
+/** The place of a make in its list by name. */
+export const makeAt = (m, name) => makeNames(M(m) - DRUM_REAL).indexOf(name);
+const SELF = { SNARE: { x: 0.6 }, HAT: { x: 0, body: 0 }, CYMBAL: { body: 0 }, CLAP: { x: 0, body: 0.5 } };
+/** A make as it was measured, in units; by: times its own pitch and ring. */
+const measured = (m, make) => { const { hz, ring, spot, bend, mach } = makeInfo(M(m) - DRUM_REAL, makeAt(m, make)); return { make: Math.max(0, makeAt(m, make)), hz, ring, spot, bend, ...SELF[m], ...(mach ? { alive: 0, acc: 0.3 } : {}) }; };
+const units = (m, make, { up = 1, long = 1, ...u }) => { const q = { ...measured(m, make), ...u }; return { ...q, hz: q.hz * up, ring: q.ring * long }; };
+const real = (name, m, make, u, choke = 0) => ({ name, model: M(m), route: 0, choke, p: { ...defaults(DRUM_PARAMS), ...rv(M(m), units(m, make, u)) } });
+/** Is a pad one of a drum machine's voices (or of the old electric models)? */
+export const isMachine = (pad) => pad.model < DRUM_SAMPLE || (pad.model >= DRUM_REAL && !!makeInfo(pad.model - DRUM_REAL, pad.p?.make ?? 0).mach);
 
-/* [name, model, units, choke group] */
+/* [name, model, make, what is asked of it, choke group]. up and long: times the make's own pitch and ring */
 export const REAL_LIST = [
-  ['STUDIO KIK', 'KICK', { hz: 52, ring: .5, spot: .04, hard: .5, body: .4, x: .5, room: .08, bend: .4, lvl: 178 }],
-  ['JAZZ KICK', 'KICK', { hz: 70, ring: .8, spot: .15, hard: .26, body: .5, x: .15, room: .2, bend: .2, lvl: 146 }],
-  ['ROCK KICK', 'KICK', { hz: 47, ring: .45, spot: .03, hard: .72, body: .25, x: .66, room: .3, bend: .5, lvl: 162 }],
-  ['FUNK KICK', 'KICK', { hz: 60, ring: .3, spot: .08, hard: .58, body: .55, x: .55, room: .05, bend: .45, lvl: 199 }],
-  ['DEAD KICK', 'KICK', { hz: 55, ring: .2, spot: .06, hard: .45, body: .5, x: .5, room: 0, bend: .3, lvl: 223 }],
-  ['BIG KICK', 'KICK', { hz: 40, ring: 1, spot: .1, hard: .4, body: .05, x: .3, room: .45, bend: .6, lvl: 155 }],
-  ['BREAK KICK', 'KICK', { hz: 64, ring: .34, spot: .12, hard: .55, body: .6, x: .5, room: .22, bend: .5, drive: .1, lvl: 142 }],
-  ['DNB KICK R', 'KICK', { hz: 66, ring: .26, spot: .02, hard: .85, body: .45, x: .85, room: 0, bend: .85, drive: .2, lvl: 129 }],
-  ['FELT KICK', 'KICK', { hz: 50, ring: .55, spot: .2, hard: .12, body: .5, x: .02, room: 0, bend: .25, cut: 1800, lvl: 180 }],
-  ['STUDIO SNR', 'SNARE', { hz: 190, ring: .5, spot: .16, hard: .65, body: .5, x: .62, room: .12, bend: .3, lvl: 199 }],
-  ['JAZZ SNARE', 'SNARE', { hz: 240, ring: .75, spot: .32, hard: .5, body: .65, x: .4, room: .22, bend: .2, lvl: 174 }],
-  ['FUNK SNARE', 'SNARE', { hz: 262, ring: .32, spot: .2, hard: .75, body: .7, x: .78, room: .06, bend: .35, lvl: 217 }],
-  ['FAT SNARE', 'SNARE', { hz: 150, ring: .48, spot: .1, hard: .5, body: .12, x: .45, room: .18, bend: .4, lvl: 205 }],
-  ['PICCOLO', 'SNARE', { hz: 318, ring: .5, spot: .25, hard: .82, body: .95, x: .8, room: .14, bend: .3, lvl: 192 }],
-  ['BREAK SNR', 'SNARE', { hz: 225, ring: .42, spot: .42, hard: .7, body: .6, x: .6, room: .3, bend: .4, drive: .12, lvl: 140 }],
-  ['DNB SNAR R', 'SNARE', { hz: 215, ring: .3, spot: .3, hard: .9, body: .55, x: .85, room: .15, bend: .6, drive: .22, lvl: 134 }],
-  ['RIMSHOT', 'SNARE', { hz: 205, ring: .85, spot: .82, hard: .95, body: .5, x: .55, room: .15, bend: .5, lvl: 169 }],
-  ['SNARE OFF', 'SNARE', { hz: 200, ring: .7, spot: .3, hard: .5, body: .45, x: 0, room: .15, bend: .3, lvl: 200 }],
-  ['GHOST', 'SNARE', { hz: 200, ring: .4, spot: .5, hard: .4, body: .5, x: .55, room: .1, bend: .1, lvl: 130 }],
-  ['SIDE STICK', 'WOOD', { hz: 480, ring: .19, spot: .35, hard: .75, body: .667, x: .04, room: .16, lvl: 208 }],
-  ['FLOOR TOM', 'TOM', { hz: 82, ring: 1.5, spot: .22, hard: .45, body: .3, x: .3, room: .16, bend: .4, lvl: 201 }],
-  ['LOW TOM', 'TOM', { hz: 105, ring: 1.3, spot: .25, hard: .48, body: .4, x: .32, room: .16, bend: .4, lvl: 208 }],
-  ['MID TOM', 'TOM', { hz: 140, ring: 1.1, spot: .25, hard: .5, body: .45, x: .34, room: .16, bend: .4, lvl: 214 }],
-  ['HIGH TOM', 'TOM', { hz: 186, ring: .95, spot: .28, hard: .52, body: .5, x: .36, room: .16, bend: .4, lvl: 255 }],
-  ['CONCERT TM', 'TOM', { hz: 120, ring: 2.4, spot: .35, hard: .35, body: .1, x: .15, room: .3, bend: .6, lvl: 186 }],
-  ['CLOSED HAT', 'HAT', { hz: 330, ring: .9, spot: .7, hard: .7, body: .1, x: 0, room: .06, lvl: 190 }, 1],
-  ['TIP HAT', 'HAT', { hz: 420, ring: .7, spot: .35, hard: .85, body: 0, x: .04, room: .04, lvl: 217 }, 1],
-  ['LOOSE HAT', 'HAT', { hz: 320, ring: 1.1, spot: .85, hard: .6, body: .7, x: .4, room: .08, lvl: 144 }, 1],
-  ['PEDAL HAT', 'HAT', { hz: 260, ring: .5, spot: .5, hard: .34, body: .3, x: .16, room: .06, lvl: 255 }, 1],
-  ['OPEN HAT', 'HAT', { hz: 320, ring: 1.7, spot: .8, hard: .65, body: .25, x: .9, room: .1, lvl: 118 }, 1],
-  ['RIDE', 'CYMBAL', { hz: 270, ring: 4.2, spot: .34, hard: .72, body: 0, x: .14, room: .1, lvl: 184 }],
-  ['RIDE BELL', 'CYMBAL', { hz: 300, ring: 3.6, spot: 0, hard: .85, body: 0, x: .05, room: .1, lvl: 178 }],
-  ['SIZZLE', 'CYMBAL', { hz: 250, ring: 4, spot: .42, hard: .6, body: .75, x: .2, room: .16, lvl: 191 }],
-  ['CRASH', 'CYMBAL', { hz: 330, ring: 3.4, spot: .95, hard: .6, body: 0, x: .8, room: .16, lvl: 176 }],
-  ['SPLASH', 'CYMBAL', { hz: 620, ring: 1.2, spot: .9, hard: .65, body: 0, x: .9, room: .12, lvl: 216 }],
-  ['DARK CRASH', 'CYMBAL', { hz: 200, ring: 5.5, spot: .85, hard: .3, body: .1, x: .6, room: .25, lvl: 153 }],
-  ['MALLET SWL', 'CYMBAL', { hz: 180, ring: 7, spot: .7, hard: 0, body: 0, x: 1, room: .3, atk: 90, lvl: 174 }],
-  ['CLAPS', 'CLAP', { hz: 1100, ring: .1, spot: .4, hard: .55, body: .42, x: .6, room: .35, lvl: 213 }],
-  ['ONE CLAP', 'CLAP', { hz: 1250, ring: .08, spot: .55, hard: .6, body: .2, x: 0, room: .3, lvl: 240 }],
-  ['CROWD CLAP', 'CLAP', { hz: 950, ring: .14, spot: .5, hard: .45, body: .95, x: 1, room: .6, lvl: 208 }],
-  ['CONGA OPEN', 'SKIN', { hz: 196, ring: 1, spot: .66, hard: .3, body: .4, x: .05, room: .12, bend: .3, lvl: 222 }],
-  ['CONGA SLAP', 'SKIN', { hz: 205, ring: .42, spot: .8, hard: .8, body: .4, x: .95, room: .14, bend: .5, lvl: 205 }],
-  ['CONGA MUTE', 'SKIN', { hz: 200, ring: .22, spot: .55, hard: .3, body: .4, x: .1, room: .08, bend: .1, lvl: 224 }],
-  ['TUMBA', 'SKIN', { hz: 138, ring: 1.2, spot: .62, hard: .26, body: .3, x: .03, room: .12, bend: .3, lvl: 204 }],
-  ['BONGO HIGH', 'SKIN', { hz: 400, ring: .45, spot: .6, hard: .55, body: .75, x: .3, room: .1, bend: .3, lvl: 205 }],
-  ['BONGO LOW', 'SKIN', { hz: 290, ring: .5, spot: .6, hard: .5, body: .7, x: .25, room: .1, bend: .3, lvl: 216 }],
-  ['DJEMBE LOW', 'SKIN', { hz: 82, ring: .9, spot: .1, hard: .2, body: .1, x: .02, room: .15, bend: .5, lvl: 231 }],
-  ['DJEMBE SLP', 'SKIN', { hz: 330, ring: .5, spot: .85, hard: .9, body: .3, x: 1, room: .16, bend: .5, lvl: 207 }],
-  ['FRAME DRUM', 'SKIN', { hz: 96, ring: 1.6, spot: .5, hard: .25, body: .9, x: .1, room: .3, bend: .7, lvl: 255 }],
-  ['TIMBALE HI', 'TOM', { hz: 330, ring: .9, spot: .5, hard: .95, body: .95, x: .85, room: .15, bend: .3, lvl: 197 }],
-  ['TIMBALE LO', 'TOM', { hz: 245, ring: 1.1, spot: .45, hard: .95, body: .95, x: .8, room: .15, bend: .3, lvl: 178 }],
-  ['SURDO', 'TOM', { hz: 62, ring: 2, spot: .12, hard: .15, body: .2, x: .02, room: .2, bend: .3, lvl: 194 }],
-  ['CLAVES', 'WOOD', { hz: 2450, ring: .22, spot: .3, hard: .7, body: 0, x: 0, room: .25, lvl: 171 }],
-  ['BLOCK HIGH', 'WOOD', { hz: 1050, ring: .2, spot: .4, hard: .65, body: .333, x: 0, room: .18, lvl: 176 }],
-  ['BLOCK LOW', 'WOOD', { hz: 760, ring: .24, spot: .4, hard: .6, body: .333, x: 0, room: .18, lvl: 169 }],
-  ['LOG DRUM', 'WOOD', { hz: 220, ring: .5, spot: .25, hard: .3, body: .8, x: 0, room: .2, lvl: 234 }],
-  ['COWBELL', 'METAL', { hz: 545, ring: .5, spot: .7, hard: .75, body: 0, x: 0, room: .12, lvl: 197 }],
-  ['AGOGO HIGH', 'METAL', { hz: 1020, ring: .75, spot: .5, hard: .75, body: .333, x: 0, room: .15, lvl: 176 }],
-  ['AGOGO LOW', 'METAL', { hz: 765, ring: .8, spot: .5, hard: .72, body: .333, x: 0, room: .15, lvl: 176 }],
-  ['HAND BELL', 'METAL', { hz: 880, ring: 2.4, spot: .4, hard: .6, body: .667, x: 0, room: .25, lvl: 162 }],
-  ['TRIANGLE', 'METAL', { hz: 1050, ring: 1.6, spot: .3, hard: 1, body: 1, x: 0, room: .15, lvl: 164 }],
-  ['SCRAP', 'METAL', { hz: 170, ring: 1.4, spot: .9, hard: .95, body: .16, x: .8, room: .4, lvl: 70 }],
-  ['MARACAS', 'SHAKER', { hz: 3300, ring: .09, spot: 0, hard: .6, body: 0, x: .5, room: .08, lvl: 150 }],
-  ['EGG SHAKER', 'SHAKER', { hz: 3000, ring: .16, spot: .5, hard: .4, body: .25, x: .5, room: .08, lvl: 114 }],
-  ['CABASA', 'SHAKER', { hz: 2800, ring: .12, spot: .25, hard: .8, body: .5, x: .7, room: .08, lvl: 105 }],
-  ['TAMBOURIN', 'SHAKER', { hz: 3000, ring: .32, spot: .3, hard: .75, body: .75, x: .5, room: .12, lvl: 149 }],
-  ['SLEIGH BLS', 'SHAKER', { hz: 3000, ring: .5, spot: .35, hard: .5, body: 1, x: .6, room: .2, lvl: 123 }],
+  // ---- kicks
+  ['STUDIO KIK', 'KICK', 'STUDIO', {}], ['ROCK KICK', 'KICK', 'ROCK 22', {}], ['BIG KICK', 'KICK', 'BIG 24', {}], ['OPEN KICK', 'KICK', 'OPEN 24', {}], ['JAZZ KICK', 'KICK', 'JAZZ', {}], ['FUNK KICK', 'KICK', 'FUNK 20', {}], ['DUSTY KICK', 'KICK', 'DUSTY', {}], ['BOOM KICK', 'KICK', 'BOOM', {}], ['GRAN CASSA', 'KICK', 'CONCERT', {}],
+  ['MIX KICK', 'KICK', 'STUDIO', { hard: .74, x: .78, body: .38, room: .06, drive: .06, lvl: 175 }], ['TIGHT KICK', 'KICK', 'STUDIO', { up: 1.12, long: .62, x: .72, hard: .64, lvl: 218 }], ['METAL KICK', 'KICK', 'ROCK 22', { hard: .9, x: .92, long: .8, drive: .08, lvl: 157 }], ['BREAK KICK', 'KICK', 'DUSTY', { up: 1.08, hard: .62, x: .64, drive: .16, room: .16, lvl: 148 }],
+  ['DNB KICK', 'KICK', 'ROCK 22', { up: 1.16, long: .7, hard: .78, x: .8, drive: .2, lvl: 149 }], ['FELT KICK', 'KICK', 'JAZZ', { hard: .14, x: .12, cut: 2400, lvl: 238 }], ['DUB KICK', 'KICK', 'OPEN 24', { up: .9, hard: .26, x: .2, cut: 3200, lvl: 222 }],
+  // ---- snares
+  ['STUDIO SNR', 'SNARE', 'STUDIO', {}], ['MAPLE SNR', 'SNARE', 'MAPLE', {}], ['MUTED SNR', 'SNARE', 'MUTED', {}], ['ALU SNARE', 'SNARE', 'ALU', {}], ['SLIM SNARE', 'SNARE', 'SLIM', {}], ['BIRCH SNR', 'SNARE', 'BIRCH', {}], ['OLD SNARE', 'SNARE', 'OLD', {}], ['THUMP SNR', 'SNARE', 'THUMP', {}], ['STEEL SNR', 'SNARE', 'STEEL12', {}], ['POPCORN', 'SNARE', 'POPCORN', {}],
+  ['BIG SNARE', 'SNARE', 'BIG 14', {}], ['DUSTY SNR', 'SNARE', 'DUSTY', {}], ['JAZZ SNARE', 'SNARE', 'JAZZ', {}], ['RIMSHOT', 'SNARE', 'ALU RIM', {}], ['RIMSHOT 13', 'SNARE', 'RIM 13', {}], ['JAZZ RIM', 'SNARE', 'JAZZRIM', {}],
+  ['FUNK SNARE', 'SNARE', 'SLIM', { up: 1.14, hard: .62, x: .66, lvl: 184 }], ['ROCK SNARE', 'SNARE', 'ALU RIM', { room: .3, x: .62, lvl: 213 }], ['BREAK SNR', 'SNARE', 'DUSTY', { up: 1.12, hard: .62, drive: .14, room: .2, lvl: 140 }], ['DNB SNAR R', 'SNARE', 'STEEL12', { up: .98, hard: .72, x: .68, drive: .2, room: .12, lvl: 129 }], ['SNARE OFF', 'SNARE', 'MAPLE', { x: 0, lvl: 193 }], ['GHOST', 'SNARE', 'STUDIO', { spot: .5, hard: .4, lvl: 112 }],
+  // ---- toms
+  ['HIGH TOM', 'TOM', 'STUD HI', {}], ['MID TOM', 'TOM', 'STUD MI', {}], ['FLOOR TOM', 'TOM', 'STUD LO', {}], ['ROCK TOM 1', 'TOM', 'ROCK 1', {}], ['ROCK TOM 2', 'TOM', 'ROCK 2', {}], ['ROCK TOM 3', 'TOM', 'ROCK 3', {}], ['ROCK TOM 4', 'TOM', 'ROCK 4', {}], ['JAZZ TOM H', 'TOM', 'JAZZ HI', {}], ['JAZZ TOM L', 'TOM', 'JAZZ LO', {}],
+  ['BIG TOM 14', 'TOM', 'BIG 14', {}], ['BIG TOM 18', 'TOM', 'BIG 18', {}], ['BIG TOM 22', 'TOM', 'BIG 22', {}], ['DUST TOM H', 'TOM', 'DUST HI', {}], ['DUST TOM M', 'TOM', 'DUST MI', {}], ['DUST TOM L', 'TOM', 'DUST LO', {}], ['SOFT TOM', 'TOM', 'JAZZ LO', { hard: .1, x: .1, lvl: 215 }],
+  // ---- hi-hats
+  ['CLOSED HAT', 'HAT', 'STUDIO', { x: .08 }, 1], ['TIP HAT', 'HAT', 'STUDIO', { x: 0 }, 1], ['SEMI HAT', 'HAT', 'STUDIO', { x: .5 }, 1], ['OPEN HAT', 'HAT', 'STUDIO', { x: 1 }, 1], ['PEDAL HAT', 'HAT', 'PEDAL', {}, 1],
+  ['BIG CL HAT', 'HAT', 'BIG 14', { x: .06 }, 1], ['BIG LOOSE', 'HAT', 'BIG 14', { x: .45 }, 1], ['BIG OP HAT', 'HAT', 'BIG 14', { x: 1 }, 1], ['JAZZ CL HH', 'HAT', 'JAZZ', { x: 0 }, 1], ['JAZZ HALF', 'HAT', 'JAZZ', { x: .4 }, 1], ['JAZZ OP HH', 'HAT', 'JAZZ', { x: 1 }, 1], ['DUST CL HH', 'HAT', 'DUSTY', { x: .06 }, 1], ['DUST HALF', 'HAT', 'DUSTY', { x: .5 }, 1], ['DUST OP HH', 'HAT', 'DUSTY', { x: 1 }, 1],
+  // ---- cymbals
+  ['RIDE', 'CYMBAL', 'RIDE', { lvl: 210 }], ['RIDE BELL', 'CYMBAL', 'RIDE', { spot: 0 }], ['RIDE EDGE', 'CYMBAL', 'RIDE', { spot: 1 }], ['RIDE 22', 'CYMBAL', 'RIDE 22', { lvl: 209 }], ['BELL 22', 'CYMBAL', 'RIDE 22', { spot: 0 }], ['JAZZ RIDE', 'CYMBAL', 'JAZZ', { lvl: 209 }], ['JAZZ BELL', 'CYMBAL', 'JAZZ', { spot: 0 }], ['FLAT RIDE', 'CYMBAL', 'FLAT', { lvl: 205 }], ['SIZZLE', 'CYMBAL', 'SIZZLE', {}],
+  ['CRASH', 'CYMBAL', 'CRASH L', {}], ['CRASH 2', 'CYMBAL', 'CRASH R', {}], ['BIG CRASH', 'CYMBAL', 'CRASH17', {}], ['JAZZ CRASH', 'CYMBAL', 'JAZZ CR', {}], ['SIZZLE CR', 'CYMBAL', 'SIZZLE', { spot: 1, lvl: 193 }], ['CHINA', 'CYMBAL', 'CHINA', {}], ['SPLASH', 'CYMBAL', 'CRASH R', { up: 1.5, long: .3, lvl: 211 }], ['MALLET CYM', 'CYMBAL', 'MALLET', { lvl: 163 }], ['SWELL', 'CYMBAL', 'MALLET', { atk: 260, x: .62, lvl: 161 }],
+  // ---- hands
+  ['ONE CLAP', 'CLAP', 'SOLO', {}], ['CLAPS', 'CLAP', 'SOLO', { x: .5, body: .4, room: .2, lvl: 174 }], ['GROUP CLAP', 'CLAP', 'GROUP', {}], ['CROWD CLAP', 'CLAP', 'SOLO', { x: 1, body: .9, room: .5, lvl: 183 }],
+  ['CONGA OPEN', 'SKIN', 'CONGA', {}], ['CONGA MUTE', 'SKIN', 'CNG MUT', {}], ['QUINTO', 'SKIN', 'QUINTO', {}], ['TUMBA', 'SKIN', 'TUMBA', {}], ['CONGA SLAP', 'SKIN', 'QUINTO', { x: .9, hard: .85, long: .5, lvl: 204 }], ['BONGO HIGH', 'SKIN', 'BONGO H', {}], ['BONGO LOW', 'SKIN', 'BONGO L', {}], ['BONGO MUTE', 'SKIN', 'BNG MUT', {}],
+  ['DJEMBE', 'SKIN', 'DJEMBE', {}], ['DJEMBE LOW', 'SKIN', 'DJEMBE', { spot: .15, hard: .3, x: .3, body: .3, lvl: 254 }], ['DJEMBE SLP', 'SKIN', 'DJEMBE', { spot: .9, hard: .85, x: .85, long: .6, lvl: 158 }], ['DARBUKA', 'SKIN', 'DARBUKA', {}], ['DARBUKA RM', 'SKIN', 'DRB RIM', {}], ['CAJON', 'SKIN', 'CAJON', {}], ['CAJON SLAP', 'SKIN', 'CAJ SLP', {}], ['FRAME DRUM', 'SKIN', 'FRAME', {}],
+  // ---- wood and metal
+  ['SIDE STICK', 'WOOD', 'SIDE ST', {}], ['CLAVES', 'WOOD', 'CLAVES', {}], ['BLOCK', 'WOOD', 'BLOCK', {}], ['BLOCK 2', 'WOOD', 'BLOCK 2', {}], ['LOG DRUM', 'WOOD', 'LOG LOW', {}], ['MARIMBA', 'WOOD', 'MARIMBA', {}],
+  ['COWBELL', 'METAL', 'COWBELL', {}], ['COWBELL 2', 'METAL', 'COWBL 2', {}], ['AGOGO HIGH', 'METAL', 'AGOGO H', {}], ['AGOGO LOW', 'METAL', 'AGOGO L', {}], ['TRIANGLE', 'METAL', 'TRIANGL', {}], ['TRI MUTE', 'METAL', 'TRI MUT', {}], ['ANVIL', 'METAL', 'ANVIL', {}], ['BRAKE DRUM', 'METAL', 'BRAKE', {}], ['HAND BELL', 'METAL', 'HAND BL', {}],
+  // ---- shaken
+  ['SHAKER', 'SHAKER', 'SHAKER', {}], ['EGG SHAKER', 'SHAKER', 'EGG', {}], ['BIG SHAKER', 'SHAKER', 'BIG SHK', {}], ['CABASA', 'SHAKER', 'CABASA', {}], ['TAMBOURIN', 'SHAKER', 'TAMB', {}], ['TAMB SHAKE', 'SHAKER', 'TAMBSHK', {}], ['SLEIGH BLS', 'SHAKER', 'SLEIGH', {}],
+  // ---- drum machines
+  ['808 KICK', 'KICK', '808', {}], ['808 KIK SH', 'KICK', '808', { long: .3, up: 1.08, lvl: 255 }], ['808 LONG', 'KICK', '808', { ring: 3.6, up: .94, drive: .06, lvl: 152 }], ['TRAP 808', 'KICK', '808', { ring: 3.2, up: .92, drive: .3, x: .62, lvl: 144 }], ['SUB', 'KICK', '808', { ring: 2.6, up: .84, x: 0, hard: .2, cut: 900, lvl: 173 }],
+  ['909 KICK', 'KICK', '909', {}], ['909 KIK HD', 'KICK', '909 HRD', { drive: .16, x: .6, lvl: 182 }], ['HOUSE KICK', 'KICK', '909', { long: .7, x: .56, drive: .08, lvl: 191 }], ['TECHNO KIK', 'KICK', '909', { long: .8, up: .96, drive: .42, x: .6, lvl: 167 }], ['RUMBLE', 'KICK', '909', { long: 1.6, up: .92, drive: .5, cut: 420, res: .25, lvl: 111 }],
+  ['707 KICK', 'KICK', '707', {}], ['606 KICK', 'KICK', '606', {}], ['CR-78 KICK', 'KICK', 'CR-78', {}], ['LINN KICK', 'KICK', 'LINN', {}], ['DMX KICK', 'KICK', 'DMX', {}], ['SIMMONS KK', 'KICK', 'SIMMONS', {}], ['DR-110 KIK', 'KICK', 'DR-110', {}], ['SP-12 KICK', 'KICK', 'SP-12', {}], ['ZAP', 'KICK', '909 HRD', { hz: 300, ring: .16, bend: .9, x: .2, lvl: 150 }], ['SUB DROP', 'KICK', 'SIMMONS', { hz: 32, ring: 2.4, bend: .8, x: 0, cut: 1600, lvl: 142 }],
+  ['808 SNARE', 'SNARE', '808', {}], ['909 SNARE', 'SNARE', '909', {}], ['707 SNARE', 'SNARE', '707', {}], ['606 SNARE', 'SNARE', '606', {}], ['CR-78 SNR', 'SNARE', 'CR-78', {}], ['LINN SNARE', 'SNARE', 'LINN', {}], ['LM-1 SNARE', 'SNARE', 'LM-1', {}], ['DMX SNARE', 'SNARE', 'DMX', {}], ['SP-12 SNR', 'SNARE', 'SP-12', {}], ['SIMMONS SN', 'SNARE', 'SIMMONS', {}], ['DR-110 SNR', 'SNARE', 'DR-110', {}],
+  ['GATED SNR', 'SNARE', 'LINN', { room: .85, x: .7, hard: .6, lvl: 189 }], ['DNB SNARE', 'SNARE', '909', { up: 1.08, x: .7, drive: .22, hard: .6, lvl: 126 }],
+  ['808 TOM L', 'TOM', '808', { hz: 90, lvl: 206 }], ['808 TOM M', 'TOM', '808', {}], ['808 TOM H', 'TOM', '808', { hz: 185, lvl: 187 }], ['909 TOM L', 'TOM', '909', { up: .7, lvl: 208 }], ['909 TOM M', 'TOM', '909', {}], ['909 TOM H', 'TOM', '909', { up: 1.38, lvl: 188 }], ['707 TOM', 'TOM', '707', {}], ['606 TOM', 'TOM', '606', {}], ['LINN TOM', 'TOM', 'LINN', {}], ['DMX TOM', 'TOM', 'DMX', {}], ['SIMMONS TM', 'TOM', 'SIMMONS', {}], ['TIMBALE', 'TOM', 'TIMBALE', {}],
+  ['808 CL HH', 'HAT', '808', { x: 0 }, 1], ['808 OP HH', 'HAT', '808', { x: 1 }, 1], ['606 CL HH', 'HAT', '606', { x: 0 }, 1], ['606 OP HH', 'HAT', '606', { x: 1 }, 1], ['909 CL HH', 'HAT', '909', { x: 0 }, 1], ['909 OP HH', 'HAT', '909', { x: 1 }, 1], ['707 CL HH', 'HAT', '707', { x: 0 }, 1], ['707 OP HH', 'HAT', '707', { x: 1 }, 1], ['CR78 CL HH', 'HAT', 'CR-78', { x: 0 }, 1], ['CR78 OP HH', 'HAT', 'CR-78', { x: 1 }, 1],
+  ['LINN CL HH', 'HAT', 'LINN', { x: 0 }, 1], ['LINN OP HH', 'HAT', 'LINN', { x: 1 }, 1], ['DMX CL HH', 'HAT', 'DMX', { x: 0 }, 1], ['DMX OP HH', 'HAT', 'DMX', { x: 1 }, 1], ['DR110 CLHH', 'HAT', 'DR-110', { x: 0 }, 1], ['DR110 OPHH', 'HAT', 'DR-110', { x: 1 }, 1],
+  ['808 CYMBAL', 'CYMBAL', '808', {}], ['606 CYMBAL', 'CYMBAL', '606', {}], ['909 CRASH', 'CYMBAL', '909 CR', {}], ['909 RIDE', 'CYMBAL', '909 RD', {}], ['707 CRASH', 'CYMBAL', '707 CR', {}], ['LINN CRASH', 'CYMBAL', 'LINN CR', {}], ['LINN RIDE', 'CYMBAL', 'LINN RD', {}], ['SWEEP', 'CYMBAL', '909 CR', { atk: 420, long: .8, lvl: 229 }],
+  ['808 CLAP', 'CLAP', '808', {}], ['909 CLAP', 'CLAP', '909', {}], ['707 CLAP', 'CLAP', '707', {}], ['LINN CLAP', 'CLAP', 'LINN', {}], ['DR110 CLAP', 'CLAP', 'DR-110', {}], ['TRAP CLAP', 'CLAP', '808', { up: 1.12, hard: .62, room: .22, lvl: 199 }], ['SNAP', 'CLAP', 'SOLO', { up: 1.5, long: .6, hard: .7, acc: .3, lvl: 144 }],
+  ['808 CONGA', 'SKIN', '808', {}], ['LINN CONGA', 'SKIN', 'LINN', {}], ['CR78 CONGA', 'SKIN', 'CR-78', {}], ['727 BONGO', 'SKIN', '727 BNG', {}], ['727 TIMBAL', 'SKIN', '727 TMB', {}],
+  ['808 RIM', 'WOOD', '808 RIM', {}], ['808 CLAVE', 'WOOD', '808 CLV', {}], ['909 RIM', 'WOOD', '909 RIM', {}], ['LINN STICK', 'WOOD', 'LINN SS', {}], ['CR78 BLOCK', 'WOOD', 'CR78 WB', {}], ['707 RIM', 'WOOD', '707 RIM', {}],
+  ['808 COWBL', 'METAL', '808 CB', {}], ['707 COWBL', 'METAL', '707 CB', {}], ['CR78 COWBL', 'METAL', 'CR78 CB', {}], ['LINN COWBL', 'METAL', 'LINN CB', {}], ['727 AGOGO', 'METAL', '727 AGO', {}], ['BLEEP', 'METAL', 'CR78 CB', { hz: 1900, long: .8, lvl: 172 }],
+  ['808 MARACA', 'SHAKER', '808 MA', {}], ['LINN CABSA', 'SHAKER', 'LINN CB', {}], ['LINN TAMB', 'SHAKER', 'LINN TB', {}], ['707 TAMB', 'SHAKER', '707 TB', {}], ['CR78 TAMB', 'SHAKER', 'CR78 TB', {}], ['727 MARACA', 'SHAKER', '727 MA', {}], ['VINYL', 'SHAKER', 'EGG', { ring: 1.2, x: .02, hard: .2, up: .6, lvl: 87 }],
 ];
 const byName = Object.fromEntries(REAL_LIST.map((r) => [r[0], r]));
 /** One of the sounds as a pad: another name, more or less level (dB), other units. */
-const from = (sound, name = sound, db = 0, units = {}) => {
-  const [, m, u, choke] = byName[sound];
-  return real(name, m, { ...u, lvl: u.lvl * 10 ** (db / 40), ...units }, choke ?? 0);
+const from = (sound, name = sound, db = 0, more = {}) => {
+  const [, m, make, u, choke] = byName[sound], q = { ...u, ...more };
+  // (a pitch or ring given in units stands above one given as a factor)
+  if (more.hz) delete q.up; if (more.ring) delete q.long; if (more.up && u.hz) { q.hz = u.hz * more.up; delete q.up; } if (more.long && u.ring) { q.ring = u.ring * more.long; delete q.long; }
+  return real(name, m, make, { ...q, lvl: (q.lvl ?? 200) * 10 ** (db / 40) }, choke ?? 0);
 };
-const SHORT = { 'STUDIO KIK': 'KICK', 'JAZZ KICK': 'KICK', 'ROCK KICK': 'KICK', 'FUNK KICK': 'KICK', 'DEAD KICK': 'KICK', 'BREAK KICK': 'KICK', 'DNB KICK R': 'KICK', 'FELT KICK': 'KICK', 'BIG KICK': 'KICK', 'STUDIO SNR': 'SNARE', 'JAZZ SNARE': 'SNARE', 'FUNK SNARE': 'SNARE', 'FAT SNARE': 'SNARE',
-  PICCOLO: 'SNARE', 'BREAK SNR': 'SNARE', 'DNB SNAR R': 'SNARE', RIMSHOT: 'SNR RS', 'SNARE OFF': 'SNR OF', 'SIDE STICK': 'RIM', 'FLOOR TOM': 'TOM L', 'LOW TOM': 'TOM L', 'MID TOM': 'TOM M', 'HIGH TOM': 'TOM H', 'CONCERT TM': 'TOM', 'CLOSED HAT': 'CL HH', 'TIP HAT': 'CL HH', 'LOOSE HAT': 'HH LSE', 'PEDAL HAT': 'HH PED',
-  'OPEN HAT': 'OP HH', 'RIDE BELL': 'RIDE B', SIZZLE: 'RIDE S', 'DARK CRASH': 'CRASH', 'MALLET SWL': 'SWELL', CLAPS: 'CLAP', 'ONE CLAP': 'CLAP', 'CROWD CLAP': 'CLAP', 'CONGA OPEN': 'CONGA', 'CONGA SLAP': 'CNG SL', 'CONGA MUTE': 'CNG M', TUMBA: 'CNG LO', 'BONGO HIGH': 'BONGO', 'BONGO LOW': 'BONG L', 'DJEMBE LOW': 'DJEM L',
-  'DJEMBE SLP': 'DJEM S', 'FRAME DRUM': 'FRAME', 'TIMBALE HI': 'TIMBAL', 'TIMBALE LO': 'TIMB L', CLAVES: 'CLAVE', 'BLOCK HIGH': 'WOODBL', 'BLOCK LOW': 'WOODB2', 'LOG DRUM': 'LOG', COWBELL: 'COWBL', 'AGOGO HIGH': 'AGOGO', 'AGOGO LOW': 'AGO LO', 'HAND BELL': 'BELL', TRIANGLE: 'TRIANG', MARACAS: 'MARACA', 'EGG SHAKER': 'SHAKER', TAMBOURIN: 'TAMB', 'SLEIGH BLS': 'SLEIGH' };
-export const realPad = (sound) => ({ ...from(sound), name: SHORT[sound] ?? sound.slice(0, 6), label: sound });
+/** Names for a pad: six characters. */
+const SHORT = [[/KICK|KIK|CASSA|SIMMONS KK|808 LONG|TRAP 808/, 'KICK'], [/SIDE|RIM$|STICK/, 'RIM'], [/SNR|SNARE|SNAR R|SIMMONS SN/, 'SNARE'], [/FLOOR|TOM L/, 'TOM L'], [/TOM H/, 'TOM H'], [/TOM|TM$/, 'TOM'], [/BELL 22|RIDE BELL|JAZZ BELL/, 'RIDE B'], [/RIDE/, 'RIDE'], [/PEDAL/, 'HH PED'], [/OP HH|OPHH|OPEN HAT|OP HAT/, 'OP HH'], [/HALF|SEMI|LOOSE/, 'HH LSE'], [/HAT|HH/, 'CL HH'], [/CRASH|CYMBAL| CR$/, 'CRASH'], [/MALLET/, 'CYMB'],
+  [/CLAP/, 'CLAP'], [/SLAP/, 'SLAP'], [/CONGA/, 'CONGA'], [/BONGO/, 'BONGO'], [/DJEMBE/, 'DJEMBE'], [/DARB/, 'DARBUK'], [/TIMB/, 'TIMBAL'], [/BLOCK/, 'WOODBL'], [/CLAVE/, 'CLAVE'], [/COWB/, 'COWBL'], [/AGOGO/, 'AGOGO'], [/TRI/, 'TRIANG'], [/TAMB/, 'TAMB'], [/MARACA/, 'MARACA'], [/SHAKER|CAB/, 'SHAKER'], [/SLEIGH/, 'SLEIGH'], [/SPLASH/, 'SPLASH']];
+export const realPad = (sound) => ({ ...from(sound), name: SHORT.find(([re]) => re.test(sound))?.[1] ?? sound.slice(0, 6), label: sound });
 
 /** A kit always lies the same way on the pads, so one can be swapped for another under a finished pattern. */
 const PLACES = ['KICK', 'KIK 2', 'SNARE', 'RIM', 'CLAP', 'CL HH', 'OP HH', 'RIDE', 'TOM L', 'TOM M', 'TOM H', 'CRASH', 'TAMB', 'COWBL', 'GHOST', 'SHAKE'];
-const kit = (name, tag, list) => () => ({ type: 'kit', name, tag, p: { cutoff: 255, reso: 0 }, pads: list.map((s, i) => { const [sound, nm, db, units] = Array.isArray(s) ? s : [s]; return from(sound, nm ?? PLACES[i], db ?? 0, units); }) });
+const kit = (name, tag, list) => () => ({ type: 'kit', name, tag, p: { cutoff: 255, reso: 0 }, pads: list.map((s, i) => { const [sound, nm, db, u] = Array.isArray(s) ? s : [s]; return from(sound, nm ?? PLACES[i], db ?? 0, u); }) });
 // where things stand, seen from the audience
-const L = { pan: -0.35 }, R = { pan: 0.3 }, HH = { pan: 0.18 }, RD = { pan: -0.28 };
+const L = { pan: -0.35 }, l = { pan: -0.12 }, R = { pan: 0.3 }, HH = { pan: 0.18 }, RD = { pan: -0.28 };
 export const REAL_KITS = [
-  kit('STUDIO', 'STUD', ['STUDIO KIK', 'DEAD KICK', 'STUDIO SNR', 'SIDE STICK', 'CLAPS', ['CLOSED HAT', , 0, HH], ['OPEN HAT', , 0, HH], ['RIDE', , 0, RD],
-    ['FLOOR TOM', , 0, L], ['LOW TOM', , 0, { pan: -0.1 }], ['HIGH TOM', , 0, R], ['CRASH', , 0, R], 'TAMBOURIN', 'COWBELL', 'GHOST', 'EGG SHAKER']),
-  kit('JAZZ', 'JAZZ', ['JAZZ KICK', ['FELT KICK', , -2], 'JAZZ SNARE', 'SIDE STICK', ['ONE CLAP', , -1], ['PEDAL HAT', , 0, HH], ['LOOSE HAT', 'OP HH', 0, HH], ['RIDE', , 1.5, RD],
-    ['FLOOR TOM', , -1, { ...L, hz: 98, ring: 1.7, body: 0.55 }], ['LOW TOM', , -1, { hz: 134, ring: 1.5, body: 0.6 }], ['HIGH TOM', , -1, { ...R, hz: 214, ring: 1.3 }], ['DARK CRASH', , -1, R],
-    ['RIDE BELL', 'RIDE B', 0, RD], ['SIZZLE', 'RIDE S', 0, R], ['GHOST', , 0, { hz: 240, hard: 0.3 }], ['BLOCK HIGH', 'WOODBL']]),
-  kit('ROCK', 'ROCK', ['ROCK KICK', 'BIG KICK', ['FAT SNARE', , 0, { hz: 172, x: 0.6, hard: 0.75, room: 0.38 }], 'SIDE STICK', 'CROWD CLAP', ['CLOSED HAT', , 0.5, { ...HH, room: 0.2 }], ['OPEN HAT', , 1, { ...HH, room: 0.2 }], ['RIDE BELL', 'RIDE', 0, RD],
-    ['FLOOR TOM', , 1, { ...L, hz: 72, room: 0.42, hard: 0.6 }], ['LOW TOM', , 1, { hz: 98, room: 0.42, hard: 0.6 }], ['HIGH TOM', , 0, { ...R, hz: 158, room: 0.42, hard: 0.6 }], ['CRASH', , 1, R], 'TAMBOURIN', ['COWBELL', , 0, { hz: 480 }], 'GHOST', ['CRASH', 'CRASH2', 0, { ...L, hz: 250, ring: 4.4 }]]),
-  kit('FUNK', 'FUNK', ['FUNK KICK', ['STUDIO KIK', , -1], 'FUNK SNARE', 'SIDE STICK', 'CLAPS', ['TIP HAT', , 1, HH], ['OPEN HAT', , 0, { ...HH, ring: 0.9 }], ['RIDE', , 0, RD],
-    ['LOW TOM', 'TOM L', 0, L], ['MID TOM', , 0, {}], ['HIGH TOM', , 0, { ...R, hz: 226 }], ['SPLASH', 'CRASH', 0, R], 'TAMBOURIN', 'COWBELL', ['GHOST', , 0, { hz: 262, ring: 0.28 }], ['CONGA OPEN', 'CONGA', 0, L]]),
+  kit('STUDIO', 'STUD', ['MIX KICK', 'STUDIO KIK', 'STUDIO SNR', 'SIDE STICK', 'CLAPS', ['CLOSED HAT', , 0, HH], ['OPEN HAT', , -1, HH], ['RIDE', , 0, RD],
+    ['FLOOR TOM', , 0, L], ['MID TOM', , 0, l], ['HIGH TOM', , 0, R], ['CRASH', , 0, R], 'TAMBOURIN', 'COWBELL', 'GHOST', 'SHAKER']),
+  kit('ROCK', 'ROCK', ['ROCK KICK', 'METAL KICK', 'ROCK SNARE', 'SIDE STICK', 'CROWD CLAP', ['BIG CL HAT', , 0.5, HH], ['BIG OP HAT', , 0, HH], ['RIDE 22', , 0, RD],
+    ['ROCK TOM 4', , 0, L], ['ROCK TOM 3', , 0, l], ['ROCK TOM 1', , 0, R], ['BIG CRASH', , 0, R], 'TAMBOURIN', 'COWBELL', 'GHOST', ['CHINA', 'CHINA', 0, L]]),
+  kit('BIG KIT', 'BIG', ['BIG KICK', 'OPEN KICK', 'BIG SNARE', ['RIMSHOT 13', 'RIM', -1], 'GROUP CLAP', ['BIG CL HAT', , 0, HH], ['BIG OP HAT', , 0, HH], ['RIDE 22', , 0, RD],
+    ['BIG TOM 22', , 0, L], ['BIG TOM 18', , 0, l], ['BIG TOM 14', , 0, R], ['BIG CRASH', , 0, R], 'TAMB SHAKE', 'BRAKE DRUM', ['BIG LOOSE', 'HH LSE', 0, HH], ['CHINA', 'CHINA', 0, L]]),
+  kit('JAZZ', 'JAZZ', ['JAZZ KICK', ['FELT KICK', , -1], 'JAZZ SNARE', 'SIDE STICK', ['ONE CLAP', , -1], ['JAZZ CL HH', , 0, HH], ['JAZZ HALF', 'OP HH', 0, HH], ['JAZZ RIDE', , 1, RD],
+    ['JAZZ TOM L', , 0, { ...L, up: 0.8 }], ['JAZZ TOM L', , 0, l], ['JAZZ TOM H', , 0, R], ['JAZZ CRASH', , -1, R], ['JAZZ BELL', 'RIDE B', 0, RD], ['FLAT RIDE', 'FLAT', 0, R], ['JAZZ SNARE', 'GHOST', -16, { hard: 0.36, spot: 0.5 }], ['PEDAL HAT', 'HH PED', 0, HH]]),
+  kit('FUNK', 'FUNK', ['FUNK KICK', ['TIGHT KICK', , -0.5], 'FUNK SNARE', 'SIDE STICK', 'CLAPS', ['TIP HAT', , 1, HH], ['SEMI HAT', , 0, HH], ['RIDE BELL', 'RIDE', 0, RD],
+    ['MID TOM', 'TOM L', 0, L], ['HIGH TOM', 'TOM M', 0, l], ['HIGH TOM', , 0, { ...R, up: 1.3 }], ['CRASH 2', , 0, R], 'TAMBOURIN', 'COWBELL', ['FUNK SNARE', 'GHOST', -11, { hard: 0.4, spot: 0.5 }], ['CONGA OPEN', 'CONGA', 0, L]]),
   // the order of JUNGLE, so breaks written for it play on this one
-  kit('BREAKS', 'BRKS', ['BREAK KICK', 'DNB KICK R', 'BREAK SNR', 'SIDE STICK', 'CLAPS', ['CLOSED HAT', , 0.5, { ...HH, hz: 380 }], ['OPEN HAT', , 0, { ...HH, ring: 1 }], ['RIDE', , 0, RD],
-    ['FLOOR TOM', , 0, L], ['MID TOM', 'TOM H', 0, R], ['EGG SHAKER', 'SHAKE'], ['CONGA OPEN', 'CONGA', 0, L], ['ONE CLAP', 'SNAP', 0, { hz: 1900 }], ['TIMBALE HI', 'TIMBAL', 0, R], ['MALLET SWL', 'SWELL'], ['CRASH', 'CRASH', 0, R]]),
-  kit('DNB LIVE', 'DNBL', ['DNB KICK R', 'BREAK KICK', 'DNB SNAR R', ['GHOST', 'GHOST', 0, { hz: 225, hard: 0.6 }], 'SIDE STICK', ['TIP HAT', 'CL HH', 1, HH], ['OPEN HAT', 'OP HH', 0, { ...HH, ring: 0.8 }], ['RIDE', 'RIDE', 0, RD],
-    ['CLAPS', 'CLAP'], ['EGG SHAKER', 'SHAKER'], ['HIGH TOM', 'TOM', 0, R], ['CRASH', 'CRASH', 0, R], ['PICCOLO', 'SNR 2'], ['FLOOR TOM', 'TOM L', 0, L], ['SPLASH', 'SPLASH', 0, L], ['SCRAP', 'SCRAP', -3]]),
-  kit('DUB', 'DUB', [['DEAD KICK', , 1.5, { hz: 50, hard: 0.3, x: 0.2 }], 'FELT KICK', ['FAT SNARE', , 0, { ring: 0.35 }], ['SIDE STICK', , 3, { room: 0.35 }], 'CLAPS', ['CLOSED HAT', , 0, HH], ['LOOSE HAT', 'OP HH', 0, HH], ['RIDE', , 0, RD],
-    ['TIMBALE LO', 'TIMB L', 0, { ...L, room: 0.35 }], ['TIMBALE HI', 'TIMBAL', 0, { room: 0.35 }], ['HIGH TOM', , 0, R], ['DARK CRASH', , 0, R], 'TAMBOURIN', ['BLOCK LOW', 'WOODBL'], ['FRAME DRUM', 'FRAME'], ['CABASA', 'SHAKE']]),
-  kit('DUSTY', 'DUST', [['BREAK KICK', , 0, { hz: 54, hard: 0.35, cut: 2600, drive: 0.16 }], ['FELT KICK', , 0, { drive: 0.2 }], ['BREAK SNR', , 0, { hz: 176, ring: 0.36, cut: 5200, drive: 0.2 }], ['SIDE STICK', , 0, { cut: 4200 }], ['ONE CLAP', , 1, { cut: 5200 }], ['CLOSED HAT', , 1.5, { ...HH, hz: 260, hard: 0.45, cut: 7500 }], ['LOOSE HAT', 'OP HH', 0.5, { ...HH, cut: 7000 }], ['RIDE', , 0, { ...RD, hard: 0.5, cut: 6500 }],
-    ['FLOOR TOM', , 0, { ...L, cut: 2600 }], ['MID TOM', , 0, { cut: 3000 }], ['HIGH TOM', , 0, { ...R, cut: 3200 }], ['DARK CRASH', , 0, R], ['TAMBOURIN', , 0, { cut: 8000 }], ['BLOCK LOW', 'WOODBL'], ['GHOST', , 0, { hz: 176, cut: 4200 }], ['MARACAS', 'SHAKE', 0, { cut: 8000 }]]),
-  kit('SOFT', 'SOFT', ['FELT KICK', 'JAZZ KICK', ['SNARE OFF', , 0, { x: 0.18, hard: 0.35 }], ['SIDE STICK', , 0, { hard: 0.4 }], ['ONE CLAP', , 0, { hard: 0.25 }], ['PEDAL HAT', , 0, HH], ['LOOSE HAT', 'OP HH', 0, { ...HH, hard: 0.2 }], ['RIDE', , 0, { ...RD, hard: 0.35 }],
-    ['CONCERT TM', 'TOM L', 0, { ...L, hz: 78 }], ['CONCERT TM', 'TOM M', 0, { hz: 112 }], ['CONCERT TM', 'TOM H', 0, { ...R, hz: 150 }], ['MALLET SWL', 'CRASH', 0, R], ['SLEIGH BLS', 'TAMB'], ['HAND BELL', 'BELL'], ['GHOST', , 0, { hard: 0.2 }], ['MARACAS', 'SHAKE']]),
+  kit('BREAKS', 'BRKS', ['BREAK KICK', 'DUSTY KICK', 'BREAK SNR', 'SIDE STICK', 'CLAPS', ['DUST CL HH', , 0, HH], ['DUST OP HH', , -1, HH], ['JAZZ RIDE', , 0, RD],
+    ['DUST TOM L', , 0, L], ['DUST TOM H', 'TOM H', 0, R], ['EGG SHAKER', 'SHAKE'], ['CONGA OPEN', 'CONGA', 0, L], ['SNAP', 'SNAP'], ['TIMBALE', 'TIMBAL', 0, R], ['SWELL', 'SWELL'], ['CRASH', 'CRASH', 0, R]]),
+  kit('DNB LIVE', 'DNBL', ['DNB KICK', 'BREAK KICK', 'DNB SNAR R', ['BREAK SNR', 'GHOST', -8, { hard: 0.5 }], 'SIDE STICK', ['TIP HAT', 'CL HH', 1, HH], ['OPEN HAT', 'OP HH', -1, { ...HH, long: 0.6 }], ['RIDE', 'RIDE', 0, RD],
+    ['CLAPS', 'CLAP'], ['SHAKER', 'SHAKER'], ['HIGH TOM', 'TOM', 0, R], ['CRASH', 'CRASH', 0, R], ['RIMSHOT', 'SNR 2'], ['FLOOR TOM', 'TOM L', 0, L], ['SPLASH', 'SPLASH', 0, L], ['ANVIL', 'SCRAP', -3]]),
+  kit('DUB', 'DUB', ['DUB KICK', 'FELT KICK', ['THUMP SNR', , 0, { room: 0.2 }], ['SIDE STICK', , 2, { room: 0.35 }], 'CLAPS', ['DUST CL HH', , 0, HH], ['DUST HALF', 'OP HH', 0, HH], ['RIDE', , 0, RD],
+    ['TIMBALE', 'TIMB L', 0, { ...L, up: 0.8, room: 0.35 }], ['TIMBALE', 'TIMBAL', 0, { room: 0.35 }], ['HIGH TOM', , 0, R], ['JAZZ CRASH', , 0, R], 'TAMBOURIN', ['BLOCK', 'WOODBL'], ['FRAME DRUM', 'FRAME'], ['CABASA', 'SHAKE']]),
+  kit('DUSTY', 'DUST', ['DUSTY KICK', ['FELT KICK', , -5, { drive: 0.14 }], 'DUSTY SNR', 'SIDE STICK', ['ONE CLAP', , 1], ['DUST CL HH', , 0, HH], ['DUST OP HH', , 0, HH], ['JAZZ RIDE', , 0, { ...RD, cut: 7000 }],
+    ['DUST TOM L', , 0, L], ['DUST TOM M', , 0, l], ['DUST TOM H', , 0, R], ['JAZZ CRASH', , 0, R], ['TAMBOURIN', , 0, { cut: 8000 }], ['BLOCK 2', 'WOODBL'], ['DUSTY SNR', 'GHOST', -8, { hard: 0.36 }], ['BIG SHAKER', 'SHAKE']]),
+  kit('SOFT', 'SOFT', ['FELT KICK', 'JAZZ KICK', ['SNARE OFF', , 0, { x: 0.18, hard: 0.35 }], ['SIDE STICK', , 0, { hard: 0.36 }], ['ONE CLAP', , 0, { hard: 0.25 }], ['PEDAL HAT', , 0, HH], ['JAZZ HALF', 'OP HH', 0, { ...HH, hard: 0.2 }], ['FLAT RIDE', , 0, { ...RD, hard: 0.36 }],
+    ['SOFT TOM', 'TOM L', 0, { ...L, up: 0.72 }], ['SOFT TOM', 'TOM M', 0, l], ['SOFT TOM', 'TOM H', 0, { ...R, up: 1.34 }], ['MALLET CYM', 'CRASH', 0, R], ['SLEIGH BLS', 'TAMB'], ['HAND BELL', 'BELL'], ['STUDIO SNR', 'GHOST', -8, { hard: 0.2, spot: 0.5 }], ['EGG SHAKER', 'SHAKE']]),
   // the order of PERC KIT
-  kit('HANDS', 'HAND', [['BONGO HIGH', 'BONGO', 0, { pan: 0.25 }], ['BONGO LOW', 'BONG L', 0, { pan: 0.15 }], ['CONGA OPEN', 'CONGA', 0, { pan: -0.15 }], ['TUMBA', 'CNG LO', 0, { pan: -0.3 }], ['TIMBALE HI', 'TIMBAL', 0, R], ['TIMBALE LO', 'TIMB L', 0, R], ['AGOGO HIGH', 'AGOGO', 0, L], ['AGOGO LOW', 'AGO LO', 0, L],
-    ['COWBELL', 'COWBL', 0, R], ['BLOCK HIGH', 'WOODBL', 0, L], ['CLAVES', 'CLAVE'], ['TRIANGLE', 'TRIANG', 0, R], ['TAMBOURIN', 'TAMB', 0, R], ['CABASA', 'SHAKER', 0, L], ['MARACAS', 'MARACA', 0, R], ['SURDO', 'SURDO']]),
-  kit('DJEMBE', 'DJEM', [['DJEMBE LOW', 'KICK'], ['SURDO', 'KIK 2'], ['DJEMBE SLP', 'SNARE'], ['CLAVES', 'CLAVE'], ['CLAPS', 'CLAP'], ['CABASA', 'CL HH'], ['TAMBOURIN', 'OP HH'], ['CONGA MUTE', 'CNG M', 0, L], ['CONGA SLAP', 'CNG SL', 0, L], ['CONGA OPEN', 'CONGA', 0, L], ['TUMBA', 'CNG LO', 0, R],
-    ['FRAME DRUM', 'TOM L'], ['LOG DRUM', 'TOM M', 0, R], ['LOG DRUM', 'TOM H', 0, { ...L, hz: 330 }], ['AGOGO HIGH', 'AGOGO', 0, R], ['AGOGO LOW', 'AGO LO', 0, R]]),
-  // instruments nobody could build: the same physics with numbers from elsewhere
-  kit('IMPOSSIBLE', 'IMPO', [['BIG KICK', 'KICK', 0, { hz: 34, ring: 1.6, bend: 1, body: 0 }], ['SURDO', 'KIK 2', 0, { hz: 44, bend: 0.9, ring: 2.4 }], ['PICCOLO', 'SNARE', 0, { hz: 420, ring: 0.9, bend: 0.9 }], ['LOG DRUM', 'RIM', 0, { hz: 130, body: 0.5, x: 0.3 }], ['CROWD CLAP', 'CLAP', 0, { hz: 2400, body: 1 }], ['CLOSED HAT', , 0, { ...HH, hz: 900 }], ['OPEN HAT', , 0, { ...HH, hz: 90, ring: 2.8, body: 0.9 }], ['MALLET SWL', 'RIDE', 0, RD],
-    ['CONCERT TM', 'TOM L', 0, { ...L, hz: 46, ring: 4, bend: 1 }], ['CONCERT TM', 'TOM M', 0, { hz: 92, ring: 3.4, bend: 1 }], ['CONCERT TM', 'TOM H', 0, { ...R, hz: 231, ring: 3, bend: 1 }], ['DARK CRASH', , 0, { ...R, hz: 90, ring: 8, x: 1 }], ['SLEIGH BLS', 'TAMB', 0, { hz: 1400, ring: 1.2 }], ['SCRAP', 'COWBL', 0, { hz: 96, ring: 2.6 }], ['HAND BELL', 'BELL', 0, { hz: 210, ring: 6, x: 0.4 }], ['EGG SHAKER', 'SHAKE', 0, { hz: 900, ring: 0.6 }]]),
+  kit('HANDS', 'HAND', [['BONGO HIGH', 'BONGO', 0, { pan: 0.25 }], ['BONGO LOW', 'BONG L', 0, { pan: 0.15 }], ['CONGA OPEN', 'CONGA', 0, { pan: -0.15 }], ['TUMBA', 'CNG LO', 0, { pan: -0.3 }], ['TIMBALE', 'TIMBAL', 0, R], ['TIMBALE', 'TIMB L', 0, { ...R, up: 0.78 }], ['AGOGO HIGH', 'AGOGO', 0, L], ['AGOGO LOW', 'AGO LO', 0, L],
+    ['COWBELL', 'COWBL', 0, R], ['BLOCK', 'WOODBL', 0, L], ['CLAVES', 'CLAVE'], ['TRIANGLE', 'TRIANG', 0, R], ['TAMBOURIN', 'TAMB', 0, R], ['CABASA', 'SHAKER', 0, L], ['SHAKER', 'MARACA', 0, R], ['GRAN CASSA', 'SURDO', 0, { up: 1.15, hard: 0.36 }]]),
+  kit('DJEMBE', 'DJEM', [['DJEMBE LOW', 'KICK'], ['CAJON', 'KIK 2'], ['DJEMBE SLP', 'SNARE'], ['CLAVES', 'CLAVE'], ['CLAPS', 'CLAP'], ['CABASA', 'CL HH'], ['TAMB SHAKE', 'OP HH'], ['CONGA MUTE', 'CNG M', 0, L], ['CONGA SLAP', 'CNG SL', 0, L], ['CONGA OPEN', 'CONGA', 0, L], ['TUMBA', 'CNG LO', 0, R],
+    ['FRAME DRUM', 'TOM L'], ['DARBUKA', 'DARBUK', 0, R], ['DARBUKA RM', 'DARB R', 0, L], ['AGOGO HIGH', 'AGOGO', 0, R], ['AGOGO LOW', 'AGO LO', 0, R]]),
+  // instruments nobody could build: measured drums at sizes that do not exist
+  kit('IMPOSSIBLE', 'IMPO', [['OPEN KICK', 'KICK', -8, { up: 0.62, long: 3, bend: 0.8, body: 0.2 }], ['GRAN CASSA', 'KIK 2', 0, { up: 0.8, bend: 0.9, long: 1.4 }], ['POPCORN', 'SNARE', -6, { up: 1.8, long: 2.4, bend: 0.9 }], ['LOG DRUM', 'RIM', 0, { up: 0.6, long: 3 }], ['CROWD CLAP', 'CLAP', 0, { up: 2.2, body: 1 }], ['CLOSED HAT', , 0, { ...HH, up: 2 }], ['OPEN HAT', , 0, { ...HH, up: 0.4, long: 1.4, body: 0.9 }], ['SWELL', 'RIDE', 0, RD],
+    ['FLOOR TOM', 'TOM L', -5, { ...L, up: 0.6, long: 3, bend: 1 }], ['FLOOR TOM', 'TOM M', -5, { long: 3, bend: 1 }], ['HIGH TOM', 'TOM H', -5, { ...R, up: 1.7, long: 3, bend: 1 }], ['BIG CRASH', , 0, { ...R, up: 0.4, x: 0.8 }], ['SLEIGH BLS', 'TAMB', 0, { up: 0.5, long: 2.4 }], ['ANVIL', 'COWBL', 0, { up: 0.3, long: 1.6 }], ['HAND BELL', 'BELL', 0, { up: 0.4, long: 1.6 }], ['BIG SHAKER', 'SHAKE', 0, { up: 0.4, long: 3 }]]),
+];
+/** Drum machines, and kits put together from them (their pads in the order earlier versions had, so old patterns play). */
+export const MACHINE_KITS = [
+  kit('808 KIT', '808', [['808 KICK', 'KICK'], ['808 KIK SH', 'KIK SH'], ['808 SNARE', 'SNARE'], ['808 RIM', 'RIM'], ['808 CLAP', 'CLAP'], ['808 CL HH', 'CL HH'], ['808 OP HH', 'OP HH'], ['808 CYMBAL', 'CYMB'], ['808 TOM L', 'TOM L'], ['808 TOM M', 'TOM M'], ['808 TOM H', 'TOM H'], ['808 COWBL', 'COWBL'], ['808 CONGA', 'CONGA', 0, { up: 1.3 }], ['808 MARACA', 'MARACA'], ['808 CLAVE', 'CLAVE'], ['808 CONGA', 'LO CNG', 0, { up: 0.8 }]]),
+  kit('909 KIT', '909', [['909 KICK', 'KICK'], ['909 KIK HD', 'KIK 2'], ['909 SNARE', 'SNARE'], ['909 SNARE', 'SNR 2', 0, { up: 1.18, x: 0.68 }], ['909 CLAP', 'CLAP'], ['909 CL HH', 'CL HH'], ['909 OP HH', 'OP HH'], ['909 RIDE', 'RIDE'], ['909 CRASH', 'CRASH'], ['909 TOM L', 'TOM L'], ['909 TOM M', 'TOM M'], ['909 TOM H', 'TOM H'], ['909 RIM', 'RIM'], ['909 KIK HD', 'PUNCH', 0, { long: 0.6, up: 1.2, drive: 0.3 }], ['808 MARACA', 'SHAKER'], ['ZAP', 'ZAP']]),
+  kit('707 KIT', '707', ['707 KICK', ['909 KICK', , -1], '707 SNARE', '707 RIM', '707 CLAP', '707 CL HH', '707 OP HH', ['909 RIDE', , 0], ['707 TOM', 'TOM L', 0, { up: 0.76 }], ['707 TOM', 'TOM M'], ['707 TOM', 'TOM H', 0, { up: 1.3 }], '707 CRASH', '707 TAMB', '707 COWBL', ['727 AGOGO', 'AGOGO'], ['727 MARACA', 'MARACA']]),
+  kit('606 KIT', '606', ['606 KICK', ['DR-110 KIK', 'KIK 2'], '606 SNARE', ['808 RIM', 'RIM'], ['DR110 CLAP', 'CLAP'], '606 CL HH', '606 OP HH', ['606 CYMBAL', 'CYMB'], ['606 TOM', 'TOM L', 0, { up: 0.8 }], ['606 TOM', 'TOM M'], ['606 TOM', 'TOM H', 0, { up: 1.36 }], ['606 CYMBAL', 'CRASH', 1, { long: 1.5 }], ['DR110 CLHH', 'CL HH2'], ['808 COWBL', 'COWBL'], ['DR-110 SNR', 'SNR 2'], ['808 MARACA', 'SHAKE']]),
+  kit('CR-78', 'CR78', ['CR-78 KICK', ['CR-78 KICK', , 0, { up: 0.86, long: 1.6 }], 'CR-78 SNR', ['CR78 BLOCK', 'RIM'], ['CR78 BLOCK', 'BLOCK2', 3, { up: 0.7 }], 'CR78 CL HH', 'CR78 OP HH', ['606 CYMBAL', 'CYMB'], ['CR78 CONGA', 'CNG LO', 0, { up: 0.6 }], ['CR78 CONGA', 'CONGA'], ['CR78 CONGA', 'BONGO', 0, { up: 1.5 }], ['808 CYMBAL', 'CRASH'], ['CR78 TAMB', 'TAMB'], ['CR78 COWBL', 'COWBL'], ['808 CLAVE', 'CLAVE'], ['808 MARACA', 'MARACA']]),
+  kit('LINN KIT', 'LINN', ['LINN KICK', ['DMX KICK', 'KIK 2'], 'LINN SNARE', ['LINN STICK', 'RIM'], 'LINN CLAP', 'LINN CL HH', 'LINN OP HH', 'LINN RIDE', ['LINN TOM', 'TOM L', 0, { ...L, up: 0.62 }], ['LINN TOM', 'TOM M', 0, l], ['LINN TOM', 'TOM H', 0, { ...R, up: 1.4 }], ['LINN CRASH', 'CRASH'], ['LINN TAMB', 'TAMB'], ['LINN COWBL', 'COWBL'], ['LINN CONGA', 'CONGA'], ['LINN CABSA', 'SHAKE']]),
+  kit('DMX KIT', 'DMX', ['DMX KICK', ['SP-12 KICK', 'KIK 2'], 'DMX SNARE', ['707 RIM', 'RIM'], ['LINN CLAP', 'CLAP'], 'DMX CL HH', 'DMX OP HH', ['LINN RIDE', 'RIDE'], ['DMX TOM', 'TOM L', 0, { ...L, up: 0.7 }], ['DMX TOM', 'TOM M', 0, l], ['DMX TOM', 'TOM H', 0, { ...R, up: 1.4 }], ['LINN CRASH', 'CRASH'], ['707 TAMB', 'TAMB'], ['TIMBALE', 'TIMBAL'], ['SP-12 SNR', 'SNR 2'], ['LINN CABSA', 'SHAKE']]),
+  kit('SIMMONS', 'SIMM', ['SIMMONS KK', ['LINN KICK', 'KIK 2'], 'SIMMONS SN', ['LINN STICK', 'RIM'], ['DR110 CLAP', 'CLAP'], ['LINN CL HH', 'CL HH'], ['LINN OP HH', 'OP HH'], ['LINN RIDE', 'RIDE'], ['SIMMONS TM', 'TOM L', 0, { ...L, up: 0.62 }], ['SIMMONS TM', 'TOM M', 0, l], ['SIMMONS TM', 'TOM H', 0, { ...R, up: 1.5 }], ['LINN CRASH', 'CRASH'], ['LINN TAMB', 'TAMB'], ['LINN COWBL', 'COWBL'], ['GATED SNR', 'GATED'], ['ZAP', 'ZAP']]),
+  kit('JUNGLE', 'JUNG', [['BREAK KICK', 'KICK'], ['DNB KICK', 'KIK 2'], ['BREAK SNR', 'SNARE'], ['808 RIM', 'RIM'], ['909 CLAP', 'CLAP'], ['DUST CL HH', 'CL HH'], ['DUST OP HH', 'OP HH', -1], ['909 RIDE', 'RIDE'], ['DUST TOM L', 'TOM L'], ['DUST TOM H', 'TOM H'], ['EGG SHAKER', 'SHAKE'], ['LINN CONGA', 'CONGA'], ['SNAP', 'SNAP'], ['ZAP', 'ZAP'], ['SWEEP', 'SWEEP'], ['909 CRASH', 'CRASH']]),
+  kit('DNB', 'DNB', [['DNB KICK', 'KICK'], ['909 KIK HD', 'KIK 2', 0, { up: 1.1, long: 0.7 }], ['DNB SNARE', 'SNARE'], ['DNB SNARE', 'GHOST', -8, { hard: 0.4 }], ['909 RIM', 'RIM'], ['909 CL HH', 'CL HH'], ['909 OP HH', 'OP HH', 0, { long: 0.7 }], ['909 RIDE', 'RIDE'], ['909 CLAP', 'CLAP'], ['727 MARACA', 'SHAKER'], ['909 TOM M', 'TOM'], ['909 CRASH', 'CRASH'], ['STEEL SNR', 'SNR 2', -6, { drive: 0.16 }], ['SUB', 'SUB'], ['ZAP', 'ZAP'], ['SWEEP', 'SWEEP']]),
+  kit('HOUSE', 'HOUS', [['HOUSE KICK', 'KICK'], ['909 KICK', 'KIK 2'], ['909 SNARE', 'SNARE'], ['808 RIM', 'RIM'], ['909 CLAP', 'CLAP'], ['909 CL HH', 'CL HH'], ['909 OP HH', 'OP HH'], ['909 RIDE', 'RIDE'], ['BONGO HIGH', 'BONGO'], ['BONGO LOW', 'BONG L'], ['808 COWBL', 'COWBL'], ['SHAKER', 'SHAKER'], ['TAMBOURIN', 'TAMB'], ['TIMBALE', 'TIMBAL'], ['CONGA OPEN', 'CONGA'], ['909 CRASH', 'CRASH']]),
+  kit('TECHNO', 'TECH', [['RUMBLE', 'RUMBLE'], ['TECHNO KIK', 'KICK'], ['909 SNARE', 'SNARE'], ['909 RIM', 'RIM'], ['909 CLAP', 'CLAP'], ['909 CL HH', 'CL HH'], ['909 OP HH', 'OP HH'], ['909 RIDE', 'RIDE'], ['BLEEP', 'BLEEP'], ['ANVIL', 'METAL', -2, { up: 0.6 }], ['808 COWBL', 'COWBL'], ['727 MARACA', 'SHAKER'], ['909 TOM L', 'TOM'], ['ZAP', 'ZAP'], ['909 CRASH', 'CRASH'], ['SUB DROP', 'SUBDRP']]),
+  kit('TRAP', 'TRAP', [['TRAP 808', '808'], ['808 KIK SH', 'KIK SH'], ['808 SNARE', 'SNARE'], ['808 RIM', 'RIM'], ['TRAP CLAP', 'CLAP'], ['808 CL HH', 'CL HH'], ['808 OP HH', 'OP HH'], ['SNAP', 'SNAP'], ['808 TOM L', 'TOM L'], ['808 TOM H', 'TOM H'], ['808 COWBL', 'COWBL'], ['808 MARACA', 'MARACA'], ['SUB DROP', 'SUBDRP'], ['ZAP', 'ZAP'], ['808 CYMBAL', 'CYMB'], ['HAND BELL', 'BELL']]),
+  kit('LOFI KIT', 'LOFI', [['DUSTY KICK', 'KICK', -4, { cut: 2600, drive: 0.12 }], ['SP-12 KICK', 'KIK 2', 0, { cut: 3000 }], ['DUSTY SNR', 'SNARE', -5, { cut: 6000, drive: 0.1 }], ['SIDE STICK', 'RIM', 0, { cut: 5000 }], ['LINN CLAP', 'CLAP', 0, { cut: 5000 }], ['DUST CL HH', 'CL HH', 0, { cut: 7500 }], ['DUST HALF', 'OP HH', 0, { cut: 7000 }], ['BIG SHAKER', 'SHAKER', 0, { cut: 7000 }], ['DUST TOM L', 'TOM L'], ['DUST TOM H', 'TOM H'], ['LINN CONGA', 'CONGA'], ['SNAP', 'SNAP', 0, { cut: 5200 }], ['VINYL', 'VINYL'], ['HAND BELL', 'BELL', 0, { cut: 4200 }], ['808 LONG', 'SUB808', -3, { cut: 1200, drive: 0.2 }], ['SWEEP', 'SWEEP', -2, { cut: 5000 }]]),
+  kit('80S KIT', '80S', [['LINN KICK', 'KICK'], ['DMX KICK', 'KICK 2'], ['GATED SNR', 'SNARE'], ['LINN STICK', 'RIM'], ['LINN CLAP', 'CLAP'], ['LINN CL HH', 'CL HH'], ['LINN OP HH', 'OP HH'], ['LINN CRASH', 'CYMB'], ['SIMMONS TM', 'SYNTOM'], ['TIMBALE', 'TIMBAL'], ['727 AGOGO', 'AGOGO'], ['CR78 BLOCK', 'WOODBL'], ['TRIANGLE', 'TRIANG'], ['LINN TAMB', 'TAMB'], ['727 BONGO', 'BONGO'], ['HAND BELL', 'BELL']]),
+  kit('BOOM BAP', 'BOOM', [['SP-12 KICK', 'KICK', -2, { drive: 0.08 }], ['DUSTY KICK', 'KIK 2'], ['SP-12 SNR', 'SNARE'], ['DUSTY SNR', 'SNR 2', -5, { drive: 0.1 }], ['SIDE STICK', 'RIM'], ['DUST CL HH', 'CL HH'], ['DUST OP HH', 'OP HH'], ['SNAP', 'SNAP'], ['BIG SHAKER', 'SHAKER'], ['DUST TOM L', 'TOM L'], ['DUST TOM H', 'TOM H'], ['CONGA OPEN', 'CONGA'], ['TAMBOURIN', 'TAMB'], ['VINYL', 'VINYL'], ['SUB', 'SUB'], ['HAND BELL', 'BELL', 0, { cut: 5000 }]]),
+  kit('ELECTRO', 'ELEC', [['808 KICK', 'KICK', -4, { drive: 0.16 }], ['909 KIK HD', 'KIK 2'], ['808 SNARE', 'SNARE', 0, { x: 0.68 }], ['DR110 CLAP', 'CLAP'], ['808 RIM', 'RIM'], ['606 CL HH', 'CL HH'], ['606 OP HH', 'OP HH'], ['808 COWBL', 'COWBL'], ['SIMMONS TM', 'TOM L', 0, { up: 0.6 }], ['SIMMONS TM', 'TOM H', 0, { up: 1.1 }], ['ZAP', 'ZAP'], ['ZAP', 'LASER', 0, { hz: 520, ring: 0.3 }], ['BLEEP', 'BLIP'], ['SUB DROP', 'DROP'], ['808 CLAVE', 'CLAVE'], ['808 CYMBAL', 'CRASH']]),
+  kit('PERC KIT', 'PERC', [['727 BONGO', 'BONGO'], ['727 BONGO', 'BONG L', 2, { up: 0.72 }], ['LINN CONGA', 'CONGA'], ['LINN CONGA', 'CNG LO', 0, { up: 0.7 }], ['727 TIMBAL', 'TIMBAL'], ['727 TIMBAL', 'TIMB L', 0, { up: 0.76 }], ['727 AGOGO', 'AGOGO'], ['727 AGOGO', 'AGO LO', 0, { up: 0.75 }], ['808 COWBL', 'COWBL'], ['CR78 BLOCK', 'WOODBL'], ['808 CLAVE', 'CLAVE'], ['TRIANGLE', 'TRIANG'], ['707 TAMB', 'TAMB'], ['LINN CABSA', 'SHAKER'], ['808 MARACA', 'MARACA'], ['808 TOM L', 'SURDO', 0, { hz: 70, long: 1.4 }]]),
 ];
 
 /* what a model starts with when it is chosen on a pad */
-const START = { KICK: 'STUDIO KIK', SNARE: 'STUDIO SNR', TOM: 'LOW TOM', HAT: 'CLOSED HAT', CYMBAL: 'RIDE', CLAP: 'CLAPS', SKIN: 'CONGA OPEN', WOOD: 'BLOCK HIGH', METAL: 'COWBELL', SHAKER: 'EGG SHAKER' };
+const START = { KICK: 'STUDIO KIK', SNARE: 'STUDIO SNR', TOM: 'HIGH TOM', HAT: 'CLOSED HAT', CYMBAL: 'RIDE', CLAP: 'CLAPS', SKIN: 'CONGA OPEN', WOOD: 'BLOCK', METAL: 'COWBELL', SHAKER: 'SHAKER' };
 export const realStart = (model) => { const m = DRUM_MODELS[model]?.replace('REAL ', ''); return START[m] ? from(START[m]).p : null; };
+/** Another make on a pad: its own pitch, ring, spot and bend come with it; what was turned on the pad otherwise stays. */
+export function takeMake(pad, make) {
+  const model = pad.model - DRUM_REAL, was = makeInfo(model, pad.p.make ?? 0), now = makeInfo(model, make), p = { ...pad.p, make };
+  const of = (q) => rv(pad.model, { hz: q.hz, ring: q.ring, spot: q.spot, bend: q.bend }), a = of(was), z = of(now);
+  for (const k of ['tune', 'decay', 'spot', 'pitch']) p[k] = b8(z[k] + pad.p[k] - a[k]);
+  return p;
+}
 
-/* ---------- an electric pad as a real drum ---------- */
+/* ---------- a pad of the old electric models as a real drum ---------- */
 // by its name first (a kit's CONGA is made of an electric PERC), then by its model
 const NAMED = [
-  [/^(CL HH|HAT|CH$|HH)/, 'CLOSED HAT'], [/^(OP HH|OH$)/, 'OPEN HAT'], [/RIDE/, 'RIDE'], [/^(CRASH|CYMB)/, 'CRASH'], [/^(SHAKE|CABASA)/, 'EGG SHAKER'], [/^MARACA/, 'MARACAS'], [/^TAMB/, 'TAMBOURIN'], [/^(COWBL|COWBELL)/, 'COWBELL'],
-  [/^AGO/, 'AGOGO HIGH'], [/^TRIANG/, 'TRIANGLE'], [/^(CLAVE)/, 'CLAVES'], [/^(WOODBL|BLOCK)/, 'BLOCK HIGH'], [/^(RIM|STICK)/, 'SIDE STICK'], [/^(CONGA|CNG|LO CNG)/, 'CONGA OPEN'], [/^BONG/, 'BONGO HIGH'], [/^TIMB/, 'TIMBALE HI'],
-  [/^SURDO/, 'SURDO'], [/^SNAP/, 'ONE CLAP'], [/^GHOST/, 'GHOST'], [/^BELL/, 'HAND BELL'],
+  [/^(CL HH|HAT|CH$|HH)/, 'CLOSED HAT'], [/^(OP HH|OH$)/, 'OPEN HAT'], [/RIDE/, 'RIDE'], [/^(CRASH|CYMB)/, 'CRASH'], [/^(SHAKE|CABASA)/, 'SHAKER'], [/^MARACA/, 'EGG SHAKER'], [/^TAMB/, 'TAMBOURIN'], [/^(COWBL|COWBELL)/, 'COWBELL'],
+  [/^AGO/, 'AGOGO HIGH'], [/^TRIANG/, 'TRIANGLE'], [/^(CLAVE)/, 'CLAVES'], [/^(WOODBL|BLOCK)/, 'BLOCK'], [/^(RIM|STICK)/, 'SIDE STICK'], [/^(CONGA|CNG|LO CNG)/, 'CONGA OPEN'], [/^BONG/, 'BONGO HIGH'], [/^TIMB/, 'TIMBALE'],
+  [/^SURDO/, 'GRAN CASSA'], [/^SNAP/, 'SNAP'], [/^GHOST/, 'GHOST'], [/^BELL/, 'HAND BELL'],
 ];
-const BY_MODEL = ['STUDIO KIK', 'STUDIO SNR', 'CLOSED HAT', 'CLAPS', 'LOW TOM', 'BLOCK HIGH', 'HAND BELL', 'EGG SHAKER'];
+const BY_MODEL = ['MIX KICK', 'STUDIO SNR', 'CLOSED HAT', 'CLAPS', 'MID TOM', 'BLOCK', 'HAND BELL', 'SHAKER'];
 /** The same place in the kit as a simulated drum: its name, pitch, length, level, pan, way out and choke stay. */
 export function toReal(pad) {
   if (pad.model >= DRUM_SAMPLE) return pad;
-  const named = NAMED.find(([re]) => re.test(String(pad.name).trim()))?.[1], sound = named ?? BY_MODEL[pad.model] ?? 'STUDIO KIK', q = from(sound), was = pad.p;
-  // a pitch means the same on both where the pad had one; noises keep the drum's own
-  const pitched = ['KICK', 'SNARE', 'TOM', 'PERC'].includes(DRUM_MODELS[pad.model]) && !/HAT|RIDE|CRASH|SHAKER|MARAC|TAMB|TRIANG|SIDE|CLAP/.test(sound);
-  if (pitched) q.p.tune = Math.max(DRUM_MODELS[pad.model] === 'KICK' ? 14 : 30, was.tune);
-  if (/OPEN HAT|RIDE|CRASH|TOM|CONGA|BONGO|TIMB|SURDO|KIK|SNR/.test(sound)) q.p.decay = b8(q.p.decay + Math.max(-40, Math.min(40, (was.decay - (/KIK/.test(sound) ? 176 : /SNR/.test(sound) ? 136 : /RIDE|CRASH/.test(sound) ? 232 : /OPEN/.test(sound) ? 168 : 150)) * 0.6)));
+  const named = NAMED.find(([re]) => re.test(String(pad.name).trim()))?.[1], sound = named ?? BY_MODEL[pad.model] ?? 'STUDIO KIK', q = from(sound), was = pad.p, own = q.p.tune;
+  // a pitch means the same on both where the pad had one, as far as such a drum can go; noises keep the drum's own
+  const pitched = ['KICK', 'SNARE', 'TOM', 'PERC'].includes(DRUM_MODELS[pad.model]) && !/HAT|RIDE|CRASH|SHAKER|TAMB|TRIANG|SIDE|CLAP|SNAP|CASSA/.test(sound);
+  if (pitched) q.p.tune = Math.max(own - 24, Math.min(own + 24, was.tune));
+  if (/OPEN HAT|RIDE|CRASH|TOM|CONGA|BONGO|TIMB|KIK|KICK|SNR/.test(sound)) q.p.decay = b8(q.p.decay + Math.max(-40, Math.min(40, (was.decay - (/KI/.test(sound) ? 176 : /SNR/.test(sound) ? 136 : /RIDE|CRASH/.test(sound) ? 232 : /OPEN/.test(sound) ? 168 : 150)) * 0.6)));
   return { ...pad, model: q.model, p: { ...q.p, level: b8(q.p.level * Math.max(0.5, Math.min(1.2, was.level / 200))), pan: was.pan ?? 128, accent: was.accent || q.p.accent } };
 }
 export const DRUM_IS_REAL = (pad) => pad.model >= DRUM_REAL;

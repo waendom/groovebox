@@ -1,4 +1,5 @@
 import { ARTICULATORS } from '../audio/pm/articulators.js';
+import { makeNames } from '../audio/drum/makes.js';
 // Parameter schemas shared by screens and audio. Every value is stored as one byte (00-FF)
 // or a small enum index; fmt() turns it into a readable value.
 
@@ -97,14 +98,14 @@ export function portType(moduleType, port) {
 export const DRUM_MODELS = ['KICK', 'SNARE', 'HAT', 'CLAP', 'TOM', 'PERC', 'FM', 'NOISE', 'SAMPLE',
   'REAL KICK', 'REAL SNARE', 'REAL TOM', 'REAL HAT', 'REAL CYMBAL', 'REAL CLAP', 'REAL SKIN', 'REAL WOOD', 'REAL METAL', 'REAL SHAKER'];
 export const DRUM_REAL = 9;
-/** As they stand on the screen (five characters), and the order EDIT + arrows goes through: real ones first. */
+/** As they stand on the screen (five characters), and the order EDIT + arrows goes through. The electric models of the first versions are only there for songs that use them. */
 export const DRUM_NAMES = ['E.KIK', 'E.SNR', 'E.HAT', 'E.CLP', 'E.TOM', 'E.PRC', 'E.FM', 'E.NOI', 'SAMPL', 'KICK', 'SNARE', 'TOM', 'HAT', 'CYMBL', 'CLAP', 'SKIN', 'WOOD', 'METAL', 'SHAKE'];
-export const DRUM_ORDER = [9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 8, 0, 1, 2, 3, 4, 5, 6, 7];
+export const DRUM_ORDER = [9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 8];
 export const isRealDrum = (model) => model >= DRUM_REAL;
 /** For a line of text: SNARE, or ELECTRIC SNARE. */
 export const drumTitle = (model) => (isRealDrum(model) ? DRUM_MODELS[model].slice(5) : model === DRUM_SAMPLE ? 'SAMPLE' : `ELECTRIC ${DRUM_MODELS[model]}`);
-/** The model by steps from here, in the order of the list. */
-export const nextDrum = (model, by) => DRUM_ORDER[(DRUM_ORDER.indexOf(model) + by + DRUM_ORDER.length * 2) % DRUM_ORDER.length];
+/** The model by steps from here, in the order of the list (from an old electric one: into the list). */
+export const nextDrum = (model, by) => { const i = DRUM_ORDER.indexOf(model); return i < 0 ? DRUM_ORDER[by < 0 ? DRUM_ORDER.length - 1 : 0] : DRUM_ORDER[(i + by + DRUM_ORDER.length * 2) % DRUM_ORDER.length]; };
 /** SAMPLE pads (SP-404 style): each pad plays its own sample (pad.sample); TUNE is in semitones around 80. */
 export const DRUM_SAMPLE = 8; // (stays 8: songs hold the number)
 export const padSemis = (b) => Math.round(((b - 128) / 128) * 24);
@@ -134,37 +135,39 @@ export const DRUM_PARAMS = [
   p('spot', 'SPOT', 60, pct), p('body', 'BODY', 128, pct), p('room', 'ROOM', 0, pct),
   // every drum: how much its sound moves by itself from hit to hit and over the bars (state/wander.js)
   p('wander', 'WANDER', 0, (b) => (b ? pct(b) : 'OFF')),
+  // simulated drums: which one of its kind, a real drum or a machine's (js/audio/drum/makes.js)
+  p('make', 'DRUM', 0, String),
 ];
 /** Seconds until a simulated drum has died away (60 dB): cymbals ring longer than a block of wood. */
-const RING = [1, 1, 1.6, 1, 3.2, 0.4, 1, 0.5, 1.5, 0.4];
+const RING = [1.6, 1, 1.6, 3.2, 6, 0.5, 1.6, 0.8, 4, 0.5];
 export const drumRing = (model, b) => (conv.drumDecay(b) / 1000) * (RING[model - DRUM_REAL] ?? 1);
-const kindOf = (names) => (b) => names[Math.round((b / 255) * (names.length - 1))];
-export const WOOD_KINDS = ['CLAVE', 'BLOCK', 'RIM', 'BAR'], METAL_KINDS = ['COWBELL', 'AGOGO', 'BELL', 'TRIANGL'], SHAKE_KINDS = ['MARACA', 'EGG', 'BEADS', 'JINGLES', 'BELLS'];
 const place = (a, z) => (b) => (b < 26 ? a : b > 229 ? z : pct(b));
-// what the knobs of a simulated drum are called, how they read, and what they do (info line)
+// what the knobs of a simulated drum are called, how they read, and what they do (info line). In the middle HARD, SHELL and
+// the model's own knob leave a drum as it was measured
 const SKINS = { spot: ['SPOT', place('MIDDLE', 'RIM'), 'WHERE IT IS HIT'], tone: ['HARD', pct, 'SOFT FELT TO HARD WOOD'], decay: ['RING', null, 'HOW LONG THE SKIN SWINGS'], body: ['SHELL', place('DEEP', 'FLAT'), 'DEEP OR FLAT DRUM'], tune: ['TUNE', null, 'HOW TIGHT THE SKIN IS'] };
-const STICK = ['HARD', pct, 'SOFT MALLET TO HARD STICK'], ROOM = ['ROOM', pct, 'THE ROOM AROUND IT'], BEND = ['BEND', pct, 'HARD HITS STRETCH IT'];
+const STICK = ['HARD', pct, 'SOFT MALLET TO HARD STICK'], ROOM = ['ROOM', pct, 'THE ROOM AROUND IT'], BEND = ['BEND', pct, 'HARD HITS STRETCH IT'], TICK = ['STICK', pct, 'THE STICK ITSELF'];
 const REAL = [
   { ...SKINS, noise: ['CLICK', pct, 'THE BEATER ON THE SKIN'] },
-  { ...SKINS, noise: ['WIRES', (b) => (b < 2 ? 'OFF' : pct(b)), 'THE SNARE UNDER IT, TIGHTER'] },
+  { ...SKINS, noise: ['WIRES', (b) => (b < 3 ? 'OFF' : pct(b)), 'THE SNARE UNDER IT, TIGHTER'] },
   { ...SKINS, noise: ['STICK', pct, 'THE STICK ON THE SKIN'] },
   { tune: ['SIZE', null, 'LOW: BIG AND THICK PLATES'], spot: ['SPOT', place('BELL', 'EDGE'), 'WHERE IT IS HIT'], tone: STICK, decay: ['RING', null, 'HOW LONG IT RINGS OPEN'], body: ['LOOSE', pct, 'HALF OPEN: THEY RATTLE'], noise: ['OPEN', pct, 'HOW FAR THE PEDAL IS UP'] },
-  { tune: ['SIZE', null, 'LOW: BIG AND THICK'], spot: ['SPOT', place('BELL', 'EDGE'), 'WHERE IT IS HIT'], tone: STICK, decay: ['RING', null, 'HOW LONG IT RINGS'], body: ['RIVETS', pct, 'THEY SIZZLE ALONG'], noise: ['WASH', pct, 'THIN PLATE: IT CRASHES'] },
-  { tune: ['TUNE', null, 'BIG HANDS TO SMALL HANDS'], spot: ['HOLLOW', pct, 'FLAT PALMS TO HOLLOW HANDS'], tone: ['HARD', pct, 'SOFT TO SHARP'], decay: ['RING', null, 'HOW LONG EACH CLAP LASTS'], body: ['APART', pct, 'TOGETHER, OR SCATTERED'], noise: ['HANDS', (b) => String(1 + Math.round((b / 255) * 9)), 'HOW MANY PEOPLE CLAP'] },
-  { ...SKINS, tone: ['HARD', pct, 'FLAT HAND TO FINGERTIPS'], noise: ['SLAP', pct, 'OPEN TONE TO SLAP'] },
-  { tune: ['TUNE', null, 'ITS LOWEST TONE'], spot: ['SPOT', pct, 'WHERE IT IS HIT'], tone: STICK, decay: ['RING', null, 'HOW LONG IT RINGS'], body: ['KIND', kindOf(WOOD_KINDS), 'WHAT SORT OF WOOD'], noise: ['LOOSE', pct, 'SOMETHING ON IT RATTLES'] },
-  { tune: ['TUNE', null, 'ITS LOWEST TONE'], spot: ['SPOT', pct, 'WHERE IT IS HIT'], tone: STICK, decay: ['RING', null, 'HOW LONG IT RINGS'], body: ['KIND', kindOf(METAL_KINDS), 'WHAT SORT OF METAL'], noise: ['LOOSE', pct, 'SOMETHING ON IT RATTLES'] },
-  { tune: ['TUNE', null, 'BIG TO SMALL SHELL'], spot: ['BACK', (b) => (b < 8 ? 'OFF' : pct(b)), 'AGAIN ON THE WAY BACK'], tone: ['HARD', pct, 'SOFT TO HARD BEANS'], decay: ['RING', null, 'HOW LONG THE SHAKE LASTS'], body: ['KIND', kindOf(SHAKE_KINDS), 'WHAT IS SHAKEN'], noise: ['BEANS', pct, 'FEW TO MANY'] },
+  { tune: ['SIZE', null, 'LOW: BIG AND THICK'], spot: ['SPOT', place('BELL', 'EDGE'), 'WHERE IT IS HIT'], tone: STICK, decay: ['RING', null, 'HOW LONG IT RINGS'], body: ['RIVETS', pct, 'THEY SIZZLE ALONG'], noise: ['WASH', pct, 'HOW MUCH THE PLATE HISSES'] },
+  { tune: ['TUNE', null, 'BIG HANDS TO SMALL HANDS'], spot: ['SPOT', pct, 'PALMS OR FINGERS'], tone: ['HARD', pct, 'SOFT TO SHARP'], decay: ['RING', null, 'HOW LONG IT LASTS'], body: ['APART', pct, 'TOGETHER, OR SCATTERED'], noise: ['HANDS', (b) => String(1 + Math.round((b / 255) * 9)), 'HOW MANY PEOPLE CLAP'] },
+  { ...SKINS, tone: ['HARD', pct, 'FLAT HAND TO FINGERTIPS'], noise: ['SLAP', pct, 'THE HAND ITSELF'] },
+  { tune: ['TUNE', null, 'ITS LOWEST TONE'], spot: ['SPOT', pct, 'WHERE IT IS HIT'], tone: STICK, decay: ['RING', null, 'HOW LONG IT RINGS'], noise: TICK },
+  { tune: ['TUNE', null, 'ITS LOWEST TONE'], spot: ['SPOT', pct, 'WHERE IT IS HIT'], tone: STICK, decay: ['RING', null, 'HOW LONG IT RINGS'], noise: TICK },
+  { tune: ['TUNE', null, 'BIG TO SMALL SHELL'], spot: ['BACK', (b) => (b < 8 ? 'OFF' : pct(b)), 'AGAIN ON THE WAY BACK'], tone: ['HARD', pct, 'SOFT TO HARD BEANS'], decay: ['RING', null, 'HOW LONG THE SHAKE LASTS'], noise: ['BEANS', pct, 'FEW TO MANY'] },
 ].map((x) => ({ ...x, room: ROOM, pitch: BEND }));
 /** The definition of a pad's knob as it is on this model: { k, label, def, fmt, max, about }. */
 export function drumParam(model, key) {
   const d = DRUM_PARAMS.find((x) => x.k === key), r = REAL[model - DRUM_REAL]?.[key];
+  if (key === 'make' && isRealDrum(model)) { const names = makeNames(model - DRUM_REAL); return { ...d, max: names.length - 1, fmt: (b) => names[Math.round(b)] ?? names[0], about: 'REAL ONES, THEN MACHINES' }; }
   if (!r) return d;
   return { ...d, label: r[0], fmt: r[1] ?? (key === 'decay' ? (b) => ms(drumRing(model, b) * 1000) : d.fmt), about: r[2] };
 }
 // knobs that do nothing: on a simulated drum, on the electric ones and samples
-const DEAD_REAL = new Set(['ptime', 'wave', 'hold']), DEAD_ELECTRIC = new Set(['spot', 'body', 'room']);
-export const drumHas = (model, key) => !(isRealDrum(model) ? DEAD_REAL.has(key) || (key === 'pitch' && ![9, 10, 11, 15].includes(model)) : DEAD_ELECTRIC.has(key));
+const DEAD_REAL = new Set(['ptime', 'wave']), DEAD_ELECTRIC = new Set(['spot', 'body', 'room', 'make']);
+export const drumHas = (model, key) => !(isRealDrum(model) ? DEAD_REAL.has(key) || (key === 'pitch' && ![9, 10, 11, 15].includes(model)) || (key === 'body' && model > 15) : DEAD_ELECTRIC.has(key));
 /** Pad amp envelope times in seconds (0 = off). */
 export const drumAttack = (p) => (p.attack ? conv.time(p.attack) / 1000 : 0);
 export const drumHold = (p) => (p.hold ? conv.time(p.hold) / 1000 : 0);
@@ -174,10 +177,10 @@ export const DRUM_LAYOUT = [
   ['tune', 'pitch', 'decay', 'level'],
   ['cutoff', 'drive', 'noise', 'tone'],
 ];
-/** The eight of a simulated drum: the drum and where it is hit, then what hits it. */
+/** The eight of a simulated drum: which one, its pitch, ring and level, then what hits it where. SHELL, LOOSE ... stand with the pad's envelopes. */
 const REAL_LAYOUT = [
-  ['tune', 'spot', 'decay', 'level'],
-  ['tone', 'body', 'noise', 'room'],
+  ['make', 'tune', 'decay', 'level'],
+  ['spot', 'tone', 'noise', 'room'],
 ];
 export const drumLayout = (model) => (isRealDrum(model) ? REAL_LAYOUT : DRUM_LAYOUT);
 
