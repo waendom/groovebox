@@ -202,6 +202,15 @@ def app_checks(browser, base):
     page.evaluate("() => { groovebox.ui.menu.level = 'help'; groovebox.dirty(); }"); time.sleep(0.15)
     page.locator('[data-item=tabman]').click(); time.sleep(0.15)
     txt = page.inner_text('#screen'); nsteps.append(('Tab MANUAL zeigt die Kategorien', 'COMMANDS' in txt and 'TURING' in txt))
+    # the help of every page, of a kit and of each kind of drum: three lines about it, no key explained in half a sentence, no "A" that turns into EDIT
+    cut = page.evaluate("""async () => { const { SCREENS } = await import('./js/screens/index.js'), { keyText } = await import('./js/ui/panel.js'), { kitPreset } = await import('./js/state/presets.js'), a = groovebox, u = a.ui, P = a.project, bad = [];
+      const look = (w, h) => { let l = '', n = 1; for (const x of (h?.about ?? '').split(' ')) if ((l + ' ' + x).trim().length > 42) { n++; l = x; } else l += ' ' + x; if (n > 3) bad.push(w + ' ABOUT');
+        for (const [k, v] of h?.keys ?? []) { const t = keyText(k); if ([...v].length > 42 - Math.max(15, [...t].length + 1) || /(IN|TAP|DRAG|ON) EDIT /.test(t)) bad.push(`${w}: ${t} ${v}`); } };
+      for (const [k, s] of Object.entries(SCREENS)) look(k, s.help);
+      const keep = [P.instruments[1], u.instId, u.voiceKit, u.pad, u.screen], kit = kitPreset('STUDIO'); P.instruments[1] = kit; u.instId = u.voiceKit = 1; u.pad = 0; look('INST KIT', SCREENS.inst.helpFor(a));
+      for (let m = 8; m < 19; m++) { kit.pads[0].model = m; look('DRUM ' + m, SCREENS.voice.helpFor(a)); }
+      [P.instruments[1], u.instId, u.voiceKit, u.pad, u.screen] = keep; return bad; }""")
+    nsteps.append(('Hilfe: keine Zeile abgeschnitten', not cut, cut))
     man = page.evaluate("""async () => { const m = await import('./js/screens/menu.js'); const { MANUAL } = await import('./js/screens/manual.js');
       const all = MANUAL.map((c, i) => m.manualPages(i));
       return { pages: all.reduce((n, p) => n + p.length, 0), long: all.flat().filter((p) => p.length > 16).length,

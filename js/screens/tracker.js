@@ -75,7 +75,7 @@ export const song = {
     keys: [['A', 'INSERT LAST CHAIN'], ['A A', 'NEW UNUSED CHAIN'], ['A+ARROWS', 'CHANGE CHAIN NUMBER'],
       ['A+B', 'DELETE'], ['B+UP/DOWN', 'JUMP 16 ROWS'], ['B+LEFT/RIGHT', 'SOLO TRACKS TO ONE SIDE'],
       ['PLAY / LEFT+PLAY', 'PLAY / QUEUE ROW'], ['SHIFT+B', 'SELECT (GREEN), B COPY'], ['B+ARROWS', 'MOVE THE SELECTION'], ['SHIFT+A', 'PASTE, AGAIN FOR COPY'], ['SAME CHAIN', 'PASTE TO DUPLICATE'],
-      ['SHIFT+B, THEN A', 'CLONE (EDIT×2: DEEP)'], ['SHIFT+LEFT', 'PERFORM MODE (F)'], ['TAP A CELL', 'CURSOR THERE']],
+      ['SHIFT+B, THEN A', 'CLONE (EDIT×2: DEEP)'], ['SHIFT+LEFT', 'PERFORM MODE (F)'], ['TAP CELL', 'CURSOR THERE']],
   },
   render(app) { const spec = songSpec(app); return withPlacing(app, spec, () => song.draw(app, spec)); },
   draw(app, spec) {

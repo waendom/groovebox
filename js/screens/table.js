@@ -52,7 +52,7 @@ function playingRow(app, instId) {
 export const table = {
   help: {
     about: 'THE TABLE OF THE INSTRUMENT: TRANSPOSE, VOLUME AND 3 COMMANDS PER ROW, RUN AT TABLE TIC.',
-    keys: [['A', 'INSERT LAST VALUE'], ['A+←→ ON N', 'TRANSPOSE ±1, A+↑↓ ±12'], ['A+↑↓ ON A COMMAND', 'COMMANDS LIST'], ['A+B', 'DELETE'],
+    keys: [['A', 'INSERT LAST VALUE'], ['A+←→ ON N', 'TRANSPOSE ±1, A+↑↓ ±12'], ['A+↑↓ ON COMMAND', 'COMMANDS LIST'], ['A+B', 'DELETE'],
       ['B+←→', 'PREV/NEXT INSTRUMENT'], ['TABLE 01', 'SPEED, ON THE INST TOP ROW'], ['PLAY', 'LOOP THE PHRASE'],
       ['SHIFT+B', 'SELECT (GREEN), B COPY'], ['B+ARROWS', 'MOVE THE SELECTION'], ['SHIFT+A', 'PASTE: RED, A PLACES IT']],
   },

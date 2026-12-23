@@ -238,6 +238,12 @@ export const inst = {
   },
   helpFor(app) {
     const obj = currentInst(app);
+    if (obj?.type === 'kit') return {
+      about: 'A DRUM KIT: 16 PADS, EACH A REAL DRUM, A DRUM MACHINE OR A SAMPLE.',
+      keys: [['A ON LOAD/SAVE', 'KITS: ACOUSTIC, MACHINES'], ['A ON VOICE', 'ITS DRUM SYNTH'], ['RIGHT ON VOICE', 'MODEL, LEVEL, FX/DRY, CHOKE'], ['A+PLAY ON VOICE', 'HEAR THE PAD'],
+        ['ENV▸, OR OPT', 'HOLD, DRIVE, BEND, WANDER'], ['FILTER', 'ONE LOW PASS FOR ALL PADS'], ['RT', 'FX OR PAST THEM (DRY)'], ['CH', 'PADS THAT CUT EACH OTHER'], ['ACOUST', 'OLD ELECTRIC PADS TO DRUMS'],
+        ['A+LEFT/RIGHT ON TYPE', 'CHANGE TYPE'], ['B+LEFT/RIGHT', 'PREV/NEXT INSTRUMENT'], ['SHIFT+UP', 'MODS (LFOS, ENVELOPES)'], ['SHIFT+DOWN', 'LIVE PADS'], ['SHIFT+B / SHIFT+A', 'COPY/PASTE INST']],
+    };
     if (!obj || (obj.type !== 'acoustic' && !isVocalPage(obj.type))) return inst.help;
     let about, keys;
     if (obj.type === 'choir') {
@@ -1132,7 +1138,7 @@ function drumEncoder(app, kitId, pad, key, active, focus) {
   const curve = `pad.${app.ui.pad}.${key}`;
   return {
     mark: app.knobMoves?.(app.ui.track, curve, kitId) ? '~' : '',
-    label: pd.label, max: pd.max, fmt, active, bipolar: smp && key === 'tune',
+    label: pd.label, max: pd.max, fmt, active, bipolar: smp && key === 'tune', wide: key === 'make',
     get: () => app.liveKnob?.(app.ui.track, curve, kitId) ?? pad.p[key],
     // (another drum comes with its own pitch and ring; how far they were turned stays)
     set: (v) => { const nv = clamp(Math.round(v), 0, pd.max); if (nv === (pad.p[key] ?? 0)) return; if (key === 'make') Object.assign(pad.p, takeMake(pad, nv)); else pad.p[key] = nv; audition(app, kitId); },
@@ -1163,8 +1169,16 @@ function drumPic(app, kitId) {
 export const voice = {
   help: {
     about: 'ONE DRUM SOUND. THE PICTURE SHOWS WHAT THE KNOB AT THE CURSOR DOES. PULL ITS SQUARES OR TURN THE KNOB.',
-    keys: [['ARROWS', 'CHOOSE A KNOB'], ['A+LEFT/RIGHT', 'TURN (FINE)'], ['A+UP/DOWN', 'TURN x16'], ['DRAG A SQUARE', 'CHANGE IT IN THE PICTURE'], ['TAP THE PICTURE', 'HEAR IT'], ['DRAG KNOB', 'TURN BY TOUCH'],
-      ['B+LEFT/RIGHT', 'PREV/NEXT PAD'], ['A ON LOAD', 'DRUMS AND MACHINES'], ['ACCENT, WAVE ...', 'ENV▸ ON THE KIT PAGE'], ['SHIFT+UP', 'LIVE PADS']],
+    keys: [['ARROWS', 'CHOOSE A KNOB'], ['A+LEFT/RIGHT', 'TURN (FINE)'], ['A+UP/DOWN', 'TURN x16'], ['DRAG SQUARES', 'CHANGE IT IN THE PICTURE'], ['TAP PICTURE', 'HEAR IT'], ['DRAG KNOB', 'TURN BY TOUCH'],
+      ['B+LEFT/RIGHT', 'PREV/NEXT PAD'], ['A ON LOAD', 'DRUMS AND MACHINES'], ['HOLD, PAN ...', 'ENV▸ ON THE KIT PAGE'], ['SHIFT+UP', 'LIVE PADS']],
+  },
+  /** A simulated drum has knobs that want a word: which drum it is, and what hits it where. */
+  helpFor(app) {
+    const pad = app.project.instruments[voiceKitId(app)]?.pads[app.ui.pad], { about, keys } = voice.help;
+    if (!isRealDrum(pad?.model)) return voice.help;
+    const own = drumParam(pad.model, 'noise'), spot = drumParam(pad.model, 'spot');
+    return { about, keys: [...keys.slice(0, 4), ['DRUM', 'WHICH ONE, MACHINES LAST'], [spot.label, spot.about], ['HARD', drumParam(pad.model, 'tone').about], [own.label, own.about],
+      [own.label === 'WIRES' ? 'HARD 50 WIRES 60' : ['OPEN', 'HANDS'].includes(own.label) ? 'HARD 50%' : `HARD, ${own.label} 50%`, 'AS IT WAS MEASURED'], ['ROOM', 'THE ROOM AROUND IT'], ...keys.slice(4, 8), ['HOLD, BEND ...', 'ENV▸ ON THE KIT PAGE'], keys[9]] };
   },
   enter(app, from) {
     if (from === 'pads' || from !== 'inst') { app.ui.voiceKit = voiceKitId(app); if (from === 'pads') app.ui.pad = app.ui.pads.i; }
@@ -1206,7 +1220,7 @@ export const voice = {
       const about = (`  ${idle ?? pd.about ?? DRUM_ABOUT[key]}`).slice(0, 43 - pd.label.length - 1 - String(def.fmt(def.get())).length);
       info(g, app, [[`${pd.label} `, ''], [String(def.fmt(def.get())), 'h'], [about, idle ? 'a' : 'd']]);
     }
-    hints(g, c.row === 0 ? [c.col > 3 ? ['A', c.col === 4 ? 'OPEN LIST' : 'SAVE'] : ['A+←→', 'CHANGE'], ['B+←→', 'PAD'], ['SHIFT+↑', 'PADS']] : [['A+←→', 'TURN'], ['A+↑↓', 'x16'], ['B+←→', 'PAD'], ['A', 'PLAY']]);
+    hints(g, c.row === 0 ? [c.col > 3 ? ['A', c.col === 4 ? 'OPEN LIST' : 'SAVE'] : ['A+←→', 'CHANGE'], ['B+←→', 'PAD'], ['SHIFT+↑', 'PADS']] : [['A+←→', 'TURN'], ['A+↑↓', knobAt(c, pad) === 'make' ? 'x5' : 'x16'], ['B+←→', 'PAD'], ['A', 'PLAY']]);
     return g;
   },
   /** A finger on the picture at (x, y), 0 to 1: the square it takes (null: there is none). */
@@ -1287,7 +1301,7 @@ export const voice = {
 /* ================= PRESETS (sub-view) ================= */
 export const presets = {
   help: {
-    about: 'FACTORY PRESETS (F) AND YOURS (U), KEPT IN THIS BROWSER. SYNTH TYPES HAVE CLASSIC.',
+    about: 'FACTORY PRESETS (F) AND YOURS (U), KEPT IN THIS BROWSER. SYNTHS ALSO HAVE CLASSIC, DRUMS MACHINES.',
     keys: [['UP/DOWN', 'CHOOSE'], ['LEFT/RIGHT', 'SWITCH CATEGORY'], ['PLAY', 'LISTEN'], ['PIANO KEY', 'LISTEN AT THAT NOTE'], ['A', 'LOAD INTO INSTRUMENT'], ['A+B', 'DELETE USER PRESET'], ['B', 'BACK']],
   },
   render(app) {

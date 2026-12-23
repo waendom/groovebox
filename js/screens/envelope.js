@@ -105,7 +105,7 @@ export function envelopesOf(app, obj) {
     });
     else if (real && drumHas(padOf().model, 'body')) {
       const d = drumParam(padOf().model, 'body');
-      list.push({ name: d.label, sub: d.about, defs: D(['body']), pad: true, values: null, shape: (v) => { const t = ringOf(padOf().model, v) * 1000; return { total: t, release: null, level: (ms) => Math.exp((-6.9 * ms) / t) * (1 - 0.35 * (v.body / 255) * (0.5 + 0.5 * Math.sin(ms / t * 60))) }; }, about: d.about });
+      list.push({ name: d.label, sub: d.about, defs: D(['body']), pad: true, values: null, shape: (v) => { const t = ringOf(padOf().model, v) * 1000; return { total: t, release: null, level: (ms) => Math.exp((-6.9 * ms) / t) * (1 - 0.35 * (v.body / 255) * (0.5 + 0.5 * Math.sin(ms / t * 60))) }; }, about: `${d.label === 'APART' ? '50%' : '0%'}: AS IT WAS MEASURED` });
     } else if (!real) list.push({
       name: 'PITCH', sub: 'DROP IN SEMITONES', defs: D(['pitch', 'ptime', 'wave']), pad: true, values: null,
       shape: (v) => { const pt = 1 + v.ptime * 0.8, s = v.pitch / 255; return { total: Math.max(50, pt * 1.5), release: null, level: (ms) => (ms < pt ? s * (1 - ms / pt) : 0) }; },
@@ -135,7 +135,7 @@ export function envelopesOf(app, obj) {
 
 export const env = {
   help: {
-    about: 'ENVELOPES OF THIS INSTRUMENT, DRAWN. DRUMS: PER PAD.',
+    about: 'ENVELOPES OF THIS INSTRUMENT, DRAWN. DRUMS: PER PAD, WITH HOLD, DRIVE, BEND AND WANDER.',
     keys: [['LEFT/RIGHT ON TOP', 'WHICH ENVELOPE'], ['LEFT/RIGHT ON PAD', 'WHICH PAD'], ['A+ARROWS', 'CHANGE VALUE'], ['A', 'PLAY'], ['OPT', 'BACK TO INST']],
   },
   render(app) {

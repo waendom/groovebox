@@ -29,7 +29,7 @@ export const plr = rowsPage({
   help: {
     about: 'WHO PLAYS THIS INSTRUMENT. YOUR NOTES AND OFF STAY AS THEY ARE; THE PLAYER ADDS TO THEM.',
     keys: [['ROLE', 'WHAT IT DOES IN THE BAND'], ['PROFILE', 'THE WAY OF PLAYING'], ['AUTONOMY 0', 'EXACTLY WHAT IS WRITTEN'], ['AUTONOMY 1 TO 33', 'TOUCH AND TIMING ONLY'], ['34 TO 66', 'ORNAMENTS AND ANSWERS'], ['67 TO 100', 'FREE PLAYING'],
-      ['OFF IN A PHRASE', 'REST TILL THE NEXT NOTE'], ['B+LEFT/RIGHT', 'PREV/NEXT TRACK'], ['B', 'BACK']],
+      ['OFF IN PHRASE', 'REST TILL THE NEXT NOTE'], ['B+LEFT/RIGHT', 'PREV/NEXT TRACK'], ['B', 'BACK']],
   },
   rows(app) {
     const { project: p, ui } = app, { inst, player, obj } = here(app);

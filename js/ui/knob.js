@@ -35,14 +35,14 @@ export function knobSvg(frac, { w = 32, h = 34, active = false, dim = false, bip
 
 /**
  * One encoder: knob, label and value, with a touch zone that can be dragged.
- * def: { get(), set(v), max, fmt(v), label, active, dim, mark, bipolar, focus() }
+ * def: { get(), set(v), max, fmt(v), label, active, dim, mark, bipolar, wide, focus() }  (wide: its value may fill all w cells)
  */
 export function encoder(g, x, y, w, def) {
   const v = def.get();
   const kx = x + Math.floor((w - 4) / 2);
   g.gfx(kx, y, 4, 2, knobSvg(v / def.max, { active: def.active, dim: def.dim, bipolar: def.bipolar }));
   const label = def.label.slice(0, w - 1);
-  const val = String(def.fmt(v)).slice(0, w - 1);
+  const val = String(def.fmt(v)).slice(0, def.wide ? w : w - 1);
   g.put(x + Math.floor((w - [...label].length) / 2), y + 2, label, def.active ? 'i c' : def.dim ? 'd' : '');
   g.put(x + Math.floor((w - [...val].length) / 2), y + 3, val, def.active ? 'h' : 'd');
   if (def.mark) g.put(x + w - 2, y, def.mark, 'a');
