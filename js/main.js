@@ -1949,6 +1949,7 @@ Promise.allSettled([storage.init(), engine.samples.syncMetadata()]).then(() => {
   root.dataset.storage = 'ready';
 });
 document.fonts.ready.then(() => { needsDraw = true; root.dataset.ready = 'true'; });
+try { sessionStorage.removeItem('groovebox.rescue'); } catch { /* ok */ } // it stands (index.html)
 // A restored Safari tab may have lost its painted layers while the HTML
 // cache still looks current. Rebuild once after the viewport is visible.
 let wakeFrame = 0;

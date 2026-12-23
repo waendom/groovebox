@@ -39,6 +39,22 @@
 
   <div class="deck" id="deck"></div>
 </div>
+<script>
+  // The files are cached one by one, so a page opened right after an update can get old and new ones that do not
+  // fit together: it fails before it stands. Then fetch every file again and start over, twice at most.
+  addEventListener('error', async function rescue() {
+    if (document.documentElement.dataset.ready || rescue.on) return;
+    rescue.on = true;
+    try {
+      const n = Number(sessionStorage.getItem('groovebox.rescue') ?? 0);
+      if (n >= 2) return;
+      sessionStorage.setItem('groovebox.rescue', n + 1);
+      const files = performance.getEntriesByType('resource').map((x) => x.name).filter((x) => x.startsWith(location.origin) && /\.(js|css)$/.test(x));
+      await Promise.all([location.pathname, ...files].map((x) => fetch(x, { cache: 'reload' }).catch(() => {})));
+      location.reload();
+    } catch { /* no storage: leave it */ }
+  }, true);
+</script>
 <script type="module" src="js/main.js"></script>
 </body>
 </html>

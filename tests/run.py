@@ -10,7 +10,7 @@ app itself: every screen renders, the deck reacts to touch, the layout fits from
 and the scheduler keeps its lookahead with the screen redrawing under 4x CPU throttling.
 The app is opened with ?demo&test, so it neither loads nor overwrites saved projects.
 """
-import argparse, functools, http.server, json, os, socketserver, sys, threading, time
+import argparse, functools, http.server, json, os, re, socketserver, sys, threading, time
 from playwright.sync_api import sync_playwright
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -1340,6 +1340,21 @@ def app_checks(browser, base):
 
     add(res, 'App', 'Konsole ohne Fehler', not errors, '; '.join(errors[:5]) if errors else 'keine Fehlermeldungen')
     ctx.close()
+    # right after an update a cached old file can meet new ones: the page fetches all again and starts, and gives up after two tries
+    old = re.sub(r'export const viewOf.*', '', open(os.path.join(ROOT, 'js/screens/drumgraph.js')).read())
+    def rescue_try(bad):
+        ctx = browser.new_context(); pg = ctx.new_page(); hits = []
+        def serve_old(route):
+            hits.append(1)
+            if len(hits) <= bad: route.fulfill(body=old, content_type='text/javascript')
+            else: route.continue_()
+        pg.route('**/js/screens/drumgraph.js', serve_old)
+        loads = []; pg.on('load', lambda _: loads.append(1))
+        pg.goto(base + '/index.html?test'); pg.wait_for_timeout(4000) # (not time.sleep: the route needs the loop)
+        ready = pg.evaluate("() => document.documentElement.dataset.ready ?? ''"); ctx.close()
+        return ready, len(loads)
+    r1, r2 = rescue_try(1), rescue_try(99)
+    add(res, 'App', 'Alte und neue Dateien gemischt nach einem Update: Seite lädt sich frisch, höchstens zweimal', r1 == ('true', 2) and r2 == ('', 3), f'eine alte Datei: {r1}, dauerhaft kaputt: {r2}')
     res += roundtrip(browser, base)
     res += wide_checks(browser, base)
     return res
