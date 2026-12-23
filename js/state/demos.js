@@ -350,7 +350,7 @@ function rollingSoul() {
     chains,
     phrases,
     // the shaker pushes ahead on a reversed shuffle (groove 04)
-    tracks: trackList(['BREAK', 'KICK', 'SNARE', 'SHAKER', 'SUB', 'REESE', 'PAD', 'BELL'], [0xc8, 0x98, 0x98, 0x90, 0xc8, 0xa0, 0xa8, 0xa8], { 3: { groove: 4 } }),
+    tracks: trackList(['BREAK', 'KICK', 'SNARE', 'SHAKER', 'SUB', 'REESE', 'PAD', 'BELL'], [0xc8, 0xb0, 0x98, 0x90, 0xc8, 0xa0, 0xa8, 0xa8], { 3: { groove: 4 } }),
     instruments: {
       0x01: brk,
       0x02: kitPreset('BREAKS'),

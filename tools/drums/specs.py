@@ -144,3 +144,8 @@ SPECS=[s_ for s_ in SPECS if not (s_['kind']=='kick' and s_['name']=='909 C')]
 
 for s_ in SPECS:
     if s_['kind']=='hat' and s_['name']=='PEDAL': s_['thr']=-14
+# CLEAR: what a skin does itself, without the room and the snare that rattles along: the microphone in front of it alone (the kit has a room of its own)
+CLOSE={'kick_STUDIO':[0],'kick_ROCK_22':[0],'kick_BIG_24':[0],'kick_OPEN_24':[0],'kick_JAZZ':[0],'kick_FUNK_20':[1],'kick_DUSTY':[0],'kick_BOOM':[0],'tom_HIGH':[0],'tom_FLOOR_1':[0],'tom_FLOOR_2':[0],'tom_ROCK_1':[0],'tom_ROCK_2':[0],'tom_ROCK_3':[0],'tom_ROCK_4':[0],'tom_BIG_14':[0],'tom_BIG_18':[0],'tom_BIG_22':[0]}
+for s_ in SPECS:
+    k_=s_['kind']+'_'+s_['name'].replace(' ','_')
+    if k_ in CLOSE: s_['layers']=[[f[i] for i in CLOSE[k_]] for f in s_['layers']]; s_['mix']=[(0,1)]*len(CLOSE[k_]); s_['P']=32; s_['Q']=26

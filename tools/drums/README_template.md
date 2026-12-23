@@ -18,7 +18,7 @@ from the net.
 | HOLD | For so long a hit stays as loud as it was right after the stick, then it dies away as measured. | Not physics: a studio tool. |
 | Hit again | What rings goes on ringing under the next hit, energy adds up. | Worked out. |
 | SHELL, CLICK, WIRES, STICK, SLAP, BEANS, WASH, LOOSE, RIVETS, HANDS | Turned away from where the make puts them (the middle, WIRES 60 %) a drum differs from its recording: more or less of one part. | Estimates, not measured. |
-| The kit (`kit.js`, `room.js`) | Choke groups as a hand on the drum, one room for all, and the air: a kick moves the toms and the snare's wires. One way only, from big to small. | How strong that is, is an estimate. |
+| The kit (`kit.js`, `room.js`) | Choke groups as a hand on the drum, one room for all, and the air: a kick moves the toms and the snare's wires. One way only, from big to small; machines have no skins and feel nothing. | How strong that is, is an estimate: together some 28 dB or more under the kick, the wires still less. |
 
 **Drum machines** go through the same engine and were measured the same way, with what only circuits do: an oscillator that is
 pulled down from above (`fall`), stays loud for a moment (`hold`) and is cut off (`end`), metal made of six square waves
@@ -31,6 +31,12 @@ For each make one strong hit was taken apart: the fall of the pitch taken out, a
 itself (least squares), and the rest given to the dense part. Then this engine played it, both were compared, and the numbers
 were corrected; seven to fourteen rounds, the best one stays. Loudness in the mix is set for each kind and is not the recordings'.
 
+**Kicks, toms and hand drums are cleaner than their recordings, on purpose.** On a recording a kick has the room, the snare
+that rattles along and the microphone in it. Taken over as noise that is what makes a drum scratch, and it would be there twice:
+the kit has its own room and its own wires. So kicks and toms were measured on the microphone right at the drum alone, and what is left as noise under
+the partials' range, or goes on after the stick, is taken back, and so are the few high tones that would then be left whistling alone (`clear` in `tools/drums/export.py`): 30 ms after the beater the hiss of every acoustic kick lies at
+least 36 dB under its body. The stick's own moment stays as measured. Snares, hats and cymbals are noise, they stay whole.
+
 ## How close it comes
 
 The yardstick: spectra in 40 and 64 steps on the ear's scale over the first
@@ -41,7 +47,7 @@ real drums is {real} dB (two takes: {takes}; the nearest sound of the engine bef
 
 {table}
 
-So most are near what two hits on the same drum differ by, not identical. Furthest off are sounds with few, very pure tones in
+So most are near what two hits on the same drum differ by, not identical. Some toms are further off because the rattle on their recording was left out. Furthest off are sounds with few, very pure tones in
 a real room (bells, bars) and very short clicks, where a few dB between the tones already count. The number
 says nothing about taste, and nobody's ears were part of the measurement.
 
@@ -75,8 +81,11 @@ worklet, in the worker that draws DRUM SYNTH's picture (`worker.js`, `one.js`) a
 
 - Every partial is a rotating pair of numbers with a radius below one: it can only lose energy, whatever the pitch does.
 - The dense part holds energy that only ever leaks; a hit adds a fixed amount.
-- Air goes one way (kick to toms to snare). In a circle the drums would feed each other and howl.
-- A place that is hit faster than it can calm down is limited softly above 1.2.
+- Air goes one way (kick to toms to snare). In a circle the drums would feed each other and howl. It pushes at every sample: once per
+  block it would be a rasp at 750 Hz and its multiples.
+- What changes while a drum rings (pitch, a hand on it, HOLD) glides; a second hit takes away from the first as gently as it comes.
+- DRIVE bends the wave between the samples too, so that little folds back as tones that do not belong there.
+- A place that is hit faster than it can calm down is limited softly above 1.8, which no single hit of a factory sound reaches.
 - Another drum on the same pad: what rang of the old one dies away behind it.
 
 `node tests/drums-node.mjs` checks all of it at extreme settings, and every make against what was heard on its recording

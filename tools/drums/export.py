@@ -25,6 +25,23 @@ def rebase(m,kind):
     if m.get('sh'): m['sh']=[m['sh'][i] for i in o]
     for q in m['st']:
         for k in ('a','t','ph'): q[k]=[q[k][i] for i in o]
+def clear(m,kind,where='',name=''):
+    # A skin's body is its partials. What is left there in a recording, and what goes on hissing after the stick, is mostly the room, the snare
+    # that rattles along and the microphone: as noise it makes a kick scratch. Down where the partials say it all it is taken back, above it
+    # may only be as short as a stick: that itself stays as measured
+    if m.get('mach') or where.startswith('tidal') or kind not in ('kick','tom','skin'): return
+    low,late,far,longest=dict(kick=(650,14,2,.04),tom=(500,8,2,.08),skin=(400,6,2,.14))[kind]
+    for s in m['st']:
+        for b in range(14):
+            f=180*2**(b/2)
+            if f<low: s['a1'][b]-=late; s['a2'][b]-=late
+            else: s['a2'][b]-=far
+            s['t2'][b]=min(s['t2'][b],max(longest,.3*(500/f)**1.5) if kind=='tom' else longest) # (a tom hums on for a moment)
+        # what swings high up in a kick or a tom is there a crowd that dies away in a haze; two or three tones that stand for it would be left
+        # whistling alone. Only on an open drum with one low note they are really there and may ring
+        if (kind!='skin' or name=='FRAME') and name not in ('JAZZ','MARCH'):
+            f0,t0=(300,.1) if kind=='kick' else (450,.3)
+            s['t']=[min(t,max(.03,t0*(600/(m['hz']*f))**1.75)) if m['hz']*f>f0 else t for t,f in zip(s['t'],m['f'])]
 def levelled(kind,name):
     # every state as loud as such a drum sits in a mix, and as much louder with a harder hit as every other (how its colour changes with it stays measured)
     from fit import render, lu, TARGET
@@ -32,6 +49,7 @@ def levelled(kind,name):
     if os.path.exists(dst) and os.path.getmtime(dst)>os.path.getmtime(src): return json.load(open(dst))
     d=json.load(open(src)); m=d['make']; sp=SPEC[(kind,name)]; stt=sp.get('states') or [sp]; want={round(q.get('at',0),3):q.get('lu',sp.get('lu',TARGET[kind])) for q in stt}
     rebase(m,kind)
+    clear(m,kind,WHERE[(kind,name)],name)
     job=lambda i,on,vel: dict(id=i,kind=kind,make=m,q=dict(vel=vel),on=on if len(m['st'])>1 else None,secs=.6,seeds=[1,2,3,4,5])
     mean=lambda Y: float(np.mean([lu(y) for y in Y]))
     for _ in range(3):
@@ -41,6 +59,11 @@ def levelled(kind,name):
             for k in ('a','a1','a2'): s[k]=[v+o for v in s[k]]
         lo,hi=render([job('l',ons[-1] if kind=='hat' else ons[0],.35),job('h',ons[-1] if kind=='hat' else ons[0],1.)]); S=lambda v:20*math.log10(.05+.95*v**1.55); sl=(mean(hi)-mean(lo))/(S(1)-S(.35))
         for k in (0,2,4): m['ev'][k]=float(np.clip(m['ev'][k]+(1.02-sl),.4,2.))
+    if kind in ('kick','tom'):
+        # deep drums count little for the ear and much for the peak: no higher than 0.4 at a strong hit, so that a hard one stays clear of the limiter
+        for s,y in zip(m['st'],render([job('a%d'%i,on,.8) for i,on in enumerate(ons)])):
+            o=min(0.,20*math.log10(.4/float(np.mean([np.abs(q).max() for q in y]))))
+            for k in ('a','a1','a2'): s[k]=[v+o for v in s[k]]
     m['pk']=[]
     for s,on,y in zip(m['st'],ons,render([job('a%d'%i,on,.8) for i,on in enumerate(ons)])): s['pk']=float(np.mean([np.abs(q).max() for q in y])); s['len']=float(np.mean([(lambda e:np.where(e>e.max()*10**(-46/20))[0][-1]/48000)(np.sqrt(np.convolve(q**2,np.ones(480)/480,'same'))) for q in render([dict(job('x',on,.8),secs=8 if kind in ('cymbal','hat','metal') else 3,seeds=[1])])[0]]))
     json.dump(d,open(dst,'w')); return d
