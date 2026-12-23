@@ -1383,6 +1383,7 @@ def app_checks(browser, base):
     add(res, 'App', 'Alte und neue Dateien gemischt nach einem Update: Seite lädt sich frisch, höchstens zweimal', r1 == ('true', 2) and r2 == ('', 3), f'eine alte Datei: {r1}, dauerhaft kaputt: {r2}')
     res += roundtrip(browser, base)
     res += wide_checks(browser, base)
+    res += margin_checks(browser, base)
     return res
 
 
@@ -1418,6 +1419,53 @@ def pixel_ratio_checks(pw, base):
             same and fields[0][1] - fields[0][0] + 1 == 39, f'{sorted(set(fields))}')
     finally:
         b.close()
+    return res
+
+
+def margin_checks(browser, base):
+    """The spacing inside the emulated screen, the same on phone, tablet and computer: a letter is exactly as wide as a
+    cell (else everything drifts to one side, away from pictures and touch targets), the frame lies as far off on every
+    side, and each page keeps to its area (column 1 to 29, two free, the side column 32 to 42, one free)."""
+    res, G = [], 'Abstände'
+    sizes = [('Handy', 412, 915, 2.625), ('Handy schmal', 360, 740, 3), ('Handy 450 dpi', 384, 832, 2.8125), ('Tablet hoch', 800, 1280, 2), ('Tablet hoch 213 dpi', 601, 962, 1.33125),
+             ('Tablet quer', 1280, 800, 2), ('Tablet quer 1138', 1138, 712, 2.25), ('Tablet quer klein', 960, 600, 1.5), ('iPad quer', 1180, 820, 2), ('Handy quer', 915, 412, 2.625),
+             ('Laptop', 1440, 900, 1), ('Laptop 110 %', 1309, 818, 1.1), ('Laptop 125 %', 1536, 864, 1.25), ('Full HD', 1920, 1080, 1)]
+    bad = []
+    for name, w, h, dpr in sizes:
+        ctx = browser.new_context(viewport={'width': w, 'height': h}, device_scale_factor=dpr)
+        page = ctx.new_page()
+        page.goto(base + '/?test&demo'); page.wait_for_selector("html[data-ready='true']", timeout=15000); time.sleep(0.3)
+        m = page.evaluate("""() => { const r = (s) => document.querySelector(s).getBoundingClientRect(), S = r('#screen'), W = r('.window'), cw = S.width / 44;
+          const wide = [...document.querySelectorAll('#screen .ln')].map((l) => { const q = document.createRange(); q.selectNodeContents(l); return q.getBoundingClientRect().width / cw; });
+          return { text: Math.max(...wide.map((x) => Math.abs(x - 44))), sides: [S.left - W.left, W.right - S.right, S.top - W.top, W.bottom - S.bottom], cw,
+            pixel: Math.abs(cw * devicePixelRatio - Math.round(cw * devicePixelRatio)), out: W.left < -0.5 || W.right > innerWidth + 0.5 }; }""")
+        if m['text'] > 0.06: bad.append(f"{name}: Zeile {m['text']:.2f} Zellen daneben")
+        if max(m['sides']) - min(m['sides']) > 1.6: bad.append(f"{name}: Rahmen {' '.join('%.1f' % v for v in m['sides'])}")
+        if m['pixel'] > 0.02: bad.append(f"{name}: Zelle {m['cw'] * dpr:.2f} Gerätepixel")
+        if m['out']: bad.append(f'{name}: Fenster ragt heraus')
+        ctx.close()
+    add(res, G, f'{len(sizes)} Formate: Schrift genau auf dem Raster, Rahmen ringsum gleich weit weg', not bad, '; '.join(bad) or 'Handy, Tablet hoch und quer, Laptop, Full HD')
+    ctx = browser.new_context(viewport={'width': 1280, 'height': 800}, device_scale_factor=2)
+    page = ctx.new_page()
+    page.goto(base + '/?test&demo'); page.wait_for_selector("html[data-ready='true']", timeout=15000)
+    pages = page.evaluate("""async () => {
+      const a = groovebox, u = a.ui, p = a.project, { VIEWS, PARENT } = await import('./js/screens/map.js'), { SCREENS } = await import('./js/screens/index.js');
+      const out = [], wait = () => new Promise((r) => setTimeout(r, 90)), kit = +Object.keys(p.instruments).find((k) => p.instruments[k].type === 'kit'), synth = +Object.keys(p.instruments).find((k) => p.instruments[k].type === 'synth');
+      const look = (name) => {
+        const S = document.querySelector('#screen').getBoundingClientRect(), cw = S.width / 44, lh = S.height / 21, L = [...document.querySelectorAll('#screen .ln')].map((l) => [...l.textContent]), bad = [];
+        for (let y = 0; y < 21; y++) { if (L[y].length !== 44) bad.push(`Zeile ${y} hat ${L[y].length}`); if (L[y][43] !== ' ') bad.push(`Zeile ${y} bis zum Rand`); if (y < 19) for (const x of [30, 31]) if (L[y][x] !== ' ') bad.push(`Zeile ${y} neben der Seitenspalte`); if (y > 1 && y < 19 && L[y][0] !== ' ') bad.push(`Zeile ${y} am linken Rand`); }
+        document.querySelectorAll('#screen svg.gfx:not(.clip) rect').forEach((e) => { const r = e.getBoundingClientRect(), x0 = (r.left - S.left) / cw, x1 = (r.right - S.left) / cw, y = (r.top - S.top) / lh; if (r.width && y > 1.98 && y < 18.9 && x0 < 31 && (x0 < 0.98 || x1 > 30.03)) bad.push(`Bild ${x0.toFixed(2)} bis ${x1.toFixed(2)}`); });
+        out.push([name, [...new Set(bad)].slice(0, 3)]);
+      };
+      const ids = [...Object.keys(VIEWS), ...Object.keys(PARENT)].filter((id) => SCREENS[id]);
+      for (const id of [...new Set(ids)]) {
+        try { u.instId = ['pads', 'voice', 'plrkit', 'lanes'].includes(id) ? kit : synth; a.setTrack(0); u.menu.open = false; a.go(id); u.msg = null; a.dirty(); } catch (e) { out.push([id, [`öffnet nicht: ${e.message}`]]); continue; }
+        await wait(); u.msg = null; a.dirty(); await wait(); look(id);
+      }
+      return out; }""")
+    wrong = [f"{n}: {', '.join(b)}" for n, b in pages if b]
+    add(res, G, f'{len(pages)} Seiten: linker Rand, Lücke vor der Seitenspalte und rechter Rand frei', not wrong and len(pages) > 25, '; '.join(wrong) or ', '.join(n for n, _ in pages))
+    ctx.close()
     return res
 
 

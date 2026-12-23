@@ -34,7 +34,7 @@ import { createInput } from './input/buttons.js';
 import { gamepadInput } from './input/gamepad.js';
 import { renderDeck, deckNeedsLayout, setNoteDown, setNotePlaying, HOME, isWide, PIANO_CODES, keyboardC } from './ui/deck.js';
 import { Scope } from './ui/scope.js';
-import { ROWS } from './ui/grid.js';
+import { ROWS, COLS, LH } from './ui/grid.js';
 import { setHintMods } from './ui/panel.js';
 import { MASTER_CH, INPUT_CH } from './state/fxdefs.js';
 import { startRoll, stopRoll, padKitId } from './screens/drums.js';
@@ -108,19 +108,34 @@ const headEl = screenEl.closest('.head');
 // chosen so the 16 px letters sit a whole pixel below the row's top (half the room left over is whole), not on a
 // half pixel that tiny rounding differences push either way. scale: device pixels per CSS px, zoom included;
 // fit: never larger (after a zoom was measured for the room there is).
+// The letters are half as wide as the font is high: 8 px of 16. A cell that was rounded alone would be narrower or
+// wider than its letter, and a line of 44 would run out of the screen or end before it, away from the pictures and
+// touch targets that lie on the cells. So the zoom itself is chosen so that a letter is a whole number of device
+// pixels wide (zoomFor). Returns the row height in CSS px.
+const zoomFor = (pixels, dpr) => pixels / (8 * dpr);
+/** And where a browser rounds its letters on its own, what a cell is wider or narrower than a letter goes between them. */
+function fitLetters() {
+  const probe = document.createElement('div');
+  probe.className = 'ln'; probe.style.cssText = 'visibility:hidden;right:auto;letter-spacing:0'; probe.textContent = '0'.repeat(COLS);
+  screenEl.append(probe);
+  const cells = screenEl.getBoundingClientRect().width, letters = probe.getBoundingClientRect().width;
+  probe.remove();
+  const off = cells > 0 && letters > 0 ? 1 - letters / cells : 0; // (of a cell)
+  screenEl.style.letterSpacing = Math.abs(off) > 2e-4 && Math.abs(off) < 0.2 ? `calc(var(--cw) * ${off.toFixed(5)})` : '';
+}
 function snapCells(scale0, fit = false) {
   const whole = (v) => Math.abs(v - Math.round(v)) < 1e-4;
   const scale = whole(scale0) ? Math.round(scale0) : scale0;
-  const font = 16 * scale, want = 17 * scale;
+  const cw = whole(8 * scale) ? Math.round(8 * scale) : (fit ? Math.floor : Math.round)(8 * scale);
+  const font = 2 * cw, want = 17 * scale;
   let lh = want;
   if (!whole(want)) {
     const near = Math.round(want);
-    const cands = [near - 2, near - 1, near, near + 1, near + 2].filter((c) => c > font && (!fit || c <= want));
+    const cands = [near - 2, near - 1, near, near + 1, near + 2].filter((c) => c > font + 1e-3 && (!fit || c <= want));
     const off = (c) => { const h = (c - font) / 2; return Math.abs(h - Math.round(h)); }; // 0: whole, 0.5: half a pixel
     cands.sort((p, q) => off(p) - off(q) || Math.abs(p - want) - Math.abs(q - want) || q - p);
     lh = cands[0] ?? Math.floor(want);
   }
-  const cw = whole(8 * scale) ? Math.round(8 * scale) : (fit ? Math.floor : Math.round)(8 * scale);
   const root = document.documentElement.style;
   root.setProperty('--cw', `${cw / scale}px`);
   root.setProperty('--lh', `${lh / scale}px`);
@@ -129,10 +144,12 @@ function snapCells(scale0, fit = false) {
   const dev = (px) => Math.max(1, Math.round(px * scale));
   [1, 2, 3].forEach((n) => root.setProperty(`--d${n}`, `${dev(n) / scale}px`));
   root.setProperty('--arrow-top', `${Math.round(9 * scale - dev(2)) / scale}px`);
+  return lh / scale;
 }
 /** Moves the screen by less than a device pixel so its top left corner sits just past a whole one (after layout):
  *  a tenth of a pixel past, so the tiny rounding of row positions never lands just short of it. */
 function alignScreen() {
+  if (document.fonts?.status !== 'loading') fitLetters();
   screenEl.style.left = screenEl.style.top = '';
   const dpr = window.devicePixelRatio || 1;
   const r = screenEl.getBoundingClientRect();
@@ -150,24 +167,29 @@ function fitWindow() {
   document.documentElement.classList.toggle('wide', wide);
   windowEl.style.zoom = '';
   headEl.style.zoom = '';
-  snapCells(dpr);
+  // measured with cells of 8 x 17 px, then fitted
+  document.documentElement.style.setProperty('--cw', '8px'); document.documentElement.style.setProperty('--lh', '17px');
   if (wide) {
-    const w = headEl.offsetWidth, h = headEl.offsetHeight;
+    // the largest letters with which the screen still fits
+    const w = headEl.offsetWidth, rest = headEl.offsetHeight - ROWS * LH;
     const roomW = window.innerWidth - 2 * Math.max(200, window.innerWidth * 0.2);
     const pianoH = (Math.min(760, window.innerWidth * 0.7) * 86) / 620;
     const roomH = window.innerHeight - pianoH - 48;
-    const zoom = Math.max(0.5, Math.min(3, roomW / w, roomH / h));
+    let zoom = 1;
+    for (let px = Math.floor(8 * dpr * Math.min(3, roomW / w)); ; px--) {
+      zoom = zoomFor(px, dpr);
+      const fits = (fit) => zoom * (rest + ROWS * snapCells(dpr * zoom, fit)) <= roomH;
+      if (zoom <= 0.5 || fits(false) || fits(true)) break;
+    }
     headEl.style.zoom = String(zoom); // a phone held sideways gets a smaller screen
-    snapCells(dpr * zoom, true);
     return;
   }
-  const room = document.documentElement.clientWidth - 6;
-  const need = windowEl.offsetWidth;
-  if (need > room) {
-    const zoom = Math.max(0.5, room / need);
-    windowEl.style.zoom = String(zoom);
-    snapCells(dpr * zoom, true);
-  }
+  // upright: the letters nearest to 8 px, or as large as the width allows
+  const room = document.documentElement.clientWidth - 6, need = windowEl.offsetWidth;
+  let zoom = zoomFor(Math.round(8 * dpr), dpr);
+  if (need * zoom > room) zoom = zoomFor(Math.max(1, Math.ceil(4 * dpr), Math.floor(8 * dpr * room / need)), dpr);
+  if (Math.abs(zoom - 1) < 1e-4) zoom = 1; else windowEl.style.zoom = String(zoom);
+  snapCells(dpr * zoom);
 }
 fitWindow();
 requestAnimationFrame(alignScreen);
