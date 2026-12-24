@@ -29,13 +29,14 @@ export function partOfPad(parts, pad) {
 }
 
 const LEAD_PART = ['x', 's', 'k', 'g', 'p', 't', 'r', 'o', 'c', 'h']; // whose timing a step takes
+const pos = (x) => Math.max(0, x);
 const HAND = { h: [1, .62, .8, .66], r: [1, .7, .72, .84], c: [1, .7, .85, .74], o: [1, 1, 1, 1] };
 
 export function drums(c) {
   const { P, L, step0, S } = c;
   const hits = [[], [], [], []];
   const put = (k, part, v, why = null) => { if (!hits[k].some((h) => h.part === part)) hits[k].push({ part, v, why }); };
-  const perc = c.m.role === 'PERC';
+  const perc = c.m.role === 'PERC', { J } = c;
 
   /* the fill at the end of a section: only for the one who leads it, and not while somebody sings */
   const f = c.cue.fill;
@@ -55,6 +56,13 @@ export function drums(c) {
       const p = g[(c.pos * 16 + step0 + k) % g.length], core = p > .9;
       base[k] = logit(p) + (core ? 0 : (c.E - .55) * (quiet ? 5 : 2.4));
       if (part === 'g') base[k] += (c.K.skill - .55) * 2 + (c.orn - .8) * 3;
+      // the sliders: hats, hands and ghosts thin out or fill up first, kick and snare keep the time
+      if (J.any) {
+        const heavy = part === 'k' || part === 's';
+        if (heavy) base[k] += core ? J.d * -1.5 - (J.x > 0 && c.push ? c.push[k] : 0) : J.d * -.9 + pos(J.e) * .5;
+        else base[k] += J.d * .7 + pos(J.e) * .5;
+        if (!heavy && !c.cue.entry) base[k] -= J.s > 0 ? J.s * (core ? .9 : 2.2) : 0;
+      }
       if (filling(k) && part !== 'k') base[k] = -20;
       if (part === 'k' || part === 'p') rel[k] += 2.6 * L.with[k] - (L.hasWith && !core ? .7 * L.hasWith * (1 - L.with[k]) : 0);
       rel[k] -= 2.8 * L.against[k];

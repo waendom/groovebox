@@ -3,7 +3,8 @@
 // you are on one of the four. The instrument has a column of its
 // own: MODS above it, the LIVE PADS below it (they play the instrument you just saw) and the
 // DRUM SYNTH below the pads. MACROS (knobs moved together) is right of INST. Above PHRASE it goes into depth:
-// TURING is below PHRASE, and in the same column RHYTHM (when its machine plays) and BAND (the musicians). They and
+// TURING is below PHRASE, and in the same column RHYTHM (when its machine plays) and BAND (the musicians)
+// with JAM below it (eight sliders for all of them). They and
 // CURVES show while you are in PHRASE's column; one that the phrase uses stays on the map everywhere (state/inuse.js).
 // NOTE while its cursor is on a note, above that CURVES (what knobs do over the phrase). GROOVE sits above CHAIN and is on the map only while you are on CHAIN. The performance mode is not a view of its own: SELECT+LEFT on SONG
 // switches the song view into it, and only then the maps show a blinking F in column 0.
@@ -23,6 +24,7 @@ export const VIEWS = {
   turing: { r: 1, c: 3, code: 'T', name: 'TURING' },
   rhythm: { r: 2, c: 3, code: 'R', name: 'RHYTHM' },
   band: { r: 3, c: 3, code: 'B', name: 'BAND' },
+  jam: { r: 4, c: 3, code: 'J', name: 'JAM' },
   groove: { r: -1, c: 2, code: 'G', name: 'GROOVE' },
   step: { r: -1, c: 3, code: 'N', name: 'NOTE' },
   curves: { r: -2, c: 3, code: 'U', name: 'CURVES' },
@@ -44,8 +46,8 @@ export const onNote = (app) => {
   const { ui, project } = app;
   return COLUMN.includes(home(ui.screen)) && ui.screen !== 'step' && ui.phrase?.col === 0 && (project.phrases?.[ui.phraseId]?.[ui.phrase.row]?.n ?? -1) >= 0;
 };
-/** PHRASE and the pages above and below it. U, T, R and B show while you are on one of them, or while the phrase uses them. */
-const COLUMN = ['phrase', 'step', 'curves', 'turing', 'rhythm', 'band'];
+/** PHRASE and the pages above and below it. U, T, R, B and J show while you are on one of them, or while the phrase uses them. */
+const COLUMN = ['phrase', 'step', 'curves', 'turing', 'rhythm', 'band', 'jam'];
 /** MIXER and TRACK FX: only while you are on SONG or CHAIN, or on one of them. */
 const UNDER = ['mixer', 'fx'];
 /** The column MIXER and TRACK FX stand in: below CHAIN when you came from there (ui.under, set in main.js go), else below SONG. */
@@ -60,7 +62,7 @@ export const hiddenViews = (app, at = null) => [
   ...(() => {
     const here = home(app.ui.screen), uses = phraseUses(app);
     if (COLUMN.includes(here)) return [];
-    return ['curves', 'turing', 'rhythm', 'band'].filter((id) => !uses[id] && (at === null || (id === 'curves' && !COLUMN.includes(at))));
+    return ['curves', 'turing', 'rhythm', 'band', 'jam'].filter((id) => !uses[id] && (at === null || (id === 'curves' && !COLUMN.includes(at))));
   })(),
   ...(at !== null || ['song', 'chain', ...UNDER].includes(home(app.ui.screen)) ? [] : UNDER),
 ];

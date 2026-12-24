@@ -3,6 +3,7 @@
 // it is over, so two players never chase each other inside the same beat.
 import { motifOf, line } from './memory.js';
 import { mod12 } from './harmony.js';
+import { bond } from './jam.js';
 
 export const HOWS = ['PLAY WITH', 'MAKE ROOM', 'ANSWER', 'FOLLOW LOUDNESS', 'AGAINST'];
 export const WINDOWS = ['BEAT', 'BAR', '2 BARS'];
@@ -19,8 +20,8 @@ export function listen(band, c) {
   const L = blank();
   if (!band.interplay) return L;
   for (const link of band.links) {
-    if (link.b !== c.m.inst || link.a === c.m.inst || !link.on || !link.amt) continue;
-    const w = link.amt / 100, by = { from: link.a, how: HOWS[link.how], amt: link.amt };
+    if (link.b !== c.m.inst || link.a === c.m.inst || !link.on || !link.amt || c.J.o <= -1) continue;
+    const w = bond(link.amt / 100, c.J), by = { from: link.a, how: HOWS[link.how], amt: link.amt };
     const part = band.isKit(link.a) ? PART[c.m.role] ?? 'ks' : null;
     if (link.how === 0 || link.how === 4) {
       const on = band.onsets(link.a, part);

@@ -9,7 +9,7 @@ import sys
 
 from playwright.sync_api import sync_playwright
 
-VIEWS = ['turing', 'rhythm', 'rsteps', 'plr', 'plrknobs', 'plrprof', 'plrkit', 'band', 'blinks', 'bchords', 'bform', 'bcond', 'btake']
+VIEWS = ['turing', 'rhythm', 'rsteps', 'plr', 'plrknobs', 'plrprof', 'plrkit', 'band', 'blinks', 'bchords', 'bform', 'bcond', 'btake', 'jam']
 PAD = """
   window.pad = { connected: false, index: 0, id: 'Nintendo Switch Pro Controller', buttons: [], axes: [0, 0, 0, 0], mapping: 'standard' };
   Object.defineProperty(navigator, 'getGamepads', { value: () => [pad.connected ? structuredClone(pad) : null] });
@@ -236,6 +236,29 @@ def band_checks(browser, base, add=None):
       a.player.stop(); for (const k of Object.keys(p)) delete p[k]; Object.assign(p, JSON.parse(keep)); a.engine.reload?.(); a.setTrack(1); a.go('phrase'); a.dirty(); return out; }""")
     wait(200)
     check('Band einsetzen, während ein Rhythmus schon läuft: sie steigt mitten im Takt ein, ohne Fehler', joined['at'] and joined['on'] and joined['here'] and joined['moved'] > 6 and len(errors) == n_err, f'{joined} {errors[n_err:][:2]}')
+
+    # 7c. JAM: a finger on a slider, a key on it, BREAK while it plays, a row with sliders of its own, undo
+    js("() => { u.song.row = 0; a.go('band'); u.band.jam = undefined; delete a.project.band.jam; a.dirty(); }")
+    held('ShiftLeft', 'ArrowDown')
+    j1, before = screen(), js("() => a.project.band.jam === undefined")
+    z = page.locator('#screen [aria-label^="SPACE"]').bounding_box()
+    page.touchscreen.tap(z['x'] + z['width'] * .8, z['y'] + z['height'] * .7); wait(120)
+    by_finger = js("() => a.project.band.jam?.space")
+    held('KeyX', 'ArrowUp'); held('KeyX', 'ArrowLeft')
+    by_key = js("() => a.project.band.jam.space")
+    js("() => a.undo({ quiet: true })"); undone = js("() => a.project.band.jam?.space")
+    key('Space')
+    js("async () => { for (let i = 0; i < 100 && a.player.stepIndex < 20; i++) await new Promise((r) => setTimeout(r, 30)); }")
+    page.locator('#screen [aria-label="Break"]').tap()
+    halted = js("async () => { for (let i = 0; i < 40 && !(a.player.band.halt?.from >= 0 && a.player.band.halt.from !== null); i++) await new Promise((r) => setTimeout(r, 25)); return { ...a.player.band.halt, cue: a.player.band.cue.brk }; }")
+    back = js("async () => { for (let i = 0; i < 300 && a.player.band.halt; i++) await new Promise((r) => setTimeout(r, 25)); return [a.player.band.halt, a.player.stepIndex % 16]; }")
+    key('Space')
+    page.locator('#screen [aria-label^="SONG ROW"]').tap(); page.locator('#screen [aria-label^="SONG ROW"]').tap(); wait(120)
+    js("() => { u.band.jam.i = 0; }"); held('KeyX', 'ArrowUp')
+    rows = js("() => [a.project.band.jam.energy, a.project.band.jam.rows[0]?.energy]")
+    check('JAM: Finger und Tasten bewegen die Regler, BREAK hält alle an und bringt sie auf die Eins zurück, eine Songzeile hat eigene Regler', j1 == 'jam' and before and 70 < by_finger < 95 and by_key == by_finger + 9 and undone in (None, by_finger, by_finger + 10)
+          and halted.get('until', 0) % 16 == 0 and halted['cue'] < 16 and back[0] is None and back[1] < 4 and rows == [50, 60], f'{j1} {before} {by_finger} {by_key} {undone} {halted} {back} {rows}')
+    js("() => { delete a.project.band.jam; a.go('song'); a.dirty(); }")
 
     # 8. another tab in front and back: the screen is there, the band goes on or can be started
     js("() => { a.go('song'); u.song.row = 0; a.dirty(); }")

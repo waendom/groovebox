@@ -15,11 +15,11 @@ const ALL = Array.from({ length: 16 }, (_, i) => i);
  */
 export function figure(c, name, base, rel = null, { shut = 0, bonus = null, T = c.T, masks = ALL } = {}) {
   let best = 0, top = -Infinity, plain = 0, plainTop = -Infinity;
-  const less = c.sparse ?? 0;
+  const less = c.sparse ?? 0, push = c.push ?? null; // (push: what COMPLEXITY gives the offbeats, jam.js)
   for (const mask of masks) {
     if (mask & shut) continue;
     let s = T * nudge(c.noise(name, mask)) + (bonus ? bonus(mask) : 0), r = 0;
-    for (let k = 0; k < 4; k++) if (mask >> k & 1) { s += base[k] - less; if (rel) r += rel[k]; }
+    for (let k = 0; k < 4; k++) if (mask >> k & 1) { s += base[k] - less; if (push) s += push[k]; if (rel) r += rel[k]; }
     if (s > plainTop) { plainTop = s; plain = mask; }
     if (s + r > top) { top = s + r; best = mask; }
   }

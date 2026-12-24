@@ -7,6 +7,7 @@
 //   links     who listens to whom: { a, b, how, amt, win, on } (ensemble/listen.js)
 //   chords    by song row (ensemble/harmony.js); form: by song row { int, brk, fill, lead, out }
 //   cond      the conductor (ensemble/form.js); part: track whose chain says where the chords are (PERFORM)
+//   jam       the eight sliders of the JAM page, only there once one was moved (ensemble/jam.js)
 //   fixed     phrases that came from a take: nobody adds anything there
 //   profiles  the user's profiles these players use: { name, role, base, over }
 import { clamp } from './notes.js';
@@ -16,6 +17,7 @@ import { defaultConductor, BREAKS } from '../ensemble/form.js';
 import { CHORD_NAMES } from '../ensemble/harmony.js';
 import { HOWS, WINDOWS } from '../ensemble/listen.js';
 import { setKnob } from './turing.js';
+import { sanitizeJam } from '../ensemble/jam.js';
 
 export const HARMS = ['FOLLOW', 'OWN KEY', 'IGNORE'];
 
@@ -89,6 +91,7 @@ export function sanitizeBand(p) {
   }
   b.cond = { ...d.cond, ...b.cond, on: b.cond.on ? 1 : 0, change: int(b.cond.change, 0, 100, 50), len: int(b.cond.len, 2, 16, 8), reg: int(b.cond.reg, 0, 0xffff, d.cond.reg) };
   setKnob(b.cond, b.cond.knob ?? 100);
+  sanitizeJam(b, int);
   if (!(Number.isInteger(b.part) && b.part >= 0 && b.part < 8)) b.part = null;
   for (const pid of Object.keys(b.fixed)) if (!p.phrases?.[pid]) delete b.fixed[pid];
 }

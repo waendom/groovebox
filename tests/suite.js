@@ -429,8 +429,8 @@ function mapTest() {
     ['mixer', 'right', 'chain'], ['fx', 'right', 'chain'], ['project', 'right', 'chain'], ['pads', 'left', 'turing'],
     ['voice', 'left', 'rhythm'], ['mods', 'left', 'phrase'], ['inst', 'right', 'macros'], ['macros', 'left', 'inst'], ['mods', 'right', 'macros'], ['table', 'right', 'macros'], ['macros', 'right', null], ['mixer', 'left', null],
     ['phrase', 'down', 'turing'], ['turing', 'up', 'phrase'], ['turing', 'left', 'chain'], ['turing', 'right', 'pads'],
-    // RHYTHM and BAND stand below TURING; PLAYER and TAKE are inside BAND, LANES inside RHYTHM
-    ['turing', 'down', 'rhythm'], ['rhythm', 'down', 'band'], ['band', 'up', 'rhythm'], ['rhythm', 'up', 'turing'], ['band', 'down', null], ['band', 'left', 'chain'], ['plr', 'up', 'rhythm'], ['btake', 'up', 'rhythm'], ['lanes', 'down', 'band']].map((x) => [...x, noG]);
+    // RHYTHM, BAND and JAM stand below TURING; PLAYER and TAKE are inside BAND, LANES inside RHYTHM
+    ['turing', 'down', 'rhythm'], ['rhythm', 'down', 'band'], ['band', 'up', 'rhythm'], ['rhythm', 'up', 'turing'], ['band', 'down', 'jam'], ['jam', 'up', 'band'], ['jam', 'down', null], ['band', 'left', 'chain'], ['plr', 'up', 'rhythm'], ['btake', 'up', 'rhythm'], ['lanes', 'down', 'band']].map((x) => [...x, noG]);
   const onChain = [['chain', 'up', 'groove'], ['chain', 'down', null], ['groove', 'down', 'chain'], ['groove', 'left', 'project'],
     ['groove', 'right', 'phrase'], ['groove', 'up', null]].map((x) => [...x, without('step', 'curves')]);
   // N stands above PHRASE while its cursor is on a note, U (CURVES) above it

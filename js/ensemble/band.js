@@ -14,6 +14,7 @@ import { drums, kitParts, partOfPad } from './drums.js';
 import { bass } from './bass.js';
 import { keys, pad, arp } from './keys.js';
 import { lead } from './lead.js';
+import { STILL, Glide, jamAt, levels, lift, push, bent, hole, drift, timing, turnOf, colour, pull, filterOf, opened } from './jam.js';
 import { profileOf } from '../state/band.js';
 import { NOTE_OFF, NOTE_MIN, NOTE_MAX } from '../state/notes.js';
 import { instOn } from '../state/steps.js';
@@ -55,6 +56,34 @@ export class Band {
     this.chordBefore = null;
     this.harm = null;
     this.busy = false;
+    this.J = STILL;    // the sliders of the JAM page as they count in this beat (jam.js)
+    this.glide = new Glide();
+    this.cuts = new Set(); // instruments whose filter ENERGY has moved
+    this.halt = null;  // a BREAK played by hand: { ask (bars), from, until }
+    this.enter = false;
+  }
+  /** BREAK on the JAM page: everybody stops from the next beat on and comes back together, on the first beat of a bar. */
+  stopAll(bars) {
+    if (this.halt) this.halt.back = true; else this.halt = { ask: bars, from: null, until: null };
+  }
+  /** Begins or ends a BREAK at this beat. */
+  halting() {
+    const h = this.halt, bar = Math.floor(this.abs / 16), step = this.abs & 12;
+    if (!h) return;
+    if (h.from === null) {
+      if (h.back) { this.halt = null; return; }
+      h.from = this.abs & ~3;
+      h.until = h.ask < 0 ? Infinity : Math.max(bar + 1, Math.round((this.abs + h.ask * 16) / 16)) * 16;
+    }
+    if (h.back && h.until === Infinity) h.until = step ? (bar + 1) * 16 : this.abs & ~3;
+    else if (h.back) h.until = Math.min(h.until, step ? (bar + 1) * 16 : this.abs & ~3);
+    if (this.abs >= h.until) { this.halt = null; this.enter = true; }
+  }
+  /** The agreement of a bar with a BREAK in it: silence from `from` on, the drummer leads back in. */
+  stopped(cue, from) {
+    const last = this.halt.until <= (Math.floor(this.abs / 16) + 1) * 16, by = this.playersNow.find((x) => x.role === 'DRUMS')?.inst;
+    const size = this.J.e > .3 ? 8 : 4;
+    return { ...cue, brk: from, stop: true, hand: true, entry: cue.entry && from > 0, fill: last && by != null && 16 - size >= from ? { by, from: 16 - size } : null };
   }
 
   get(p) { return p.band?.on ? p.band : null; }
@@ -73,7 +102,13 @@ export class Band {
 
   /** Another song: nothing of the last one stays. */
   forget() { this.reset(); this.windows = []; this.view.clear(); this.log.length = 0; }
+  /** The filters ENERGY moved go back to their knobs. */
+  settle(pl) {
+    for (const v of pl.e.voices?.values?.() ?? []) if (this.cuts.has(v.instId)) { const cut = filterOf(pl.p.instruments[v.instId]); if (cut !== null) v.setCutoff?.(cut, pl.e.now ?? 0); }
+    this.cuts.clear();
+  }
   start(pl) {
+    this.settle(pl);
     this.reset();
     this.windows = [];
     this.view.clear();
@@ -92,8 +127,15 @@ export class Band {
     this.abs = pl.stepIndex;
     const bar = Math.floor(this.abs / 16), beat = Math.floor(this.abs / 4);
     // (a band put in while machines alone were playing, listen(), begins in the middle of the bar)
-    if (bar !== this.bar || !this.here) this.newBar(pl, bar);
-    if (beat !== this.beat) { this.beat = beat; this.plan(pl); }
+    if (beat !== this.beat || !this.here) {
+      this.J = band.jam ? this.glide.next(levels(jamAt(band, this.place(pl).row)), beat, band.jam.glide) : STILL;
+      const was = this.halt?.from;
+      this.halting();
+      if (bar !== this.bar || !this.here) this.newBar(pl, bar);
+      else if (this.halt && was === null) this.cue = this.stopped(this.cue, this.abs & 12);
+      this.beat = beat;
+      this.plan(pl);
+    }
     return true;
   }
 
@@ -156,10 +198,19 @@ export class Band {
     const seed = band.seed, repeat = band.mode === 'REPEAT';
     const sects = Math.ceil(form.len / 4);
     const cond = conduct(band.cond, repeat ? form.sect : form.pass * sects + form.sect, this.playersNow, seed, band.mode === 'FREE JAM' ? this.salt : 0);
+    const byHand = this.enter || !!this.cue?.hand;
     this.cue = agree({
       form, cond, hand: band.form[at.row], rowLast: at.bar === at.bars - 1, before: this.cue, seed,
-      drummer: this.playersNow.find((x) => x.role === 'DRUMS')?.inst ?? null, fillers: new Set(this.playersNow.map((x) => x.inst)),
+      drummer: this.playersNow.find((x) => x.role === 'DRUMS')?.inst ?? null, fillers: new Set(this.playersNow.map((x) => x.inst)), energy: .55 + this.J.e * .4,
     });
+    const J = this.J, turn = J.any ? version(band.mode, form.pass, .25, seed, 'band', form.pos) + (band.mode === 'FREE JAM' ? this.salt * 97 : 0) : 0;
+    this.barTurn = turn;
+    const odd = turnOf(J, { seed, at: form.pos, last: form.last, turn, players: this.playersNow });
+    if (odd?.fill != null && this.cue.fill && band.form[at.row]?.fill == null) this.cue.fill.by = odd.fill;
+    if (odd?.hole && this.cue.brk === 16) { this.cue.brk = 16 - odd.hole; this.cue.stop = this.cue.hand = true; if (this.cue.fill) this.cue.fill.from = Math.max(this.cue.fill.from, this.cue.brk); }
+    if (this.halt) this.cue = this.stopped(this.cue, 0);
+    // back from a break that was not in the song's form: everybody on the one
+    if (this.enter || (byHand && this.cue.entry)) { this.cue.entry = this.cue.all = true; this.enter = false; }
     this.chords(pl);
     this.keep(pl, { bar, pass: form.pass, pos: form.pos, round: this.form.round });
   }
@@ -188,6 +239,12 @@ export class Band {
     }
     const made = new Map();
     const sub = this.cue?.sub;
+    const t = this.J.t;
+    if (t) {
+      const home = { r: rest.root, n: rest.name }, any = list.some(Boolean);
+      const f = this.here.form, way = pull(list, t, { seed: p.band.seed, barOf: (i) => (f.pos + (i >> 4)) % f.len, home, turn: this.barTurn });
+      way.forEach((x, i) => { list[i] = x ?? (any ? x : colour(home.r, home.n, t)); });
+    }
     this.harm = list.map((x, i) => {
       if (!x) return { chord: rest, id: -1 };
       let r = x.r, n = x.n;
@@ -403,9 +460,10 @@ export class Band {
     const slots = this.out[tr] ??= Array(4).fill(null);
     const touch = clamp01(auto / .33), orn = clamp01((auto - .33) / .34), free = clamp01((auto - .67) / .33);
     const uid = player.uid, seed = band.seed, mode = band.mode, salt = mode === 'FREE JAM' ? this.salt : 0;
-    const P = profileOf(p, player);
-    const K = { skill: player.skill / 100, expr: player.expr / 100, human: player.human / 40 };
-    const vary = clamp01(player.vari / 100 * (.7 + .6 * free) + (mode === 'EVOLVE' ? .1 : 0));
+    const J = this.J;
+    const P = bent(profileOf(p, player), J, player.role);
+    const K = { skill: clamp01(player.skill / 100 + J.x * .35), expr: player.expr / 100, human: player.human / 40 };
+    const vary = clamp01(player.vari / 100 * (.7 + .6 * free) + (mode === 'EVOLVE' ? .1 : 0) + J.x * .12 + J.u * .3);
     const rate = mode === 'EVOLVE' ? .03 + .25 * vary : 0; // how much of what it plays a pass may change
     const turns = new Map();
     const turn = (name) => {
@@ -415,12 +473,12 @@ export class Band {
     };
     const loop = P.loop ?? 2, base = form.pos % loop;
     // a groove repeats; now and then a beat goes its own way
-    const ownBeat = roll(seed, uid, 'own', form.pos, step0, turn('own' + form.pos + '.' + step0)) < vary * (kit ? .3 : .42);
+    const ownBeat = roll(seed, uid, 'own', form.pos, step0, turn('own' + form.pos + '.' + step0)) < vary * (kit ? .3 : .42) * (J.u < 0 ? 1 + J.u : 1 + .6 * J.u);
     const place = ownBeat ? 100 + form.pos : base;
     const shifts = this.shifts(pl, tr);
     const c = {
       m: { inst, tr, role: player.role, uid }, P, K, S, now, step0, pos: form.pos, sect: form.sect, inSect: form.inSect, pass: mode === 'REPEAT' ? 0 : form.pass,
-      cue: this.cue, orn, free, touch, vary, T: .35 + .75 * vary, kit: kit ? this.parts(inst) : null, ownParts: new Set(), open: [false, false, false, false], L: null, E: .55,
+      cue: this.cue, J, push: push(J), orn, free, touch, vary, T: (.35 + .75 * vary) * (1 + .35 * J.u), kit: kit ? this.parts(inst) : null, ownParts: new Set(), open: [false, false, false, false], L: null, E: .55,
       plucked: obj.type === 'acoustic' && pluckedStrings(obj.p.model), reed: obj.type === 'acoustic' && expressiveReed(obj.p.model), answers: false,
       // a pass that changes something changes a whole beat, not single notes of it
       noise: (name, cand) => roll(seed, uid, name, place, step0, turn('beat' + place + '.' + step0), cand),
@@ -440,7 +498,9 @@ export class Band {
     c.bassOn = this.playersNow.some((x) => x.role === 'BASS' && x.inst !== inst && this.plays.has(x.inst)) || this.heardOf2(inst);
     c.L = listen(this, c);
     c.answers = this.interplay && band.links.some((l) => l.b === inst && l.how === 2 && l.on && l.amt);
-    c.E = clamp01(player.energy / 100 + (this.cue.int - .6) * .9 + (c.L.loud !== null ? (c.L.loud - .6) * c.L.loudAmt * .9 : 0));
+    c.E = clamp01(player.energy / 100 + (this.cue.int - .6) * .9 + (c.L.loud !== null ? (c.L.loud - .6) * c.L.loudAmt * .9 : 0) + lift(player.role, J));
+    if (this.cue.all && step0 === 0) c.push = [(c.push?.[0] ?? 0) + 9, ...(c.push?.slice(1) ?? [0, 0, 0])];
+    const air = !kit && this.cue.lead !== inst && !this.cue.entry && hole(J, { seed, at: form.pos, step0, turn: this.barTurn ?? 0 });
 
     /* which of the four 16ths are the musician's: not a written note, not a rest somebody asked for */
     const keep = [];
@@ -462,12 +522,12 @@ export class Band {
       if (row?.fx.some((f) => f && ['CHA', 'NTH'].includes(f.c))) continue;
       if (orn <= 0) continue; // up to 33 a player only touches what is written
       if (!kit && this.held(ph, x.ps, inst, player, free)) continue;
-      if (step0 + k >= this.cue.brk && this.cue.fill?.by !== inst) continue;
-      if (this.cue.out.includes(inst)) continue;
+      if (this.quiet(step0 + k, inst)) continue;
+      if (this.cue.out.includes(inst) || air) continue;
       c.open[k] = true;
     }
-    if (kit) for (let k = k0; k < 4; k++) if (step0 + k >= this.cue.brk && this.cue.fill?.by !== inst) c.open[k] = false;
-    c.sparse = written && !kit ? (1 - orn) * 3 + .8 : (1 - orn) * 1.2;
+    if (kit) for (let k = k0; k < 4; k++) if (this.quiet(step0 + k, inst)) c.open[k] = false;
+    c.sparse = (written && !kit ? (1 - orn) * 3 + .8 : (1 - orn) * 1.2) - J.d * 1.5;
 
     let events = [];
     if (player.lock) events = this.locked(c, player.lock, inst);
@@ -477,6 +537,11 @@ export class Band {
       if (k < k0 || k > 3) continue;
       if (e.stop) { slots[k] ??= S.off != null ? OFF() : { stop: true }; continue; }
       if (!c.open[k]) continue;
+      // ENERGY opens the sound: on every note, also the first one after the slider is back in the middle
+      if (!kit && (J.e || this.cuts.has(inst))) {
+        const cut = filterOf(obj);
+        if (cut !== null) { (e.fx ??= []).push({ c: 'CUT', a: opened(cut, J) }); this.cuts.add(inst); }
+      }
       slots[k] = this.step(e, c, a.steps[k], keep[k], inst);
       if (e.auto) S.off = now + k + e.off; else if (!kit) S.off = null;
       for (const y of slots[k].adds) this.know(inst, { ...y, k, off: slots[k].st.micro ?? 0, sure: 1, src: 'G' });
@@ -502,6 +567,8 @@ export class Band {
       slots[k] = { st, transpose: a.at.t, gen: 0, adds: [], row };
     }
   }
+  /** Is a break on at this step for this player? The one who fills plays; in a BREAK by hand only the fill itself. */
+  quiet(step, inst) { const { brk, fill, hand } = this.cue; return step >= brk && (fill?.by !== inst || (!!hand && step < fill.from)); }
   heardOf2(inst) { return this.mem.between(this.now - 16, this.now, (x) => x.inst !== inst && !x.part && x.n < 48).length > 0; }
 
   /** Is a written note of this instrument still to be left alone at step ps? */
@@ -543,7 +610,7 @@ export class Band {
   }
   /** Where a note of step k really stands: { k, m }. One of the song's grooves or swings always wins over the profile's. */
   time(c, player, shifts, k, late) {
-    const { P, step0 } = c;
+    const { P, step0 } = c, p = this.p;
     let col = k, m = 0;
     if (P.sw8) {
       // the long eighth to the short one, less uneven the faster the song (SWING in the source register);
@@ -555,9 +622,10 @@ export class Band {
     } else if (P.sw16 && k & 1 && !shifts.own) m = P.sw16 * 32;
     // a soloist lays the beat itself a little late and meets the drummer on the offbeats
     if (P.down && k === 0) m += P.down;
-    if (P.mic) m += P.mic[(c.pos * 16 + step0 + k) % P.mic.length] ?? 0; // measured per step
-    const loose = (P.human ?? 3) * c.K.human * (1.35 - .7 * c.K.skill);
-    m += ((P.lag ?? 0) + late - player.feel * .5) + loose * c.wobble('time', k);
+    if (P.mic) m += (P.mic[(c.pos * 16 + step0 + k) % P.mic.length] ?? 0) * (c.J.h < 0 ? 1 + c.J.h : 1); // measured per step
+    const loose = (P.human ?? 3) * c.K.human * (1.35 - .7 * c.K.skill), J = c.J;
+    if (J.h || J.o) { const w = timing(J); m += ((P.lag ?? 0) + late - player.feel * .5) * w.lag + loose * w.loose * c.wobble('time', k) + drift(J, p.band.seed, this.now, k); }
+    else m += ((P.lag ?? 0) + late - player.feel * .5) + loose * c.wobble('time', k);
     return { k: col, m: Math.max(-46, Math.min(46, Math.round(m))) || 0 };
   }
 

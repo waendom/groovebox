@@ -4,6 +4,7 @@
 import { grid } from './profiles.js';
 import { figure, logit, bits, lerp, clamp01 } from './choose.js';
 import { mod12, nearest, snap, walk } from './harmony.js';
+import { plans as planned } from './jam.js';
 
 const CONTOUR = [[1, 1, -1, -1], [1, 1, 1, -1], [-1, -1, -1, 1], [1, -1, 1, -1], [-1, 1, -1, -1]];
 
@@ -79,9 +80,12 @@ export function lead(c) {
     const plans = P.plans.filter((x) => !leads || x !== '----');
     let plan = plans.length ? plans[Math.floor(c.once('plan', sect) * plans.length)] : 'S-VC';
     if (follows && !P.waits) plan = plan.split('').map((x, i) => (i === 3 ? 'H' : '-')).join('');
+    plan = planned(plan, c.J, (i) => c.once('jam', sect * 4 + i));
     S.plan = { sect, pass: c.pass, letter, plan };
   }
-  const idea = (letter) => (S.ideas ??= {})[letter + c.turn(`idea${letter}`)] ??= invent(c, letter);
+  // (the same idea with more or fewer notes in it when DENSITY and COMPLEXITY have moved)
+  const size = c.J.d || c.J.x ? `|${Math.round(c.J.d * 4)}|${Math.round(c.J.x * 4)}` : '';
+  const idea = (letter) => (S.ideas ??= {})[letter + c.turn(`idea${letter}`) + size] ??= invent(c, letter);
 
   /* an answer to a call that is over: its rhythm and contour, as much of it as there is room for */
   if (L.call && !S.queue.length) {

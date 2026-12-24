@@ -216,6 +216,8 @@ export class Player {
     this.clearDetail();
     if (this.e.stopSequenced) this.e.stopSequenced();
     else this.e.allNotesOff();
+    this.band.settle(this);
+    this.band.halt = null;
     this.curVoice.fill(null); this.chordV.fill(null); this.tails.fill(null);
     this.nextGlide.fill(null); this.arp.fill(null);
     this.tbl.fill(null, 0, LIVE);

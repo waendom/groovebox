@@ -44,13 +44,18 @@ const travel = (a, b) => (b?.length ? a.reduce((s, n) => s + Math.min(...b.map((
 export function voice(c, ch, { kind, count, lo, hi }) {
   const { S, L } = c;
   const bassOn = c.bassOn;
+  // TENSION (jam.js): low, a chord is its three notes; the shape of a held one is found again when it moves
+  const t = Math.round((c.J?.t ?? 0) * 3);
+  if (t < 0 && kind !== 'block') kind = 'triad';
+  if (S.shape && (S.shapeT ?? 0) !== t) S.shape = null;
+  S.shapeT = t;
   if (kind === 'block' && S.shape) {
     // the first chord's shape moved as it is: the sound of one chord held down on a sampler
     const root = nearest(ch.root, S.shapeRoot ?? Math.round((lo + hi) / 2) - 5);
     const notes = S.shape.map((o) => root + o);
     if (notes[0] >= lo - 3 && notes.at(-1) <= hi + 4) return notes;
   }
-  const pcs = wanted(kind === 'block' ? 'ninth' : kind, ch, bassOn).slice(0, Math.max(1, count));
+  const pcs = wanted(kind === 'block' ? (t < 0 ? 'triad' : 'ninth') : kind, ch, bassOn).slice(0, Math.max(1, count));
   const list = positions(pcs, lo, hi).filter((v) => !(bassOn && v[0] < 55 && mod12(v[0]) === ch.root));
   const mid = (lo + hi) / 2, id = ch.root * 16;
   if (!list.length) return pcs.map((pc) => nearest(pc, Math.round(mid))).sort((a, b) => a - b);
