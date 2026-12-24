@@ -1,6 +1,6 @@
 # groovebox
 
-A mobile web groovebox: an 8-track tracker in the spirit of the Dirtywave M8, a modular synth,
+A mobile web groovebox: a tracker with 8 or 16 tracks in the spirit of the Dirtywave M8, a modular synth,
 a drum synth, live pads and SP-404-style effects. Portrait, touch first, all on one LCD-style screen.
 
 Runs entirely in the browser. Nothing is sent to a server: songs and samples stay in the browser
@@ -38,6 +38,38 @@ profile comes from where, is [tools/learn/SOURCES.md](tools/learn/SOURCES.md). N
 [tools/learn](tools/learn/README.md) can estimate profiles from recorded events, such as your own takes or published data
 sets. The two learned bands in the app, OWN SHUFFLE and OWN BROKEN, come from ten short example sessions written for
 this repository. Nobody played those, so they show that the way works, not how a real band plays.
+
+### JAM: the band as one instrument
+
+J on the map, below BAND. Eight sliders every player reads for its own role: ENERGY, DENSITY, TENSION, SPACE, COMPLEXITY,
+HUMAN, SURPRISE, COHESION. In the middle they change nothing. With ENERGY up the hats get busier, filters open and fills
+grow; TENSION adds colours to the chords; SPACE takes phrases out. BREAK stops everybody and brings them back together.
+GLIDE makes a slider arrive slowly, SONG ROW keeps a setting for one row of the song. Exports sound the same.
+
+CAST (on BAND) lists every track with its role. EDIT + left/right gives another one, EDIT + up/down moves the whole track.
+
+## Long phrases and sixteen tracks
+
+A phrase has 16 steps unless you change it: tap OPTION in PHRASE, LENGTH, 1 to 128 steps. EDIT doubles it with its notes. Long
+ones are shown in pages of 16 (OPTION + up/down, or a tap on 2/4 in the first line) and take a bar per page in a chain.
+A length that is no whole bar, 12 or 20 steps, runs on over the bars against the other tracks for as long as the track plays
+it, and begins again with the song's loop.
+
+PROJECT, TRACKS switches to 16 tracks in two banks. The pages look as before; BANK A over the track levels turns to tracks
+9 to 16. LOAD opens LONG TIDES, a song made of long phrases, grains and both banks.
+
+More tracks need more power. On the machine these numbers come from, one that renders the sound without a page, 16 modular
+synth tracks took about 40 % of real time, with four-note chords on each about 100 %. A phone is slower: PROJECT, SELF TEST, STRESS
+TEST measures yours. FREEZE saves the most.
+
+## Grains, groups, freeze
+
+- **GRAIN** (a type on INST) plays a sample in small pieces, over the whole keyboard: POSITION, SIZE, DENSITY, SPRAY, JITTER, SPREAD,
+  FREEZE, REVERSE. With SOURCE on a track it plays what that track has just played.
+- Four effects made of grains: GRAIN CLOUD, GRAIN FREEZE (holds the moment it is switched on), GRAIN BEAT, GRAIN DELAY.
+- **GROUPS** (on MIXER): up to four, each with a level, a mute and two effects. BY ROLE sorts the tracks into them. SAMPLES can record one.
+- **FREEZE** (on MIXER) renders a track, or a group into one track, and plays it from samples; instruments, effects and
+  musicians rest. EDIT again brings everything back. A frozen part keeps the tempo it was made at.
 
 ## Lanes: a rhythm that keeps developing
 
@@ -92,7 +124,7 @@ right column (32 to 42) is the same everywhere: transport, TRACK LEVEL with
 the note and level of each track, and the map. The strip above the screen
 shows the wave of the track and its peak in dB.
 
-The map shows what matters where you are: V and E below S or C while you are on one of these, U, T, R and B
+The map shows what matters where you are: V and E below S or C while you are on one of these, U, T, R, B and J
 while you are on P. If the phrase uses one of those (curves, a Turing machine, a rhythm, a musician), its
 letter stays on every page. The menu always shows all pages.
 
@@ -187,7 +219,7 @@ the note rings six steps, up to the next one. START moves the whole step from
   single gated note from the last one. The instrument's own GLIDE does so
   only where the last single note ends, so a held chord keeps ringing
   under a melody. STR needs CHD with an AUTO gate.
-- **CURVES** shows how one knob moves over the 16 steps of the phrase.
+- **CURVES** shows how one knob moves over the steps of the phrase.
   Points sit on the steps without using command columns, up to 16 knobs
   per step. Draw with a finger, set points with EDIT + arrows, or record a
   knob. The top line chooses the knob: of the instruments and drum pads in

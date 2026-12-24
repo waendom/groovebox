@@ -14,6 +14,7 @@ line numbers: they drift. Keep this file up to date when a file, view or concept
 | Self test on the device (PROJECT > SELF TEST → `tests/index.html`) | buttons ALLES (offline suite, then device checks, stress test, scheduler), NUR GERÄT, STRESSTEST, MIKROFON; checks in `tests/device.js`: `deviceTests` (audio, worklet, wake lock, vibration, storage, downloads, sleeping voices, timing under load with `playbackStats`, `layoutCheck` in an iframe), `stressTest` (`LEVELS` tracks × chord voices, `stressProject`), `micTest`; capability gaps are `warn` on a phone, `known` under webdriver |
 | Simulated drums, WANDER, LANES | `node tests/drums-node.mjs` (≈1 min; also that no kick scratches inside its kit), `node tests/lanes-node.mjs`, `python3 tests/drums.py [--wav DIR]` (`drum_checks` pages, `song_checks` MOVING PARTS as sound) |
 | The band (musicians, takes, learning) | `node tests/ensemble-node.mjs` (≈6 s: what the players decide), `node tests/learn-node.mjs` (≈7 s: importers and estimates), `python3 tests/band.py` (≈25 s: pages, keys, touch, gamepad, take), `python3 tests/bandaudio.py [--wav DIR]` (≈95 s: live = WAV = single tracks, levels, cost, the A/B files) |
+| JAM, grains, groups, freeze, 16 tracks, long phrases | `node tests/jam-node.mjs`, `node tests/tracks-node.mjs`, `node tests/phrases-node.mjs` (what plays, without sound), `tests/grain.py`, `tests/mixer.py` (groups, FREEZE against the live sound), `tests/long.py` (banks, CAST, LENGTH: pages, touch, sound) |
 | Local server for ad-hoc scripts | `from run import serve` (sys.path tests/) → `httpd, base = serve()`; open `{base}/index.html?demo&test#song` |
 | App handle in the page | `window.groovebox` = `app` (`app.go(id)`, `app.goView(id)`, `app.screenInput(ev)`, `app.dirty()`, `app.heldKeys()`, `app.player`, `app.engine`, `app.project`, `app.ui`) |
 | Deploy | `git -c push.negotiate=true push origin main`, then poll `gh api repos/waendom/groovebox/deployments` (+`/{id}/statuses`) until `success` |
@@ -22,11 +23,18 @@ line numbers: they drift. Keep this file up to date when a file, view or concept
 ## Data (one project object, `app.project`)
 
 - Shape: `emptyProject()` in `js/state/demo.js`. Step `{ n, v, i, fx:[{c,a}|null ×3], tk? }`, chain row `{ p, t }`,
-  `song[64][8]` chain ids, `phrases{id:16 steps}`, `chains{id:16 rows}`, `instruments{id}`, `fx[ch].slots[2..4]` (0, 1 = A, B: the player's; 2, 3 = C, D: only while a macro moves them, `OWN` in fxdefs.js),
-  `turing[8]` (`defaultTuring` in `js/state/turing.js`), `key`, `rec`, `master`, `morphs[track][0..3]` (macros, only once used),
+  `song[64][8 or 16]` chain ids, `phrases{id: 1 to 128 steps}` (the array's length is the phrase's length), `chains{id:16 rows}`, `instruments{id}`, `fx[ch].slots[2..4]` (0, 1 = A, B: the player's; 2, 3 = C, D: only while a macro moves them, `OWN` in fxdefs.js),
+  `tracks[8 or 16]` (with `group`), `groups[4]` (only once used), `frozen{track}` (only while something is frozen),
+  `turing[tracks]` (`defaultTuring` in `js/state/turing.js`), `key`, `rec`, `master`, `morphs[track][0..3]` (macros, only once used),
   `motion` (knob moves recorded before 22.12.2026; new ones are points in `step.locks`).
 - The band: `band` (only once used; `js/state/band.js`: players, links, chords, form, conductor, `sanitizeBand`), Turing machines
   per instrument: `machines[inst]` (`defaultMachine`, `sanitizeMachines` in `js/state/turing.js`; rhythm fields in `js/state/rhythm.js`).
+- Effect channels `p.fx[c]`: 0–7 tracks 1–8, 8 MASTER, 9 INPUT, 10–13 groups A–D (`GROUP_CH`), 14–21 tracks 9–16
+  (`BANK_CH`). Never add numbers by hand: `chOf(track)`, `trackOf(channel)` in `js/state/fxdefs.js`.
+- 16 tracks: `js/state/tracks.js` (`setTracks`, `swapTracks` moves everything a track owns, `bankFrom`, `bankTracks`: what the pages show).
+  The player and the engine always have room for 16 (`TRACKS`, `PREVIEW_TRACK` = `LIVE` = 16: mini piano and pads).
+- Lengths: `js/state/phrases.js` (`stepsOf`, `pagesOf`, `runsOn`, `chainBars`, `chainAt(p, chain, bar)`, `rowBars`, `setSteps`). A chain
+  row lasts as many bars as its phrase has pages; `pos.crow` counts bars, `at.crow` is the chain row, `at.page` the page.
 - Step ticks (TABLE): `st.tk = { spd, rows[6] }` → `js/screens/table.js` (`ticksOf`, `hasTicks`), played in `Player.playStep`.
 - Migration of stored projects: `js/state/migrate.js` (`migrateProject`, `migrateInst`). Add every new field there.
 - Storage: `js/state/storage.js` (localStorage autosave + IndexedDB `js/state/idb.js`), files: `js/state/transfer.js`.
@@ -105,18 +113,20 @@ you came from (`underCol`, `ui.under` set in main.js `go`). The menu's map (`map
 | Map | View id | File | Notes |
 |---|---|---|---|
 | P (above S) | `project`, `projects`, `export` | `project.js`, `export.js` | name window (`openName`, `nameType`, `nameRandom`, `nameKeyboard`), names pool `js/state/names.js`; row TOUR starts the tour |
-| S | `song` | `tracker.js` (`export const song`) | perform mode inside (`ui.perf`); the cursor reaches all 64×8 cells, SHIFT+→ only from a cell with a chain (`goView`) |
-| C | `chain` | `tracker.js` | |
+| S | `song` | `tracker.js` (`export const song`) | perform mode inside (`ui.perf`); the cursor reaches every cell (16 tracks: two banks, `bankFrom(ui.track)`; BANK A/B above TRACK LEVEL turns, `data-bank`, `app.otherBank`), SHIFT+→ only from a cell with a chain (`goView`) |
+| C | `chain` | `tracker.js` | a phrase that is not 16 steps long says its bars or steps |
 | N (above P, on a note) | `step` | `step.js` | NOTE: the notes of a step, their picture (`rollOf`), chords; see Sequencer details |
-| U (above N, else above P) | `curves` | `curves.js` | CURVES: a knob over the 16 steps, RESET; see Sequencer details |
-| P | `phrase`, `fxhelp` | `tracker.js` | columns `const COLS` (3-letter commands, step = one hex digit, playhead by its colour; column 1 marks details of a step: + chord, ~ curve points, < > offset, · gate), step clear on `del`; COMMANDS list `fxhelp` (groups as accordion, scrolls; `openCommands(app, src, step, f, code)` for phrase or table, `listItems`, `targetFx`) |
-| (OPT tap in phrase) | `phtools` | `tools.js` | euclid, rotate, reverse, humanize, fit to key |
+| U (above N, else above P) | `curves` | `curves.js` | CURVES: a knob over the steps (the cursor's page of a long phrase), RESET; see Sequencer details |
+| P | `phrase`, `fxhelp` | `tracker.js` | columns `const COLS` (3-letter commands, step = one hex digit, playhead by its colour; `ui.phrase.row` is the step in the whole phrase, `pageOf` its page: ◂2/4▸ in line 0 turns, `tap`, `app.fitStep` keeps it inside; column 1 marks details of a step: + chord, ~ curve points, < > offset, · gate), step clear on `del`; COMMANDS list `fxhelp` (groups as accordion, scrolls; `openCommands(app, src, step, f, code)` for phrase or table, `listItems`, `targetFx`) |
+| (OPT tap in phrase) | `phtools` | `tools.js` | `TOOLS`: LENGTH (1 to 128 steps, EDIT doubles; what is cut comes back while the page is open), euclid, rotate, reverse, humanize, fit to key, to grid, duplicate; acts when EDIT is let go (`tapped`) |
 | G (above C, on the map only while on CHAIN: `CHAIN_VIEWS` in `hiddenViews`) | `groove` | `groove.js` | groove tables `p.grooves[0..15].t` (ticks per step, 00 straight and fixed), track choice `p.tracks[t].groove`; helpers `js/state/groove.js` (`groovePos`, `trackGroove`, `defaultGrooves`); timing in `playStep` (per-track `t` and `sdT`, no swing) and `grooveLead()` (plans earlier); MIXER SW shows `G<n>` |
 | T (below P) | `turing` | `turing.js` | knob left, beside it the notes as a piano roll (`rollSvg`), below LOOP (LEDs) and FLOW in the columns of the settings, LENGTH is the first of those; receiver `trackInst`/`nextReceiver`, mute `tmMuted` |
 | R (below T) | `rhythm`, `rsteps` | `rhythm.js` | RHYTHM: where a machine's notes fall (PHRASE with the other sources to choose: `use(`; EUCLID, CUSTOM, LANES with FORM, SPAN, `hold(`, NEW). A page of the map: OPT does not leave it |
 | (LANES on RHYTHM) | `lanes` | `lanes.js` | eight lanes: line 2 pad / source / condition / with / on, `laneSvg`, eight knobs `KNOBS` (the last: WANDER of the pad, FORM of a melody), `editLanes`, `startLanes`, zone `data-lanes`; state and playing: see Rhythm that develops |
 | (PLAYER on BAND) | `plr`, `plrknobs`, `plrprof`, `plrkit` | `musician.js` | role, profile, AUTONOMY, FEEL; its five knobs; what the profile is made of; which pad plays which part |
 | B (below R) | `band`, `blinks`, `bchords`, `bform`, `bcond` | `band.js` | the musicians: band sets, LISTENING, EVERY PASS, the doors to PLAYER and TAKE; one connection; chords per song row; form per song row; conductor |
+| (CAST on BAND) | `bcast` | `cast.js` | every track with its role; EDIT+↑↓ swaps tracks, GIVE ROLES |
+| J (below B) | `jam` | `jam.js` | eight sliders for the whole band, BREAK, SIZE, GLIDE, per song row; meaning: `js/ensemble/jam.js` |
 | (TAKE on BAND) | `btake` | `take.js` | the last two whole bars: listen, lock, take one track or all |
 | (EDIT+→ on a sample in SAMPLES) | `smpedit` | `smpedit.js` | sample editor: `openSampleEdit(app, id)`, `processSample(ch, sr, { from, to, fin, fout, norm, rev })` (always saved as a new sample via `samples.add`), listening via `engine.auditionChannels(ch, sr, note, root)` |
 | (A on SLICES FREE in the sampler) | `cuts` | `cuts.js` | slice editor; hit detection `js/audio/onsets.js` (`detectHits`, `evenCuts`, `cutsOf(inst, lib)` → `inst.cuts`, `inst.cutsFor`) |
@@ -128,7 +138,8 @@ you came from (`underCol`, `ui.under` set in main.js `go`). The menu's map (`map
 | S (below I, after skip back) | `skip` | `skipback.js` | blink flag `ui.skipNew` |
 | K (right of I) | `macros` | `macros.js` | four macro sliders per track; `macro`: the knobs of one, LEARN, see Sequencer details |
 | L / D (below I, kit only) | `pads` / `voice` | `drums.js` / `instrument.js` (`export const voice`) | DRUM SYNTH's picture: `drumgraph.js` (`VIEW` knob → picture, for simulated drums `realView` and `realPicture`; `drumPicture`, squares `grabHandle` / `pullHandle`, `idleKnob`; the picture stays the same while a finger is down, main.js stops a finger outside it: `OUTSIDE`) over the hit rendered by `js/audio/drumview.js` (`drumHit`: one offline render at a time with `playDrum`, simulated drums in a worker: `realHit`; `Hit.peaks`, `cycles`, `spectrum`), zone `data-drumgraph` in main.js; eight knobs `drumLayout(model)`, names and texts per model `drumParam(model, key)` in schema.js, the other pad settings on `env` (envelope.js); kit choice `padKitId` / `voiceKitId` (instId first, then `ui.voiceKit`); pad model SAMPLE: `setPadModel`, `setPadSample` (D row 0, `PAD_CELLS`: pad, sample, model, route, LOAD, SAVE) |
-| V / E (below S) | `mixer` / `fx`, `fxlist` | `fx.js` | MIXER column SW = swing per track (`t.swing`, null follows the project; `ui.mixer.col`) |
+| V / E (below S) | `mixer` / `fx`, `fxlist` | `fx.js` | MIXER column SW = swing per track (`t.swing`, null follows the project; `ui.mixer.col`); row = track, then the doors GROUPS and FREEZE, then the master |
+| (GROUPS, FREEZE on MIXER) | `groups`, `freeze` | `groups.js` | four buses (`js/state/groups.js`: `setGroup`, `groupByRole`); `app.freeze(tracks, name)`, `app.unfreeze(track)` in main.js, planning and cutting in `js/state/freeze.js` (`planFreeze`, `cutPart`, `applyFreeze`, `unfreeze`) |
 | menu + help + manual | — | `menu.js` (`renderMenu`, `COLX` map columns, `GLOBAL` keys, `manualPages`: pages of 16 lines, whole sections per page; contents in two columns), `manual.js` (`MANUAL`; a paragraph starting `# ` is a subheading) |
 
 Shared helpers: `common.js` (wrap, STEP, new/clone ids; selection, clipboard, paste and move for SONG/CHAIN/PHRASE/TABLE: each view gives a spec `songSpec`/`chainSpec`/`phraseSpec` in tracker.js, `tableSpec` in table.js with fields and kinds; `gridEdit` (SHIFT+OPT green selection, OPT copy, EDIT+OPT cut, OPT+arrows move, SHIFT+EDIT paste) puts a waiting block in `ui.place`, drawn red with its values by `withPlacing` + `markOf`, placed by EDIT; `selLines`, `pasteHint`; the quick-second-EDIT guard `ui.placedAt` in main.js `onInput`), `js/ui/panel.js` (`title` line 0, `who` line 1: track, instrument, effects on, level; `rightPanel` with TRACK LEVEL and the
@@ -194,6 +205,8 @@ one number of a FREE JAM run); `js/sequencer/player.js` calls it, so live, WAV a
 | Profiles (role, `grid`, timing, `from` and `refs` → tools/learn/SOURCES.md), learned ones | `profiles.js`, `learned.js` (written by `tools/learn/learn.mjs`, never by hand) |
 | Band sets, putting one into a song, a new song with one | `styles.js` `STYLES`, `setup.js` `planBand(` / `applyBand(` / `bandSong(` |
 | Take: what was heard becomes phrases; full slots; a copy | `take.js` `planTake(`, `applyTake(`, `roomyCopy(`; listening `js/sequencer/takeplay.js` |
+| JAM: what ENERGY, DENSITY, TENSION, SPACE, COMPLEXITY, HUMAN, SURPRISE and COHESION do to choices, chords, time and filters; the BREAK by hand | `jam.js` (`JAM`, `levels(`, `lift(` … `turnOf(`), `band.js` `stopAll(`, `halting(`, `stopped(`; `p.band.jam` |
+| TEXTURE: takes up the end of a phrase and holds it as grains in the chord (band set HAZE) | `cloud.js`, `band.js` `overhear(` |
 | The song FIRST CALL (A/B, in the LOAD list) | `firstcall.js` |
 | The song MOVING PARTS (lanes, simulated drums; in the LOAD list) | `moving.js` |
 | Rhythm that develops (LANES: `machines[inst].src === 'LANES'`, `.lanes`, `.form`, `.span`, `.held`, `.dice`) | `js/state/lanes.js` (`LaneRun.bar(m, b)`: sources, `drift(`, FORM, conditions, bursts; `lanesForKit`), played by `Player.laneStep`, run per instrument in `Player.laneRuns`; the band hears them (`Band.expect`), without a band `Band.listen` keeps the bars for TAKE. A burst of a hit: `rep`, `up` on a step or its `notes` |
@@ -212,7 +225,7 @@ one number of a FREE JAM run); `js/sequencer/player.js` calls it, so live, WAV a
 Migration `migrate.js` (`VERSION` 7: pads of the simulated drums from songs of version 6 go through `cleaned` in `realdrums.js`, because kicks and toms were measured again; saved kits and pads carry `v` since then. 6: `migrateFx` letters → 3-letter codes, step ticks dropped, `migrateTable`, `inst.tic`).
 
 `schema.js` (all byte parameters + `conv`), `presets.js` (synth/kit/voice/sampler/macry/fm factory presets, `kit(`, `P(`, `fm(`; `CLASSIC_PRESETS`: guitars, strings, basses, woodwinds, brass on FM SYNTH or SYNTH, `orch(group, note, …)`, `vibrato(`, `blare(`; FM ratio rule against DC in the comment there),
-`turing.js`, `scale.js` (keys, quantize, `rng`), `notes.js` (`hex`, `clamp`, `noteName`), `demos.js` (the four factory songs; together they use every feature, checked by `demoCoverageTest` in tests/suite.js; numbered by track with `byTrack` (track n: chains, phrases, instruments n0–n9, shared ones by the leftmost track; `demoNumbersTest`), each with a through-running tour track; `endBeforeSilence`: a held sound gets OFF (or KIL on a last-step note) where its track falls silent, the loop back included; `createDemo` in demo.js is the old NIGHT BUS, kept as the `?test` fixture), `motion.js`.
+`turing.js`, `scale.js` (keys, quantize, `rng`), `notes.js` (`hex`, `clamp`, `noteName`), `tides.js` (LONG TIDES: long phrases, grains, groups, bank B; in the LOAD list), `demos.js` (the four factory songs; with LONG TIDES they use every feature, checked by `demoCoverageTest` in tests/suite.js; numbered by track with `byTrack` (track n: chains, phrases, instruments n0–n9, shared ones by the leftmost track; `demoNumbersTest`), each with a through-running tour track; `endBeforeSilence`: a held sound gets OFF (or KIL on a last-step note) where its track falls silent, the loop back included; `createDemo` in demo.js is the old NIGHT BUS, kept as the `?test` fixture), `motion.js`.
 
 ## Rules that bite
 - A view that throws while drawing: `safeDraw()` in main.js sends it to INST (or SONG when INST itself fails, cursor reset). A view must never trust a cursor row that was set for another instrument or phrase.
@@ -267,8 +280,9 @@ Migration `migrate.js` (`VERSION` 7: pads of the simulated drums from songs of v
   of a track, gone when no macro moves them: engine `addSlots`, `trimSlots`; levels were measured, 0% equals the sound without it). LEARN: `app.startLearn` / `endLearn` in main.js, state `ui.learn`, shown by
   `rightPanel` on every page. By hand `app.turnMacro` sets the real knobs. A `mac.<k>` curve is spread over its knobs in `Locks.begin`.
 - The optional
-  fields on phrase rows are `notes`, `len`, `micro` and `locks`. A phrase always
-  has 16 steps (`migrate.js` drops the track `length`/`speed` of 22.12.2026). Recording uses `rec.strength` with legacy
+  fields on phrase rows are `notes`, `len`, `micro` and `locks`. Which step of its phrase a track plays:
+  `Player.placeIn(tr, at)` and `placeAfter(x, row)` (HOP; a phrase of whole bars begins with its chain row's bar, any other
+  length runs on while the track plays it, `endPass` starts it again). The band asks the same two (`Band.ahead`). Recording uses `rec.strength` with legacy
   `rec.quant` fallback. Validation and the knobs curves can move live in `js/state/steps.js`.
 - `Player.playStep` leaves the straight place of each track's step in `ev.grid[tr]` (for recording).
   Live playback and WAV rendering share the same scheduler. `timedNote`

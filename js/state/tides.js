@@ -51,12 +51,12 @@ export function longTides() {
     0x40: long(128, keys, comp, { 112: ['FXO', 0x11], 126: ['FXO', 0x10] }), // GRAIN FREEZE (slot B) holds the last chord
     0x50: long(128, vibes, { 0: 'E-4 50 6', 6: 'G-4 44 2', 8: 'A-4 58 8', 18: 'C-5 58 7', 26: 'A-4 48 5', 32: 'G-4 54 10', 44: 'E-4 44 4', 48: 'D-4 50 12',
       68: 'F-4 44 2', 70: 'A-4 4C 2', 72: 'C-5 54 4', 76: 'E-5 60 10', 88: 'D-5 54 2', 90: 'C-5 4C 2', 92: 'A-4 54 7', 100: 'A-4 48 2', 102: 'G-4 48 2', 104: 'E-4 54 10', 116: 'B-3 40 4', 122: 'E-4 4C 6' }),
-    0x60: long(20, glass, { 0: 'A-4 34 2', 3: 'E-5 2C 2', 6: 'D-5 28 2', 9: 'G-4 30 2', 13: 'C-5 2C 2', 17: 'E-4 28 2' }),
+    0x60: long(20, glass, { 0: 'A-4 5C 2', 3: 'E-5 4C 2', 6: 'D-5 44 2', 9: 'G-4 54 2', 13: 'C-5 4C 2', 17: 'E-4 44 2' }),
     0x70: long(128, drift, { 0: 'A-3+E-4 48 30', 32: 'G-3+E-4 48 30', 64: 'A-3+F-4 48 30', 96: 'A-3+E-4 44 30' }),
     // the echo answers where the melody waits
     0x80: long(128, echo, { 54: 'D-4+G-4 50 10', 112: 'B-3+E-4 50 14' }),
-    0x90: ph({ 2: 'F-4 34 09', 6: 'F-4 3C 09', 9: 'F-4 1C --', 10: 'F-4 38 09', 14: 'F#4 30 09' }),
-    0xa0: long(64, ice, { 0: 'E-4+B-4 30 28', 32: 'D-4+G-4 2C 28' }),
+    0x90: ph({ 2: 'F-4 5C 09', 6: 'F-4 68 09', 10: 'F-4 60 09', 14: 'F#4 50 09' }),
+    0xa0: long(64, ice, { 0: 'E-4+B-4 58 28', 32: 'D-4+G-4 50 28' }),
   };
   p.chains = {
     0x10: chain(0x10, 0x10), 0x20: chain(...Array(8).fill(0x20)), 0x30: chain(0x30), 0x40: chain(0x40), 0x50: chain(0x50), 0x60: chain(...Array(4).fill(0x60)),
@@ -68,7 +68,7 @@ export function longTides() {
   p.song[2] = row(1, 2, 3, 4, 5, 7, 8, 9);
   p.song[3] = row(1, 2, 3, 4, 5, 6, 8, 9, 10);
   p.song[4] = row(2, 4, 5, 7, 8, 10);
-  ['DRUMS', 'HANDS', 'BASS', 'KEYS', 'VIBES', 'GLASS', 'DRIFT', 'ECHO', 'HATS', 'ICE'].forEach((name, i) => { p.tracks[i].name = name; p.tracks[i].vol = [0xc4, 0x9c, 0xcc, 0xa0, 0xb8, 0x88, 0x80, 0x98, 0xa0, 0x68][i]; });
+  ['DRUMS', 'HANDS', 'BASS', 'KEYS', 'VIBES', 'GLASS', 'DRIFT', 'ECHO', 'HATS', 'ICE'].forEach((name, i) => { p.tracks[i].name = name; p.tracks[i].vol = [0xc4, 0xb8, 0xcc, 0xa4, 0xc0, 0xd0, 0x94, 0xc0, 0xd8, 0xc0][i]; });
   p.fx = defaultFx();
   fillChannels(p);
   const put = (t, s, type, vals, on = true) => { p.fx[chOf(t - 1)].slots[s] = fxSlot(type, on, vals); };
@@ -76,11 +76,11 @@ export function longTides() {
   put(5, 1, 'graindelay', [4, 19, 90]);
   put(6, 0, 'grainbeat', [1, 170, 90]);
   put(6, 1, 'graincloud', [130, 110, 90]);
-  // two groups: the drums share a level, what floats shares one room
+  // two groups: the drums share a level, what floats shares a slow, wide movement
   for (const t of [1, 2, 9]) setGroup(p, t - 1, 0);
   for (const t of [6, 7, 8, 10]) setGroup(p, t - 1, 1);
   p.groups[0].name = 'DRUMS'; p.groups[1].name = 'AIR';
-  p.fx[GROUP_CH + 1].slots[0] = fxSlot('reverb', true, [120, 170, 90]);
-  p.master.verb = 30;
+  p.fx[GROUP_CH + 1].slots[0] = fxSlot('chorus', true, [40, 130, 110]);
+  p.master.verb = 56;
   return p;
 }
