@@ -1,7 +1,7 @@
 // Optional extensions. Old rows with no 'len' still use the mono tracker gate.
 // len is in sixteenths of a step; micro is in 96ths of a step.
 import { clamp, NOTE_MIN, NOTE_MAX } from './notes.js';
-import { DRUM_PARAMS, conv, drumHas, drumParam, drumLayout, isRealDrum } from './schema.js';
+import { DRUM_PARAMS, conv, drumHas, drumParam, drumLayout, isRealDrum, grainParams, GRAIN_KNOBS } from './schema.js';
 import { FX_DEFS, SLOT, OWN } from './fxdefs.js';
 import { macrosOf } from './macros.js';
 
@@ -117,6 +117,8 @@ export function targets(p, tr, id, pads = []) {
       // MACRYSYN closes its low pass with COLOR: only a curve can bend these two, there is no knob to set
       if (filter.cutoff == null) list.slice(-2).forEach((d) => { d.bend = true; });
     }
+    // GRAIN: its own knobs, under the names its processor has
+    if (inst.type === 'grain') for (const d of grainParams(inst)) if (GRAIN_KNOBS.includes(d.k) && d.k !== 'freeze') add('pm.' + d.k, d.label, b[d.k] ?? d.def, 255, d.fmt);
     if (inst.type === 'acoustic' || inst.type === 'choir') {
       for (const m of macrosOf(inst) ?? []) {
         const name = m.path?.slice(2);

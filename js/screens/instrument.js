@@ -16,18 +16,18 @@ import { auditionKey, rangeLabel, limitKey, pluckedStrings, expressiveReed } fro
 import { Grid } from '../ui/grid.js';
 import { rightPanel, info, hints, title, who, tabs as drawTabs, putArrows } from '../ui/panel.js';
 import { paramRows, editParam, PARAM_HINTS } from '../ui/params.js';
-import { filterGraph, envGraph, waveGraph, sampleGraph } from '../ui/graphs.js';
+import { filterGraph, envGraph, waveGraph, sampleGraph, grainGraph } from '../ui/graphs.js';
 import { cutsOf } from '../audio/onsets.js';
 import { openSampleEdit } from './smpedit.js';
 import { hex, clamp } from '../state/notes.js';
 import {
-  MODULES, WAVES, FILTER_MODES, ROUTES, DRUM_NAMES, DRUM_PARAMS, drumLayout, drumParam, drumTitle, nextDrum, isRealDrum, SAMPLER_PARAMS, SLICE_COUNTS, SLICE_FREE, DRUM_SAMPLE, padSemis, portType,
+  MODULES, WAVES, FILTER_MODES, ROUTES, DRUM_NAMES, DRUM_PARAMS, drumLayout, drumParam, drumTitle, nextDrum, isRealDrum, SAMPLER_PARAMS, GRAIN_PARAMS, grainParams, grainSize, grainGrab, SLICE_COUNTS, SLICE_FREE, DRUM_SAMPLE, padSemis, portType,
   MACRY_PARAMS, MACRY_ABOUT, FM_PARAMS, VOCAL_MODEL, VOICES, VOWELS, acousticParams, ACOUSTIC_ABOUT, FM_ALGOS, FM_WIRING, KIT_FILTER, defaults,
 } from '../state/schema.js';
 import { encoder } from '../ui/knob.js';
 import { drumPicture, grabHandle, pullHandle, idleKnob, viewOf, GRAPH_W, GRAPH_H } from './drumgraph.js';
 import {
-  SYNTH_PRESETS, KIT_PRESETS, VOICE_PRESETS, SAMPLER_PRESETS, MACRY_PRESETS, FM_PRESETS, VOCAL_PRESETS, ACOUSTIC_PRESETS, acousticDefault, CLASSIC_PRESETS, clone, synthPreset, kitPreset,
+  SYNTH_PRESETS, KIT_PRESETS, VOICE_PRESETS, SAMPLER_PRESETS, MACRY_PRESETS, FM_PRESETS, VOCAL_PRESETS, ACOUSTIC_PRESETS, GRAIN_PRESETS, acousticDefault, CLASSIC_PRESETS, clone, synthPreset, kitPreset,
   samplerPreset, macryPreset, fmPreset, acousticPreset,
 } from '../state/presets.js';
 import { toReal, realStart, takeMake, isMachine, cleaned } from '../state/realdrums.js';
@@ -39,8 +39,11 @@ import { wrap, STEP } from './common.js';
 const TYPE_CLS = { audio: '', mod: 'a', gate: 'r' };
 const CHARS = ' ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.#';
 const ROUTE_SHORT = ['FX', 'DR'];
-export const TYPES = ['synth', 'kit', 'sampler', 'macry', 'fm', 'acoustic', 'choir', 'vocoder'];
-export const TYPE_NAMES = { synth: 'SYNTH', kit: 'DRUMS', sampler: 'SAMPLER', macry: 'MACRYSYN', fm: 'FM SYNTH', acoustic: 'ACOUSTIC', choir: 'VOCAL', vocoder: 'VOCODER' };
+export const TYPES = ['synth', 'kit', 'sampler', 'macry', 'fm', 'acoustic', 'choir', 'vocoder', 'grain'];
+/** The types that play a sample: they share a page. */
+export const plays = (obj) => obj?.type === 'sampler' || obj?.type === 'grain';
+const smpParams = (obj) => (obj.type === 'grain' ? grainParams(obj) : SAMPLER_PARAMS);
+export const TYPE_NAMES = { synth: 'SYNTH', kit: 'DRUMS', sampler: 'SAMPLER', macry: 'MACRYSYN', fm: 'FM SYNTH', acoustic: 'ACOUSTIC', choir: 'VOCAL', vocoder: 'VOCODER', grain: 'GRAIN' };
 // types that are one list of parameters (no modules, pads or sample)
 const PARAM_TYPES = { macry: MACRY_PARAMS, fm: FM_PARAMS };
 // The type VOCAL holds the voices: the choir (type 'choir') and the solo voices. Those run on the ACOUSTIC engine
@@ -87,6 +90,7 @@ export function defaultOf(type) {
   }
   if (type === 'macry') return macryPreset('INIT');
   if (type === 'fm') return fmPreset('INIT');
+  if (type === 'grain') return GRAIN_PRESETS[0]();
   if (type === 'acoustic') { const x = acousticPreset('NYLON'); delete x.note; return x; }
   return type === 'kit' ? kitPreset('STUDIO') : type === 'sampler' ? samplerPreset('CHOPS') : synthPreset('INIT');
 }
@@ -105,7 +109,7 @@ export function setInstType(app, id, type) {
   }
   if (type === 'acoustic' || isVocalPage(type)) app.focusAcoustic?.(now);
   app.engine.instrumentReplaced(id);
-  if (type === 'sampler') app.engine.samples.ensure(p.instruments[id].sample);
+  if (plays(p.instruments[id])) app.engine.samples.ensure(p.instruments[id].sample);
 }
 
 /* ---------- labels ---------- */
@@ -175,7 +179,7 @@ function presetRow(g, y, active, col, label = 'PRESET', cables = false) {
 const electricPads = (obj) => (obj?.type === 'kit' ? obj.pads.filter((x) => x.model < DRUM_SAMPLE).length : 0);
 
 /* ---------- preset browser ---------- */
-const FACTORY = { synth: SYNTH_PRESETS, kit: KIT_PRESETS, voice: VOICE_PRESETS, sampler: SAMPLER_PRESETS, macry: MACRY_PRESETS, fm: FM_PRESETS, acoustic: ACOUSTIC_PRESETS, choir: voicePresets, vocoder: speechPresets };
+const FACTORY = { synth: SYNTH_PRESETS, kit: KIT_PRESETS, voice: VOICE_PRESETS, sampler: SAMPLER_PRESETS, macry: MACRY_PRESETS, fm: FM_PRESETS, acoustic: ACOUSTIC_PRESETS, choir: voicePresets, vocoder: speechPresets, grain: GRAIN_PRESETS };
 // the CLASSIC category (guitars, strings, basses, winds, brass; presets.js CLASSIC_PRESETS) is a second tab in
 // the preset list of every synth type: its presets are FM SYNTH or SYNTH patches, and loading one sets the type
 const CLASSIC_CATS = new Set(['synth', 'fm', 'macry']);
@@ -289,7 +293,7 @@ export const inst = {
       g.oy = 1;
       typeRow(g, 1, null, true);
       g.put(0, 3, 'EMPTY SLOT. EDIT+←→ FOR TYPE', 'd');
-      g.put(0, 4, 'SYNTH, DRUMS, SAMPLER,', 'd').put(0, 5, 'MACRYSYN, FM SYNTH, ACOUSTIC,', 'd').put(0, 6, 'VOCAL, VOCODER.', 'd');
+      g.put(0, 4, 'SYNTH, DRUMS, SAMPLER,', 'd').put(0, 5, 'MACRYSYN, FM SYNTH, ACOUSTIC,', 'd').put(0, 6, 'VOCAL, VOCODER, GRAIN.', 'd');
       rightPanel(g, app, 'inst');
       info(g, app, [['EDIT+←→ OR EDIT CREATES ONE HERE', 'd']]);
       hints(g, [['A+←→', 'TYPE'], ['A', 'SYNTH'], ['B+←→', 'INST']]);
@@ -324,7 +328,7 @@ export const inst = {
       if(c.row<3)headerInfo(app,g,obj);
       return g;
     }
-    if (obj.type === 'sampler') return renderSampler(app, g, obj);
+    if (plays(obj)) return renderSampler(app, g, obj);
     if (paramsOf(obj)) return renderParamInst(app, g, obj, paramsOf(obj));
     const isKit = obj.type === 'kit';
     const items = isKit ? obj.pads : obj.modules;
@@ -444,7 +448,7 @@ export const inst = {
       if (c.row < 3) return paramInstInput(app, ev, obj, [null,null]);
       return pageInput(app,ev,obj);
     }
-    if (obj.type === 'sampler') return samplerInput(app, ev, obj);
+    if (plays(obj)) return samplerInput(app, ev, obj);
     if (paramsOf(obj)) return paramInstInput(app, ev, obj, paramsOf(obj));
     const isKit = obj.type === 'kit';
     const count = isKit ? 16 : obj.modules.length;
@@ -513,7 +517,7 @@ export const inst = {
 
 function rowCount(obj) {
   if (isVocalPage(obj.type)) return 5;
-  if (obj.type === 'sampler') return 4 + SAMPLER_PARAMS.length;
+  if (plays(obj)) return 4 + smpParams(obj).length;
   if (paramsOf(obj)) return 3 + paramsOf(obj).length;
   return obj.type === 'kit' ? 4 + 16 : 3 + obj.modules.length;
 }
@@ -750,11 +754,12 @@ function paramInstInput(app, ev, obj, defs) {
 function renderSampler(app, g, obj) {
   const c = app.ui.inst;
   const lib = app.engine.samples;
+  const grain = obj.type === 'grain', ear = grain && obj.p.src, all = smpParams(obj);
   const e = lib.info(obj.sample);
   // SAMPLE row: the sample (column 0) and ●REC (column 1), which records the microphone into a new sample
   const recCol = c.row === 3 && c.col === 1, rec = app.ui.micRec;
-  g.put(0, 4, 'SAMPLE', c.row === 3 ? 'h b' : 'd').put(9, 4, sampleLabel(app, obj.sample).slice(0, 13), c.row === 3 && !recCol ? 'i c' : 'h');
-  g.put(23, 4, rec ? '■STOP' : '●REC', recCol ? 'i c' : rec ? 'r' : 'a').zone(22, 4, 7, 1, rec ? 'Stop recording' : 'Record the microphone', 'data-micrec="1"');
+  g.put(0, 4, ear ? 'HEARS' : 'SAMPLE', c.row === 3 ? 'h b' : 'd').put(9, 4, (ear ? `T${obj.p.src} ${app.project.tracks[obj.p.src - 1]?.name ?? '--'}` : sampleLabel(app, obj.sample)).slice(0, 13), c.row === 3 && !recCol ? 'i c' : 'h');
+  if (!ear) g.put(23, 4, rec ? '■STOP' : '●REC', recCol ? 'i c' : rec ? 'r' : 'a').zone(22, 4, 7, 1, rec ? 'Stop recording' : 'Record the microphone', 'data-micrec="1"');
   const slices = SLICE_COUNTS[obj.p.slice];
   if (rec) {
     // recording: time and a level bar instead of the waveform
@@ -762,54 +767,72 @@ function renderSampler(app, g, obj) {
     g.put(0, 5, `● REC ${rec.seconds().toFixed(1)}S OF ${rec.max}S`, 'r');
     g.put(0, 6, '■'.repeat(n), lv > 0.89 ? 'r' : 'a').put(n, 6, '·'.repeat(28 - n), 'd');
     g.put(0, 7, 'EDIT ON ■STOP ENDS IT', 'd');
-  } else if (e?.peaks) g.gfx(0, 5, 28, 3, sampleGraph(e.peaks, obj.p, slices, 28 * 8, 3 * 17, obj.p.slice === SLICE_FREE ? cutsOf(obj, lib) : null));
+  } else if (grain) g.gfx(0, 5, 28, 3, grainGraph(ear ? null : e?.peaks, obj.p, { size: grainSize(obj.p.size) / 1000, long: ear ? grainGrab(obj.p.grab) : lib.seconds(obj.sample) ?? 2 }, 28 * 8, 3 * 17));
+  else if (e?.peaks) g.gfx(0, 5, 28, 3, sampleGraph(e.peaks, obj.p, slices, 28 * 8, 3 * 17, obj.p.slice === SLICE_FREE ? cutsOf(obj, lib) : null));
   else g.put(0, 6, e?.failed ? 'SAMPLE NOT FOUND HERE' : '· · ·', 'd');
   const sel = c.row - 4;
   if (sel >= 0) { if (sel < c.top) c.top = sel; if (sel >= c.top + SMP_VISIBLE) c.top = sel - SMP_VISIBLE + 1; } else c.top = 0;
-  const defs = SAMPLER_PARAMS.slice(c.top, c.top + SMP_VISIBLE);
+  const defs = all.slice(c.top, c.top + SMP_VISIBLE);
   paramRows(g, 8, defs, obj.p, sel - c.top, curveOn(app, obj));
-  if (c.top + SMP_VISIBLE < SAMPLER_PARAMS.length) g.put(22, 16, '▼', 'd');
+  if (c.top + SMP_VISIBLE < all.length) g.put(22, 16, '▼', 'd');
   if (c.top > 0) g.put(22, 8, '▲', 'd');
   rightPanel(g, app, 'inst');
   if (c.row < 3) headerInfo(app, g, obj);
   else if (c.row === 3 && recCol) {
     info(g, app, [['RECORDS THE MIC (AFTER THE INPUT FX), UP TO 30 S', 'd']]);
     hints(g, [['A', rec ? 'STOP' : 'RECORD'], ['←', 'SAMPLE']]);
+  } else if (c.row === 3 && ear) {
+    info(g, app, [['WHAT THIS TRACK HAS JUST PLAYED (SEE SOURCE)', 'd']]);
+    hints(g, [['A+←→', 'TRACK'], ['B+←→', 'INST']]);
   } else if (c.row === 3) {
     info(g, app, [[`${sampleState(app, obj.sample)}. `, 'h'], ['EDIT: LIST, IMPORT, RESAMPLE', 'd']]);
     hints(g, [['A', 'SAMPLES'], ['→', '●REC'], ['B+←→', 'INST']]);
   } else {
-    const pd = SAMPLER_PARAMS[sel];
+    const pd = all[sel];
+    if (grain) info(g, app, [[GRAIN_ABOUT[pd.k]?.[pd.k === 'freeze' || pd.k === 'pos' ? (ear ? 1 : 0) : 0] ?? pd.label, 'd'], [' ', ''], [String(pd.fmt(obj.p[pd.k])), 'h']]);
+    else {
     const extra = pd.k === 'slice' ? (obj.p.slice === SLICE_FREE ? '  EDIT: MOVE THE SLICES' : slices ? `  SLICES ON C-4 UPWARDS` : '  PLAYED ACROSS THE KEYS') : pd.k === 'route' ? '  FX=TRACK FX, DR=DRY' : '';
     info(g, app, [[pd.label, 'd'], [' ', ''], [String(pd.fmt(obj.p[pd.k])), 'h'], [extra, 'd']]);
+    }
     hints(g, [...PARAM_HINTS, ['B+←→', 'INST'], ['A+PLAY', 'PLAY']]);
   }
   return g;
 }
 
+/** What each knob of GRAIN does (POSITION, FREEZE: second text when it hears a track). */
+const GRAIN_ABOUT = {
+  src: ['A SAMPLE, OR A TRACK OF THE SONG'], pos: ['WHERE THE CLOUD STANDS', 'WHERE IN THE MOMENT IT GRABBED'], size: ['LENGTH OF A GRAIN'], dens: ['GRAINS A SECOND'],
+  spray: ['HOW FAR THEY STRAY'], jitter: ['EVERY GRAIN A BIT OUT OF TUNE'], spread: ['LEFT AND RIGHT'], speed: ['HOW FAST IT WANDERS ON. 100% AS RECORDED'],
+  freeze: ['ON: IT STAYS WHERE IT IS', 'ON: HOLDS THAT MOMENT. OFF: GOES ALONG'], rev: ['HOW MANY PLAY BACKWARDS'], grab: ['HOW MUCH OF THE TRACK IT TAKES UP'],
+  tune: ['PITCH'], a: ['FADES IN'], d: ['FALLS TO SUSTAIN'], s: ['HELD LEVEL'], r: ['FADES OUT'], route: ['FX=TRACK FX, DR=DRY'],
+};
 function samplerInput(app, ev, obj) {
   const { ui, engine } = app;
   const c = ui.inst;
-  const rows = 4 + SAMPLER_PARAMS.length;
+  const defs = smpParams(obj), rows = 4 + defs.length, ear = obj.type === 'grain' && obj.p.src;
   switch (ev.type) {
     case 'move':
       if (ev.dir === 'up' || ev.dir === 'down') { c.row = wrap(c.row + (ev.dir === 'up' ? -1 : 1), rows); return true; }
       if (c.row === 1) c.char = clamp(c.char + (ev.dir === 'left' ? -1 : 1), 0, 7);
-      else if (c.row === 2 || c.row === 3) c.col = c.col ? 0 : 1;
+      else if (c.row === 2 || (c.row === 3 && !ear)) c.col = c.col ? 0 : 1;
       return true;
     case 'a':
-      if (c.row === 2) { if (c.col === 0) openPresets(app, 'sampler'); else savePreset(app, 'sampler', obj); return true; }
+      if (c.row === 2) { if (c.col === 0) openPresets(app, obj.type); else savePreset(app, obj.type, obj); return true; }
+      if (c.row === 3 && ear) { engine.preview(ui.instId, 60); return true; }
       if (c.row === 3 && c.col === 1) { app.toggleMicRec(); return true; }
       if (c.row === 3) { openSamples(app); return true; }
-      if (c.row >= 4 && SAMPLER_PARAMS[c.row - 4].k === 'slice' && obj.p.slice === SLICE_FREE) { cutsOf(obj, engine.samples); app.goView('cuts'); return true; }
+      if (c.row >= 4 && defs[c.row - 4].k === 'slice' && obj.p.slice === SLICE_FREE) { cutsOf(obj, engine.samples); app.goView('cuts'); return true; }
       if (c.row >= 4) engine.preview(ui.instId, 60);
       return true;
     case 'edit': {
       if (c.row === 1) { editName(obj, ui, ev.dir); return true; }
+      if (c.row === 3 && ear) { obj.p.src = clamp(obj.p.src + (ev.dir === 'left' || ev.dir === 'down' ? -1 : 1), 1, app.project.tracks.length); engine.paramChanged(ui.instId); return true; }
       if (c.row === 3) { if (c.col !== 1) cycleSample(app, obj, ev.dir === 'left' || ev.dir === 'down' ? -1 : 1); return true; }
       if (c.row < 4) return true;
-      const pd = SAMPLER_PARAMS[c.row - 4];
+      const pd = defs[c.row - 4];
       if (!editParam(pd, obj.p, ev.dir)) return true;
+      if (pd.k === 'src' && obj.p.src > app.project.tracks.length) obj.p.src = ev.dir === 'left' || ev.dir === 'down' ? app.project.tracks.length : 0;
+      if (pd.k === 'src') { c.row = 4 + smpParams(obj).findIndex((d) => d.k === 'src'); engine.patchChanged(ui.instId); return true; }
       if (pd.k === 'slice' && obj.p.slice === SLICE_FREE) cutsOf(obj, engine.samples); // find the hits now
       if (pd.k === 'route') engine.patchChanged(ui.instId); else engine.paramChanged(ui.instId);
       return true;
@@ -928,8 +951,9 @@ export const samples = {
 };
 export function useSample(app, id) {
   const obj = currentInst(app);
-  if (!obj || obj.type !== 'sampler') { app.msg('THE INSTRUMENT IS NOT A SAMPLER'); return; }
+  if (!plays(obj)) { app.msg('THE INSTRUMENT IS NOT A SAMPLER'); return; }
   obj.sample = id;
+  if (obj.type === 'grain') { obj.p.src = 0; app.engine.patchChanged(app.ui.instId); }
   app.engine.samples.ensure(id);
   app.engine.stopAudition();
   app.msg(`SAMPLER USES ${sampleLabel(app, id)}`);
@@ -1118,7 +1142,7 @@ export function setPadModel(app, pad, model) {
   pad.p.tune = 128;
   pad.p.decay = 255; // the whole sample
   if (!pad.sample) {
-    const smp = Object.values(app.project.instruments).find((i) => i?.type === 'sampler')?.sample;
+    const smp = Object.values(app.project.instruments).find((i) => plays(i))?.sample;
     setPadSample(app, pad, smp ?? app.engine.samples.list()[0]?.id ?? null);
   }
 }
@@ -1387,7 +1411,7 @@ export const presets = {
           if (s.cat === 'choir') Object.assign(ui.inst, { view: kind === 'acoustic' ? 'acKnobs' : 'params', row: 3, col: 0, kcol: 0 });
           if (classic) { initMacros(p.instruments[ui.instId], it.name); ui.inst.view = 'knobs'; }
           engine.instrumentReplaced(ui.instId);
-          if (s.cat === 'sampler') engine.samples.ensure(p.instruments[ui.instId].sample);
+          if (s.cat === 'sampler' || s.cat === 'grain') engine.samples.ensure(p.instruments[ui.instId].sample);
           if (isVocalPage(kind) || kind === 'synth' || kind === 'macry' || kind === 'fm' || kind === 'acoustic') engine.preview(ui.instId, auditionKey(p.instruments[ui.instId], it.note ?? 45));
         }
         app.msg(classic && kind !== s.cat ? `LOADED ${it.name} AS ${TYPE_NAMES[kind]}` : `LOADED ${it.name}`);

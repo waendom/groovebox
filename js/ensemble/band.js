@@ -14,6 +14,7 @@ import { drums, kitParts, partOfPad } from './drums.js';
 import { bass } from './bass.js';
 import { keys, pad, arp } from './keys.js';
 import { lead } from './lead.js';
+import { cloud } from './cloud.js';
 import { STILL, Glide, jamAt, levels, lift, push, bent, hole, drift, timing, turnOf, colour, pull, filterOf, opened } from './jam.js';
 import { profileOf } from '../state/band.js';
 import { NOTE_OFF, NOTE_MIN, NOTE_MAX } from '../state/notes.js';
@@ -22,7 +23,7 @@ import { keyRange, pluckedStrings, expressiveReed } from '../state/acoustic.js';
 import { maskAt } from '../state/rhythm.js';
 import { trackGroove, groovePos } from '../state/groove.js';
 
-const PLAY = { drums, bass, keys, pad, arp, lead };
+const PLAY = { drums, bass, keys, pad, arp, lead, cloud };
 const isNote = (st) => st && st.n !== null && st.n !== NOTE_OFF;
 /** A step that ends a chord which rings until somebody stops it. */
 const OFF = () => ({ st: { n: NOTE_OFF, v: null, i: null, fx: [null, null, null], gen: 1 }, transpose: 0, gen: 1, adds: [] });
@@ -497,6 +498,7 @@ export class Band {
     c.time = (k, late = 0) => this.time(c, player, shifts, k, late);
     c.bassOn = this.playersNow.some((x) => x.role === 'BASS' && x.inst !== inst && this.plays.has(x.inst)) || this.heardOf2(inst);
     c.L = listen(this, c);
+    if (player.role === 'TEXTURE') this.overhear(c, obj);
     c.answers = this.interplay && band.links.some((l) => l.b === inst && l.how === 2 && l.on && l.amt);
     c.E = clamp01(player.energy / 100 + (this.cue.int - .6) * .9 + (c.L.loud !== null ? (c.L.loud - .6) * c.L.loudAmt * .9 : 0) + lift(player.role, J));
     if (this.cue.all && step0 === 0) c.push = [(c.push?.[0] ?? 0) + 9, ...(c.push?.slice(1) ?? [0, 0, 0])];
@@ -569,6 +571,20 @@ export class Band {
   }
   /** Is a break on at this step for this player? The one who fills plays; in a BREAK by hand only the fill itself. */
   quiet(step, inst) { const { brk, fill, hand } = this.cue; return step >= brk && (fill?.by !== inst || (!!hand && step < fill.from)); }
+  /**
+   * Whom a TEXTURE goes by: the instrument on the track its GRAIN sound hears; another sound without an ANSWER
+   * connection the lead. c.over: a phrase of theirs that is over; c.sings: they play right now.
+   */
+  overhear(c, obj) {
+    c.over = null; c.sings = false;
+    if (!this.interplay) return;
+    const tr = obj.type === 'grain' ? obj.p.src - 1 : -1;
+    const last = tr >= 0 ? this.mem.between(this.now - 48, this.now, (x) => x.tr === tr || (x.src === 'L' && x.inst === this.p.band.home[tr])).at(-1)?.inst : undefined;
+    const a = tr >= 0 ? last : this.playersNow.find((x) => x.role === 'LEAD' || x.role === 'WINDS')?.inst;
+    if (a === undefined || a === c.m.inst) return;
+    c.over = this.callOf({ a, b: c.m.inst, win: 2 }, c);
+    c.sings = this.onsets(a).some(Boolean) || (!this.sure(a) && this.heardOf(a, this.now - 4, this.now).length > 0);
+  }
   heardOf2(inst) { return this.mem.between(this.now - 16, this.now, (x) => x.inst !== inst && !x.part && x.n < 48).length > 0; }
 
   /** Is a written note of this instrument still to be left alone at step ps? */

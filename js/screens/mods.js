@@ -24,6 +24,7 @@ const ABOUT = {
   track: 'FOLLOWS THE NOTE OR ITS VOLUME',
 };
 function destinations(inst) {
+  if (inst?.type === 'grain') return MOD_DESTS.concat(['pos', 'size', 'dens', 'spray']);
   if (inst?.type !== 'acoustic' && inst?.type !== 'choir') return MOD_DESTS;
   const defs = acousticParams(inst.p.model);
   return MOD_DESTS.concat(['body', 'pressure', ...ARTICULATORS.map(([k])=>k)].filter(k => !(inst.type === 'choir' && k === 'direct') && defs.some(d => d.k === k)));
@@ -151,7 +152,7 @@ export const mods = {
         return changed(true);
       case 'a':
         if (currentInst(app)?.type === 'kit') app.hitPad(ui.instId, ui.pad);
-        else engine.preview(ui.instId, auditionKey(currentInst(app), currentInst(app)?.type === 'sampler' ? 60 : 48));
+        else engine.preview(ui.instId, auditionKey(currentInst(app), ['sampler', 'grain'].includes(currentInst(app)?.type) ? 60 : 48));
         return true;
       default: return false;
     }

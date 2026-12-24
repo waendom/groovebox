@@ -11,6 +11,7 @@ import { wandered } from '../state/wander.js';
 import { MacryVoice } from './macry.js';
 import { FmVoice } from './fmvoice.js';
 import { PmVoice } from './pmvoice.js';
+import { GrainVoice } from './grainvoice.js';
 import { SampleLibrary } from './samples.js';
 import { createFx, FX_TRIGGERED } from './fx.js';
 import { VOCAL_MODEL, conv } from '../state/schema.js';
@@ -38,7 +39,7 @@ function softClipCurve() {
 export const SKIP_SECONDS = 20;
 
 // the voice class of each instrument type (anything else is the modular SYNTH)
-const VOICE_OF = { sampler: SamplerVoice, kit: KitVoice, macry: MacryVoice, fm: FmVoice, acoustic: PmVoice, choir: PmVoice, vocoder: VocoderVoice };
+const VOICE_OF = { sampler: SamplerVoice, kit: KitVoice, macry: MacryVoice, fm: FmVoice, acoustic: PmVoice, choir: PmVoice, vocoder: VocoderVoice, grain: GrainVoice };
 // stop: effects fade with this time constant (-40 dB after about 1.2 s), then start clean
 const FX_FADE_TAU = 0.25, FX_FADE_MS = 1400;
 // master limiter: peaks stay at or under -1 dBFS; the output comes 3 ms later
@@ -55,6 +56,8 @@ export class Engine {
     this.grid = { time: 0, step: 0 };
     this.previewTarget = 0;
     this.worklet = false;
+    this.grains = false;      // the granular module (loadGrain)
+    this.ears = new Map();    // track -> the node that keeps its last seconds for GRAIN instruments
     this.onFxChange = () => {};
     if (ctx) this.build();
   }
@@ -103,6 +106,7 @@ export class Engine {
       phase: (steps, t) => this.gridPhase(steps, t),
       gridTime: (steps, t) => this.gridTime(steps, t),
       get worklet() { return self.worklet; },
+      get grains() { return self.grains; },
       running: () => self.transportOn === true,
     };
 
@@ -154,12 +158,13 @@ export class Engine {
         this.ch.push({ slots, inG, monitor, out: slots[1].out });
         continue;
       }
-      const fxIn = g(), dryIn = g(), vol = g();
+      // pre: the track with its effects, before its volume (what an ear and FREEZE hear)
+      const fxIn = g(), dryIn = g(), pre = g(), vol = g();
       fxIn.connect(slots[0].in);
-      slots[1].out.connect(vol);
-      dryIn.connect(vol);
-      vol.connect(this.masterIn);
-      this.ch.push({ slots, fxIn, dryIn, vol });
+      slots[1].out.connect(pre);
+      dryIn.connect(pre);
+      pre.connect(vol).connect(this.masterIn);
+      this.ch.push({ slots, fxIn, dryIn, pre, vol });
     }
     this.tracks = this.ch.slice(0, 8).map((c) => [c.fxIn, c.dryIn]);
     this.pv = [g(), g()];
@@ -236,6 +241,57 @@ export class Engine {
   // first bar. Only projects that play these voices need it. A first audition
   // can also request it directly without an instrument in the project yet.
   loadWorklet(acoustic = Object.values(this.p.instruments ?? {}).some(i => i?.type === 'acoustic' || i?.type === 'choir')) {
+    const main = this.loadMain(acoustic);
+    return this.usesGrains() ? Promise.all([main, this.loadGrain()]).then(([ready]) => ready) : main;
+  }
+  /** Granular synthesis is its own module, loaded when a song plays it (js/audio/grain/processor.js). */
+  usesGrains() {
+    return Object.values(this.p.instruments ?? {}).some((i) => i?.type === 'grain') || (this.p.fx ?? []).some((c) => c?.slots?.some((s) => s?.on && FX_DEFS[s.type]?.cat === 'GRAIN'));
+  }
+  loadGrain() {
+    if (this.grainP) return this.grainP;
+    const ctx = this.ctx;
+    this.grainP = (async () => {
+      try {
+        await ctx.audioWorklet.addModule(new URL('./grain/processor.js', import.meta.url).href);
+        if (ctx !== this.ctx) return false;
+        this.grains = true;
+        this.updateEars();
+        for (const [type, d] of Object.entries(FX_DEFS)) if (d.cat === 'GRAIN') this.rebuildType(type);
+      } catch { /* granular sounds stay silent, their effects let the track through */ }
+      return this.grains;
+    })();
+    return this.grainP;
+  }
+  /** An ear on every track a GRAIN instrument has as its SOURCE: it must have been listening before the first note. */
+  updateEars() {
+    if (!this.ctx || !this.grains) return;
+    const want = new Set(Object.values(this.p.instruments ?? {}).filter((i) => i?.type === 'grain' && i.p.src).map((i) => i.p.src - 1));
+    for (const [tr, x] of this.ears) if (!want.has(tr)) {
+      this.ears.delete(tr);
+      try { x.from.disconnect(x.node); } catch { /* gone */ }
+      x.node.port.postMessage('end'); x.node.disconnect(); x.sink.disconnect();
+    }
+    for (const tr of want) this.ear(tr);
+  }
+  ear(tr) {
+    if (!this.grains || this.ears.has(tr) || !this.ch?.[tr]?.pre) return;
+    const node = new AudioWorkletNode(this.ctx, 'gb-ear', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1], processorOptions: { track: tr } }), sink = this.ctx.createGain(), from = this.ch[tr].pre;
+    sink.gain.value = 0;
+    from.connect(node).connect(sink).connect(this.ctx.destination);
+    this.ears.set(tr, { node, sink, from });
+  }
+  /** A sample for the granular module: { key }, and the sound itself the first time this audio context needs it. */
+  grainSound(id) {
+    const buf = this.samples?.buffer(this.ctx, id);
+    if (!buf) return null;
+    const known = this.grainKeys?.ctx === this.ctx ? this.grainKeys : (this.grainKeys = { ctx: this.ctx, map: new WeakMap(), n: 0 });
+    let key = known.map.get(buf);
+    if (key) return { key };
+    known.map.set(buf, key = `${id}#${++known.n}`);
+    return { key, sound: { l: buf.getChannelData(0), r: buf.numberOfChannels > 1 ? buf.getChannelData(1) : null, rate: buf.sampleRate } };
+  }
+  loadMain(acoustic) {
     if (!acoustic) return this.loadCore();
     if (this.pmP) return this.pmP;
     const ctx = this.ctx;
@@ -280,8 +336,9 @@ export class Engine {
     const old = this.ctx;
     this.ctx = null;
     this.worklet = false;
-    this.pm = this.drumsReady = false;
-    this.workletP = this.pmP = null;
+    this.pm = this.drumsReady = this.grains = false;
+    this.workletP = this.pmP = this.grainP = null;
+    this.ears.clear();
     this.needsRestart = false;
     this.ch = null;
     this.tracks = null;
@@ -370,21 +427,21 @@ export class Engine {
 
   /** C and D of a track join the chain behind B when a macro brings an effect, and leave it when that is gone. */
   addSlots(c, i) {
-    const { slots, vol } = this.ch[c];
+    const { slots, pre } = this.ch[c];
     while (slots.length <= i) {
       const last = slots.at(-1), s = this.makeSlot();
-      s.out.connect(vol);
-      last.out.disconnect(vol);
+      s.out.connect(pre);
+      last.out.disconnect(pre);
       last.out.connect(s.in);
       slots.push(s);
     }
   }
   trimSlots(c) {
-    const { slots, vol } = this.ch[c];
+    const { slots, pre } = this.ch[c];
     while (slots.length > OWN && !slots.at(-1).on && !slots.at(-1).fx && !this.p.fx[c].slots[slots.length - 1]) {
       const s = slots.pop(), last = slots.at(-1);
       last.out.disconnect(s.in);
-      last.out.connect(vol);
+      last.out.connect(pre);
       s.out.disconnect();
     }
   }
@@ -399,6 +456,7 @@ export class Engine {
     const later = (t - this.ctx.currentTime) * 1000; // ms until then: old effects go only after it
     if (d.on) {
       if (d.type === 'crusher' && !this.worklet) this.loadWorklet();
+      if (FX_DEFS[d.type]?.cat === 'GRAIN' && !this.grains) this.loadGrain(); // (it lets the track through until then)
       if (!s.fx || s.type !== d.type) {
         const old = s.fx;
         s.fx = createFx(this.fxEnv, d.type, slotValues(d));
@@ -577,6 +635,7 @@ export class Engine {
   /* ---------- tracks ---------- */
   updateTracks() {
     if (!this.ctx) return;
+    this.updateEars();
     const tr = this.p.tracks;
     const solo = tr.some((t) => t.solo);
     const t0 = this.ctx.currentTime;
@@ -703,10 +762,12 @@ export class Engine {
 
   /** Cables, module on/off, filter mode or output route changed: rebuild that instrument's voices. */
   patchChanged(instId) {
+    this.updateEars();
     for (const v of this.voices.values()) if (v.instId === instId) v.build();
   }
 
   paramChanged(instId, modId) {
+    if (this.p.instruments[instId]?.type === 'grain') this.updateEars();
     for (const v of this.voices.values()) if (v.instId === instId) v.update(modId);
   }
 
@@ -777,7 +838,7 @@ export class Engine {
   }
 
   /** Listen to a preset without loading it: a synth patch, a sampler, a kit or one drum voice. */
-  audition(obj, kind, note = kind === 'sampler' || kind === 'vocoder' ? 60 : 45) {
+  audition(obj, kind, note = kind === 'sampler' || kind === 'vocoder' || kind === 'grain' ? 60 : 45) {
     this.unlock();
     this.wakeFx();
     const t = this.ctx.currentTime + 0.02;
@@ -809,9 +870,9 @@ export class Engine {
       const t1 = this.ctx.currentTime + 0.02;
       v.noteOn(note, 0.9, t1, { glide: 0 });
       const sung = (kind === 'acoustic' || kind === 'choir') && obj.p.model === VOCAL_MODEL;
-      v.noteOff(t1 + (kind === 'sampler' || sung ? 1.6 : 0.7));
+      v.noteOff(t1 + (kind === 'sampler' || kind === 'grain' || sung ? 1.6 : 0.7));
     };
-    if (kind === 'sampler' && !this.samples.ready(obj.sample)) this.samples.ensure(obj.sample).then(play); else play();
+    if ((kind === 'sampler' || (kind === 'grain' && !obj.p.src)) && !this.samples.ready(obj.sample)) this.samples.ensure(obj.sample).then(play); else play();
     setTimeout(() => { if (this.auditionVoice === v) { v.dispose(); this.auditionVoice = null; } }, 4000);
   }
 

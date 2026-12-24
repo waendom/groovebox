@@ -1,14 +1,14 @@
 // Ready-made bands: who plays, with which profile and sound, who listens to whom, and a chord progression.
 // All tunes come from the players; there is no arrangement in here. Progressions are written for the tonic
 // `key` and move with the song's key. Links: [listener hears, listener, how (listen.js HOWS), amount, window].
-import { kitPreset, synthPreset, fmPreset, ACOUSTIC_PRESETS, CLASSIC_PRESETS, VOCAL_PRESETS, SAMPLER_PRESETS } from '../state/presets.js';
+import { kitPreset, synthPreset, fmPreset, ACOUSTIC_PRESETS, CLASSIC_PRESETS, VOCAL_PRESETS, SAMPLER_PRESETS, GRAIN_PRESETS } from '../state/presets.js';
 
 import { LEARNED } from './learned.js';
 
 const WITH = 0, ROOM = 1, ANSWER = 2, LOUD = 3, AGAINST = 4;
 const find = (list, name) => () => list.map((f) => f()).find((x) => x.name === name);
 const ac = (name) => find(ACOUSTIC_PRESETS, name), fm = (name) => () => fmPreset(name), sy = (name) => () => synthPreset(name), cl = (name) => find(CLASSIC_PRESETS, name);
-const vo = (name) => find(VOCAL_PRESETS, name), sm = (name) => find(SAMPLER_PRESETS, name), kit = (name) => () => kitPreset(name);
+const vo = (name) => find(VOCAL_PRESETS, name), sm = (name) => find(SAMPLER_PRESETS, name), gr = (name) => find(GRAIN_PRESETS, name), kit = (name) => () => kitPreset(name);
 
 export const STYLES = [
   { id: 'JAZZ', about: 'SWING, WALKING BASS, ROOM FOR THE SOLO', bpm: 138, key: { root: 0, scale: 0 }, tonic: 0,
@@ -84,6 +84,13 @@ export const STYLES = [
       { role: 'LEAD', prof: 'motif', sound: ac('TRUMPET'), vol: 0xd3 }, { role: 'WINDS', prof: 'reply', sound: ac('FLUTE'), vol: 0xaa },
     ],
     links: [['PERC', 'KEYS', WITH, 30, 0], ['PERC', 'BASS', WITH, 25, 0], ['LEAD', 'WINDS', ANSWER, 90, 1], ['LEAD', 'WINDS', ROOM, 90, 0], ['WINDS', 'LEAD', ROOM, 60, 0], ['LEAD', 'PERC', ANSWER, 50, 1], ['LEAD', 'KEYS', LOUD, 30, 1]] },
+  { id: 'HAZE', about: 'A VOICE, AND A CLOUD OF WHAT IT SANG', bpm: 84, key: { root: 0, scale: 2 }, tonic: 0,
+    chords: { len: 8, list: ['0 MIN9', '', '8 MAJ9', '', '5 MIN9', '', '10 SUS4', '10 DOM7'] },
+    players: [
+      { role: 'DRUMS', prof: 'loose', sound: kit('JAZZ'), vol: 0xd6, knobs: { energy: 40 } }, { role: 'BASS', prof: 'talker', sound: ac('WALKING'), vol: 0xb4 }, { role: 'KEYS', prof: 'blocks', sound: fm('E.PIANO'), vol: 0x98, knobs: { energy: 42 } },
+      { role: 'LEAD', prof: 'singer', sound: vo('SOLO F A'), vol: 0xf4 }, { role: 'TEXTURE', prof: 'afterglow', sound: gr('ECHO OF'), vol: 0x8c },
+    ],
+    links: [['LEAD', 'KEYS', ROOM, 70, 0], ['LEAD', 'BASS', ROOM, 25, 0], ['TEXTURE', 'KEYS', ROOM, 35, 1], ['LEAD', 'DRUMS', ROOM, 45, 0], ['LEAD', 'KEYS', LOUD, 30, 1]] },
 ];
 // learned bands: the sounds and chords of a built-in one, its players' measured profiles, and who was found
 // to react to whom in the recordings

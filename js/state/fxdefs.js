@@ -85,6 +85,11 @@ export const FX_DEFS = {
   gated: { name: 'GATED REVERB', cat: 'TIME', about: '80S DRUM ROOM WITH A HARD CUT', ctrl: [c('len', 'LENGTH', 110, (b) => ms(fxConv.gateLen(b))), tone(190), mix(110)] },
   resonator: { name: 'RESONATOR', cat: 'TIME', about: 'RINGING HARMONICS ON A ROOT FREQUENCY', ctrl: [c('root', 'ROOT', 100, (b) => hz(fxConv.resoRoot(b))), fb(160, 'RING'), mix(140)] },
   chordreso: { name: 'CHORD RESO', cat: 'TIME', about: 'RINGS ON A NOTE, ITS FIFTH AND OCTAVE', ctrl: [e('note', 'NOTE', NOTE_NAMES), fb(200, 'RING'), mix(140)] },
+  /* ---- granular (js/audio/grain/processor.js) ---- */
+  graincloud: { name: 'GRAIN CLOUD', cat: 'GRAIN', about: 'THE TRACK AS A CLOUD OF SMALL PIECES', ctrl: [c('size', 'SIZE', 120, (b) => ms(20 * 25 ** (b / 255))), c('scatter', 'SCATTER', 90, pct), mix(150)] },
+  grainhold: { name: 'GRAIN FREEZE', cat: 'GRAIN', about: 'HOLDS THE SOUND IT IS SWITCHED ON AT', ctrl: [c('len', 'LENGTH', 110, (b) => ms(40 * 40 ** (b / 255))), c('motion', 'MOTION', 70, pct), mix()] },
+  grainbeat: { name: 'GRAIN BEAT', cat: 'GRAIN', about: 'A GRAIN ON EVERY LINE OF THE GRID', ctrl: [c('rate', 'RATE', 1, (b) => DELAY_DIVS[b], 7), c('size', 'SIZE', 150, pct), c('vary', 'VARY', 90, pct)] },
+  graindelay: { name: 'GRAIN DELAY', cat: 'GRAIN', about: 'ECHOES MADE OF GRAINS, EACH ONE HIGHER', ctrl: [c('time', 'TIME', 3, (b) => DELAY_DIVS[b], 7), c('pitch', 'PITCH', 19, (v) => semis(v - 12), 24), fb(120)] },
   /* ---- performance ---- */
   looper: { name: 'LOOPER', cat: 'PERFORM', about: 'CATCHES A LOOP WHEN SWITCHED ON', ctrl: [c('len', 'LENGTH', 2, (b) => LOOP_DIVS[b], 5), c('decay', 'DECAY', 230, pct), mix()] },
   stutter: { name: 'STUTTER', cat: 'PERFORM', about: 'RANDOM REPEATS INSIDE EACH BEAT', ctrl: [e('len', 'LENGTH', ['1/32', '1/16', '1/8'], 1), c('amount', 'AMOUNT', 160, pct), mix()] },

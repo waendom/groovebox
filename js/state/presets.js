@@ -1,7 +1,7 @@
 // Factory presets: synth patches, drum kits and single drum voices (taken from the kits).
 // Values are bytes (see schema.js); helpers convert musical units into bytes.
 import { REAL_KITS, MACHINE_KITS, REAL_LIST, realPad } from './realdrums.js';
-import { MODULES, DRUM_PARAMS, DRUM_MODELS, SAMPLER_PARAMS, MACRY_PARAMS, FM_PARAMS, FM_ALGOS, FM_RATIOS, ACOUSTIC_PARAMS, VOCAL_MODEL, VOICES, VOWELS, defaults } from './schema.js';
+import { MODULES, DRUM_PARAMS, DRUM_MODELS, SAMPLER_PARAMS, GRAIN_PARAMS, MACRY_PARAMS, FM_PARAMS, FM_ALGOS, FM_RATIOS, ACOUSTIC_PARAMS, VOCAL_MODEL, VOICES, VOWELS, defaults } from './schema.js';
 import { VOICE_REGISTERS } from './acoustic.js';
 import { modSlot } from './mods.js';
 
@@ -191,6 +191,23 @@ export const SAMPLER_PRESETS = [
   () => smp('808 BOOM', 'F07', { d: 255, drive: 40 }),
   () => smp('RISER', 'F08', { d: 255 }),
   () => smp('ACID LP', 'F09', { play: 2, d: 255 }),
+];
+
+/* ---------------- GRAIN (granular): over a factory sample, or over what a track plays (src: its number) ---------------- */
+const grn = (name, sample, values = {}, mods = null) => ({ type: 'grain', name, sample, ...(mods ? { mods } : {}), p: { ...defaults(GRAIN_PARAMS), ...values } });
+export const GRAIN_PRESETS = [
+  () => grn('INIT', 'F04'),
+  () => grn('DRIFT', 'F04', { pos: 30, size: 200, dens: 150, spray: 60, speed: 136, a: U.time(400), r: U.time(1200) }),
+  () => grn('FROZEN', 'F04', { pos: 70, size: 215, dens: 160, spray: 34, freeze: 1, jitter: 24, a: U.time(600), r: U.time(1500) }),
+  () => grn('SPARKS', 'F06', { pos: 10, size: 70, dens: 120, spray: 150, jitter: 0, spread: 255, speed: 128, a: 0, r: U.time(500) }),
+  () => grn('SHIMMER', 'F06', { pos: 40, size: 170, dens: 185, spray: 110, jitter: 40, spread: 220, speed: 132, a: U.time(300), r: U.time(1400) }),
+  () => grn('SWARM', 'F03', { pos: 60, size: 120, dens: 215, spray: 90, jitter: 90, spread: 200, a: U.time(30), r: U.time(300), cutoff: 200 }),
+  () => grn('BACKW', 'F02', { pos: 0, size: 190, dens: 150, spray: 20, speed: 176, rev: 255, a: U.time(20), r: U.time(200) }),
+  () => grn('DUST', 'F01', { pos: 0, size: 40, dens: 175, spray: 20, speed: 160, spread: 160, a: 0, r: U.time(80) }),
+  () => grn('GLACIER', 'F05', { pos: 60, size: 205, dens: 170, spray: 60, jitter: 30, freeze: 1, a: U.time(500), r: U.time(1200), cutoff: 190 }),
+  // these hear a track of the song: 1 to begin with, SOURCE says which
+  () => grn('ECHO OF', 'F04', { src: 1, freeze: 1, grab: 110, pos: 60, size: 190, dens: 165, spray: 90, jitter: 20, spread: 200, a: U.time(350), r: U.time(1600) }),
+  () => grn('SHADOW', 'F04', { src: 1, freeze: 0, grab: 60, pos: 200, size: 150, dens: 170, spray: 40, spread: 180, a: U.time(20), r: U.time(400) }),
 ];
 
 /* ---------------- MacrySyn and FM SYNTH (parameter lists, no modules) ---------------- */

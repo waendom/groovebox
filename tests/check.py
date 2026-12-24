@@ -50,6 +50,7 @@ def parts():
         'band': (('module', 'band', 'band_checks'), 26, APP + ['tests/band.py'], .7),
         'drums': (('module', 'drums', 'drum_checks'), 20, APP + ['tests/drums.py'], 1),
         'drums-song': (('module', 'drums', 'song_checks'), 18, [SOUND, 'tests/drums.py'], 1),
+        'grain': (('module', 'grain', 'grain_checks'), 20, [SOUND, 'js/screens/instrument.js', 'tests/grain.py'], 1),
         'bandaudio': (('script', 'bandaudio.py'), 95, ['js/ensemble', 'js/sequencer', 'js/audio/render.js', 'js/audio/engine.js', *[f'js/state/{x}.js' for x in ('band', 'chords', 'lanes', 'rhythm', 'turing')], 'tests/bandaudio.py'], 1),  # who plays when, live and in a file
         # these go by a real clock: alone
         'clock': (('run', 'clock_checks'), 14, APP + RUN, ALONE),

@@ -53,7 +53,7 @@ export function conduct(cond, n, players, seed, salt = 0) {
     lead: x > .2 ? pick(x > .6 ? more : soloists, r >> 3 & 7) : null,
     brk: x > .3 && (r >> 5 & 3) === 3 ? (x > .6 && r >> 7 & 1 ? 8 : 4) : 0,
     fill: pick([...of('DRUMS'), ...of('DRUMS'), ...of('BASS'), ...soloists], r >> 6 & 7),
-    out: x > .45 && level < .55 ? pick(of('KEYS', 'GUITAR', 'PAD', 'PERC', 'ARP', 'STRINGS'), r >> 9 & 7) : null,
+    out: x > .45 && level < .55 ? pick(of('KEYS', 'GUITAR', 'PAD', 'PERC', 'ARP', 'STRINGS', 'TEXTURE'), r >> 9 & 7) : null,
     sub: x > .7 && (r >> 4 & 3) === 2,
     reg: r,
   };

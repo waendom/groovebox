@@ -50,6 +50,7 @@ export function trackInsts(p, tr, block) {
 export function guessRole(p, inst, notes = []) {
   const x = p.instruments[inst];
   if (!x) return null;
+  if (x.type === 'grain') return 'TEXTURE';
   if (x.type === 'kit') { const k = kitParts(x); return k.k.length || k.s.length ? 'DRUMS' : 'PERC'; }
   const name = (x.name ?? '').toUpperCase();
   const mean = notes.length ? notes.reduce((a, b) => a + b, 0) / notes.length : null;
@@ -147,6 +148,9 @@ export function applyBand(p, plan) {
     assign(p, x.inst, x.player.role, { prof: x.player.prof, tr: x.tr, knobs: x.player.knobs });
     who[x.player.role] = x.inst;
   }
+  // a granular sound that hears a track hears the one who sings, else whoever leads
+  const on = Object.fromEntries([...use, ...add].map((x) => [x.player.role, x.tr])), sung = on.LEAD ?? on.WINDS ?? on.KEYS;
+  if (who.TEXTURE != null && sung !== undefined && p.instruments[who.TEXTURE].type === 'grain' && p.instruments[who.TEXTURE].p.src) p.instruments[who.TEXTURE].p.src = sung + 1;
   // links between players of this band are the band's; links of others stay
   const mine = new Set(Object.values(who));
   b.links = [...b.links.filter((l) => !(mine.has(l.a) && mine.has(l.b))), ...linksFor(style, who)];

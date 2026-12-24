@@ -61,6 +61,9 @@ export class Player {
     this.locks = Array.from({length: 8}, () => new Locks());
     this.lastGate = Array(8).fill(null); // newest gated note per track: where a glide starts
     this.passVoices = Array.from({length: 8}, () => new Set());
+    // the last notes of each track, for GRAIN instruments that take up what it plays
+    this.sung = Array.from({length: 8}, () => []);
+    this.e.rootOf = (tr, t) => this.rootOf(tr, t);
     this.passEnd = Array(9).fill(Infinity);
     this.wrapPending = false;
     this.tails = Array(8).fill(null);
@@ -627,6 +630,9 @@ export class Player {
     return x;
   }
 
+  /** The note track tr was playing just before time t, or null. */
+  rootOf(tr, t) { return this.sung[tr]?.findLast((x) => x.t < t - 0.02)?.n ?? null; }
+
   /** Play one phrase step on one track. Returns {n, vel} for the monitor, or undefined. */
   trigger(tr, st, transpose, t, sd, phraseId = null) {
     // CHA (chance) and NTH (every n-th pass) decide first whether this step plays at all
@@ -697,6 +703,7 @@ export class Player {
     // RND: random note, ± high digit steps of the song's key (drum kits keep their pad)
     if (rnd >> 4 && inst.type !== 'kit') n = shiftDegrees(n, Math.floor(this.rand() * ((rnd >> 4) * 2 + 1)) - (rnd >> 4), this.p.key);
     this.fired = { n, vel };
+    if (inst.type !== 'kit') { const s = this.sung[tr]; s.push({ n, t: time }); if (s.length > 8) s.shift(); }
     if (inst.type === 'kit') {
       const padIdx = n - 60;
       const hits = [[padIdx, vel, st], ...(st.notes ?? []).map(x => [x.n + transpose - 60, vol ?? x.v / 0x7f, x])].filter(([pad]) => pad >= 0 && pad < 16);

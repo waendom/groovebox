@@ -55,7 +55,7 @@ export function heardTracks(p) {
 function samplesOf(p) {
   const ids = new Set();
   for (const i of Object.values(p.instruments ?? {})) {
-    if (i?.type === 'sampler' && typeof i.sample === 'string') ids.add(i.sample);
+    if ((i?.type === 'sampler' || (i?.type === 'grain' && !i.p.src)) && typeof i.sample === 'string') ids.add(i.sample);
     if (i?.type === 'kit') for (const pad of i.pads ?? []) if (typeof pad?.sample === 'string') ids.add(pad.sample);
   }
   return [...ids];

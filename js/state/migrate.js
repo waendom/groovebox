@@ -9,7 +9,7 @@ import { sanitizeBand } from './band.js';
 // Bring stored data up to date. v3: per-track effect slots replace the two global buses,
 // drum pads and synth outputs route to FX or DRY, recording settings, samplers.
 import { defaultFx, defaultSlots, FX_DEFS, fxSlot, CHANNELS, OWN, SLOT } from './fxdefs.js';
-import { DRUM_PARAMS, DRUM_MODELS, MACRY_PARAMS, FM_PARAMS, ACOUSTIC_PARAMS, ACOUSTIC_MODELS, defaults } from './schema.js';
+import { DRUM_PARAMS, DRUM_MODELS, MACRY_PARAMS, GRAIN_PARAMS, FM_PARAMS, ACOUSTIC_PARAMS, ACOUSTIC_MODELS, defaults } from './schema.js';
 import { defaultMods, modSlot } from './mods.js';
 import { cleaned } from './realdrums.js';
 import { checkMacros } from './macros.js';
@@ -48,6 +48,11 @@ export function migrateInst(inst) {
   inst.mods = inst.mods.map((m) => (m && m.p ? { ...modSlot(m.type, m.dest, m.amt), ...m, p: { ...modSlot().p, ...m.p } } : modSlot()));
   if (inst.type === 'kit') { for (const pad of inst.pads ?? []) migratePad(pad); inst.p = { cutoff: 255, reso: 0, ...(inst.p ?? {}) }; }
   if (inst.type === 'macry') inst.p = { ...defaults(MACRY_PARAMS), ...(inst.p ?? {}) };
+  if (inst.type === 'grain') {
+    inst.p = { ...defaults(GRAIN_PARAMS), ...(inst.p ?? {}) };
+    for (const d of GRAIN_PARAMS) if (!Number.isInteger(inst.p[d.k]) || inst.p[d.k] < 0 || inst.p[d.k] > d.max) inst.p[d.k] = d.def;
+    if (typeof inst.sample !== 'string') inst.sample = 'F04';
+  }
   if (inst.type === 'fm') inst.p = { ...defaults(FM_PARAMS), ...(inst.p ?? {}) };
   restoreVocalPage(inst);
   if (inst.type === 'acoustic' || inst.type === 'choir') {

@@ -205,6 +205,31 @@ export const SAMPLER_PARAMS = [
   en('route', 'ROUTE', ROUTES),
 ];
 
+/* ---------------- GRAIN: granular synthesis (js/audio/grain/) ----------------
+   SOURCE is a sample, or a track of the song: its last moment, taken when the note begins (FREEZE ON) or followed
+   while it plays (FREEZE OFF). GRAB says how long that moment is; a sample has SPEED instead of it. */
+export const GRAIN_SOURCES = ['SAMPLE', ...Array.from({ length: 16 }, (_, i) => `TRACK ${i + 1}`)];
+export const grainSize = (b) => 10 * 60 ** (b / 255);   // ms
+export const grainRate = (b) => 120 ** (b / 255);       // grains a second
+export const grainGrab = (b) => 0.05 * 100 ** (b / 255); // s
+export const GRAIN_PARAMS = [
+  en('src', 'SOURCE', GRAIN_SOURCES),
+  p('pos', 'POSITION', 40, pct), p('size', 'SIZE', 155, (b) => ms(grainSize(b))), p('dens', 'DENSITY', 165, (b) => `${grainRate(b) < 10 ? grainRate(b).toFixed(1) : Math.round(grainRate(b))}/S`),
+  p('spray', 'SPRAY', 40, pct), p('jitter', 'JITTER', 0, (b) => `±${Math.round((b / 255) ** 2 * 1200)}C`), p('spread', 'SPREAD', 130, pct),
+  p('speed', 'SPEED', 144, (b) => `${Math.round(((b - 128) / 64) * 100)}%`), en('freeze', 'FREEZE', ['OFF', 'ON']), p('rev', 'REVERSE', 0, pct),
+  p('grab', 'GRAB', 110, (b) => (grainGrab(b) < 1 ? ms(grainGrab(b) * 1000) : `${grainGrab(b).toFixed(1)}S`)),
+  p('tune', 'TUNE', 24, (b) => signed(b, 24, 'ST'), 48),
+  p('a', 'ATTACK', 90, (b) => ms(conv.time(b))), p('d', 'DECAY', 160, (b) => ms(conv.time(b))),
+  p('s', 'SUSTAIN', 255, pct), p('r', 'RELEASE', 150, (b) => ms(conv.time(b))),
+  p('cutoff', 'CUTOFF', 255, (b) => hz(Math.min(18000, conv.cutoff(b)))), p('reso', 'RESO', 0, pct),
+  p('vol', 'VOLUME', 200, conv.db), p('pan', 'PAN', 128, (b) => (b === 128 ? 'C' : b < 128 ? `L${128 - b}` : `R${b - 128}`)),
+  en('route', 'ROUTE', ROUTES),
+];
+/** The knobs the processor has under the same names (FREEZE as 0/1, the others 0..1). */
+export const GRAIN_KNOBS = ['pos', 'size', 'dens', 'spray', 'jitter', 'spread', 'speed', 'freeze', 'rev', 'grab'];
+/** What the page shows: GRAB belongs to a track, SPEED to a sample. */
+export const grainParams = (inst) => GRAIN_PARAMS.filter((d) => d.k !== (inst.p.src ? 'speed' : 'grab'));
+
 /* ---------------- MacrySyn: a macro oscillator in the spirit of Plaits ----------------
    One knob set for every model: HARMONICS, TIMBRE and MORPH shape the sound, COLOR is the low pass
    gate (0 = only a VCA, up = it also closes like a filter), DECAY its decay, DEGRADE fewer bits. */

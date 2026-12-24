@@ -50,6 +50,7 @@ export function sourceGain(o) {
     case 'macry': return gain(macry[o.p.model] ?? 0);
     case 'sampler': return gain(o.sample === 'F06' || o.sample === 'F07' ? -10 : -7);
     case 'vocoder': return gain(1);
+    case 'grain': return gain(o.p.src ? 0 : -1);
     default: return 1;
   }
 }

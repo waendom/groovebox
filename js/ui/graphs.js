@@ -92,6 +92,19 @@ export function drumGraph(pad, w, h) {
 
 /** Sample overview: peak bars, play region bright, loop start and slice marks. */
 /** cuts: own slice points (SLICES FREE), drawn instead of START/LENGTH; sel: the slice to show solid. */
+/** GRAIN: the sound (null: what a track plays), the cloud's place and reach in it, one grain as a hill of its length. */
+export function grainGraph(peaks, p, { size, long }, w, h) {
+  let out = '';
+  const at = (p.pos / 255) * w, reach = (p.spray / 255) ** 2 * w / 2, half = Math.max(6, Math.min(w / 2, (size / long) * w / 2));
+  for (let i = 0; i < w / 2; i++) {
+    const x = i * 2, v = peaks ? peaks[Math.min(peaks.length - 1, Math.floor((x / w) * peaks.length))] : .18 + .16 * Math.sin(i * .9) * Math.sin(i * .23);
+    const tall = Math.max(1, Math.round((v * (h - 6)) / 4)) * 2, near = Math.abs(x - at) <= reach + half;
+    out += `<rect class="${near ? 'px' : 'px-d'}" x="${x}" y="${snap(h / 2 - tall / 2)}" width="2" height="${tall}"/>`;
+  }
+  for (let x = -half; x <= half; x += 2) out += px(Math.max(0, Math.min(w - 2, snap(at + x))), snap((h - 4) * (1 - Math.cos((x / half) * Math.PI / 2) ** 2)), 'px-a');
+  return out;
+}
+
 export function sampleGraph(peaks, p, slices, w, h, cuts = null, sel = -1) {
   let out = '';
   const cols = w / 2;

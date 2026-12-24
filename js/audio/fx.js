@@ -257,6 +257,22 @@ function shifter(k, input, window) {
   return sh;
 }
 
+/**
+ * An effect made of grains: one processor with three controls (a, b, c) that knows the song's grid. Until the module
+ * is there the track goes through as it is; the engine builds the effect again then.
+ */
+function grains(k, mode, apply) {
+  if (!k.env.grains) { k.input.connect(k.output); return () => {}; }
+  const node = k.grain = k.n(new AudioWorkletNode(k.ctx, 'gb-grainfx', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], processorOptions: { mode } }));
+  node.stop = () => node.port.postMessage('end'); // (what the kit calls when the effect goes)
+  k.input.connect(node).connect(k.output);
+  const prm = (x) => node.parameters.get(x), at = () => tNow();
+  const to = Object.fromEntries(['a', 'b', 'c'].map((x) => [x, (v) => prm(x).setValueAtTime(v, at())]));
+  k.resync = () => { const t = k.ctx.currentTime; prm('step').setValueAtTime(k.env.stepDur(), t); prm('beat').setValueAtTime(k.env.gridTime(16, t), t); };
+  k.resync();
+  return (v) => apply(v, to);
+}
+
 /* ---------- the effects ---------- */
 
 const BUILD = {
@@ -675,6 +691,17 @@ const BUILD = {
       setMix(v[2] / 255);
     };
   },
+  graincloud: (k) => grains(k, 'cloud', (v, set) => { set.a(v[0] / 255); set.b(v[1] / 255); set.c(v[2] / 255); }),
+  grainhold(k) {
+    const set = grains(k, 'hold', (v, to) => { to.a(v[0] / 255); to.b(v[1] / 255); to.c(v[2] / 255); });
+    // (caught from the moment it is switched on; a second time catches anew)
+    let n = 0;
+    k.trigger = (at = null) => { k.grain?.parameters.get('on').setValueAtTime(++n, Math.max(at ?? 0, k.ctx.currentTime)); };
+    k.transport = (on, t) => { if (!on) k.grain?.parameters.get('on').setValueAtTime(0, t); };
+    return set;
+  },
+  grainbeat: (k) => grains(k, 'sync', (v, set) => { set.a(DELAY_STEPS[v[0]]); set.b(v[1] / 255); set.c(v[2] / 255); }),
+  graindelay: (k) => grains(k, 'delay', (v, set) => { set.a(DELAY_STEPS[v[0]]); set.b(v[1]); set.c(v[2] / 255); }),
   looper(k) {
     const cap = k.g(0), d = k.delay(6), fbG = k.g(0);
     k.input.connect(cap).connect(d); d.connect(fbG).connect(d);
@@ -786,7 +813,7 @@ const BUILD = {
   },
 };
 
-export const FX_TRIGGERED = ['looper', 'downer', 'tapestop', 'backspin'];
+export const FX_TRIGGERED = ['looper', 'downer', 'tapestop', 'backspin', 'grainhold'];
 
 export function createFx(env, type, values) {
   svCtx = env.ctx;
@@ -806,7 +833,7 @@ export function createFx(env, type, values) {
     retime() { svCtx = env.ctx; k.retime?.(); k.resync?.(); set(vals); },
     resync() { k.resync?.(); },
     /** The song starts or stops: its own noise fades in or out. */
-    transport(on, t) { for (const x of k.gates) { x.gain.cancelScheduledValues(t); x.gain.setTargetAtTime(on ? 1 : 0, t, on ? 0.05 : 0.06); } },
+    transport(on, t) { k.transport?.(on, t); for (const x of k.gates) { x.gain.cancelScheduledValues(t); x.gain.setTargetAtTime(on ? 1 : 0, t, on ? 0.05 : 0.06); } },
     dispose: k.dispose,
   };
   set(vals);

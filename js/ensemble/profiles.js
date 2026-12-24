@@ -11,13 +11,13 @@
 import { LEARNED } from './learned.js';
 
 export const PROFILE_VERSION = 1;
-export const ROLES = ['DRUMS', 'PERC', 'BASS', 'KEYS', 'GUITAR', 'PAD', 'STRINGS', 'ARP', 'LEAD', 'WINDS'];
-/** What plays a role: which part of the code decides (engines in drums.js, bass.js, keys.js, lead.js). */
+export const ROLES = ['DRUMS', 'PERC', 'BASS', 'KEYS', 'GUITAR', 'PAD', 'STRINGS', 'ARP', 'LEAD', 'WINDS', 'TEXTURE'];
+/** What plays a role: which part of the code decides (engines in drums.js, bass.js, keys.js, lead.js, cloud.js). */
 export const ENGINE = {
-  DRUMS: 'drums', PERC: 'drums', BASS: 'bass', KEYS: 'keys', GUITAR: 'keys', PAD: 'pad', STRINGS: 'pad', ARP: 'arp', LEAD: 'lead', WINDS: 'lead',
+  DRUMS: 'drums', PERC: 'drums', BASS: 'bass', KEYS: 'keys', GUITAR: 'keys', PAD: 'pad', STRINGS: 'pad', ARP: 'arp', LEAD: 'lead', WINDS: 'lead', TEXTURE: 'cloud',
 };
 /** Who decides first inside a window: those who lead, then the pulse, then the harmony. */
-export const ORDER = ['LEAD', 'WINDS', 'DRUMS', 'PERC', 'BASS', 'KEYS', 'GUITAR', 'ARP', 'PAD', 'STRINGS'];
+export const ORDER = ['LEAD', 'WINDS', 'DRUMS', 'PERC', 'BASS', 'KEYS', 'GUITAR', 'ARP', 'PAD', 'STRINGS', 'TEXTURE'];
 /** The knobs of a player: 0..100, FEEL -50 (behind) .. 50 (ahead). */
 export const KNOBS = { auto: 70, feel: 0, human: 40, skill: 60, energy: 55, expr: 50, vari: 35 };
 
@@ -145,6 +145,11 @@ const list = [
   { id: 'breathe', role: 'PAD', name: 'BREATHING PAD', about: 'SWELLS AND LEAVES A BAR OUT', from: D, lo: 50, hi: 77, voice: 'open', count: [3, 4], vel: .42, len: .8, human: 10, every: 16, rest: .35 },
   { id: 'bows', role: 'STRINGS', name: 'LONG BOWS', about: 'CLOSE PARTS, A NEW BOW PER CHORD', from: D, lo: 52, hi: 79, voice: 'open', count: [3, 4], vel: .46, len: .96, human: 8, every: 16 },
   { id: 'answers', role: 'STRINGS', name: 'STRING REPLIES', about: 'SILENT UNTIL THE LEAD BREATHES', from: D, lo: 60, hi: 84, voice: 'open', count: [2, 3], vel: .5, len: .7, human: 6, every: 16, gaps: 1 },
+
+  /* ---------- textures. hold: bars a cloud stands after a phrase; yields: it goes when they play again; always: under everything ---------- */
+  { id: 'afterglow', role: 'TEXTURE', name: 'AFTERGLOW', about: 'MAKES A CHORD OF THE END OF A PHRASE', from: D, lo: 50, hi: 79, voice: 'open', count: [3, 4], vel: .62, len: 1, human: 6, hold: 2, yields: 1 },
+  { id: 'halo', role: 'TEXTURE', name: 'HALO', about: 'STANDS BEHIND THEM, NEW WITH EACH CHORD', from: D, lo: 53, hi: 81, voice: 'ninth', count: [2, 4], vel: .5, len: 1, human: 8, hold: 4, always: 1 },
+  { id: 'shards', role: 'TEXTURE', name: 'SHARDS', about: 'THROWS PIECES OF IT BACK IN ITS RHYTHM', from: D, lo: 55, hi: 91, count: [1, 1], vel: .6, len: .9, human: 3, hold: 1, shards: 1 },
 
   /* ---------- arpeggios ---------- */
   { id: 'up16', role: 'ARP', name: 'RISING 16', about: 'CHORD NOTES UPWARD IN SIXTEENTHS', from: D, grid: '9898989898989898', lo: 55, hi: 84, len: .5, order: 'up', human: 1, vel: .42, loop: 1 },

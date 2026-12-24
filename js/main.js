@@ -39,7 +39,7 @@ import { setHintMods } from './ui/panel.js';
 import { MASTER_CH, INPUT_CH } from './state/fxdefs.js';
 import { startRoll, stopRoll, padKitId } from './screens/drums.js';
 import { toggleFxSlot, openFxList, pickFx, bottomAction } from './screens/fx.js';
-import { previewInstrument, useSample, currentInst, clearTypeCache } from './screens/instrument.js';
+import { previewInstrument, useSample, currentInst, clearTypeCache, plays } from './screens/instrument.js';
 import { instAt } from './screens/tracker.js';
 import { toggleLock } from './screens/turing.js';
 import { startTour, tourSeen, TOUR_KEY } from './ui/tour.js';
@@ -661,7 +661,7 @@ const app = {
       if (project !== speechProject) return;
       const name = phones ? 'PHONES' : line.toUpperCase().slice(0, 12);
       const r = await engine.samples.add(name, [samples], sr, 60);
-      if (source?.type === 'sampler' && project === speechProject && id === ui.instId &&
+      if (plays(source) && project === speechProject && id === ui.instId &&
           currentInst(app) === source && source.sample === original && ui.screen === 'samples') {
         app.snapshot();
         useSample(app, r.id);
@@ -700,7 +700,7 @@ const app = {
     try {
       const r = await engine.samples.add(src === 'input' ? 'INPUT' : typeof src === 'number' ? `TRACK ${src + 1}` : 'RESAMPLE', rec.ch, rec.sr);
       const obj = currentInst(app);
-      if (obj?.type === 'sampler') { obj.sample = r.id; app.msg(`SAMPLED TO ${r.id}, NOW IN THE SAMPLER`); app.go('inst'); }
+      if (plays(obj)) { obj.sample = r.id; if (obj.type === 'grain') { obj.p.src = 0; engine.patchChanged(ui.instId); } app.msg(`SAMPLED TO ${r.id}, NOW IN THE SAMPLER`); app.go('inst'); }
       else app.msg(`SAMPLED TO ${r.id}`);
     } catch (e) { app.msg(`SAMPLE NOT SAVED: ${String(e.message || e).toUpperCase().slice(0, 24)}`); }
     scheduleAutosave();
@@ -712,7 +712,7 @@ const app = {
   async toggleMicRec() {
     if (ui.micRec) { ui.micRec.stop(); return; }
     const obj = currentInst(app);
-    if (obj?.type !== 'sampler') return;
+    if (!plays(obj)) return;
     const instId = ui.instId;
     engine.unlock();
     try { await engine.openInput(); } catch { app.msg('NO INPUT: MICROPHONE BLOCKED OR MISSING'); return; }
@@ -728,7 +728,7 @@ const app = {
     try {
       const r = await engine.samples.add('MIC', res.ch, res.sr);
       const inst = project.instruments[instId];
-      if (inst?.type === 'sampler') { app.snapshot(); inst.sample = r.id; engine.paramChanged(instId); }
+      if (plays(inst)) { app.snapshot(); inst.sample = r.id; engine.paramChanged(instId); }
       app.msg(`RECORDED ${secs.toFixed(1)}S TO ${r.id}${secs >= 29.9 ? ' (30 S MAX)' : ''}`);
     } catch (e) { app.msg(`SAMPLE NOT SAVED: ${String(e.message || e).toUpperCase().slice(0, 24)}`); }
     scheduleAutosave();
@@ -785,7 +785,7 @@ player.clickOn = () => project.rec.click === 2 || (project.rec.click === 1 && ui
 engine.onSpeechError = e => app.msg(String(e.message || e).toUpperCase().slice(0,41));
 function preloadSamples() {
   prepareProject(project).catch(engine.onSpeechError);
-  for (const inst of Object.values(project.instruments)) if (inst.type === 'sampler') engine.samples.ensure(inst.sample);
+  for (const inst of Object.values(project.instruments)) if (plays(inst)) engine.samples.ensure(inst.sample);
 }
 
 /* ---------- live recording (piano and pads) ---------- */
@@ -1336,7 +1336,7 @@ function playKey(type) {
       if (SCREENS[ui.screen].hear) { SCREENS[ui.screen].hear(app); return; }
       const inst = project.instruments[ui.instId];
       if (inst?.type === 'kit') app.hitPad(ui.instId, ui.pad);
-      else if (inst) engine.preview(ui.instId, auditionKey(inst, inst.type === 'sampler' ? 60 : (ui.last.note < 60 ? ui.last.note : 45)));
+      else if (inst) engine.preview(ui.instId, auditionKey(inst, plays(inst) ? 60 : (ui.last.note < 60 ? ui.last.note : 45)));
       return;
     }
     default:
@@ -1534,7 +1534,7 @@ fileInput.addEventListener('change', async () => {
   try {
     const r = await engine.samples.importFile(f, engine.ensure());
     app.msg(r.truncated ? `IMPORTED AS ${r.id}, CUT TO 30 S` : `IMPORTED AS ${r.id}`);
-    if (currentInst(app)?.type === 'sampler') useSample(app, r.id);
+    if (plays(currentInst(app))) useSample(app, r.id);
   } catch {
     app.msg('THIS FILE COULD NOT BE DECODED');
   }

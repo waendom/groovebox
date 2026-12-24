@@ -9,7 +9,7 @@ export const HOWS = ['PLAY WITH', 'MAKE ROOM', 'ANSWER', 'FOLLOW LOUDNESS', 'AGA
 export const WINDOWS = ['BEAT', 'BAR', '2 BARS'];
 const SPAN = [4, 16, 32];
 /** The part of a drum kit another role goes with. */
-const PART = { BASS: 'k', KEYS: 'ks', GUITAR: 's', PAD: 'k', STRINGS: 'k', ARP: 'k', LEAD: 'ks', WINDS: 'ks', DRUMS: 'ksgc', PERC: 'k' };
+const PART = { BASS: 'k', KEYS: 'ks', GUITAR: 's', PAD: 'k', STRINGS: 'k', ARP: 'k', LEAD: 'ks', WINDS: 'ks', DRUMS: 'ksgc', PERC: 'k', TEXTURE: 'ks' };
 
 export const blank = () => ({
   with: [0, 0, 0, 0], hasWith: 0, withBy: null, busy: [0, 0, 0, 0], act: 0, room: 0, gap: 0, actBy: null, leadNote: null,
