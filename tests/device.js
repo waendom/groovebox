@@ -10,6 +10,7 @@ import { targets } from '../js/state/steps.js';
 import { Player } from '../js/sequencer/player.js';
 import { createDemo, emptyChain, emptyPhrase } from '../js/state/demo.js';
 import { migrateProject } from '../js/state/migrate.js';
+import { setTracks } from '../js/state/tracks.js';
 import { ACOUSTIC_KNOBS, ACOUSTIC_MODEL_IDS } from '../js/state/schema.js';
 import { VOCAL_PRESETS, ACOUSTIC_PRESETS, ACOUSTIC_DEFAULTS, FM_PRESETS, MACRY_PRESETS } from '../js/state/presets.js';
 import { renderAudio } from '../js/audio/render.js';
@@ -17,7 +18,7 @@ import { SampleLibrary } from '../js/audio/samples.js';
 
 const G = 'Gerät';
 /** Shown in the results, so a pasted list says which test ran (browsers may keep old files for a while). */
-export const TEST_VERSION = '22.12.2026 one frame, curves, macro effects, drum picture, eight knobs';
+export const TEST_VERSION = '24.12.2026 sixteen tracks, granular, groups, frozen tracks';
 const auto = typeof navigator !== 'undefined' && navigator.webdriver;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const db = (x) => 20 * Math.log10(Math.max(x, 1e-9));
@@ -337,7 +338,7 @@ export async function micTest(add) {
 // with a table at TIC 01 on each one; chords (CHD) give 2, 3 or 4 voices per track. Each level plays
 // 2.5 s on the real audio clock. The browser counts dropouts (AudioContext.playbackStats) where it can;
 // where it cannot, the offline rendering speed is the measure.
-const LEVELS = [[1, 1], [2, 1], [4, 1], [8, 1], [8, 2], [8, 3], [8, 4]]; // tracks x voices per track
+const LEVELS = [[1, 1], [2, 1], [4, 1], [8, 1], [16, 1], [8, 2], [16, 2], [8, 4], [16, 4]]; // tracks x voices per track; more than 8: both banks
 const CHORD = { 2: 0x00, 3: 0x10, 4: 0x40 }; // CHD: octave, major, maj7
 
 export function stressProject(tracks, voices) {
@@ -345,20 +346,21 @@ export function stressProject(tracks, voices) {
   migrateProject(p);
   p.instruments[7] = FM_PRESETS[0]();
   p.instruments[8] = MACRY_PRESETS[0]();
+  if (tracks > 8) setTracks(p, 16);
   migrateProject(p);
-  const insts = [2, 7, 3, 8, 4, 6, 5, 7];
+  const insts = [2, 7, 3, 8, 4, 6, 5, 7], n = p.tracks.length;
   for (const id of new Set(insts)) {
     p.instruments[id].tic = 1;
     p.instruments[id].table = { rows: Array.from({ length: 16 }, (_, k) => ({ n: [0, 7, 12, 7][k % 4], v: null, fx: [k === 3 ? { c: 'HOP', a: 0 } : null, null, null] })) };
   }
-  p.song = p.song.map(() => Array(8).fill(null));
+  p.song = p.song.map(() => Array(n).fill(null));
   for (let t = 0; t < tracks; t++) {
     const cid = 0xa0 + t, pid = 0xa0 + t;
     p.chains[cid] = emptyChain();
     p.chains[cid][0] = { p: pid, t: 0 };
     p.phrases[pid] = emptyPhrase();
     p.phrases[pid].forEach((st, k) => {
-      st.n = 48 + ((k * 5 + t * 3) % 12); st.v = 0x60; st.i = insts[t];
+      st.n = 48 + ((k * 5 + t * 3) % 12); st.v = 0x60; st.i = insts[t % 8];
       if (voices > 1) st.fx[0] = { c: 'CHD', a: CHORD[voices] };
     });
     p.song[0][t] = cid;
@@ -378,7 +380,7 @@ export async function stressTest({ ctx }, add) {
   const lib = new SampleLibrary();
   // one engine and one project for every level, as in the app: a level only changes which tracks
   // play and how many voices each chord has (building an engine per level would itself cost)
-  const p = stressProject(8, 4);
+  const p = stressProject(16, 4);
   try { await lib.ensure(p.instruments[6].sample); } catch { /* the sampler stays silent then */ }
   const e = new Engine(p, ctx);
   e.samples = lib;
@@ -391,7 +393,7 @@ export async function stressTest({ ctx }, add) {
   // a new engine sets up its effects and the limiter for a moment: that counts as start, not as load
   const settle = (await measure(1000)).lost;
   for (const [tracks, voices] of LEVELS) {
-    for (let t = 0; t < 8; t++) {
+    for (let t = 0; t < 16; t++) {
       p.song[0][t] = t < tracks ? 0xa0 + t : null;
       for (const st of p.phrases[0xa0 + t]) st.fx[0] = voices > 1 ? { c: 'CHD', a: CHORD[voices] } : null;
     }
@@ -430,7 +432,11 @@ export async function stressTest({ ctx }, add) {
   const measured = stats ? '' : ' (Aussetzer misst dieser Browser nicht, nur der Taktgeber zählt)';
   const status = !lastGood ? 'fail' : lastGood.n < 8 ? 'warn' : 'ok';
   add(SG, 'Gleichzeitige Stimmen ohne Aussetzer', status,
-    `${lastGood ? `sauber bis ${desc(lastGood)}` : 'schon eine Stimme setzt aus'}${broke ? `; bei ${desc(broke)}: ${why(broke)}${broke.retried ? ' (auch im zweiten Versuch)' : ''}` : ', das ist das Höchste, was die App spielt (8 Spuren mit Akkorden aus 4 Stimmen)'}${measured}. Mit Tabellen (TIC 01) auf jedem Instrument. Teststand ${TEST_VERSION}.`);
+    `${lastGood ? `sauber bis ${desc(lastGood)}` : 'schon eine Stimme setzt aus'}${broke ? `; bei ${desc(broke)}: ${why(broke)}${broke.retried ? ' (auch im zweiten Versuch)' : ''}` : ', das ist das Höchste, was die App spielt (16 Spuren mit Akkorden aus 4 Stimmen)'}${measured}. Mit Tabellen (TIC 01) auf jedem Instrument. Teststand ${TEST_VERSION}.`);
+  // bank B: what this device makes of sixteen tracks at once
+  const full = rows.filter((r) => r.tracks === 16 && r !== broke), tried = rows.some((r) => r.tracks === 16);
+  add(SG, 'Sechzehn Spuren gleichzeitig', full.length ? 'ok' : tried ? 'warn' : 'warn',
+    full.length ? `sauber mit ${desc(full.at(-1))}, auf jedem Step eine Note` : `${tried ? 'setzt aus' : 'nicht erreicht'}: Spuren einfrieren (MIXER, FREEZE) oder weniger Stimmen`);
   const warms = rows.map((r) => r.warm);
   add(SG, 'Aussetzer beim Anlaufen', settle || warms.some(Boolean) ? 'warn' : 'ok',
     `nach dem Aufbau der Engine (Effekte, Limiter): ${settle}; in den ersten 0,7 s jeder Stufe (neue Stimmen): ${warms.map((w, i) => `${rows[i].n}→${w}`).join(', ')}`);

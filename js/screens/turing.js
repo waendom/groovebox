@@ -4,7 +4,7 @@
 // again it goes back. Beside the knob the notes it played last as a piano roll (the loop dark, new ones in the
 // accent colour); below them, in the columns of the settings, LOOP (the register as LEDs) and FLOW (what comes in).
 // PITCH: the phrase keeps its rhythm and the register gives the notes; FREE: rhythm and notes.
-// With REC armed the notes are written into the phrase; WRITE prints the next 16 steps at once.
+// With REC armed the notes are written into the phrase; WRITE prints as many steps as the phrase has at once.
 // A machine belongs to the instrument the track plays (p.machines, state/turing.js); a track of an older
 // song may still have one of its own (p.turing[track]), then the page is about that one. Below it on
 // the map: RHYTHM (rhythm.js), which steps the machine plays, and BAND (band.js), the musicians.
@@ -16,7 +16,7 @@ import {
   TM_MODES, TM_DIVS, TM_LENGTHS, turingNote, turingGate, previewTuring, defaultTuring,
   setKnob, knobOf, knobClock, knobState, phraseInst, phraseInsts, flipChance, defaultMachine, bindMachine, bindable, maskHit, freshRun, clockRun,
 } from '../state/turing.js';
-import { emptyStep } from '../state/demo.js';
+import { emptyStep, pagesOf, lengthName } from '../state/phrases.js';
 import { bandOf } from '../state/band.js';
 import { cloneInstrument, cloneChain, clonePhrase } from './common.js';
 import { tapped, willEdit } from './rows.js';
@@ -25,7 +25,7 @@ const ROWS = ['KNOB', 'LENGTH', 'MODE', 'KEY', 'LOW NOTE', 'RANGE', 'CLOCK', 'PL
 const ABOUT = [
   null, 'STEPS BEFORE THE LOOP REPEATS', 'OFF, PITCH (PHRASE RHYTHM) OR FREE',
   'QUANTIZER: EDIT+←→ ROOT, EDIT+↑↓ SCALE', 'LOWEST NOTE. EDIT+↑↓ OCTAVE', 'HOW MANY NOTES OF THE KEY, FROM 2 UP',
-  'ONE NEW VALUE EVERY 1, 2 OR 4 STEPS', 'RECEIVER: EDIT+←→ AN INSTRUMENT OF ITS PHRASE', 'PRINT THE NEXT 16 STEPS INTO THE PHRASE',
+  'ONE NEW VALUE EVERY 1, 2 OR 4 STEPS', 'RECEIVER: EDIT+←→ AN INSTRUMENT OF ITS PHRASE', 'PRINT THE NEXT STEPS INTO THE PHRASE',
 ];
 // landmarks of the knob for EDIT+↑↓: 7, 9, 12, 3 and 5 o'clock
 const MARKS = [-100, -60, 0, 60, 100];
@@ -53,7 +53,7 @@ export function tmMuted(app, tr) {
 /** Another track whose Turing machine is on and sends to the same instrument (or null). */
 export function tmConflict(app, tr, inst = trackInst(app, tr)) {
   if (inst === null) return null;
-  for (let t = 0; t < 8; t++) if (t !== tr && app.project.turing[t]?.mode && trackInst(app, t) === inst) return t;
+  for (let t = 0; t < app.project.tracks.length; t++) if (t !== tr && app.project.turing[t]?.mode && trackInst(app, t) === inst) return t;
   return null;
 }
 /** EDIT+←→ on PLAYS: the next instrument of its phrase that no other Turing machine has. */
@@ -169,14 +169,14 @@ export function toggleLock(app) {
   return `LOCKED: THE LAST ${tm.len} STEPS LOOP`;
 }
 
-/** The next bar of the lanes as notes of the phrase: chords of hits, bursts included. */
+/** The next bars of the lanes, as many as the phrase has, as its notes: chords of hits, bursts included. */
 function writeLanes(app, h, ph, bar) {
   const { project: p, player, ui } = app, kit = p.instruments[h.inst]?.type === 'kit';
   // (a copy of the run looks ahead, the one that plays is left alone)
   const live = player.laneRuns.get(h.inst), own = player.lanes(h.inst), run = Object.assign(Object.create(Object.getPrototypeOf(own)), own);
   if (run.now) { run.now = run.copy(run.now); run.before = run.copy(run.before); }
   if (!live) player.laneRuns.delete(h.inst);
-  const steps = run.bar(h.tm, bar), reg = { ...(player.playing ? player.tmRun.get(`${ui.track}:${h.inst}`) : null) ?? freshRun(h.tm) };
+  const steps = Array.from({ length: pagesOf(ph) }, (_, i) => run.bar(h.tm, bar + i).map((x) => [...x])).flat().slice(0, ph.length), reg = { ...(player.playing ? player.tmRun.get(`${ui.track}:${h.inst}`) : null) ?? freshRun(h.tm) };
   let n = 0;
   steps.forEach((hits, i) => {
     if (!hits.length || ph[i].n !== null) return;
@@ -189,7 +189,7 @@ function writeLanes(app, h, ph, bar) {
   });
   return `${n} NOTES WRITTEN INTO PHRASE ${hex(ui.phraseId)}`;
 }
-/** WRITE: the next 16 steps of the loop into the track's phrase (one undo step). */
+/** WRITE: the next steps of the loop, as many as the track's phrase has, into it (one undo step). */
 export function writeTuring(app) {
   const { project: p, ui } = app;
   const h = p.song ? machineHere(app) : { tm: p.turing[ui.track], old: true };
@@ -198,13 +198,13 @@ export function writeTuring(app) {
   const ph = p.phrases[ui.phraseId];
   if (!ph) return 'NO PHRASE ON THIS TRACK';
   if (!h.old && (tm.src ?? 'PHRASE') !== 'PHRASE') {
-    // a mask: the next bar, into the steps where nothing is written
+    // a mask: from the next bar on, into the steps where nothing is written
     const { player } = app, from = player?.playing ? (Math.floor(player.stepIndex / 16) + 1) * 16 : 0;
     if (tm.src === 'LANES') return writeLanes(app, h, ph, from >> 4);
     const run = { ...(player?.playing ? player.tmRun.get(`${ui.track}:${h.inst}`) : null) ?? freshRun(tm) }, kit = p.instruments[h.inst]?.type === 'kit';
     if (player?.playing) for (let s = player.stepIndex; s < from; s++) maskHit(tm, run, s, { seed: p.seed ?? 1, inst: h.inst, kit });
     let n = 0;
-    for (let i = 0; i < 16; i++) {
+    for (let i = 0; i < ph.length; i++) {
       const x = maskHit(tm, run, from + i, { seed: p.seed ?? 1, inst: h.inst, kit, key: p.key });
       if (!x || ph[i].n !== null) continue;
       Object.assign(ph[i], { n: x.n, v: x.v, i: h.inst });
@@ -214,7 +214,7 @@ export function writeTuring(app) {
     }
     return `${n} NOTES WRITTEN INTO PHRASE ${hex(ui.phraseId)}`;
   }
-  const out = previewTuring(tm, p.key, 16);
+  const out = previewTuring(tm, p.key, ph.length);
   const inst = tm.recv ?? h.inst ?? phraseInst(ph) ?? ui.last.inst;
   let n = 0;
   out.forEach((o, i) => {
@@ -333,7 +333,7 @@ export const turing = {
     const plays = inst === null ? 'NO INST IN PHRASE' : !h.old ? `INST ${hex(inst)} ${p.instruments[inst]?.name ?? ''}` : muted ? `INST ${hex(inst)} MUTE`
       : other !== null && other !== undefined ? `INST ${hex(inst)}: T${other + 1} HAS IT` : `INST ${hex(inst)}`;
     const vals = [null, `${tm.len} STEPS`, `${TM_MODES[tm.mode]}${mask && tm.mode ? `, ${tm.src}` : ''}`, `${keyName(key)}${tm.key ? '' : ' (SONG)'}`, noteName(tm.low), `${tm.notes} NOTES`,
-      mask ? `EVERY ${tm.div} ${tm.count === 'STEPS' ? 'STEP' : 'HIT'}${tm.div > 1 ? 'S' : ''}` : `EVERY ${tm.div}`, plays, `16 STEPS → PHRASE ${hex(ui.phraseId)}`];
+      mask ? `EVERY ${tm.div} ${tm.count === 'STEPS' ? 'STEP' : 'HIT'}${tm.div > 1 ? 'S' : ''}` : `EVERY ${tm.div}`, plays, `${lengthName(p.phrases?.[ui.phraseId])} → PHRASE ${hex(ui.phraseId)}`];
     for (let i = 1; i < ROWS.length; i++) {
       const y = 10 + i, cur = c.row === i;
       g.put(0, y, ROWS[i], cur ? 'h b' : 'd').put(9, y, vals[i], cur ? 'i c' : (i === 2 && tm.mode) || (i === 7 && (other != null || (muted && tm.mode))) ? 'a' : 'h');
@@ -360,7 +360,7 @@ export const turing = {
         if (ev.dir === 'up' || ev.dir === 'down') c.row = (c.row + (ev.dir === 'up' ? ROWS.length - 1 : 1)) % ROWS.length;
         return true;
       case 'opt':
-        if (ev.dir === 'left' || ev.dir === 'right') { app.setTrack((ui.track + (ev.dir === 'left' ? 7 : 1)) % 8); return true; }
+        if (ev.dir === 'left' || ev.dir === 'right') { app.nextTrack(ev.dir === 'left' ? -1 : 1); return true; }
         return false;
       case 'edit': {
         const lr = ev.dir === 'left' || ev.dir === 'right';

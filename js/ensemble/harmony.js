@@ -4,6 +4,7 @@
 // song's key counts, and without a key the notes the user wrote.
 import { CHORDS } from '../state/chords.js';
 import { SCALES, NOTE_NAMES } from '../state/scale.js';
+import { rowBars } from '../state/phrases.js';
 
 export const CHORD_NAMES = CHORDS.map(([n]) => n).filter((n) => n !== 'ONE');
 const SHAPE = new Map(CHORDS);
@@ -40,11 +41,6 @@ export function chordRow(p, row) {
   }
   return null;
 }
-const rowBars = (p, row) => Math.max(1, ...(p.song[row] ?? []).map((c) => {
-  let last = 0;
-  if (c !== null && c !== undefined) p.chains[c]?.forEach((x, i) => { if (x.p !== null) last = i + 1; });
-  return last;
-}));
 
 /** Chords as one line over the bars of their row: [{ at, r, n }] in order, and the length in 16ths. */
 export function progression(p, row) {

@@ -4,6 +4,7 @@ import { acousticKey, acousticValue } from '../state/motion.js';
 import { macrosOf } from '../state/macros.js';
 import { targets, instOn, ofTrack, scoped } from '../state/steps.js';
 import { between } from '../state/morph.js';
+import { chOf } from '../state/fxdefs.js';
 
 /**
  * What the points of a phrase make of its knobs on one step: scoped key -> { value, delta (over the step) }.
@@ -14,8 +15,8 @@ import { between } from '../state/morph.js';
  * inst: the instrument when no step names one.
  */
 export function curveValues(phrase, step, inst = null) {
-  const knobs = new Map(); // scoped key -> its points in order
-  for (let row = 0; row < 16; row++) {
+  const knobs = new Map(), size = phrase?.length ?? 0; // scoped key -> its points in order
+  for (let row = 0; row < size; row++) {
     const points = phrase?.[row]?.locks;
     if (!points?.length) continue;
     const owner = instOn(phrase, row, inst);
@@ -33,7 +34,7 @@ export function curveValues(phrase, step, inst = null) {
     if (!from) continue;
     const to = from.mode === 'SLIDE' && points.length > 1 ? points[(points.indexOf(from) + 1) % points.length] : null;
     if (!to) { if (from.row <= step) values.set(id, { value: from.value, delta: 0 }); continue; }
-    const span = (to.row - from.row + 16) % 16, gone = (step - from.row + 16) % 16;
+    const span = (to.row - from.row + size) % size, gone = (step - from.row + size) % size;
     // past the point it glided to: that was ONLY HERE, so the knob is normal again
     if (gone >= span) continue;
     const delta = (to.value - from.value) / span;
@@ -187,7 +188,7 @@ export class Locks {
     for (const d of targets(p, tr, null)) {
       if (d.group === 'MACRO' || !at(d.key, null)) continue;
       const [, i, type, k] = d.key.split('.');
-      const slot = e.ch?.[tr]?.slots[i];
+      const slot = e.ch?.[chOf(tr)]?.slots[i];
       if (!slot?.fx || slot.type !== type) continue;
       const fx = slot.fx;
       apply(d, (v, t) => { if (slot.fx === fx) fx.set(+k, v, t); });

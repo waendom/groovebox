@@ -115,7 +115,7 @@ export const macros = {
       case 'edit': app.turnMacro(ui.track, c.k, m.v + STEP[ev.dir]); hear(app, m); return true;
       case 'opt':
         if (dc) {
-          app.setTrack(wrap(ui.track + dc, 8));
+          app.nextTrack(dc);
           const ph = p.phrases[ui.phraseId], id = ph && p.song[ui.song.row]?.[ui.track] != null ? instOn(ph, 0, null) : null;
           if (id !== null) ui.instId = id;
         }

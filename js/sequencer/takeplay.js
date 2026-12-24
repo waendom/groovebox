@@ -12,7 +12,7 @@ export class TakePlayer {
     let over = null;
     pl.playStep = (t, sd, odd) => {
       if (pl.stepIndex < end) return step(t, sd, odd);
-      if (over === null) { over = t; for (let tr = 0; tr < 8; tr++) { pl.finishNotes(tr, t, Infinity); for (const v of [pl.curVoice[tr], ...(pl.chordV[tr] ?? [])]) v?.noteOff?.(t); } }
+      if (over === null) { over = t; for (let tr = 0; tr < pl.p.tracks.length; tr++) { pl.finishNotes(tr, t, Infinity); for (const v of [pl.curVoice[tr], ...(pl.chordV[tr] ?? [])]) v?.noteOff?.(t); } }
       return undefined;
     };
     pl.startClock = () => { pl.timer = setInterval(() => { pl.schedule(); if (over !== null && this.e.now > over + tail) this.stop(); }, 25); };

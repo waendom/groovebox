@@ -183,7 +183,6 @@ export function duplicatePhrase(app) {
   ui.chain.row = plan.r;
   ui.phraseId = id;
   ui.placedAt = performance.now();
-  ui.tools.row = 0;
   app.go('phrase');
   return plan.message;
 }

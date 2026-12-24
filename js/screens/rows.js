@@ -86,7 +86,7 @@ export function rowsPage(def) {
           if (ev.dir === 'up' || ev.dir === 'down') c.row = (c.row + (ev.dir === 'up' ? l.length - 1 : 1)) % l.length;
           return true;
         case 'opt':
-          if (ev.dir === 'left' || ev.dir === 'right') app.setTrack((app.ui.track + (ev.dir === 'left' ? 7 : 1)) % 8);
+          if (ev.dir === 'left' || ev.dir === 'right') app.nextTrack(ev.dir === 'left' ? -1 : 1);
           return true;
         case 'edit': row?.edit?.(ev.dir); return true;
         case 'a': case 'aDouble': case 'aUp': if (tapped(c, ev)) row?.act?.(); return true;

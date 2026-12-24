@@ -7,6 +7,7 @@ import { Grid, CW, LH } from '../ui/grid.js';
 import { rightPanel, info, hints, title, who } from '../ui/panel.js';
 import { hex, clamp, noteName, NOTE_MIN, NOTE_MAX, NOTE_OFF } from '../state/notes.js';
 import { MAX_NOTES, ringSteps, instOn } from '../state/steps.js';
+import { stepName, pageOf } from '../state/phrases.js';
 import { suggestions, voicing, chordOf, chordName } from '../state/chords.js';
 import { keyName, SCALES } from '../state/scale.js';
 import { sliceCountOf } from '../state/schema.js';
@@ -72,7 +73,7 @@ export const step = {
 
   render(app) {
     const { project: p, ui, player } = app, S = state(app), { c, ph, st, id, notes, rows, kit, melodic, now, list } = S, g = new Grid();
-    title(g, 'NOTE', `STEP ${step1(ui.phrase.row)}`);
+    title(g, 'NOTE', `STEP ${stepName(ph, ui.phrase.row)}`);
     who(g, app, { inst: id });
     // the notes
     const here = c.area === 'list';
@@ -99,8 +100,8 @@ export const step = {
     roll.names.forEach(([y, name, own]) => g.put(0, ROLL_Y + y, name, own ? 'a' : 'd'));
     g.gfx(ROLL_X, ROLL_Y, 24, lines, roll.svg).zone(ROLL_X, ROLL_Y, 24, lines + 1, 'Choose a step', 'data-step-roll="1"');
     const ruler = ROLL_Y + lines;
-    for (let s = 0; s < 16; s += 4) g.put(ROLL_X + s * 1.5, ruler, step1(s), 'd');
-    g.put(ROLL_X + Math.floor(ui.phrase.row * 1.5), ruler, step1(ui.phrase.row), on ? 'i c' : 'a');
+    for (let s = 0; s < 16; s += 4) if (pageOf(ui.phrase.row) + s < ph.length) g.put(ROLL_X + s * 1.5, ruler, step1(s), 'd');
+    g.put(ROLL_X + Math.floor((ui.phrase.row & 15) * 1.5), ruler, step1(ui.phrase.row), on ? 'i c' : 'a');
     // the chords on this step's root; with a song key the fitting ones first, in the accent colour
     if (melodic) {
       g.put(0, CHORD_Y - 1, 'CHORDS', c.area === 'chords' ? 'h b' : 'd').put(8, CHORD_Y - 1, 'KEY', c.area === 'key' ? 'h b' : 'd').put(12, CHORD_Y - 1, keyName(p.key), c.area === 'key' ? 'i c' : 'h');
@@ -135,7 +136,7 @@ export const step = {
         else if (r < 0) Object.assign(c, melodic ? { area: 'chords', pick: Math.min(list.length - 1, last * PER_ROW) } : { area: 'roll' });
         else { c.row = r; c.col = clamp(c.col + dc, 0, 3); }
       } else if (c.area === 'roll') {
-        if (dc) ui.phrase.row = wrap(ui.phrase.row + dc, 16);
+        if (dc) ui.phrase.row = wrap(ui.phrase.row + dc, S.ph.length);
         if (dr < 0) Object.assign(c, { area: 'list', row: rows - 1, col: 0 });
         if (dr > 0) Object.assign(c, melodic ? { area: 'key' } : { area: 'list', row: 0, col: 0 });
       } else if (c.area === 'key') {
@@ -154,7 +155,7 @@ export const step = {
     if (!tap && !act.reset && ev.type !== 'edit') return ['aUp', 'erase'].includes(ev.type);
     if (c.area === 'key') { if (!tap) editKey(app, act); return true; }
     if (c.area !== 'roll') editNotes(app, S, act);
-    else if (dc) ui.phrase.row = wrap(ui.phrase.row + dc, 16);
+    else if (dc) ui.phrase.row = wrap(ui.phrase.row + dc, S.ph.length);
     this.hear(app);
     return true;
   },
@@ -165,11 +166,11 @@ export const step = {
     editNotes(app, state(app), { tap: true, d: 0, dr: 0, dc: 0 });
     this.hear(app);
   },
-  /** A touch on the picture: x from 0 to 1 over the 16 steps. */
+  /** A touch on the picture: x from 0 to 1 over the page's 16 steps. */
   tapRoll(app, x) {
-    const { c } = state(app);
+    const { c, ph } = state(app);
     c.area = 'roll';
-    app.ui.phrase.row = clamp(Math.floor(x * 16), 0, 15);
+    app.ui.phrase.row = Math.min(ph.length - 1, pageOf(app.ui.phrase.row) + clamp(Math.floor(x * 16), 0, 15));
     this.hear(app);
   },
 };
@@ -182,14 +183,18 @@ const rect = (cls, x, y, w, h) => `<rect class="${cls}" x="${x}" y="${y}" width=
  * it rings; high notes above. This step's notes in the accent colour. Drums and slices: a line for each sound,
  * those that play first, the ones around this step's when there are more than fit. names: [line, text, of this step].
  */
-function rollOf(S, row, lines, playing) {
-  const { ph, inst, kit, melodic } = S, h = lines * LH, all = [], names = [];
-  ph.forEach((st, s) => {
-    if (st.n == null || st.n < 0) return;
-    for (const x of [st, ...(st.notes ?? [])]) all.push({ n: x.n, s, from: s + (st.micro ?? 0) / 96, long: kit ? 0.5 : x.len ? x.len / 16 : ringSteps(ph, s) });
+function rollOf(S, step, lines, playing) {
+  const { inst, kit, melodic } = S, h = lines * LH, all = [], names = [], top = pageOf(step), row = step - top;
+  // (of a long phrase the page with this step; what rings on into it from the page before is there too)
+  const { ph } = S, end = ph.length - top;
+  ph.forEach((st, at) => {
+    const s = at - top;
+    if (st.n == null || st.n < 0 || s >= 16) return;
+    for (const x of [st, ...(st.notes ?? [])]) all.push({ n: x.n, s, from: s + (st.micro ?? 0) / 96, long: kit ? 0.5 : x.len ? x.len / 16 : ringSteps(ph, at) });
   });
+  for (let i = all.length - 1; i >= 0; i--) if (all[i].s < 0 && all[i].from + all[i].long <= 0) all.splice(i, 1);
   let out = rect('px-d', row * SW, 0, 2, h) + rect('px-d', (row + 1) * SW, 0, 2, h);
-  for (let s = 0; s <= 16; s++) if (s !== row && s !== row + 1) for (let y = 0; y < h; y += s % 4 ? 12 : 4) out += rect('px-e', s * SW, y, 2, 2);
+  for (let s = 0; s <= Math.min(16, end); s++) if (s !== row && s !== row + 1) for (let y = 0; y < h; y += s % 4 ? 12 : 4) out += rect('px-e', s * SW, y, 2, 2);
   let yOf;
   if (melodic) {
     const hi = Math.max(...all.map((x) => x.n)), lo = Math.min(...all.map((x) => x.n)), span = Math.max(7, hi - lo);
@@ -203,7 +208,7 @@ function rollOf(S, row, lines, playing) {
     // what plays here, filled up with further pads or slices to one sound a line
     const played = new Set(all.map((x) => x.n)), count = kit ? 16 : sliceCountOf(inst);
     for (let k = 0; k < count && played.size < lines; k++) played.add(60 + k);
-    const sounds = [...played].sort((a, b) => a - b), mine = sounds.indexOf(ph[row].n);
+    const sounds = [...played].sort((a, b) => a - b), mine = sounds.indexOf(ph[step].n);
     const from = clamp((mine < 0 ? 0 : mine) - (lines >> 1), 0, Math.max(0, sounds.length - lines)), shown = sounds.slice(from, from + lines);
     shown.forEach((n, i) => names.push([i, (kit ? inst.pads[n - 60]?.name ?? '-' : String(n - 59).padStart(2, '0')).slice(0, 3), all.some((x) => x.s === row && x.n === n)]));
     yOf = (n) => (shown.includes(n) ? shown.indexOf(n) * LH + 6 : null);
@@ -212,14 +217,14 @@ function rollOf(S, row, lines, playing) {
     const y = yOf(x.n), x0 = clamp(Math.round(x.from * SW / 2) * 2, 0, 16 * SW - 2);
     if (y !== null) out += rect(x.s === row ? 'px-a' : 'px', x0, y, Math.max(4, Math.min(16 * SW, Math.round((x.from + x.long) * SW / 2) * 2) - x0 - 2), 6);
   }
-  if (playing >= 0) out += rect('px', playing * SW, h - 2, SW, 2);
+  if (playing >= top && playing < top + 16) out += rect('px', (playing - top) * SW, h - 2, SW, 2);
   return { svg: out, names };
 }
 
 /** The line that says what the field under the cursor is, and what EDIT does with it. */
 function about(app, { c, ph, st, notes, kit, now, root, list }) {
   const { project: p, ui } = app;
-  if (c.area === 'roll') return { tip: notes.length ? `STEP ${step1(ui.phrase.row)}: ${notes.length === 1 ? 'ONE NOTE' : `${notes.length} NOTES`}. ←→ GOES TO OTHERS` : `NO NOTE ON STEP ${step1(ui.phrase.row)}`, keys: [['←→', 'STEP'], ['A', 'HEAR']] };
+  if (c.area === 'roll') return { tip: notes.length ? `STEP ${stepName(ph, ui.phrase.row)}: ${notes.length === 1 ? 'ONE NOTE' : `${notes.length} NOTES`}. ←→ GOES TO OTHERS` : `NO NOTE ON STEP ${stepName(ph, ui.phrase.row)}`, keys: [['←→', 'STEP'], ['A', 'HEAR']] };
   if (c.area === 'key') return { tip: p.key?.scale ? 'KEY OF THE SONG. FITTING CHORDS COME FIRST' : 'NO KEY YET. PICK A SCALE FOR SUGGESTIONS', keys: [['A+←→', 'ROOT'], ['A+↑↓', 'SCALE']] };
   if (c.area === 'chords') {
     const { name, fits } = list[c.pick], inv = now?.name === name ? now.inv : 0;
@@ -232,7 +237,7 @@ function about(app, { c, ph, st, notes, kit, now, root, list }) {
   if (c.col === 1) return { tip: `VOLUME OF THIS NOTE ONLY: ${Math.round((x.v ?? 127) / 127 * 100)}%`, keys: [['A+←→', '±1'], ['A+↑↓', '±10'], ['A+B', 'FULL']] };
   if (c.col === 2 && kit) return { tip: x.rep ? `HIT ${x.rep} TIMES IN THIS STEP, GETTING ${x.up ? 'LOUDER' : 'SOFTER'}` : 'ONE HIT. A BURST ROLLS INSIDE THE STEP', keys: [['A+←→', 'HITS'], ['A+↑↓', 'SOFTER, LOUDER'], ['A+B', 'ONE']] };
   if (c.col === 2) {
-    return { tip: x.len ? `RINGS ${gate(x.len)} STEP${x.len === 16 ? '' : 'S'}, THEN LETS GO` : `AUTO: RINGS ${n} STEP${n === 1 ? '' : 'S'}, ${n < 16 ? `UP TO STEP ${step1(ui.phrase.row + n)}` : 'ONCE ROUND'}`,
+    return { tip: x.len ? `RINGS ${gate(x.len)} STEP${x.len === 16 ? '' : 'S'}, THEN LETS GO` : `AUTO: RINGS ${n} STEP${n === 1 ? '' : 'S'}, ${n < ph.length ? `UP TO STEP ${stepName(ph, (ui.phrase.row + n) % ph.length)}` : 'ONCE ROUND'}`,
       keys: [['A+←→', '1/16'], ['A+↑↓', '1 STEP'], ['A+B', x === st ? 'AUTO' : 'RESET']] };
   }
   if (c.col === 3) return { tip: st.micro ? `THE STEP PLAYS ${late(app, st)} MS ${st.micro > 0 ? 'AFTER' : 'BEFORE'} THE CLICK` : 'THE STEP PLAYS RIGHT ON THE CLICK', keys: [['A+←→', 'EARLY, LATE'], ['A+B', 'ON GRID']] };

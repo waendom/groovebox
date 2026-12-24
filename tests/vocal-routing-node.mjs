@@ -62,7 +62,7 @@ function route(tr,id) {
   const ch=e.ch[tr], v=e.voice(tr,id), [a,b]=ch.slots;
   assert.equal(v.track,tr);
   assert.deepEqual([...v.modVca.out],[ch.fxIn]);
-  assert.ok(ch.fxIn.out.has(a.in)&&a.out.out.has(b.in)&&b.out.out.has(ch.vol)&&ch.vol.out.has(e.masterIn));
+  assert.ok(ch.fxIn.out.has(a.in)&&a.out.out.has(b.in)&&b.out.out.has(ch.pre)&&ch.pre.out.has(ch.vol)&&ch.vol.out.has(e.masterIn));
   for (const slot of [a,b]) {
     assert.ok(slot.on && slot.in.out.has(slot.fx.input) && slot.fx.output.out.has(slot.wet));
     assert.equal(slot.wet.gain.value,1);

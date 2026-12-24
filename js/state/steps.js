@@ -2,7 +2,7 @@
 // len is in sixteenths of a step; micro is in 96ths of a step.
 import { clamp, NOTE_MIN, NOTE_MAX } from './notes.js';
 import { DRUM_PARAMS, conv, drumHas, drumParam, drumLayout, isRealDrum, grainParams, GRAIN_KNOBS } from './schema.js';
-import { FX_DEFS, SLOT, OWN } from './fxdefs.js';
+import { FX_DEFS, SLOT, OWN, chOf } from './fxdefs.js';
 import { macrosOf } from './macros.js';
 
 /** The knobs a curve can move on a pad of this model; a simulated drum's eight first. */
@@ -15,8 +15,9 @@ export const MAX_NOTES = 8, MAX_LOCKS = 16; // MAX_LOCKS: knobs with a point on 
 export const strength = rec => rec.strength ?? (rec.quant ? 0 : 100);
 /** How long an AUTO note of this step rings, in steps: until the next note or OFF, at most once round. */
 export function ringSteps(ph, row) {
-  for (let d = 1; d < 16; d++) if (ph[(row + d) % 16].n !== null) return d;
-  return 16;
+  const n = ph.length;
+  for (let d = 1; d < n; d++) if (ph[(row + d) % n].n !== null) return d;
+  return n;
 }
 export const tighten = (ticks, amount) => Math.round(ticks * (100 - amount) / 100) || 0;
 
@@ -75,7 +76,8 @@ export function sanitizeStep(st) {
 
 /** The instrument in effect at a step: its own, else the last one above it, round the loop. */
 export function instOn(ph, row, fallback = null) {
-  for (let d = 0; d < 16; d++) { const i = ph?.[(row - d) & 15]?.i; if (i != null) return i; }
+  const n = ph?.length ?? 0;
+  for (let d = 0; d < n; d++) { const i = ph[(row - d + n) % n]?.i; if (i != null) return i; }
   return fallback;
 }
 // A point on a step belongs to the instrument in effect there (a pad's knob to that pad as well), so a
@@ -127,7 +129,7 @@ export function targets(p, tr, id, pads = []) {
       }
     }
   }
-  p.fx?.[tr]?.slots?.forEach((slot, i) => {
+  p.fx?.[chOf(tr)]?.slots?.forEach((slot, i) => {
     if (i >= OWN && !slot.on) return; // C is a gap while only D is in use
     group = 'FX ' + SLOT[i];
     FX_DEFS[slot.type]?.ctrl.forEach((d, k) => {

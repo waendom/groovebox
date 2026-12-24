@@ -1,4 +1,4 @@
-// PHRASE TOOLS (OPT tap in PHRASE): edits of the whole phrase that are slow to type on a phone.
+// PHRASE TOOLS (OPT tap in PHRASE): how long the phrase is, and edits of the whole phrase that are slow to type on a phone.
 // EUCLID spreads hits evenly, ROTATE and REVERSE move steps, HUMANIZE varies velocities,
 // FIT TO KEY snaps the notes to the song's key. Every tool is one undo step.
 import { Grid } from '../ui/grid.js';
@@ -6,37 +6,44 @@ import { rightPanel, info, hints, title, who } from '../ui/panel.js';
 import { hex, clamp, noteName, NOTE_OFF } from '../state/notes.js';
 import { keyName, quantize, rng } from '../state/scale.js';
 import { duplicatePhrase, phraseCopyTarget } from './common.js';
+import { tapped, willEdit } from './rows.js';
 import { tighten } from '../state/steps.js';
 import { euclid } from '../state/rhythm.js';
+import { PAGE, MAX_STEPS, pagesOf, pageOf, runsOn, lengthName, setSteps, doublePhrase } from '../state/phrases.js';
 export { euclid };
 
-const ROWS = ['EUCLID', 'ROTATE', 'REVERSE', 'HUMANIZE', 'FIT TO KEY', 'TO GRID', 'DUPLICATE'];
-const ABOUT = [
-  'HITS SPREAD EVENLY OVER 16 STEPS (EDIT)', 'EDIT+←→ MOVES ALL STEPS BY ONE',
-  'PLAYS THE PHRASE BACKWARDS (EDIT)', 'VARIES THE VOLUMES OF THE NOTES (EDIT)',
-  'MOVES EVERY NOTE INTO THE SONG KEY (EDIT)',
-  'PULLS EARLY AND LATE NOTES TO THE GRID',
-  'OPEN A COPY IN THE NEXT EMPTY CHAIN ROW.',
+/** The tools from top to bottom: [name, line on the page, what it does]. */
+const TOOLS = [
+  ['LENGTH', 2, 'EDIT: TWICE AS LONG, WITH ITS NOTES'],
+  ['EUCLID', 4, 'HITS SPREAD EVENLY OVER THE STEPS (EDIT)'], ['ROTATE', 5, 'EDIT+←→ MOVES ALL STEPS BY ONE'], ['REVERSE', 6, 'PLAYS THE PHRASE BACKWARDS (EDIT)'],
+  ['HUMANIZE', 8, 'VARIES THE VOLUMES OF THE NOTES (EDIT)'], ['FIT TO KEY', 9, 'MOVES EVERY NOTE INTO THE SONG KEY (EDIT)'], ['TO GRID', 10, 'PULLS EARLY AND LATE NOTES TO THE GRID'],
+  ['DUPLICATE', 12, 'OPEN A COPY IN THE NEXT EMPTY CHAIN ROW.'],
 ];
+export const TOOL_ROW = Object.fromEntries(TOOLS.map(([name], i) => [name, i]));
+const toolAt = (t) => TOOLS[t.row][0];
+/** EUCLID spreads over the whole of a short phrase, and over each page of a longer one. */
+const euclidOf = (ph) => Math.min(PAGE, ph.length);
+const pattern = (t, ph) => { const n = euclidOf(ph), pat = euclid(Math.min(t.hits, n), n, t.rot % n); return (i) => pat[(i % PAGE) % n]; };
 
 const isNote = (st) => st.n !== null && st.n !== NOTE_OFF;
 
-export function applyTool(app, row) {
+export function applyTool(app, name) {
   const { project: p, ui } = app;
   const ph = p.phrases[ui.phraseId];
   const t = ui.tools;
   if (!ph) return 'NO PHRASE';
-  if (row === 6) return duplicatePhrase(app);
-  if (row === 0) {
-    const pat = euclid(t.hits, 16, t.rot);
+  if (name === 'LENGTH') return doublePhrase(ph) ? `TWICE AS LONG WITH ITS NOTES: ${lengthName(ph)}` : `${lengthName(ph)}. THE MOST IS ${MAX_STEPS}`;
+  if (name === 'DUPLICATE') return duplicatePhrase(app);
+  if (name === 'EUCLID') {
+    const pat = pattern(t, ph);
     ph.forEach((st, i) => {
-      if (pat[i]) { if (!isNote(st)) { st.n = ui.last.note; st.i = ui.last.inst; } }
+      if (pat(i)) { if (!isNote(st)) { st.n = ui.last.note; st.i = ui.last.inst; } }
       else if (isNote(st)) { st.n = null; st.v = null; st.i = null; delete st.len; delete st.notes; delete st.rep; delete st.up; }
     });
-    return `EUCLID ${t.hits} OF 16${t.rot ? `, TURNED ${t.rot}` : ''}`;
+    return `EUCLID ${Math.min(t.hits, euclidOf(ph))} OF ${euclidOf(ph)}${t.rot ? `, TURNED ${t.rot}` : ''}`;
   }
-  if (row === 2) { ph.reverse(); return 'PHRASE REVERSED'; }
-  if (row === 3) {
+  if (name === 'REVERSE') { ph.reverse(); return 'PHRASE REVERSED'; }
+  if (name === 'HUMANIZE') {
     const r = rng((p.seed ?? 1) + ui.phraseId * 97 + (t.seed = (t.seed ?? 0) + 1));
     let n = 0;
     ph.forEach((st) => {
@@ -49,12 +56,12 @@ export function applyTool(app, row) {
     });
     return `${n} VOLUMES VARIED ±${t.amount * 4}`;
   }
-  if (row === 5) {
+  if (name === 'TO GRID') {
     const off = ph.filter((st) => st.micro);
     for (const st of off) st.micro = tighten(st.micro, t.grid ?? 100);
     return off.length ? `${off.length} STEP${off.length > 1 ? 'S' : ''} MOVED ${t.grid ?? 100}% TO THE GRID` : 'EVERY NOTE IS ON THE GRID ALREADY';
   }
-  if (row === 4) {
+  if (name === 'FIT TO KEY') {
     if (!p.key?.scale) return 'SET A KEY IN PROJECT FIRST';
     let n = 0;
     ph.forEach((st) => {
@@ -72,56 +79,72 @@ export function rotate(app, dir) {
   if (dir > 0) ph.unshift(ph.pop()); else ph.push(ph.shift());
 }
 
+/** Longer or shorter by d steps. What is cut off comes back while the page stays open. */
+function changeLength(app, d) {
+  const { project: p, ui } = app, ph = p.phrases[ui.phraseId], t = ui.tools;
+  if (t.spareOf !== ui.phraseId) Object.assign(t, { spareOf: ui.phraseId, spare: [] });
+  const to = Math.abs(d) < PAGE ? ph.length + d : d > 0 ? pageOf(ph.length) + PAGE : ph.length <= PAGE ? ph.length : pageOf(ph.length - 1);
+  t.spare = setSteps(ph, to, t.spare);
+  app.fitStep?.();
+}
+
 export const phtools = {
   help: {
-    about: 'TOOLS FOR THE WHOLE PHRASE. EACH ONE IS A SINGLE UNDO STEP.',
-    keys: [['UP/DOWN', 'CHOOSE A TOOL'], ['A', 'APPLY'], ['A+LEFT/RIGHT', 'VALUE (ROTATE: MOVE)'], ['A+UP/DOWN', 'EUCLID: TURN'], ['DUPLICATE', 'NEW PHRASE IN NEXT FREE ROW'], ['B', 'BACK TO THE PHRASE']],
+    about: 'HOW LONG THE PHRASE IS, 1 TO 128 STEPS, AND TOOLS FOR ALL OF IT. EACH ONE IS A SINGLE UNDO STEP.',
+    keys: [['UP/DOWN', 'CHOOSE A TOOL'], ['LENGTH 32, 48..', 'A BAR FOR EACH 16 STEPS'], ['LENGTH 12, 20..', 'RUNS ON OVER THE BARS'], ['A ON LENGTH', 'TWICE, WITH ITS NOTES'], ['A', 'APPLY'], ['A+LEFT/RIGHT', 'VALUE (ROTATE: MOVE)'], ['A+UP/DOWN', 'EUCLID: TURN'], ['DUPLICATE', 'NEW PHRASE IN NEXT FREE ROW'], ['B', 'BACK TO THE PHRASE']],
   },
-  enter(app) { app.ui.tools ??= { row: 0, hits: 5, rot: 0, amount: 4 }; },
+  edits: (app, ev) => willEdit(app.ui.tools, ev),
+  enter(app) { app.ui.tools = { row: 0, hits: 5, rot: 0, amount: 4, ...app.ui.tools, spare: [], spareOf: null }; },
   render(app) {
     const { project: p, ui } = app;
-    const t = ui.tools ??= { row: 0, hits: 5, rot: 0, amount: 4 };
+    const t = ui.tools ??= { row: 0, hits: 5, rot: 0, amount: 4 }, on = toolAt(t), ph = p.phrases[ui.phraseId] ?? [];
     const g = new Grid();
     title(g, 'PHRASE/TOOLS', hex(ui.phraseId));
     who(g, app);
-    const plan = t.row === 6 ? phraseCopyTarget(app) : null;
+    const plan = on === 'DUPLICATE' ? phraseCopyTarget(app) : null;
     const dest = !plan ? 'COPY' : plan.error ?? ('TO ' + hex(plan.preview[0][0]) + ' ROW ' + plan.r.toString(16).toUpperCase());
-    const vals = [`${t.hits} OF 16, TURN ${t.rot}`, '◀ ▶', 'NOW', `±${t.amount * 4}`, keyName(p.key), `${t.grid ?? 100}%`, dest];
-    ROWS.forEach((label, i) => {
-      const y = 2 + i * 2, cur = t.row === i;
+    const long = `${lengthName(ph)}${runsOn(ph) ? ', RUNS ON' : pagesOf(ph) > 1 ? ` = ${pagesOf(ph)} BARS` : ''}`;
+    const vals = [long, `${Math.min(t.hits, euclidOf(ph))} OF ${euclidOf(ph)}, TURN ${t.rot}`, '◀ ▶', 'NOW', `±${t.amount * 4}`, keyName(p.key), `${t.grid ?? 100}%`, dest];
+    TOOLS.forEach(([label, y], i) => {
+      const cur = t.row === i;
       g.put(0, y, label, cur ? 'h b' : 'd').put(11, y, vals[i], cur ? 'i c' : 'h');
       g.zone(0, y, 28, 1, label, `data-tool="${i}"`);
     });
     // the phrase as it is now: ■ note, · empty, ○ off; EUCLID shows its pattern under it
-    const ph = p.phrases[ui.phraseId] ?? [];
-    g.put(0, 16, 'NOW', 'd');
-    ph.forEach((st, i) => g.put(5 + i, 16, st.n === NOTE_OFF ? '○' : isNote(st) ? '■' : '·', isNote(st) ? 'a' : 'd'));
-    if (t.row === 0) { g.put(0, 17, 'NEW', 'd').put(22, 17, noteName(ui.last.note), 'h'); euclid(t.hits, 16, t.rot).forEach((h, i) => g.put(5 + i, 17, h ? '■' : '·', h ? 'h' : 'd')); }
+    // (a long one: a line for each page up to four; of a longer one the page with the cursor)
+    const top = pageOf(ui.phrase.row), show = pagesOf(ph) > 4 ? [top] : Array.from({ length: pagesOf(ph) }, (_, i) => i * PAGE), y0 = on === 'EUCLID' ? 14 : 15;
+    show.forEach((from, k) => {
+      g.put(0, y0 + k, pagesOf(ph) > 1 ? `P${(from >> 4) + 1}` : 'NOW', from === top || pagesOf(ph) < 2 ? 'h' : 'd');
+      ph.slice(from, from + PAGE).forEach((st, i) => g.put(5 + i, y0 + k, st.n === NOTE_OFF ? '○' : isNote(st) ? '■' : '·', isNote(st) ? 'a' : 'd'));
+    });
+    if (on === 'EUCLID') { const pat = pattern(t, ph), y = y0 + show.length; g.put(0, y, 'NEW', 'd').put(22, y, noteName(ui.last.note), 'h'); for (let i = 0; i < euclidOf(ph); i++) g.put(5 + i, y, pat(i) ? '■' : '·', pat(i) ? 'h' : 'd'); }
     rightPanel(g, app, 'phrase');
-    info(g, app, [[ABOUT[t.row], 'd']]);
-    hints(g, t.row === 6 ? [['A','DUPLICATE']] : t.row === 1 ? [['A+←→', 'ROTATE']] : t.row === 0 ? [['A', 'APPLY'], ['A+←→', 'HITS'], ['A+↑↓', 'TURN']]
-      : t.row === 3 || t.row === 5 ? [['A', 'APPLY'], ['A+←→', 'AMOUNT']] : [['A', 'APPLY']]);
+    info(g, app, [[on === 'LENGTH' && runsOn(ph) ? `BEGINS AGAIN AFTER ${lengthName(ph)}, NOT THE BAR` : TOOLS[t.row][2], 'd']]);
+    hints(g, on === 'LENGTH' ? [['A+←→', '±1'], ['A+↑↓', '±16'], ['A', 'DOUBLE']] : on === 'DUPLICATE' ? [['A','DUPLICATE']] : on === 'ROTATE' ? [['A+←→', 'ROTATE']] : on === 'EUCLID' ? [['A', 'APPLY'], ['A+←→', 'HITS'], ['A+↑↓', 'TURN']]
+      : on === 'HUMANIZE' || on === 'TO GRID' ? [['A', 'APPLY'], ['A+←→', 'AMOUNT']] : [['A', 'APPLY']]);
     return g;
   },
   input(app, ev) {
-    const t = app.ui.tools;
+    const t = app.ui.tools, on = toolAt(t), ph = app.project.phrases[app.ui.phraseId];
     switch (ev.type) {
       case 'move':
-        if (ev.dir === 'up' || ev.dir === 'down') t.row = (t.row + (ev.dir === 'up' ? ROWS.length - 1 : 1)) % ROWS.length;
+        if (ev.dir === 'up' || ev.dir === 'down') t.row = (t.row + (ev.dir === 'up' ? TOOLS.length - 1 : 1)) % TOOLS.length;
         return true;
       case 'edit': {
         const d = ev.dir === 'left' ? -1 : ev.dir === 'right' ? 1 : 0;
-        if (t.row === 0 && d) t.hits = clamp(t.hits + d, 1, 16);
-        if (t.row === 0 && !d) t.rot = (t.rot + (ev.dir === 'up' ? 1 : 15)) % 16;
-        if (t.row === 1 && d) { rotate(app, d); app.msg(`ROTATED ${d > 0 ? 'RIGHT' : 'LEFT'}`); }
-        if (t.row === 3 && d) t.amount = clamp(t.amount + d, 1, 15);
-        if (t.row === 5 && d) t.grid = clamp((t.grid ?? 100) + 10 * d, 10, 100);
+        if (on === 'LENGTH' && ph) changeLength(app, d || (ev.dir === 'up' ? PAGE : -PAGE));
+        if (on === 'EUCLID' && d) t.hits = clamp(Math.min(t.hits, euclidOf(ph)) + d, 1, euclidOf(ph));
+        if (on === 'EUCLID' && !d) t.rot = (t.rot + (ev.dir === 'up' ? 1 : euclidOf(ph) - 1)) % euclidOf(ph);
+        if (on === 'ROTATE' && d) { rotate(app, d); app.msg(`ROTATED ${d > 0 ? 'RIGHT' : 'LEFT'}`); }
+        if (on === 'HUMANIZE' && d) t.amount = clamp(t.amount + d, 1, 15);
+        if (on === 'TO GRID' && d) t.grid = clamp((t.grid ?? 100) + 10 * d, 10, 100);
         return true;
       }
-      case 'a':
-      case 'aDouble':
-        if (t.row === 1) { rotate(app, 1); app.msg('ROTATED RIGHT'); return true; }
-        app.msg(applyTool(app, t.row));
+      case 'a': case 'aDouble': case 'aUp':
+        // (when EDIT comes up without an arrow: held for EDIT+arrows it changes nothing by itself)
+        if (!tapped(t, ev)) return true;
+        if (on === 'ROTATE') { rotate(app, 1); app.msg('ROTATED RIGHT'); return true; }
+        app.msg(applyTool(app, on));
         return true;
       case 'b': app.go('phrase'); return true;
       default: return false;

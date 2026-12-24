@@ -17,7 +17,8 @@ import { createFx, FX_TRIGGERED } from './fx.js';
 import { VOCAL_MODEL, conv } from '../state/schema.js';
 import { OWN, slotValues, MASTER_CH, INPUT_CH, CHANNELS, GROUPS, GROUP_CH, BANK_CH, chOf, FX_DEFS } from '../state/fxdefs.js';
 
-export const PREVIEW_TRACK = 8;
+/** The slot of the preview voices, behind the sixteen tracks a song can have. */
+export const PREVIEW_TRACK = 16;
 
 /** Curve for the safety clipper; its input is the mix halved, so it covers -2..2. */
 const CLIP_KNEE = 0.9;
@@ -50,8 +51,8 @@ export class Engine {
     this.p = project;
     this.ctx = ctx;
     this.voices = new Map();
-    this.chokes = Array.from({ length: 9 }, () => new Map());
-    this.hits = Array.from({ length: 9 }, () => ({ time: -1, level: 0 }));
+    this.chokes = Array.from({ length: PREVIEW_TRACK + 1 }, () => new Map());
+    this.hits = Array.from({ length: PREVIEW_TRACK + 1 }, () => ({ time: -1, level: 0 }));
     this.samples = new SampleLibrary();
     this.grid = { time: 0, step: 0 };
     this.previewTarget = 0;
@@ -175,10 +176,11 @@ export class Engine {
       this.ch.push({ slots, fxIn, dryIn, pre, vol, to: this.masterIn });
     };
     for (let c = 0; c < CHANNELS; c++) channel(c);
-    this.tracks = this.ch.slice(0, 8).map((c) => [c.fxIn, c.dryIn]);
     this.pv = [g(), g()];
-    this.tracks.push(this.pv);
+    this.tracks = []; // by track: [through the effects, past them]; route() fills it
+    this.tracks[PREVIEW_TRACK] = this.pv;
     this.previewTarget = -1;
+    this.route();
     this.setPreviewTarget(0);
 
     this.updateMaster(true);
@@ -284,8 +286,8 @@ export class Engine {
     for (const tr of want) this.ear(tr);
   }
   ear(tr) {
-    if (!this.grains || this.ears.has(tr) || !this.ch?.[tr]?.pre) return;
-    const node = new AudioWorkletNode(this.ctx, 'gb-ear', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1], processorOptions: { track: tr } }), sink = this.ctx.createGain(), from = this.ch[tr].pre;
+    if (!this.grains || this.ears.has(tr) || !this.ch?.[chOf(tr)]?.pre) return;
+    const node = new AudioWorkletNode(this.ctx, 'gb-ear', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1], processorOptions: { track: tr } }), sink = this.ctx.createGain(), from = this.ch[chOf(tr)].pre;
     sink.gain.value = 0;
     from.connect(node).connect(sink).connect(this.ctx.destination);
     this.ears.set(tr, { node, sink, from });
@@ -562,7 +564,7 @@ export class Engine {
    */
   wakeFx() {
     if (!this.fading || !this.ctx) return;
-    const now = this.fading.filter(([ci]) => ci === this.previewTarget || ci === MASTER_CH);
+    const now = this.fading.filter(([ci]) => ci === chOf(this.previewTarget) || ci === MASTER_CH);
     if (!now.length) return;
     this.fading = this.fading.filter((x) => !now.includes(x));
     this.refreshSlots(now);
@@ -595,8 +597,8 @@ export class Engine {
    * audio clock for the step's own time (sample-accurate, also in an offline render), while the
    * project data changes at once, so the next planned step already sees it.
    */
-  fxCommand(c, cmd, a, time) {
-    const ch = this.p.fx[c];
+  fxCommand(tr, cmd, a, time) {
+    const c = chOf(tr), ch = this.p.fx[c];
     if (cmd === 'FXO') {
       const i = (a >> 4) & 1;
       const v = a & 15;
@@ -649,7 +651,9 @@ export class Engine {
   route() {
     while (this.ch.length < Math.max(CHANNELS, this.p.fx.length)) this.makeChannel(this.ch.length);
     this.p.tracks.forEach((t, i) => {
-      const c = this.ch[chOf(i)], to = t.group !== undefined ? this.ch[GROUP_CH + t.group].pre : this.masterIn;
+      const c = this.ch[chOf(i)];
+      this.tracks[i] ??= [c.fxIn, c.dryIn];
+      const to = t.group !== undefined ? this.ch[GROUP_CH + t.group].pre : this.masterIn;
       if (c.to === to) return;
       c.vol.disconnect(c.to);
       c.vol.connect(c.to = to);
@@ -662,20 +666,20 @@ export class Engine {
     const tr = this.p.tracks;
     const solo = tr.some((t) => t.solo);
     const t0 = this.ctx.currentTime;
-    for (let t = 0; t < 8; t++) {
+    for (let t = 0; t < tr.length; t++) {
       const v = tr[t].mute || (solo && !tr[t].solo) ? 0 : conv.level(tr[t].vol);
-      this.ch[t].vol.gain.setTargetAtTime(v, t0, 0.01);
+      this.ch[chOf(t)].vol.gain.setTargetAtTime(v, t0, 0.01);
     }
     (this.p.groups ?? []).forEach((x, g) => this.ch[GROUP_CH + g].vol.gain.setTargetAtTime(x.mute ? 0 : conv.level(x.vol), t0, 0.01));
   }
 
   /** Preview voices (piano, auditions) sound through this track's effects. */
   setPreviewTarget(t) {
-    if (!this.ctx || t === this.previewTarget || t < 0 || t > 7) return;
+    if (!this.ctx || t === this.previewTarget || t < 0 || !this.ch[chOf(t)]?.fxIn) return;
     this.previewTarget = t;
     this.pv.forEach((x) => x.disconnect());
-    this.pv[0].connect(this.ch[t].fxIn);
-    this.pv[1].connect(this.ch[t].dryIn);
+    this.pv[0].connect(this.ch[chOf(t)].fxIn);
+    this.pv[1].connect(this.ch[chOf(t)].dryIn);
   }
 
   /* ---------- sound sources ---------- */
@@ -725,10 +729,10 @@ export class Engine {
     }
   }
 
-  motionValue(c, key, v, time) {
-    const i = key[0] === 'A' ? 0 : 1;
+  motionValue(tr, key, v, time) {
+    const c = chOf(tr), i = key[0] === 'A' ? 0 : 1;
     const k = +key[1];
-    if (this.motionHold?.(c, i, k)) return;
+    if (this.motionHold?.(tr, i, k)) return;
     this.setFxValue(c, i, k, Math.min(v, this.maxOf(this.p.fx[c].slots[i].type, k)), time);
     this.onFxChange();
   }
@@ -781,7 +785,7 @@ export class Engine {
   recordSource(src) {
     if (/^g\d$/.test(src)) return this.ch[GROUP_CH + +src[1]]?.vol ?? this.masterG;
     if (src === 'input') return this.ch[INPUT_CH].out;
-    if (typeof src === 'number') return this.ch[src].vol;
+    if (typeof src === 'number') return this.ch[chOf(src)]?.vol ?? this.masterG;
     return this.masterG;
   }
 
@@ -832,7 +836,7 @@ export class Engine {
       v.endPass?.(t);
       retired.push(v);
     }
-    for (let tr = 0; tr < 8; tr++) this.chokes[tr].clear();
+    for (let tr = 0; tr < PREVIEW_TRACK; tr++) this.chokes[tr].clear();
     if (retired.length) setTimeout(() => {
       for (const v of retired) v.dispose();
     }, 30);

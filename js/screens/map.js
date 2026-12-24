@@ -33,7 +33,7 @@ export const VIEWS = {
 
 /** Sub-views are opened with EDIT and closed with OPT; the mini-map shows their parent. */
 /** (TABLE left the map on 22.12.2026: an instrument that has one opens it from INST.) */
-export const PARENT = { groups: 'mixer', freeze: 'mixer', rsteps: 'rhythm', lanes: 'rhythm', plr: 'band', plrknobs: 'plr', plrkit: 'plr', plrprof: 'plr', blinks: 'band', bchords: 'band', bform: 'band', bcond: 'band', btake: 'band', table: 'inst', smpedit: 'samples', cuts: 'inst', env: 'inst', module: 'inst', cables: 'inst', presets: 'inst', samples: 'inst', fxhelp: 'phrase', projects: 'project', export: 'project', fxlist: 'fx', phtools: 'phrase', macro: 'macros', macropre: 'macro' };
+export const PARENT = { groups: 'mixer', freeze: 'mixer', rsteps: 'rhythm', lanes: 'rhythm', plr: 'band', plrknobs: 'plr', plrkit: 'plr', plrprof: 'plr', blinks: 'band', bchords: 'band', bform: 'band', bcond: 'band', bcast: 'band', btake: 'band', table: 'inst', smpedit: 'samples', cuts: 'inst', env: 'inst', module: 'inst', cables: 'inst', presets: 'inst', samples: 'inst', fxhelp: 'phrase', projects: 'project', export: 'project', fxlist: 'fx', phtools: 'phrase', macro: 'macros', macropre: 'macro' };
 /** The map view a page belongs to (a sub-view of a sub-view, like SAMPLES/EDIT, goes up twice). */
 export const home = (id) => { let v = id; for (let k = 0; k < 4 && PARENT[v]; k++) v = PARENT[v]; return v; };
 /** LIVE PADS and DRUM SYNTH belong to a drum kit: without one on INST they leave the map. */
@@ -84,7 +84,7 @@ export function mapViews(app, at = null) {
 }
 
 /** Title of a view; a sub-view shows its path, like INST/MODULE. */
-const SUB_NAMES = { groups: 'GROUPS', freeze: 'FREEZE', rsteps: 'STEPS', lanes: 'LANES', plr: 'PLAYER', plrknobs: 'DETAILS', plrkit: 'PADS', plrprof: 'PROFILE', blinks: 'CONNECTIONS', bchords: 'HARMONY', bform: 'FORM', bcond: 'CONDUCTOR', btake: 'TAKE', table: 'TABLE', smpedit: 'EDIT', cuts: 'SLICES', env: 'ENVELOPES', module: 'MODULE', cables: 'CABLES', presets: 'PRESETS', samples: 'SAMPLES', fxhelp: 'COMMANDS', projects: 'PROJECTS', export: 'EXPORT', fxlist: 'FX LIST', phtools: 'TOOLS', macro: 'SETUP', macropre: 'PRESETS' };
+const SUB_NAMES = { groups: 'GROUPS', freeze: 'FREEZE', rsteps: 'STEPS', lanes: 'LANES', plr: 'PLAYER', plrknobs: 'DETAILS', plrkit: 'PADS', plrprof: 'PROFILE', blinks: 'CONNECTIONS', bchords: 'HARMONY', bform: 'FORM', bcond: 'CONDUCTOR', bcast: 'CAST', btake: 'TAKE', table: 'TABLE', smpedit: 'EDIT', cuts: 'SLICES', env: 'ENVELOPES', module: 'MODULE', cables: 'CABLES', presets: 'PRESETS', samples: 'SAMPLES', fxhelp: 'COMMANDS', projects: 'PROJECTS', export: 'EXPORT', fxlist: 'FX LIST', phtools: 'TOOLS', macro: 'SETUP', macropre: 'PRESETS' };
 const SHORT = { rhythm: 'RHYTHM', plr: 'PLAYER', band: 'BAND', inst: 'INST', phrase: 'PHRASE', project: 'PROJECT', fx: 'FX', samples: 'SAMPLES', macro: 'MACRO' };
 export function viewPath(id) {
   const parent = PARENT[id];

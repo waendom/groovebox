@@ -38,12 +38,14 @@ import { renderDeck, deckNeedsLayout, setNoteDown, setNotePlaying, HOME, isWide,
 import { Scope } from './ui/scope.js';
 import { ROWS, COLS, LH } from './ui/grid.js';
 import { setHintMods } from './ui/panel.js';
-import { MASTER_CH, INPUT_CH } from './state/fxdefs.js';
+import { MASTER_CH, INPUT_CH, chOf, trackOf } from './state/fxdefs.js';
+import { MAX_TRACKS, bankFrom, setTracks, swapTracks } from './state/tracks.js';
 import { startRoll, stopRoll, padKitId } from './screens/drums.js';
 import { toggleFxSlot, openFxList, pickFx, bottomAction } from './screens/fx.js';
 import { previewInstrument, useSample, currentInst, clearTypeCache, plays } from './screens/instrument.js';
 import { instAt } from './screens/tracker.js';
 import { toggleLock } from './screens/turing.js';
+import { TOOL_ROW } from './screens/tools.js';
 import { startTour, tourSeen, TOUR_KEY } from './ui/tour.js';
 
 const root = document.documentElement;
@@ -58,8 +60,8 @@ if (!params.has('demo')) {
   const saved = storage.loadAutosave();
   try {
     const p = saved?.data;
-    if (Array.isArray(p?.song) && p.song.length && p.song.every(row => Array.isArray(row) && row.length === 8)
-        && Array.isArray(p.tracks) && p.tracks.length === 8 && p.tracks.every(Boolean)
+    if (Array.isArray(p?.song) && p.song.length && p.song.every(row => Array.isArray(row) && row.length === p.tracks?.length)
+        && Array.isArray(p.tracks) && [8, 16].includes(p.tracks.length) && p.tracks.every(Boolean)
         && Number.isFinite(p.bpm) && p.bpm > 0 && p.instruments && p.phrases && p.chains) {
       Object.assign(project, migrateProject(p));
       restored = true;
@@ -90,7 +92,7 @@ function initialUi() {
     presets: { cat: 'synth', row: 0, top: 0 }, samples: { row: 3, top: 0, bars: 1, src: 0 }, fxhelp: { src: 'phrase', step: 0, f: 0, inst: 1, open: 'seq', cur: 'g:seq', top: 0 },
     // first input of a session: note C-4, volume 64 (of 7F), instrument 01, chain and phrase 00
     last: { note: 60, vol: 0x64, inst: 0x01, fx: { c: 'CUT', a: 0x40 }, chain: 0x00, phrase: 0x00, cable: null },
-    kbdBase: HOME, mon: Array(8).fill(null), flash: {}, msg: null, play: null, sel: null, clip: null, clipInst: null, clipFx: null,
+    kbdBase: HOME, mon: Array(MAX_TRACKS).fill(null), flash: {}, msg: null, play: null, sel: null, clip: null, clipInst: null, clipFx: null,
     rolling: null, perf: false, menu: { open: false, level: 'map', cur: 'song', mapCur: 'song' }, savedAt: null, resampling: false,
   };
 }
@@ -268,7 +270,32 @@ const app = {
   go(id) { if (ui.screen === 'song' || ui.screen === 'chain') ui.under = ui.screen; ui.screen = id; ui.sel = null; ui.place = null; needsDraw = true; },
   msg(text) { ui.msg = { text, until: performance.now() + 1900 }; needsDraw = true; },
   ensureChain(id) { if (!project.chains[id]) project.chains[id] = emptyChain(); },
-  ensurePhrase(id) { if (!project.phrases[id]) project.phrases[id] = emptyPhrase(); },
+  ensurePhrase(id) { if (!project.phrases[id]) project.phrases[id] = emptyPhrase(); if (id === ui.phraseId) app.fitStep(); },
+  /** The cursor's step exists: phrases have 1 to 128 (state/phrases.js), and another one may be shorter. */
+  fitStep() { const n = project.phrases[ui.phraseId]?.length; if (n && ui.phrase.row >= n) ui.phrase.row = n - 1; },
+  /** 8 or 16 tracks (state/tracks.js). Bank B only goes while nothing is on it. */
+  setTracks(n) {
+    if (n === project.tracks.length) return;
+    if (!setTracks(project, n)) { app.msg('BANK B IS NOT EMPTY: CLEAR 9 TO 16 FIRST'); return; }
+    if (ui.track >= n) app.setTrack(ui.track - 8);
+    engine.applyAllFx();
+    engine.updateTracks();
+    app.msg(n > 8 ? '16 TRACKS. TAP BANK A TO SEE 9 TO 16' : '8 TRACKS AGAIN');
+  },
+  /** Track a and b change places, with everything that is theirs. */
+  swapTracks(a, b) {
+    swapTracks(project, a, b);
+    engine.reload();
+    app.setTrack(b);
+  },
+  /** The next or previous track, round the song's 8 or 16. */
+  nextTrack(d) { const n = project.tracks.length; app.setTrack((ui.track + d + n) % n); },
+  /** The same place in the other bank (songs with 16 tracks). */
+  otherBank() {
+    if (project.tracks.length <= 8) return;
+    app.setTrack((ui.track + 8) % project.tracks.length);
+    if (ui.screen === 'fx') ui.fxCh = chOf(ui.track);
+  },
   /** Another track: its chain and phrase at this place of the song come along, as with OPT + arrows on PHRASE. */
   setTrack(t) {
     if (t !== ui.track) {
@@ -484,7 +511,7 @@ const app = {
   /** HARMONY page: a chord on an instrument that plays chords, on the current track. */
   hearNotes(inst, notes) {
     if (player.playing || !project.instruments[inst]) return;
-    const w = { tracks: Array(8).fill(null) }, st = { n: notes[0], v: 90, i: inst, fx: [null, null, null], len: 48, notes: notes.slice(1).map((n) => ({ n, v: 84, len: 48 })) };
+    const w = { tracks: Array(MAX_TRACKS).fill(null) }, st = { n: notes[0], v: 90, i: inst, fx: [null, null, null], len: 48, notes: notes.slice(1).map((n) => ({ n, v: 84, len: 48 })) };
     w.tracks[ui.track] = { p: 0, t: 0, steps: [{ st, transpose: 0, fired: { n: st.n, vel: 90 / 127 }, inst }, ...Array(15).fill(null)] };
     engine.unlock();
     audition.clear();
@@ -559,7 +586,7 @@ const app = {
         if (keep.project) {
           player.stop();
           useProject(JSON.parse(keep.project));
-          Object.assign(ui, keep.ui, { mon: Array(8).fill(null), sel: null, play: null });
+          Object.assign(ui, keep.ui, { mon: Array(MAX_TRACKS).fill(null), sel: null, play: null });
           app.msg('TOUR DONE, YOUR SONG IS BACK');
         } else scheduleAutosave(); // the first visit keeps the demo as its song
         if (!params.has('test')) { try { localStorage.setItem(TOUR_KEY, 'done'); } catch { /* private mode */ } }
@@ -574,7 +601,7 @@ const app = {
   /** The piano keys (deck, computer keyboard, tests). */
   pianoDown(n) { pianoDown(n); }, pianoUp(n) { pianoUp(n); },
   /** One input event straight to the current view (tests, keyboard). */
-  screenInput(ev) { const r = SCREENS[ui.screen].input?.(app, ev); needsDraw = true; return r; },
+  screenInput(ev) { app.fitStep(); const r = SCREENS[ui.screen].input?.(app, ev); needsDraw = true; return r; },
   /** Performance mode of the song view: tracks play chains of their own instead of the row. */
   togglePerf() {
     ui.perf = !ui.perf;
@@ -677,7 +704,7 @@ const app = {
       let last = null;
       for (const x of run) {
         const step = Math.round((x.wall - run[0].wall) / sd);
-        if (step > 15) break;
+        if (step >= ph.length) break;
         if (writeNote(ph[step], { n: x.n, i: x.inst, v: x.vol, len: x.len }, last === step)) n++;
         last = step;
       }
@@ -957,7 +984,7 @@ function grab(c, key, inst, v, { back = null, ...more } = {}) {
 /** Where a knob of targets() is stored: [object, property]. */
 function cellOf(c, key, inst) {
   const [kind, a, b, d] = key.split('.'), obj = project.instruments[inst];
-  if (kind === 'fx') return project.fx[c].slots[a]?.type === b ? [slotValues(project.fx[c].slots[a]), d] : null;
+  if (kind === 'fx') { const slot = project.fx[chOf(c)].slots[a]; return slot?.type === b ? [slotValues(slot), d] : null; }
   if (!obj) return null;
   if (kind === 'pad') return obj.pads?.[a] ? [obj.pads[a].p, b] : null;
   const m = obj.modules?.find((x) => x.type === (['cutoff', 'reso'].includes(key) ? 'filter' : 'output'));
@@ -979,13 +1006,13 @@ app.onAcousticErase = (id, model, k) => {
 };
 app.onFxEdit = (c, s, i, v, was) => {
   const slot = project.fx[c].slots[s];
-  if (c < 8) grab(c, `fx.${s}.${slot.type}.${i}`, null, v, { s, i, back: [[slotValues(slot), i, was]] });
+  if (trackOf(c) !== null) grab(trackOf(c), `fx.${s}.${slot.type}.${i}`, null, v, { s, i, back: [[slotValues(slot), i, was]] });
 };
 /** Set a knob of targets() to v: the real one, on the sound or the effect itself. True: the sound's voices need engine.paramChanged. */
 app.setKnob = (c, key, inst, v) => {
   const cell = cellOf(c, key, inst), [kind, slot, , k] = key.split('.');
   if (!cell) return false;
-  if (kind === 'fx') { engine.setFxValue(c, Number(slot), Number(k), v); return false; }
+  if (kind === 'fx') { engine.setFxValue(chOf(c), Number(slot), Number(k), v); return false; }
   cell[0][cell[1]] = v;
   return kind !== 'pad';
 };
@@ -1027,14 +1054,14 @@ app.turnMacro = (c, k, v, record = true) => {
 /** Macro k of this track back to nothing: the sound as at 0%, without the effects a preset had put in. */
 app.clearMacro = (k) => {
   if (morphOf(project, ui.track, k).t.length) app.turnMacro(ui.track, k, 0, false);
-  clearMacro(project, ui.track, k, (s) => engine.applySlot(ui.track, s));
+  clearMacro(project, ui.track, k, (s) => engine.applySlot(chOf(ui.track), s));
 };
 /** After a knob was taken out of a macro: effects C and D nobody moves any more go. */
-app.trimEffects = () => trimEffects(project, ui.track, (s) => engine.applySlot(ui.track, s));
+app.trimEffects = () => trimEffects(project, ui.track, (s) => engine.applySlot(chOf(ui.track), s));
 /** A preset of macropresets.js into macro k. Returns how many of its parts found no free effect. */
 app.loadMacroPreset = (k, x, pads) => {
   app.clearMacro(k);
-  return loadPreset(project, ui.track, k, ui.instId, x, pads, (s) => engine.applySlot(ui.track, s)).missing;
+  return loadPreset(project, ui.track, k, ui.instId, x, pads, (s) => engine.applySlot(chOf(ui.track), s)).missing;
 };
 /** Where a knob stands in what is heard now, when a curve moves it, else null. */
 app.liveKnob = (c, key, inst = null) => {
@@ -1074,8 +1101,9 @@ function recordTurned(edit, ev = null) {
   return result;
 }
 /** Switching an effect while recording writes an FXO command, the tracker way. */
-app.onFxToggle = (c, s, on) => {
-  if (c > 7 || !motionRecording()) return;
+app.onFxToggle = (channel, s, on) => {
+  const c = trackOf(channel);
+  if (c === null || !motionRecording()) return;
   const ev = player.eventAt(engine.heard);
   const pid = ev?.phrases[c];
   if (pid === undefined || pid === null) return;
@@ -1156,7 +1184,7 @@ function useProject(fresh) {
 }
 /** The cursors of a project just opened: top of the song, its first chain, phrase and instrument. */
 function freshView() {
-  Object.assign(ui, { mon: Array(8).fill(null), sel: null, place: null, play: null });
+  Object.assign(ui, { mon: Array(MAX_TRACKS).fill(null), sel: null, place: null, play: null });
   ui.song.row = 0; ui.song.top = 0;
   ui.chainId = project.song[0].find((c) => c !== null) ?? null;
   ui.phraseId = Number(Object.keys(project.phrases)[0] ?? 0);
@@ -1216,6 +1244,7 @@ function draw() {
   syncKeyRange();
   engine.setPreviewTarget(ui.track);
   const screen = SCREENS[ui.screen];
+  app.fitStep();
   const g = ui.menu.open ? renderMenu(app, screen, ui.screen) : screen.render(app);
   paintScreen(g);
   encs = g.encs;
@@ -1833,7 +1862,7 @@ screenEl.addEventListener('pointerdown', (e) => {
     app.snapshot({ type: 'edit' });
     enc.focus?.();
     dragging = true;
-    touch = enc.touch && enc.touch.c < 8 ? { ...enc.touch, until: Infinity } : null;
+    touch = enc.touch && enc.touch.c !== null && enc.touch.c !== undefined ? { ...enc.touch, until: Infinity } : null;
     drag = { id: e.pointerId, enc, x: e.clientX, y: e.clientY, start: enc.get() };
     if (enc.absolute) { drag.rect = z.getBoundingClientRect(); turn(e); }
   } else if (d.vkey !== undefined) {
@@ -1863,6 +1892,7 @@ screenEl.addEventListener('pointerdown', (e) => {
   } else if (d.curveShape !== undefined && ui.screen === 'curves') { app.snapshot(); SCREENS.curves.shape(app, +d.curveShape);
   } else if (d.curveReset !== undefined && ui.screen === 'curves') { app.snapshot(); SCREENS.curves.reset(app, d.curveReset === '1');
   } else if (d.macro !== undefined || d.tap !== undefined) { SCREENS[ui.screen].tap?.(app, d.macro ?? d.tap);
+  } else if (d.bank !== undefined) { app.otherBank();
   } else if (d.back !== undefined) { onInput({ type: 'b' });
   } else if (d.stepHear !== undefined && ui.screen === 'step') { SCREENS.step.hear(app);
   } else if (d.stepRoll !== undefined && ui.screen === 'step') { const r = z.getBoundingClientRect(); SCREENS.step.tapRoll(app, (e.clientX - r.left) / r.width);
@@ -1880,11 +1910,11 @@ screenEl.addEventListener('pointerdown', (e) => {
   } else if (d.tool !== undefined) {
     // phrase tools: a tap chooses a tool, a second tap on it applies it
     const t = ui.tools, r = +d.tool;
-    if (t.row === r) { app.snapshot(); SCREENS.phtools.input(app, { type: 'a' }); } else t.row = r;
+    if (t.row === r && r !== TOOL_ROW.LENGTH) { app.snapshot(); t.pressed = true; SCREENS.phtools.input(app, { type: 'aUp', tap: true }); } else t.row = r; // (LENGTH: EDIT doubles it, a touch does not)
   } else if (d.songgrid !== undefined) {
     // song view: one zone over the cells; the tap puts the cursor there
     const r = z.getBoundingClientRect();
-    ui.song.col = clamp(Math.floor(((e.clientX - r.left) / r.width) * 8), 0, 7);
+    ui.song.col = bankFrom(ui.song.col) + clamp(Math.floor(((e.clientX - r.left) / r.width) * 8), 0, 7);
     ui.song.row = clamp(+d.songgrid + Math.floor(((e.clientY - r.top) / r.height) * 16), 0, 63);
     ui.track = ui.song.col;
   } else if (d.go === 'perform') { ui.menu.open = false; app.goView('song'); if (!ui.perf) app.togglePerf(); }
@@ -1921,7 +1951,7 @@ screenEl.addEventListener('pointerdown', (e) => {
     openFxList(app, +d.fxlist, ui.screen === 'pads' ? 'pads' : 'fx');
   } else if (d.fxch !== undefined) {
     ui.fxCh = +d.fxch;
-    if (ui.fxCh < 8) app.setTrack(ui.fxCh);
+    if (trackOf(ui.fxCh) !== null) app.setTrack(trackOf(ui.fxCh));
   } else if (d.fxmotion !== undefined || d.fxinput !== undefined) {
     ui.fx.row = 2 * project.fx[ui.fxCh].slots.length; ui.fx.col = +(d.fxmotion ?? d.fxinput);
     bottomAction(app, ui.fxCh, ui.fx.col);

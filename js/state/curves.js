@@ -1,11 +1,11 @@
-// Curves: what a knob does over the 16 steps of a phrase. A curve is made of points, kept on the steps
+// Curves: what a knob does over the steps of a phrase. A curve is made of points, kept on the steps
 // (st.locks: { key, value, mode }), so they move with ROTATE, copies and pastes. The editor is the CURVES tab
 // of NOTE (js/screens/step.js), recording writes the same points (js/main.js curveWrite), and
 // js/sequencer/locks.js plays them. Songs from before 22.12.2026 can hold recorded lanes in
 // project.motion: they play as they did and turn into points as soon as that knob is edited or recorded.
 import { curveValues } from '../sequencer/locks.js';
 import { MAX_LOCKS, instOn, ofTrack, scoped } from './steps.js';
-import { FX_DEFS, SLOT } from './fxdefs.js';
+import { FX_DEFS, SLOT, chOf } from './fxdefs.js';
 import { acousticKey } from './motion.js';
 import { macrosOf } from './macros.js';
 
@@ -54,7 +54,7 @@ export function adopt(p, pid, key, inst, base) {
   const old = oldLane(p, pid, key, inst);
   if (!old) return;
   const ph = p.phrases[pid];
-  old.lane.forEach((v, row) => { if (v != null && !pointAt(ph, row, key, inst)) setPoint(ph, row, key, inst, key.startsWith('fx.') ? v : old.raw(v), 'HOLD'); });
+  old.lane.forEach((v, row) => { if (v != null && ph[row] && !pointAt(ph, row, key, inst)) setPoint(ph, row, key, inst, key.startsWith('fx.') ? v : old.raw(v), 'HOLD'); });
   // before its first value an effect kept the last one of the pass before, an acoustic knob its preset
   if (old.lane[0] == null) setPoint(ph, 0, key, inst, key.startsWith('fx.') ? old.lane.findLast((v) => v != null) : base, 'HOLD');
   delete p.motion[pid][old.id];
@@ -69,7 +69,7 @@ export function dropCurve(p, pid, key, inst) {
   const old = oldLane(p, pid, key, inst);
   if (old) { delete p.motion[pid][old.id]; if (!Object.keys(p.motion[pid]).length) delete p.motion[pid]; }
   let hit = !!old;
-  for (let row = 0; row < 16; row++) hit = dropPoint(p.phrases[pid], row, key, inst) || hit;
+  for (let row = 0; row < p.phrases[pid].length; row++) hit = dropPoint(p.phrases[pid], row, key, inst) || hit;
   return hit;
 }
 
@@ -88,7 +88,7 @@ export function curveOf(p, pid, key, inst) {
 }
 
 /** Effect knobs of a track that move in a phrase, as 'A0' to 'D2' (slot and control). */
-export const fxMoves = (p, pid, tr) => p.fx[tr].slots.flatMap(({ type }, s) => FX_DEFS[type].ctrl
+export const fxMoves = (p, pid, tr) => p.fx[chOf(tr)].slots.flatMap(({ type }, s) => FX_DEFS[type].ctrl
   .flatMap((_, k) => (moves(p, pid, `fx.${s}.${type}.${k}`, null) ? [SLOT[s] + k] : [])));
 
 /**
@@ -106,7 +106,7 @@ export function recordPoint(p, ev, c, def, inst, value, prev = null, first = () 
   const again = prev?.pid === pid && prev.step === step;
   const point = setPoint(ph, step, def.key, inst, Math.min(def.max, Math.max(0, Math.round(value))), again ? null : 'HOLD');
   // (a slow frame can miss a step in between)
-  const on = prev?.pid === pid ? (step - prev.step + 16) % 16 : 0;
+  const on = prev?.pid === pid ? (step - prev.step + ph.length) % ph.length : 0;
   if ((on === 1 || on === 2) && def.max >= 16 && prev.point.mode === 'HOLD') prev.point.mode = 'SLIDE';
   return { pid, step, point };
 }

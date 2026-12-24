@@ -29,10 +29,10 @@ export const stepHasMotion = (p, pid, step) => {
   return !!m && Object.values(m).some((lane) => lane?.[step] !== null && lane?.[step] !== undefined);
 };
 
-/** The phrase a track channel plays now, or would play at the song/chain cursor. */
+/** The phrase a track plays now, or would play at the song/chain cursor (null: no track, as for the master's effects). */
 export function phraseOfChannel(app, c) {
   const { project: p, ui } = app;
-  if (c > 7) return null;
+  if (c === null) return null;
   if (app.player?.playing && ui.play) return ui.play.phrases?.[c] ?? null;
   if (c === ui.track && p.phrases?.[ui.phraseId]) return ui.phraseId;
   const cid = p.song?.[ui.song?.row]?.[c];
@@ -49,7 +49,7 @@ export const motionStep = (ev, c) => ev?.steps?.[c] ?? ev?.step;
 // Start with the preset on each pass. Seek, HOP and a newly started note
 // should hear the same knob position as a pass played from the first row.
 export function acousticValue(lane, step) {
-  if (Array.isArray(lane)) for (let j = Math.min(15, step); j >= 0; j--) {
+  if (Array.isArray(lane)) for (let j = Math.min(lane.length - 1, step); j >= 0; j--) {
     const b = lane[j];
     if (Number.isInteger(b) && b >= 0 && b <= 255) return b;
   }

@@ -11,6 +11,7 @@ import { rightPanel, info, hints, title, who } from '../ui/panel.js';
 import { hex, clamp } from '../state/notes.js';
 import { defaultGrooves, groovePos, GROOVES, TICK_MAX, STRAIGHT } from '../state/groove.js';
 import { wrap, STEP } from './common.js';
+import { bankFrom } from '../state/tracks.js';
 
 const ROW_NAMES = ['GROOVE', 'LENGTH', 'TICKS', 'TRACKS'];
 
@@ -44,7 +45,8 @@ export const groove = {
     const gr = gs[c.g];
     const len = gr.t.length;
     if (c.row === 2) c.col = clamp(c.col, 0, 15);
-    if (c.row === 3) c.col = clamp(c.col, 0, 7);
+    if (c.row === 3) c.col = clamp(c.col, 0, p.tracks.length - 1);
+    const from = bankFrom(c.row === 3 ? c.col : ui.track);
     const g = new Grid();
     title(g, 'GROOVE', `${hex(c.g)}`);
     who(g, app);
@@ -59,9 +61,9 @@ export const groove = {
     }
     g.gfx(0, 8, 29, 3, timingSvg(gr.t, 29 * 8, 3 * 17));
     g.put(0, 12, 'TRACKS', sel(3) ? 'h b' : 'd');
-    for (let t = 0; t < 8; t++) {
-      const x = 6 + t * 3, v = p.tracks[t]?.groove ?? 0;
-      g.put(x + 1, 12, String(t + 1), sel(3) && c.col === t ? 'h b' : 'd').put(x, 13, hex(v), sel(3) && c.col === t ? 'i c' : v ? 'a' : 'd');
+    for (let t = from; t < from + 8; t++) {
+      const x = 6 + (t - from) * 3, v = p.tracks[t]?.groove ?? 0;
+      g.put(x + (t < 9 ? 1 : 0), 12, String(t + 1), sel(3) && c.col === t ? 'h b' : 'd').put(x, 13, hex(v), sel(3) && c.col === t ? 'i c' : v ? 'a' : 'd');
       g.zone(x, 12, 2, 2, `Groove of track ${t + 1}`, `data-groovetrack="${t}"`);
     }
     g.put(0, 15, '00 = STRAIGHT, WITH SWING', 'd');
@@ -84,11 +86,11 @@ export const groove = {
     const gs = grooves(p);
     const gr = gs[c.g];
     switch (ev.type) {
-      case 'tapTrack': c.row = 3; c.col = clamp(ev.track, 0, 7); return true;
+      case 'tapTrack': c.row = 3; c.col = clamp(ev.track, 0, p.tracks.length - 1); return true;
       case 'move':
         if (ev.dir === 'up' || ev.dir === 'down') { c.row = wrap(c.row + (ev.dir === 'up' ? -1 : 1), ROW_NAMES.length); return true; }
         if (c.row === 2) c.col = wrap(c.col + (ev.dir === 'left' ? -1 : 1), 16);
-        else if (c.row === 3) c.col = wrap(c.col + (ev.dir === 'left' ? -1 : 1), 8);
+        else if (c.row === 3) c.col = wrap(c.col + (ev.dir === 'left' ? -1 : 1), p.tracks.length);
         return true;
       case 'edit': {
         const d = STEP[ev.dir], s = Math.sign(d);

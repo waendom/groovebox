@@ -9,6 +9,7 @@ import { keyRange } from '../state/acoustic.js';
 import { NOTE_OFF } from '../state/notes.js';
 import { mod12 } from './harmony.js';
 import { kitParts } from './drums.js';
+import { rowBars } from '../state/phrases.js';
 
 const clone = (x) => JSON.parse(JSON.stringify(x));
 const isNote = (st) => st.n !== null && st.n !== NOTE_OFF;
@@ -24,7 +25,7 @@ export function blockOf(p, row) {
   while (has(to + 1)) to++;
   return { from, to };
 }
-export const rowBars = (p, row) => Math.max(1, ...(p.song[row] ?? []).map((c) => (c === null ? 0 : chainRows(p, c))));
+export { rowBars };
 
 /** The instruments of a track in a block, with the notes written for each: [{ inst, notes, hits }]. */
 export function trackInsts(p, tr, block) {
@@ -86,6 +87,8 @@ export function profileList(p, role, mine = []) {
 /** The players in the order they decide, with their instruments: [{ inst, role, uid }]. */
 export const roster = (p) => Object.entries(p.band?.players ?? {}).map(([i, x]) => ({ inst: Number(i), role: x.role, uid: x.uid })).sort((a, b) => ORDER.indexOf(a.role) - ORDER.indexOf(b.role) || a.uid - b.uid);
 
+/** Who gets a track first when there are not enough: the pulse, the bass, the harmony, the line, then the colours. */
+export const FIRST = ['DRUMS', 'BASS', 'KEYS', 'LEAD', 'GUITAR', 'PERC', 'WINDS', 'PAD', 'TEXTURE', 'ARP', 'STRINGS'];
 const freeIds = (o, n, from = 0) => { const out = []; for (let i = from; i < 256 && out.length < n; i++) if (!o[i]) out.push(i); return out; };
 
 /**
@@ -98,8 +101,8 @@ export function planBand(p, id, row = 0) {
   if (!style) return { error: 'NO SUCH BAND' };
   const block = blockOf(p, row) ?? { from: 0, to: 0 };
   const parts = [];
-  for (let tr = 0; tr < 8; tr++) for (const x of trackInsts(p, tr, blockOf(p, row))) parts.push({ ...x, tr, role: p.band?.players[x.inst]?.role ?? guessRole(p, x.inst, x.notes) });
-  for (let tr = 0; tr < 8; tr++) { const h = p.band?.home[tr]; if (h != null && p.instruments[h] && !parts.some((x) => x.tr === tr)) parts.push({ inst: h, notes: [], tr, role: p.band.players[h]?.role ?? guessRole(p, h) }); }
+  for (let tr = 0; tr < p.tracks.length; tr++) for (const x of trackInsts(p, tr, blockOf(p, row))) parts.push({ ...x, tr, role: p.band?.players[x.inst]?.role ?? guessRole(p, x.inst, x.notes) });
+  for (let tr = 0; tr < p.tracks.length; tr++) { const h = p.band?.home[tr]; if (h != null && p.instruments[h] && !parts.some((x) => x.tr === tr)) parts.push({ inst: h, notes: [], tr, role: p.band.players[h]?.role ?? guessRole(p, h) }); }
   const used = new Set(), tracks = new Set(parts.map((x) => x.tr)), use = [], add = [], left = [];
   // the parts that are there first: the same role, else one played the same way
   for (const same of [(a, b) => a === b, (a, b) => ENGINE[a] === ENGINE[b]]) for (const pl of style.players) {
@@ -107,9 +110,11 @@ export function planBand(p, id, row = 0) {
     const hit = parts.find((x) => !used.has(x.inst) && same(x.role, pl.role));
     if (hit) { used.add(hit.inst); use.push({ player: pl, inst: hit.inst, tr: hit.tr, written: hit.notes.length }); }
   }
-  const free = [...Array(8).keys()].filter((tr) => !tracks.has(tr) && Array.from({ length: block.to - block.from + 1 }, (_, i) => p.song[block.from + i][tr]).every((c) => c === null));
+  const free = p.tracks.map((_, i) => i).filter((tr) => !tracks.has(tr) && Array.from({ length: block.to - block.from + 1 }, (_, i) => p.song[block.from + i][tr]).every((c) => c === null));
   const need = style.players.filter((pl) => !use.some((x) => x.player === pl));
-  const lengths = [...new Set(Array.from({ length: block.to - block.from + 1 }, (_, i) => (blockOf(p, row) ? rowBars(p, block.from + i) : Math.min(16, style.chords.len))))];
+  const short = need.length > free.length; // (else the tracks stand in the band's own order)
+  if (short) need.sort((a, b) => FIRST.indexOf(a.role) - FIRST.indexOf(b.role));
+  const lengths = [...new Set(Array.from({ length: block.to - block.from + 1 }, (_, i) => Math.min(16, blockOf(p, row) ? rowBars(p, block.from + i) : style.chords.len)))];
   const insts = freeIds(p.instruments, need.length, 1), phrases = freeIds(p.phrases, need.length), chains = freeIds(p.chains, need.length * lengths.length);
   need.forEach((pl) => {
     if (!free.length || !insts.length || !phrases.length || chains.length < lengths.length) { left.push(pl); return; }
@@ -140,7 +145,7 @@ export function applyBand(p, plan) {
     for (const [n, cid] of Object.entries(x.chains)) { const c = emptyChain(); for (let i = 0; i < Number(n); i++) c[i].p = x.phrase; p.chains[cid] = c; }
     const has = (r) => p.song[r].some((c) => c !== null);
     const any = has(block.from);
-    for (let r = block.from; r <= block.to; r++) p.song[r][x.tr] = x.chains[any ? rowBars(p, r) : Math.min(16, style.chords.len)] ?? Object.values(x.chains)[0];
+    for (let r = block.from; r <= block.to; r++) p.song[r][x.tr] = x.chains[Math.min(16, any ? rowBars(p, r) : style.chords.len)] ?? Object.values(x.chains)[0];
     p.tracks[x.tr].name = x.player.role.slice(0, 8);
     p.tracks[x.tr].vol = x.player.vol;
   }

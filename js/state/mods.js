@@ -13,7 +13,7 @@ export const LFO_SHAPES = ['TRI', 'SIN', 'RAMP UP', 'RAMP DN', 'SQUARE', 'EXP DN
 export const LFO_TRIGS = ['FREE', 'RETRIG', 'ONCE', 'HOLD'];
 export const MOD_RATES = [0.125, 0.25, 0.5, 1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 64, 128];
 export const MOD_RATE_LABELS = ['1/128', '1/64', '1/32', '1/16', '1/8', '3/16', '1/4', '3/8', '1/2', '3/4', '1 BAR', '1.5BAR', '2 BAR', '4 BAR', '8 BAR'];
-export const TRIG_SOURCES = ['SELF', 'T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'T8'];
+export const TRIG_SOURCES = ['SELF', ...Array.from({ length: 16 }, (_, i) => `T${i + 1}`)];
 
 export const MOD_TYPES = {
   off: { name: '---', params: [] },

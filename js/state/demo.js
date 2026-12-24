@@ -6,9 +6,10 @@ import { synthPreset, kitPreset, samplerPreset } from './presets.js';
 import { defaultFx, fxSlot, MASTER_CH } from './fxdefs.js';
 import { VERSION } from './migrate.js';
 import { LEGACY } from '../sequencer/commands.js';
+import { emptyStep } from './phrases.js';
 
 /* ---------- helpers ---------- */
-export function emptyStep() { return { n: null, v: null, i: null, fx: [null, null, null] }; }
+export { emptyStep };
 export function emptyPhrase() { return Array.from({ length: 16 }, emptyStep); }
 export function emptyChain() { return Array.from({ length: 16 }, () => ({ p: null, t: 0 })); }
 

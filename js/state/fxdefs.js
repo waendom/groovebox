@@ -97,7 +97,7 @@ export const FX_DEFS = {
   backspin: { name: 'BACKSPIN', cat: 'PERFORM', about: 'SPINS THE RECORD BACK WHEN SWITCHED ON', ctrl: [e('time', 'TIME', ['1/8', '1/4', '1/2'], 1), c('speed', 'SPEED', 150, pct), mix()] },
   /* ---- dynamics ---- */
   compressor: { name: 'COMPRESSOR', cat: 'DYN', about: 'SQUASH, WITH A PARALLEL MIX', ctrl: [c('amount', 'AMOUNT', 140, pct), c('rel', 'RELEASE', 80, (b) => ms(20 + b * 3)), mix()] },
-  sidechain: { name: 'SIDECHAIN', cat: 'DYN', about: 'DUCKS EACH TIME THE SOURCE TRACK PLAYS', ctrl: [e('src', 'SOURCE', ['T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'T8']), c('depth', 'DEPTH', 200, pct), c('rel', 'RELEASE', 70, (b) => ms(30 + b * 3))] },
+  sidechain: { name: 'SIDECHAIN', cat: 'DYN', about: 'DUCKS EACH TIME THE SOURCE TRACK PLAYS', ctrl: [{ ...e('src', 'SOURCE', Array.from({ length: 16 }, (_, i) => `T${i + 1}`)), tracks: true }, c('depth', 'DEPTH', 200, pct), c('rel', 'RELEASE', 70, (b) => ms(30 + b * 3))] },
 };
 
 export const FX_ORDER = Object.keys(FX_DEFS);

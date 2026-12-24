@@ -9,7 +9,7 @@ import sys
 
 from playwright.sync_api import sync_playwright
 
-VIEWS = ['turing', 'rhythm', 'rsteps', 'plr', 'plrknobs', 'plrprof', 'plrkit', 'band', 'blinks', 'bchords', 'bform', 'bcond', 'btake', 'jam']
+VIEWS = ['turing', 'rhythm', 'rsteps', 'plr', 'plrknobs', 'plrprof', 'plrkit', 'band', 'blinks', 'bchords', 'bform', 'bcond', 'btake', 'jam', 'bcast']
 PAD = """
   window.pad = { connected: false, index: 0, id: 'Nintendo Switch Pro Controller', buttons: [], axes: [0, 0, 0, 0], mapping: 'standard' };
   Object.defineProperty(navigator, 'getGamepads', { value: () => [pad.connected ? structuredClone(pad) : null] });

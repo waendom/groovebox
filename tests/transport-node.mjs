@@ -64,7 +64,7 @@ for(const kits of [false,'808 KIT','STUDIO']) {
    player.playStep(step*.125,.125,step%2);
    if(step%16===0)for(let tr=0;tr<8;tr++){
     const ch=e.ch[tr], v=e.voice(tr,kits?1:tr+3), [a,b]=ch.slots;
-    assert.ok(ch.fxIn.out.has(a.in)&&a.out.out.has(b.in)&&b.out.out.has(ch.vol)&&ch.vol.out.has(e.masterIn));
+    assert.ok(ch.fxIn.out.has(a.in)&&a.out.out.has(b.in)&&b.out.out.has(ch.pre)&&ch.pre.out.has(ch.vol)&&ch.vol.out.has(e.masterIn));
     assert.ok(a.on&&b.on);
     if(kits==='STUDIO'){
      // simulated drums: one worklet per track that stays, told to come to rest at every wrap; every hit is a packet of sound

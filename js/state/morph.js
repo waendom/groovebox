@@ -16,7 +16,7 @@ export const morphOf = (p, tr, k) => p.morphs?.[tr]?.[k] ?? NONE;
 /** The macro to write into: made on first use, so songs without macros stay as they are. */
 export function editMorph(p, tr, k) {
   p.morphs ??= [];
-  for (let i = 0; i < 8; i++) p.morphs[i] ??= [];
+  for (let i = 0; i < p.tracks.length; i++) p.morphs[i] ??= [];
   for (let i = 0; i < MORPHS; i++) p.morphs[tr][i] ??= { v: 0, t: [] };
   return p.morphs[tr][k];
 }
@@ -68,7 +68,7 @@ const byte = (v) => Math.min(255, Math.max(0, v | 0));
 export function sanitizeMorphs(p, preset = () => ({})) {
   if (p.morphs === undefined) return;
   if (!Array.isArray(p.morphs)) { delete p.morphs; return; }
-  p.morphs = Array.from({ length: 8 }, (_, tr) => (p.morphs[tr] ?? []).slice(0, MORPHS).map((m) => ({
+  p.morphs = Array.from({ length: p.tracks?.length ?? 8 }, (_, tr) => (p.morphs[tr] ?? []).slice(0, MORPHS).map((m) => ({
     v: byte(m?.v), t: (m?.t ?? []).slice(0, 400).filter((t) => typeof t?.key === 'string' && /^[a-zA-Z0-9.]{1,48}$/.test(t.key))
       .map((t) => ({ key: t.key, i: Number.isInteger(t.i) ? t.i : null, a: byte(t.a), b: byte(t.b) })),
     ...preset(m),

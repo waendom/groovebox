@@ -40,7 +40,7 @@ export function bitsFor(s) {
 /** The channels chosen, kept to tracks that hold chains; none chosen yet: all of those. */
 function chosen(app) {
   const s = app.ui.export, used = tracksInSong(app.project);
-  if (!s.tracks || !s.tracks.some((on, t) => on && used.includes(t))) s.tracks = Array.from({ length: 8 }, (_, t) => used.includes(t));
+  if (!s.tracks || !s.tracks.some((on, t) => on && used.includes(t))) s.tracks = app.project.tracks.map((_, t) => used.includes(t));
   return used.filter((t) => s.tracks[t]);
 }
 
@@ -99,11 +99,13 @@ export const exporter = {
       }
       if (key === 'tracks') {
         g.put(0, y, label, cur ? 'h b' : 'd');
-        for (let t = 0; t < 8; t++) {
-          const x = VX + 2 * t, has = used.includes(t);
+        // (16 tracks: bank B on the line below, by the last digit)
+        if (p.tracks.length > 8) y++;
+        for (let t = 0; t < p.tracks.length; t++) {
+          const x = VX + 2 * (t % 8), yy = p.tracks.length > 8 && t < 8 ? y - 1 : y, has = used.includes(t);
           const k = cur && t === s.tcol ? 'i c' : !has ? 'd' : s.tracks?.[t] ? 'a' : 'd';
-          g.put(x, y, has ? String(t + 1) : '·', k);
-          g.zone(x, y, 1, 1, `channel ${t + 1}`, `data-exch="${t}"`);
+          g.put(x, yy, has ? String(t + 1).slice(-1) : '·', k);
+          g.zone(x, yy, 1, 1, `channel ${t + 1}`, `data-exch="${t}"`);
         }
       }
       if (key === 'files') val(FILES[s.files]);
@@ -184,12 +186,12 @@ export const exporter = {
     switch (ev.type) {
       case 'move':
         if (ev.dir === 'up' || ev.dir === 'down') { s.row = wrap(s.row + (ev.dir === 'up' ? -1 : 1), rows.length); return true; }
-        if (key === 'tracks') s.tcol = wrap(s.tcol + (ev.dir === 'left' ? -1 : 1), 8);
+        if (key === 'tracks') s.tcol = wrap(s.tcol + (ev.dir === 'left' ? -1 : 1), p.tracks.length);
         return true;
       case 'edit': {
         if (key === 'tracks') {
-          if (ev.dir === 'up' || ev.dir === 'down') { chosen(app); for (let t = 0; t < 8; t++) s.tracks[t] = ev.dir === 'up' && used.includes(t); }
-          else s.tcol = wrap(s.tcol + (ev.dir === 'left' ? -1 : 1), 8);
+          if (ev.dir === 'up' || ev.dir === 'down') { chosen(app); for (let t = 0; t < p.tracks.length; t++) s.tracks[t] = ev.dir === 'up' && used.includes(t); }
+          else s.tcol = wrap(s.tcol + (ev.dir === 'left' ? -1 : 1), p.tracks.length);
           return true;
         }
         const d = { left: -1, right: 1, up: 4, down: -4 }[ev.dir];

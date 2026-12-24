@@ -8,6 +8,7 @@ import { hex, noteName } from '../state/notes.js';
 import { conv } from '../state/schema.js';
 import { watch, turned } from '../state/morph.js';
 import { heldPairs } from './modhints.js';
+import { bankFrom, bankTracks } from '../state/tracks.js';
 
 const X = 32, W = 11, MAP_Y = 14; // MAP_Y: the line of SONG, CHAIN, PHRASE, INST, MACROS on the small map
 export const PAGE_X = 1, PAGE_W = 29;
@@ -66,18 +67,20 @@ export const rightPanel = (g, app, screenId) => g.screen(() => {
   else g.put(X, 1, 'POS', 'd').put(X + 4, 1, '--:--', 'd');
 
   // the eight tracks: the note each plays and how loud
-  g.put(X, 2, 'TRACK LEVEL', 'd');
+  const from = bankFrom(ui.track), banks = p.tracks.length > 8;
+  if (banks) g.put(X, 2, `BANK ${from ? 'B' : 'A'}`, 'a').put(X + 7, 2, from ? '9-16' : ' 1-8', 'd').zone(X, 2, W, 1, 'The other bank', 'data-bank="1"');
+  else g.put(X, 2, 'TRACK LEVEL', 'd');
   const now = engine.now;
   const solo = p.tracks.some((t) => t.solo);
-  p.tracks.forEach((t, i) => {
-    const y = 3 + i;
+  bankTracks(p, ui.track).forEach((i, k) => {
+    const t = p.tracks[i], y = 3 + k, far = i > 8 ? 3 : 2; // (two digits need one more cell)
     g.put(X, y, String(i + 1), i === ui.track ? 'i p' : 'd');
-    if (t.mute || (solo && !t.solo)) { g.put(X + 2, y, 'MUTE', 'r'); return; }
+    if (t.mute || (solo && !t.solo)) { g.put(X + far, y, 'MUTE', 'r'); return; }
     const n = ui.mon[i];
-    g.put(X + 2, y, noteName(n ?? null), n === null || n === undefined ? 'd' : '');
+    g.put(X + far, y, noteName(n ?? null), n === null || n === undefined ? 'd' : '');
     const h = engine.hits[i];
     const lvl = h.time < 0 || now < h.time ? 0 : h.level * Math.exp(-(now - h.time) / 0.22);
-    meter(g, X + 6, y, lvl, W - 6);
+    meter(g, X + 4 + far, y, lvl, W - 4 - far);
   });
 
   const views = mapViews(app);

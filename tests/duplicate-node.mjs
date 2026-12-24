@@ -98,9 +98,9 @@ console.log('Duplicate preview, references, moves, motion, table, identity, FF w
   phrase.input(a,{type:'b'});
   assert.equal(u.screen,'phtools');
   phtools.input(a,{type:'move',dir:'up'});
-  assert.equal(u.tools.row,6);
-  assert.match(phtools.render(a).rows[14].map(c=>c[0]).join(''),/DUPLICATE +TO 21 ROW 2/);
-  phtools.input(a,{type:'a'});
+  assert.equal(u.tools.row,7);
+  assert.match(phtools.render(a).rows[12].map(c=>c[0]).join(''),/DUPLICATE +TO 21 ROW 2/);
+  phtools.input(a,{type:'a'}); phtools.input(a,{type:'aUp',tap:true});
   assert.equal(u.screen,'phrase');
   assert.equal(u.phraseId,33);
   assert.deepEqual(fresh.chains[32][2],{p:33,t:5});

@@ -282,7 +282,7 @@ def run(browser, url):
     key('Shift+ArrowDown')
     assert js("u.screen==='phrase'")
     # TO GRID in PHRASE TOOLS
-    js("a.goView('phtools');u.tools.row=5;u.tools.grid=50")
+    js("a.goView('phtools');u.tools.row=6;u.tools.grid=50")
     key('x')
     assert js("row().micro===-6")
     key('z')

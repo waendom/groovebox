@@ -3,6 +3,7 @@
 // stays in the song's pool. Planning, writing and locking: ensemble/take.js.
 import { LH } from '../ui/grid.js';
 import { hex } from '../state/notes.js';
+import { bankTracks } from '../state/tracks.js';
 import { heardBars, planTake, applyTake, roomyCopy, lockOf } from '../ensemble/take.js';
 import { rowsPage, choice } from './rows.js';
 import { instHere } from './turing.js';
@@ -15,7 +16,7 @@ function picked(app) {
   return { c, list, pick, bars: pick === 'BOTH' ? [...list].reverse() : list.length ? [list[pick === 'BEFORE' ? 1 : 0]] : [] };
 }
 /** Tracks of the bars that sounded: those with a player, or any with notes. */
-const tracksOf = (app, bars, all = false) => [...Array(8).keys()].filter((tr) => bars.some((w) => { const t = w.tracks[tr]; return t && t.loud && (all || t.steps.some((x) => x?.gen) || [...t.insts].some((i) => app.project.band?.players[i])); }));
+const tracksOf = (app, bars, all = false) => app.project.tracks.map((_, i) => i).filter((tr) => bars.some((w) => { const t = w.tracks[tr]; return t && t.loud && (all || t.steps.some((x) => x?.gen) || [...t.insts].some((i) => app.project.band?.players[i])); }));
 
 function take(app, tracks) {
   const { project: p, ui, player } = app, { bars, c } = picked(app);
@@ -76,7 +77,7 @@ export const btake = rowsPage({
     const { bars } = picked(app), { ui } = app;
     if (!bars.length) { g.put(0, 4, 'NOTHING HEARD YET', 'd').put(0, 5, 'PLAY A SONG WITH PLAYERS OR', 'd').put(0, 6, 'LANES, THEN COME BACK', 'd'); return; }
     // one line per track: what sounded in the chosen bar (the last of the two)
-    const w = bars.at(-1), shown = [...Array(8).keys()].filter((tr) => w.tracks[tr]);
+    const w = bars.at(-1), shown = bankTracks(app.project, app.ui.track).filter((tr) => w.tracks[tr]);
     shown.slice(0, 8).forEach((tr, i) => {
       const t = w.tracks[tr], y = 3 + i;
       g.put(0, y, `${tr + 1}`, tr === ui.track ? 'i' : t.loud ? '' : 'd');

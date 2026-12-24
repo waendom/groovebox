@@ -8,7 +8,8 @@ import { defaultTuring, sanitizeMachines, bindMachines } from './turing.js';
 import { sanitizeBand } from './band.js';
 // Bring stored data up to date. v3: per-track effect slots replace the two global buses,
 // drum pads and synth outputs route to FX or DRY, recording settings, samplers.
-import { sanitizeGroups, fillChannels } from './groups.js';
+import { sanitizeGroups } from './groups.js';
+import { fitTracks } from './tracks.js';
 import { sanitizeFrozen } from './freeze.js';
 import { defaultFx, defaultSlots, FX_DEFS, fxSlot, CHANNELS, OWN, SLOT } from './fxdefs.js';
 import { DRUM_PARAMS, DRUM_MODELS, MACRY_PARAMS, GRAIN_PARAMS, FM_PARAMS, ACOUSTIC_PARAMS, ACOUSTIC_MODELS, defaults } from './schema.js';
@@ -17,6 +18,7 @@ import { cleaned } from './realdrums.js';
 import { checkMacros } from './macros.js';
 import { LEGACY } from '../sequencer/commands.js';
 import { defaultGrooves, GROOVES, TICK_MAX } from './groove.js';
+import { PAGE, MAX_STEPS, emptyStep } from './phrases.js';
 
 // v7: the simulated drums' kicks and toms were measured again. v6: three-letter commands (F becomes CUT ...), instrument tables (TABLE TIC), no more step ticks
 export const VERSION = 7;
@@ -103,7 +105,7 @@ export function migrateProject(p) {
   if (!validFx(p.fx)) p.fx = defaultFx();
   while (p.fx.length < CHANNELS) p.fx.push({ slots: defaultSlots(p.fx.length) });
   sanitizeGroups(p);
-  if (p.tracks) fillChannels(p);
+  if (p.tracks && p.song) fitTracks(p);
   for (const ch of p.fx) for (const s of ch.slots) if (!s.params) Object.assign(s, fxSlot(s.type, s.on));
   delete p.bus;
   for (const t of p.tracks ?? []) if (t.swing === undefined) t.swing = null; // own swing (MIXER SW), null = project SWING
@@ -114,10 +116,10 @@ export function migrateProject(p) {
   p.rec = { click: 1, countIn: 1, quant: 0, motion: 1, launch: 0, ...(p.rec ?? {}) };
   p.key = { root: 0, scale: 0, ...(p.key ?? {}) };
   if (p.rec.strength != null) p.rec.strength = Math.min(100, Math.max(0, p.rec.strength | 0));
-  // a phrase always has 16 steps: length and speed per track were there for a day (22.12.2026)
+  // length and speed per track were there for a day (22.12.2026); a phrase has its own length since 24.12.2026 (phrases.js)
   for (const track of p.tracks ?? []) { delete track.length; delete track.speed; }
   if (!Number.isInteger(p.seed)) p.seed = 1;
-  p.turing = Array.from({ length: 8 }, (_, i) => ({ ...defaultTuring(i), ...(p.turing?.[i] ?? {}) }));
+  p.turing = Array.from({ length: p.tracks?.length ?? 8 }, (_, i) => ({ ...defaultTuring(i), ...(p.turing?.[i] ?? {}) }));
   // RANGE counts notes now (from 2); older songs had octaves
   for (const tm of p.turing) { if (tm.notes === undefined) tm.notes = tm.range ? Math.min(24, tm.range * 7) : 8; delete tm.range; delete tm.inst; if (tm.recv === undefined) tm.recv = null; }
   // the big knob (v4) from the older RANDOM + LOOP pair, whenever they disagree
@@ -128,6 +130,10 @@ export function migrateProject(p) {
   p.input ??= { monitor: 1 };
   p.motion ??= {};
   // commands: one-letter codes of older songs become three-letter ones; step ticks (the old TABLE) go
+  for (const ph of Object.values(p.phrases ?? {})) if (Array.isArray(ph)) {
+    if (ph.length > MAX_STEPS) ph.length = MAX_STEPS;
+    while (!ph.length) for (let i = 0; i < PAGE; i++) ph.push(emptyStep());
+  }
   for (const ph of Object.values(p.phrases ?? {})) for (const st of ph ?? []) {
     if (!st) continue;
     if (Array.isArray(st.fx)) st.fx = [0, 1, 2].map((k) => migrateFx(st.fx[k]));
@@ -135,7 +141,7 @@ export function migrateProject(p) {
     delete st.tk;
   }
   sanitizeMorphs(p, sanitizePreset);
-  for (let c = 0; c < p.fx.length; c++) trimEffects(p, c); // C and D: only for macros that use them
+  for (let t = 0; t < (p.tracks?.length ?? 8); t++) trimEffects(p, t); // C and D: only for macros that use them
   // grooves (GROOVE page) last: a project gets its fields in the same order however often it is migrated
   if (!Array.isArray(p.grooves) || p.grooves.length !== GROOVES) p.grooves = defaultGrooves();
   p.grooves = p.grooves.map((x, i) => (i === 0 || !Array.isArray(x?.t) || !x.t.length ? { t: i === 0 ? [6, 6] : [6, 6] } : { t: x.t.slice(0, 16).map((v) => Math.max(1, Math.min(TICK_MAX, v | 0))) }));

@@ -12,16 +12,20 @@ import { FX_DEFS, FX_ORDER, SLOT, OWN, MASTER_CH, INPUT_CH, GROUPS, GROUP_CH, ch
 import { phraseOfChannel } from '../state/motion.js';
 import { membersOf } from '../state/groups.js';
 import { frozenIn } from '../state/freeze.js';
+import { bankFrom, bankTracks } from '../state/tracks.js';
 import { fxMoves, dropCurve } from '../state/curves.js';
 import { clone } from '../state/presets.js';
 import { wrap, STEP } from './common.js';
 
 const BIPOLAR = new Set(['eq']);
 
+/** How far a control goes: one that names a track up to the song's last one. */
+const topOf = (app, cd) => (cd.tracks ? app.project.tracks.length - 1 : cd.max);
+
 export function setFxCtrl(app, c, s, i, v) {
   const slot = app.project.fx[c].slots[s];
   const def = FX_DEFS[slot.type].ctrl[i];
-  const val = clamp(Math.round(v), 0, def.max);
+  const val = clamp(Math.round(v), 0, topOf(app, def));
   if (val === fxNow(app, c, s, i) && val === slotValues(slot)[i]) return;
   const was = slotValues(slot)[i];
   app.engine.setFxValue(c, s, i, val);
@@ -48,19 +52,19 @@ export function openFxList(app, s, back = 'fx') {
 
 const fxKey = (app, c, s, i) => `fx.${s}.${app.project.fx[c].slots[s].type}.${i}`;
 /** Where a control stands: moved by a curve while playing, else as set. */
-export const fxNow = (app, c, s, i) => (c < 8 ? app.liveKnob?.(c, fxKey(app, c, s, i)) : null) ?? slotValues(app.project.fx[c].slots[s])[i];
+export const fxNow = (app, c, s, i) => (trackOf(c) !== null ? app.liveKnob?.(trackOf(c), fxKey(app, c, s, i)) : null) ?? slotValues(app.project.fx[c].slots[s])[i];
 /** Encoder definition for one effect control (used here and in the pads view). */
 export function fxEncoder(app, c, s, i, active, onFocus) {
   const slot = app.project.fx[c].slots[s];
   const cd = FX_DEFS[slot.type].ctrl[i];
   const key = fxKey(app, c, s, i);
   return {
-    label: cd.label, max: cd.max, fmt: cd.fmt, active, dim: !slot.on, bipolar: BIPOLAR.has(slot.type),
-    mark: c < 8 && app.knobMoves?.(c, key) ? '~' : '',
+    label: cd.label, max: topOf(app, cd), fmt: cd.fmt, active, dim: !slot.on, bipolar: BIPOLAR.has(slot.type),
+    mark: trackOf(c) !== null && app.knobMoves?.(trackOf(c), key) ? '~' : '',
     get: () => fxNow(app, c, s, i),
     set: (v) => setFxCtrl(app, c, s, i, v),
     focus: onFocus,
-    touch: { c, s, i, key, inst: null },
+    touch: { c: trackOf(c), s, i, key, inst: null },
   };
 }
 
@@ -77,7 +81,7 @@ const slotsOf = (app, c) => app.project.fx[c].slots.length;
 const rowsOf = (app, c) => 2 * slotsOf(app, c) + (trackOf(c) === null && c !== INPUT_CH ? 0 : 1);
 /** The macros of a track that move the effect in slot s, as 'MACRO 1' or 'MACROS 1 2'. */
 function macrosOn(app, c, s) {
-  const ks = app.project.morphs?.[c]?.flatMap((m, k) => (m.t.some((t) => t.key.startsWith(`fx.${s}.`)) ? [k + 1] : [])) ?? [];
+  const ks = app.project.morphs?.[trackOf(c)]?.flatMap((m, k) => (m.t.some((t) => t.key.startsWith(`fx.${s}.`)) ? [k + 1] : [])) ?? [];
   return ks.length ? `MACRO${ks.length > 1 ? 'S' : ''} ${ks.join(' ')}` : '';
 }
 
@@ -92,7 +96,7 @@ export const fx = {
   enter(app, from) {
     if (from === 'fxlist' || from === 'fx') return;
     const g = from === 'groups' ? app.ui.band?.groups?.row : null;
-    app.ui.fxCh = g !== null && g < GROUPS && app.project.groups ? GROUP_CH + g : from === 'mixer' && app.ui.mixer.row > 8 ? MASTER_CH : chOf(app.ui.track);
+    app.ui.fxCh = g !== null && g < GROUPS && app.project.groups ? GROUP_CH + g : from === 'mixer' && app.ui.mixer.row > app.project.tracks.length ? MASTER_CH : chOf(app.ui.track);
   },
   render(app) {
     const { project: p, ui } = app;
@@ -128,14 +132,14 @@ export const fx = {
     });
     if (n > OWN) g.put(0, 15, from ? '▲' : '▼', 'a').put(2, 15, from ? 'A, B: YOUR EFFECTS' : 'C, D: EFFECTS OF THE MACROS', 'd').zone(0, 15, 29, 1, 'The other effects', `data-fxpair="${from ? 0 : OWN}"`);
     // bottom row: motion (tracks) or the input switch (input channel)
-    const pid = phraseOfChannel(app, c);
+    const pid = phraseOfChannel(app, trackOf(c));
     if (trackOf(c) !== null) {
       const on = !!p.rec.motion;
       const sel = (k) => cur.row === last && cur.col === k;
       g.put(0, 16, 'CURVES', 'd').put(7, 16, on ? ' REC ON ' : ' REC OFF', sel(0) ? 'i c' : on ? 'h' : 'd').put(17, 16, ' ERASE ', sel(1) ? 'i c' : '');
       g.zone(7, 16, 8, 1, 'Recording knob moves on or off', 'data-fxmotion="0"');
       g.zone(17, 16, 7, 1, 'Erase the curves of these effects', 'data-fxmotion="1"');
-      const lanes = pid === null ? [] : fxMoves(p, pid, c);
+      const lanes = pid === null ? [] : fxMoves(p, pid, trackOf(c));
       g.put(0, 17, pid === null ? 'NO PHRASE ON THIS TRACK HERE' : `PHRASE ${hex(pid)}: ${lanes.length ? lanes.map(motionLabel).join(' ') : 'NO CURVES'}`, lanes.length ? 'a' : 'd');
       g.put(0, 18, app.ui.rec && app.player.playing && on ? 'RECORDING KNOB MOVES' : 'REC + PLAY RECORDS KNOBS', app.ui.rec && app.player.playing && on ? 'r' : 'd');
     } else if (c === INPUT_CH) {
@@ -214,7 +218,7 @@ export const fx = {
         return true;
       case 'del':
         if (knobs) {
-          const pid = phraseOfChannel(app, c);
+          const pid = phraseOfChannel(app, trackOf(c));
           if (trackOf(c) !== null && pid !== null && dropCurve(p, pid, fxKey(app, c, s, cur.col), null)) app.msg(`CURVE ${SLOT[s]}${cur.col + 1} ERASED IN PHRASE ${hex(pid)}`);
           else app.msg('NO CURVE TO ERASE HERE');
           return true;
@@ -253,8 +257,8 @@ export function bottomAction(app, c, col) {
   }
   if (trackOf(c) === null) return;
   if (col === 0) { p.rec.motion = p.rec.motion ? 0 : 1; app.msg(`KNOB RECORDING ${p.rec.motion ? 'ON' : 'OFF'}`); return; }
-  const pid = phraseOfChannel(app, c);
-  const lanes = pid === null ? [] : fxMoves(p, pid, c);
+  const pid = phraseOfChannel(app, trackOf(c));
+  const lanes = pid === null ? [] : fxMoves(p, pid, trackOf(c));
   if (lanes.length) { app.snapshot(); for (const id of lanes) dropCurve(p, pid, fxKey(app, c, SLOT.indexOf(id[0]), id[1]), null); app.msg(`CURVES ERASED IN PHRASE ${hex(pid)}`); }
   else app.msg('NO CURVES TO ERASE HERE');
 }
@@ -329,19 +333,23 @@ export const mixer = {
     keys: [['UP/DOWN', 'CHOOSE'], ['A+LEFT/RIGHT', 'FINE'], ['A+UP/DOWN', 'COARSE'], ['A', 'MUTE TRACK'], ['A ON GROUPS', 'TRACKS THAT GO TOGETHER'], ['A ON FREEZE', 'A TRACK FROM SAMPLES'], ['G, FZ', 'ITS GROUP / IT IS FROZEN'],
       ['B+SHIFT', 'MUTE (ANY VIEW)'], ['B+PLAY', 'SOLO (ANY VIEW)'], ['B+SHIFT+PLAY', 'CLEAR MUTES/SOLOS'], ['SHIFT+DOWN', 'TRACK FX']],
   },
+  /** The cursor stands on the track it comes with. */
+  enter(app, from) { if (from !== 'groups' && from !== 'freeze' && app.ui.mixer.row < app.project.tracks.length) app.ui.mixer.row = app.ui.track; },
   render(app) {
     const { project: p, ui } = app;
-    const row = ui.mixer.row;
+    if (ui.mixer.row > p.tracks.length + MASTER_PARAMS.length) ui.mixer.row = ui.track; // (a song with fewer tracks was opened)
+    if (ui.mixer.row < p.tracks.length && bankFrom(ui.mixer.row) !== bankFrom(ui.track)) ui.mixer.row = ui.track; // (the bank was changed beside the page)
+    const n = p.tracks.length, row = ui.mixer.row, onTrack = row < n, from = bankFrom(onTrack ? row : ui.track);
     const g = new Grid();
     title(g, 'MIXER');
     who(g, app);
     g.oy = 1;
     const col = ui.mixer.col ?? 0;
-    g.put(2, 1, 'TRACK', 'd').put(9, 1, 'VOL', row < 8 && !col ? 'h b' : 'd').put(18, 1, p.groups ? 'G' : ' ', 'd').put(20, 1, 'FX', 'd').put(23, 1, 'M', 'd').put(25, 1, 'S', 'd').put(27, 1, 'SW', row < 8 && col ? 'h b' : 'd');
-    p.tracks.forEach((t, i) => {
-      const y = 2 + i;
+    g.put(2, 1, 'TRACK', 'd').put(9, 1, 'VOL', onTrack && !col ? 'h b' : 'd').put(18, 1, p.groups ? 'G' : ' ', 'd').put(20, 1, 'FX', 'd').put(23, 1, 'M', 'd').put(25, 1, 'S', 'd').put(27, 1, 'SW', onTrack && col ? 'h b' : 'd');
+    bankTracks(p, from).forEach((i) => {
+      const t = p.tracks[i], ch = p.fx[chOf(i)], y = 2 + i - from;
       const cur = row === i;
-      g.put(0, y, String(i + 1), cur ? 'h b' : 'd').put(2, y, t.name.slice(0, 6).padEnd(6), cur && col === 0 ? 'i c' : 'h');
+      g.put(0, y, String(i + 1), cur ? 'h b' : 'd').put(i > 8 ? 3 : 2, y, t.name.slice(0, i > 8 ? 5 : 6).padEnd(i > 8 ? 5 : 6), cur && col === 0 ? 'i c' : 'h');
       g.put(9, y, hex(t.vol), cur ? 'h' : '');
       // SW: the track's own swing; dim = it follows the project's SWING; G = a groove plays instead (GROOVE page)
       if (t.groove) g.put(27, y, 'G' + (t.groove ?? 0).toString(16).toUpperCase(), cur && col === 1 ? 'i c' : 'a');
@@ -350,35 +358,36 @@ export const mixer = {
       if (t.group !== undefined) g.put(18, y, 'ABCD'[t.group], 'a');
       g.put(12, y, on, cur ? 'h' : '').put(12 + on.length, y, off, 'd');
       if (frozenIn(p, i) !== null) g.put(20, y, 'FZ', 'a');
-      else p.fx[i].slots.slice(0, OWN).forEach((s, k) => g.put(20 + k, y, s.on ? '●' : '○', s.on ? 'h' : 'd'));
-      if (p.fx[i].slots.length > OWN) g.put(22, y, '+', 'a'); // and the macros' own
+      else ch.slots.slice(0, OWN).forEach((s, k) => g.put(20 + k, y, s.on ? '●' : '○', s.on ? 'h' : 'd'));
+      if (ch.slots.length > OWN) g.put(22, y, '+', 'a'); // and the macros' own
       g.put(23, y, 'M', t.mute ? 'i r' : 'd').put(25, y, 'S', t.solo ? 'i' : 'd');
     });
     // two pages further: groups of tracks, and tracks that play from samples
-    const doors = row === 8, open = ui.mixer.door ?? 0;
+    const doors = row === n, open = ui.mixer.door ?? 0;
     [['GROUPS', 0, 'groups'], ['FREEZE', 11, 'freeze']].forEach(([t, x, to], i) => g.put(x, 10, t, doors && open === i ? 'i c' : 'h').put(x + 6, 10, '▸', 'a').zone(x, 10, 8, 1, t, `data-go="${to}"`));
     g.put(0, 11, 'MASTER', 'd');
     p.fx[MASTER_CH].slots.forEach((s, k) => g.put(20 + k, 11, s.on ? '●' : '○', s.on ? 'h' : 'd'));
-    paramRows(g, 12, MASTER_PARAMS, p.master, row - 9);
+    paramRows(g, 12, MASTER_PARAMS, p.master, row - n - 1);
     rightPanel(g, app, 'mixer');
-    const tsw = row < 8 ? p.tracks[row].swing ?? null : null;
-    if (row < 8 && col === 1 && p.tracks[row].groove) info(g, app, [[`T${row + 1} PLAYS GROOVE ${p.tracks[row].groove.toString(16).toUpperCase().padStart(2, '0')}: `, 'h'], ['SWING OFF (PAGE G)', 'd']]);
-    else if (row < 8 && col === 1) info(g, app, tsw === null ? [[`T${row + 1} SWING ${p.swing}%: `, 'h'], ['FOLLOWS PROJECT SWING', 'd']] : [[`T${row + 1} SWING ${tsw}%: `, 'h'], ['OWN, A+B = PROJECT', 'd']]);
-    else if (row < 8) { const t = p.tracks[row]; info(g, app, [[`TRACK ${row + 1} ${t.name}`, 'h'], [`  ${conv.db(t.vol)}`, '']]); }
+    const tsw = onTrack ? p.tracks[row].swing ?? null : null;
+    if (onTrack && col === 1 && p.tracks[row].groove) info(g, app, [[`T${row + 1} PLAYS GROOVE ${p.tracks[row].groove.toString(16).toUpperCase().padStart(2, '0')}: `, 'h'], ['SWING OFF (PAGE G)', 'd']]);
+    else if (onTrack && col === 1) info(g, app, tsw === null ? [[`T${row + 1} SWING ${p.swing}%: `, 'h'], ['FOLLOWS PROJECT SWING', 'd']] : [[`T${row + 1} SWING ${tsw}%: `, 'h'], ['OWN, A+B = PROJECT', 'd']]);
+    else if (onTrack) { const t = p.tracks[row]; info(g, app, [[`TRACK ${row + 1} ${t.name}`, 'h'], [`  ${conv.db(t.vol)}`, '']]); }
     else if (doors) info(g, app, [[open ? 'TRACKS THAT PLAY FROM SAMPLES, TO SAVE POWER' : 'TRACKS THAT SHARE A LEVEL AND EFFECTS', 'd']]);
-    else { const d = MASTER_PARAMS[row - 9]; info(g, app, [[d.label, 'd'], [` ${d.fmt(p.master[d.k])}`, 'h']]); }
-    hints(g, row < 8 && col === 1 ? [['A+←→', '±1'], ['A+↑↓', '±5'], ['A+B', 'PROJECT']] : row < 8 ? [['A+←→', 'VOLUME'], ['A', 'MUTE'], ['→', 'SWING']] : doors ? [['A', 'OPEN'], ['←→', 'CHOOSE']] : [...PARAM_HINTS, ['SHIFT+↓', 'FX']]);
+    else { const d = MASTER_PARAMS[row - n - 1]; info(g, app, [[d.label, 'd'], [` ${d.fmt(p.master[d.k])}`, 'h']]); }
+    hints(g, onTrack && col === 1 ? [['A+←→', '±1'], ['A+↑↓', '±5'], ['A+B', 'PROJECT']] : onTrack ? [['A+←→', 'VOLUME'], ['A', 'MUTE'], ['→', 'SWING']] : doors ? [['A', 'OPEN'], ['←→', 'CHOOSE']] : [...PARAM_HINTS, ['SHIFT+↓', 'FX']]);
     return g;
   },
   input(app, ev) {
     const { project: p, ui } = app;
-    const row = ui.mixer.row;
+    const row = ui.mixer.row, n = p.tracks.length;
+    if (ev.type === 'opt' && (ev.dir === 'left' || ev.dir === 'right')) { app.nextTrack(ev.dir === 'left' ? -1 : 1); if (row < n) ui.mixer.row = ui.track; return true; }
     if (ev.type === 'move' && (ev.dir === 'up' || ev.dir === 'down')) {
-      ui.mixer.row = wrap(row + (ev.dir === 'up' ? -1 : 1), 9 + MASTER_PARAMS.length);
-      if (ui.mixer.row < 8) { ui.track = ui.mixer.row; app.engine.setPreviewTarget(ui.track); }
+      ui.mixer.row = wrap(row + (ev.dir === 'up' ? -1 : 1), n + 1 + MASTER_PARAMS.length);
+      if (ui.mixer.row < n) app.setTrack(ui.mixer.row);
       return true;
     }
-    if (row < 8) {
+    if (row < n) {
       const t = p.tracks[row];
       if (ev.type === 'move') { ui.mixer.col = ev.dir === 'right' ? 1 : 0; return true; }
       if (ev.type === 'edit' && ui.mixer.col === 1) {
@@ -391,12 +400,12 @@ export const mixer = {
       if (ev.type === 'a') { t.mute = !t.mute; app.engine.updateTracks(); return true; }
       return false;
     }
-    if (row === 8) {
+    if (row === n) {
       if (ev.type === 'move') ui.mixer.door = ev.dir === 'right' ? 1 : 0;
       else if (ev.type === 'a') app.goView(ui.mixer.door ? 'freeze' : 'groups');
       return ev.type === 'move' || ev.type === 'a' || ev.type === 'edit';
     }
-    if (ev.type === 'edit') { editParam(MASTER_PARAMS[row - 9], p.master, ev.dir); app.engine.updateMaster(); return true; }
+    if (ev.type === 'edit') { editParam(MASTER_PARAMS[row - n - 1], p.master, ev.dir); app.engine.updateMaster(); return true; }
     return false;
   },
 };

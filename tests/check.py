@@ -52,7 +52,8 @@ def parts():
         'drums-song': (('module', 'drums', 'song_checks'), 18, [SOUND, 'tests/drums.py'], 1),
         'grain': (('module', 'grain', 'grain_checks'), 20, [SOUND, 'js/screens/instrument.js', 'tests/grain.py'], 1),
         'mixer': (('module', 'mixer', 'mixer_checks'), 25, [SOUND, 'js/screens/groups.js', 'js/screens/fx.js', 'js/main.js', 'tests/mixer.py'], 1),
-        'bandaudio': (('script', 'bandaudio.py'), 95, ['js/ensemble', 'js/sequencer', 'js/audio/render.js', 'js/audio/engine.js', *[f'js/state/{x}.js' for x in ('band', 'chords', 'lanes', 'rhythm', 'turing')], 'tests/bandaudio.py'], 1),  # who plays when, live and in a file
+        'long': (('module', 'long', 'long_checks'), 25, APP + ['tests/long.py'], .8),
+        'bandaudio': (('script', 'bandaudio.py'), 95, ['js/ensemble', 'js/sequencer', 'js/audio/render.js', 'js/audio/engine.js', *[f'js/state/{x}.js' for x in ('band', 'chords', 'lanes', 'phrases', 'rhythm', 'turing')], 'tests/bandaudio.py'], 1),  # who plays when, live and in a file
         # these go by a real clock: alone
         'clock': (('run', 'clock_checks'), 14, APP + RUN, ALONE),
         'device': (('device',), 20, [SOUND, *SUITE, 'tests/device.js'], ALONE),

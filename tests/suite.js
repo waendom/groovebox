@@ -15,13 +15,14 @@ import { noiseBuffer } from '../js/audio/drums.js';
 import { Player, chainLength } from '../js/sequencer/player.js';
 import { createDemo } from '../js/state/demo.js';
 import { DEMOS } from '../js/state/demos.js';
+import { longTides } from '../js/state/tides.js';
 import { tourTrack } from '../js/ui/tour.js';
 import { quantize, shiftDegrees, inKey, rng } from '../js/state/scale.js';
 import { clockTuring, turingNote, defaultTuring, previewTuring, setKnob, knobClock, flipChance } from '../js/state/turing.js';
 import { writeTuring } from '../js/screens/turing.js';
 import { euclid, applyTool } from '../js/screens/tools.js';
 import { migrateProject, migrateInst, VERSION } from '../js/state/migrate.js';
-import { CHANNELS, fxSlot } from '../js/state/fxdefs.js';
+import { CHANNELS, fxSlot, chOf } from '../js/state/fxdefs.js';
 import { MACRY_MODELS, FM_ALGOS, FM_WIRING, FM_RATIOS, SLICE_FREE, DRUM_SAMPLE as SAMPLE_MODEL, DRUM_MODELS, PLAY_MODES, SAMPLER_FILTERS } from '../js/state/schema.js';
 import { COMMANDS } from '../js/sequencer/commands.js';
 import { FX_DEFS } from '../js/state/fxdefs.js';
@@ -602,11 +603,11 @@ function toolsTest() {
   const fake = { project: { phrases: { 1: Array.from({ length: 16 }, (_, i) => ({ n: i === 0 ? 61 : i === 3 ? 66 : null, v: null, i: null, fx: [null, null, null] })) }, key: am, seed: 1 },
     ui: { phraseId: 1, last: { note: 57, inst: 2 }, tools: { hits: 4, rot: 0, amount: 4 } } };
   const ph = fake.project.phrases[1];
-  applyTool(fake, 4);
+  applyTool(fake, 'FIT TO KEY');
   const fit = `${ph[0].n} ${ph[3].n}`;
-  applyTool(fake, 2);
+  applyTool(fake, 'REVERSE');
   const rev = ph[15].n === 60 && ph[12].n === 65;
-  applyTool(fake, 0);
+  applyTool(fake, 'EUCLID');
   const eu = ph.map((st) => (st.n !== null ? 'x' : '.')).join('');
   add(G, 'Phrasen-Werkzeuge', e5 === 'x..x..x..x..x...' && fit === '60 65' && rev && eu === 'x...x...x...x...' ? 'ok' : 'fail',
     `Euklid 5: ${e5}; Tonart: ${fit}; umgekehrt ${rev}; Euklid 4 in der Phrase: ${eu}`);
@@ -1571,14 +1572,15 @@ function demoCoverageTest() {
   const G = 'Demo-Songs';
   const seen = new Map();
   const mark = (k, who) => { if (!seen.has(k)) seen.set(k, new Set()); seen.get(k).add(who); };
-  for (const d of DEMOS) {
+  const songs = [...DEMOS, { name: 'LONG TIDES', make: longTides }]; // (long phrases, grains, groups, bank B)
+  for (const d of songs) {
     const p = migrateProject(d.make()), w = d.name;
     const fxOn = new Set();
     p.tracks.forEach((t, tr) => { if (t.groove) mark(p.grooves[t.groove].t.join() === (['7,5', '8,4', '9,3', '5,7'][t.groove - 1] ?? '') ? 'GROOVE (VORLAGE)' : 'GROOVE (EIGENER)', w); if (t.swing !== null && t.swing !== undefined) mark('SWING PRO SPUR', w); });
     for (const [pid, ph] of Object.entries(p.phrases)) for (const st of ph) for (const f of st.fx) {
       if (!f) continue;
       mark(`BEFEHL ${f.c}`, w);
-      if (f.c === 'FXO' && (f.a & 15)) for (const [, row] of Object.entries(p.song)) row.forEach((cid, tr) => { if (cid !== null && p.chains[cid]?.some((r) => r.p === +pid)) fxOn.add(p.fx[tr].slots[(f.a >> 4) & 1].type); });
+      if (f.c === 'FXO' && (f.a & 15)) for (const [, row] of Object.entries(p.song)) row.forEach((cid, tr) => { if (cid !== null && p.chains[cid]?.some((r) => r.p === +pid)) fxOn.add(p.fx[chOf(tr)].slots[(f.a >> 4) & 1].type); });
     }
     for (const inst of Object.values(p.instruments)) {
       mark(`TYP ${inst.type.toUpperCase()}`, w);
@@ -1594,15 +1596,18 @@ function demoCoverageTest() {
     if (Object.keys(p.motion ?? {}).length) mark('MOTION', w);
     if (Object.values(p.chains).some((c) => c.some((r) => r.t))) mark('CHAIN-TRANSPOSE', w);
     if (p.key.scale) mark('TONART', w);
+    for (const ph of Object.values(p.phrases)) { if (ph.length > 16) mark('LANGE PHRASE', w); if (ph.length % 16) mark('PHRASE GEGEN DEN TAKT', w); }
+    if (p.tracks.some((x) => x.group !== undefined)) mark('GRUPPE', w);
+    if (p.song.some((row) => row.slice(8).some((c) => c !== null))) mark('BANK B', w);
   }
   const want = [
     ...Object.keys(COMMANDS).map((c) => `BEFEHL ${c}`),
-    ...['SYNTH', 'SAMPLER', 'KIT', 'MACRY', 'FM'].map((t) => `TYP ${t}`),
+    ...['SYNTH', 'SAMPLER', 'KIT', 'MACRY', 'FM', 'GRAIN'].map((t) => `TYP ${t}`),
     ...DRUM_MODELS.filter((_, i) => i > 7).map((m) => `PAD ${m}`), ...MACRY_MODELS.map((m) => `MACRYSYN ${m}`), ...FM_ALGOS.map((m) => `FM ${m}`),
     ...PLAY_MODES.map((m) => `PLAY ${m}`), ...['4', '8', '16', 'FREE'].map((m) => `SLICES ${m}`), ...['LP', 'HP', 'BP'].map((m) => `FILTER ${m}`),
     ...MOD_TYPE_ORDER.filter((t) => t !== 'off').map((t) => `MOD ${t.toUpperCase()}`), ...MOD_DESTS.map((d) => `MOD-ZIEL ${d.toUpperCase()}`),
     'TABLE TIC 00', 'TABLE TIC 01-FE', 'TABELLE KIT', 'HOP IN TABELLE', 'GROOVE (VORLAGE)', 'GROOVE (EIGENER)', 'SWING PRO SPUR', 'TURING PITCH', 'TURING FREE',
-    'MOTION', 'CHAIN-TRANSPOSE', 'TONART', 'KIT-FILTER', 'PAD ATTACK/HOLD',
+    'MOTION', 'CHAIN-TRANSPOSE', 'TONART', 'KIT-FILTER', 'PAD ATTACK/HOLD', 'LANGE PHRASE', 'PHRASE GEGEN DEN TAKT', 'GRUPPE', 'BANK B',
     ...Object.keys(FX_DEFS).map((f) => `EFFEKT ${f.toUpperCase()}`),
   ];
   // Test the manual exercises in an isolated sequence. The shipped
@@ -1623,7 +1628,7 @@ function demoCoverageTest() {
   if (text.includes('BRH40') && text.includes('BRHCF') && sax.ons.length===1 &&
       sax.all.filter(x=>x.breath!=null).slice(0,2).map(x=>x.breath).join()==='64,207') mark('BEFEHL BRH','MANUAL');
   const missing = want.filter((k) => !seen.has(k));
-  add(G, `Funktionen in Demos und Handbuch (${want.length})`, missing.length ? 'fail' : 'ok', missing.length ? `fehlt: ${missing.join(', ')}` : `${want.length} von ${want.length}, in ${DEMOS.length} Songs und den Akustikbeispielen`);
+  add(G, `Funktionen in Demos und Handbuch (${want.length})`, missing.length ? 'fail' : 'ok', missing.length ? `fehlt: ${missing.join(', ')}` : `${want.length} von ${want.length}, in ${songs.length} Songs und den Akustikbeispielen`);
 }
 
 function transferTest() {

@@ -44,7 +44,7 @@ export const band = rowsPage({
         applyBand(p, plan);
         app.engine.reload?.();
         const lost = plan.left.length;
-        app.msg(lost ? `${plan.use.length + plan.add.length} PLAY. NO TRACK FOR ${plan.left.map((x) => x.role).join(' ')}` : `${plan.use.length} OF YOUR PARTS, ${plan.add.length} NEW. PRESS PLAY`);
+        app.msg(lost ? `NO TRACK FOR ${plan.left.map((x) => x.role).join(' ')}${p.tracks.length > 8 ? '' : ': TRY 16 (PROJECT)'}` : `${plan.use.length} OF YOUR PARTS, ${plan.add.length} NEW. PRESS PLAY`);
       }, hint: [['A', 'PUT IT IN'], ['A+←→', 'WHICH']],
     })];
     rows.push(choice('PLAYERS', n ? `${n} INSTRUMENTS HAVE A PLAYER` : 'NOBODY HAS A ROLE YET', [0, 1], b?.on ?? 0, (v) => { bandOf(p).on = v; }, (v) => (v ? 'PLAY' : 'OFF'), { cls: b?.on ? 'a' : 'd', gap: 1 }));
@@ -54,6 +54,7 @@ export const band = rowsPage({
     const row = ui.song.row, chords = chordRow(p, row), links = b?.links.length ?? 0;
     const mine = b?.players[instHere(app)];
     rows.push({ ...door(app, 'PLAYER', 'WHO PLAYS THIS TRACK, AND HOW FREELY', 'plr', `T${ui.track + 1} ${mine?.role ?? 'NOBODY'}`), gap: 1, cls: mine ? 'h' : 'd' });
+    rows.push({ ...door(app, 'CAST', 'WHO PLAYS WHERE: ALL TRACKS AND ROLES', 'bcast', n ? `${n} IN THE BAND` : 'NOBODY YET'), cls: n ? 'h' : 'd' });
     rows.push({ ...door(app, 'CONNECTIONS', 'WHO LISTENS TO WHOM, AND HOW MUCH', 'blinks', links ? String(links) : 'NONE'), cls: links ? 'h' : 'd' });
     rows.push({ ...door(app, 'HARMONY', 'THE CHORDS OF A SONG ROW', 'bchords', chords === null ? 'YOUR KEY' : `ROW ${hex(chords)}`), cls: chords === null ? 'd' : 'h' });
     rows.push({ ...door(app, 'FORM', 'BREAKS, FILLS, SOLOS, PER SONG ROW', 'bform', b?.form[row] ? `ROW ${hex(row)} SET` : 'FREE'), cls: b?.form[row] ? 'h' : 'd' });
@@ -138,7 +139,7 @@ export const bchords = {
             return true;
           case 'opt':
             if (ev.dir === 'up' || ev.dir === 'down') { ui.song.row = clamp(ui.song.row + (ev.dir === 'up' ? -1 : 1), 0, 63); return true; }
-            app.setTrack((ui.track + (ev.dir === 'left' ? 7 : 1)) % 8);
+            app.nextTrack(ev.dir === 'left' ? -1 : 1);
             return true;
           case 'edit': {
             const s = ev.dir === 'left' || ev.dir === 'down' ? -1 : 1, lr = ev.dir === 'left' || ev.dir === 'right';

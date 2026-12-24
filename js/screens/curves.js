@@ -1,5 +1,5 @@
 // CURVES (U on the map, above NOTE, or above PHRASE while its cursor is on no note; SHIFT+UP opens it): what
-// the knobs do over the 16 steps of a phrase, drawn with a finger or point by point. One knob at a time; the
+// the knobs do over the steps of a phrase (16 at a time), drawn with a finger or point by point. One knob at a time; the
 // cursor goes from the knob over the picture and the shape of the points down to RESET. EDIT and every change
 // play the step as the song does (app.hearStep). Data and meaning: js/state/curves.js, js/sequencer/locks.js
 // (which also takes the clicks out of jumps).
@@ -7,6 +7,7 @@ import { Grid, CW, LH } from '../ui/grid.js';
 import { rightPanel, info, hints, title, who } from '../ui/panel.js';
 import { hex, clamp } from '../state/notes.js';
 import { targets, MODES, instOn, ofTrack, scoped } from '../state/steps.js';
+import { stepName, pageOf } from '../state/phrases.js';
 import { curveOf, pointAt, setPoint, dropPoint, dropCurve, adopt, moves } from '../state/curves.js';
 import { FX_DEFS, SLOT, OWN } from '../state/fxdefs.js';
 import { MOVE, STEP, wrap } from './common.js';
@@ -82,7 +83,7 @@ function knobOwner(app, d) {
 
 export const curves = {
   help: {
-    about: 'HOW KNOBS MOVE OVER THE 16 STEPS OF THE PHRASE. A FINGER DRAWS THE CURVE.',
+    about: 'HOW KNOBS MOVE OVER THE STEPS OF THE PHRASE. A FINGER DRAWS THE CURVE.',
     keys: [['FINGER', 'DRAWS THE CURVE'], ['A+UP/DOWN', 'MOVES THE POINT OF A STEP'], ['LEFT/RIGHT', 'STEP (ON TOP: KNOB)'], ['A ON RESET', 'KNOB BACK TO NORMAL'],
       ['A ON ALL', 'ALL KNOBS BACK TO NORMAL'], ['A+B', 'ERASE THE POINT'], ['A', 'HEAR THE STEP'], ['B', 'HEAR IT WITHOUT CURVES'], ['PLAY', 'LOOP THE PHRASE'],
       ['ONLY HERE', 'THIS STEP, THEN NORMAL'], ['STAYS', 'UNTIL THE NEXT POINT'], ['GLIDES', 'TO THE NEXT POINT'], ['SHIFT+DOWN', 'BACK TO THE NOTES']],
@@ -103,8 +104,9 @@ export const curves = {
   /** Play the step (EDIT, EDIT+PLAY); one without a note is heard in the note that rings there. */
   hear(app, opts = {}) {
     const { ui } = app, ph = app.project.phrases[ui.phraseId];
+    const n = ph.length;
     let step = ui.phrase.row;
-    for (let d = 0; d < 16; d++) if ((ph[(ui.phrase.row - d) & 15].n ?? -1) >= 0) { step = (ui.phrase.row - d) & 15; break; }
+    for (let d = 0; d < n; d++) { const at = (ui.phrase.row - d + n) % n; if ((ph[at].n ?? -1) >= 0) { step = at; break; } }
     app.hearStep?.({ step, inst: instOn(ph, step, instAt(app, ph, step)), ...opts });
   },
 
@@ -132,7 +134,7 @@ export const curves = {
       c.row = wrap(c.row + dr, 4);
       if (dc && c.row === KNOB) this.pick(app, dc > 0 ? 'next' : 'prev');
       else if (dc && c.row === RESET) c.col = dc > 0 ? 1 : 0;
-      else if (dc) ui.phrase.row = wrap(ui.phrase.row + dc, 16);
+      else if (dc) ui.phrase.row = wrap(ui.phrase.row + dc, S.ph.length);
       return true;
     }
     if (tap && c.row === RESET) { this.reset(app, c.col === 1); return true; }
@@ -149,10 +151,10 @@ export const curves = {
     app.msg(!list.length ? 'NO CURVE HERE. IT IS NORMAL ALREADY' : list.length > 1 ? `${list.length} KNOBS ARE NORMAL AGAIN` : `${list[0].label} IS NORMAL AGAIN`);
     if (list.length) this.hear(app);
   },
-  /** A finger on the graph: a point on that step, at v (0 to 1) of the knob's way. */
-  draw(app, row, v) {
+  /** A finger on the graph: a point on that step of the page, at v (0 to 1) of the knob's way. */
+  draw(app, step, v) {
     const { c, ph, knob } = state(app);
-    app.ui.phrase.row = row;
+    app.ui.phrase.row = Math.min(ph.length - 1, pageOf(app.ui.phrase.row) + step);
     c.row = GRAPH;
     if (!knob || knob.gone) return;
     adopt(app.project, app.ui.phraseId, knob.key, knob.inst, knob.base);
@@ -210,22 +212,22 @@ function renderCurves(app, g, S) {
   const { project: p, ui, player } = app;
   const { c, ph, knob: d, knobs, moving } = S;
   if (!d) return { tip: 'NO SOUND ON THIS TRACK YET. CHOOSE ONE ON I', keys: [] };
-  const row = ui.phrase.row, pid = ui.phraseId, at = step1(row), show = (v) => String(d.fmt?.(Math.round(v)) ?? hex(Math.round(v))).trim();
+  const row = ui.phrase.row, pid = ui.phraseId, at = stepName(ph, row), top = pageOf(row), show = (v) => String(d.fmt?.(Math.round(v)) ?? hex(Math.round(v))).trim();
   const lane = curveOf(p, pid, d.key, d.inst), here = lane[row], point = pointAt(ph, row, d.key, d.inst), owner = knobOwner(app, d);
   const own = (s) => d.inst === null || instOn(ph, s, d.inst) === d.inst;
   // the knob (whose it is only where line 1 does not say it), then its value on this step and without a curve
   const other = d.inst !== null && d.inst !== instAt(app, ph, row) ? `OF ${owner.name}` : '';
   g.put(0, 2, d.label, c.row === KNOB ? 'i c' : 'h b').put(d.label.length + 1, 2, '◂▸', c.row === KNOB ? 'a' : 'd');
   g.put(d.label.length + 4, 2, other.slice(0, 25 - d.label.length), 'd').zone(0, 2, 29, 1, 'Next knob', 'data-curve-pick="next"');
-  g.put(0, 3, `STEP ${at}`, 'd').put(7, 3, here ? show(here.value) : '-', here ? 'a' : 'd');
+  g.put(0, 3, `STEP ${at}`, 'd').put(6 + at.length, 3, here ? show(here.value) : '-', here ? 'a' : 'd');
   // (the patterns of SLICER are wide: there the value alone)
-  const used = 8 + (here ? show(here.value).length : 1), normal = `${used + 7 + show(d.base).length > 28 ? '' : 'NORMAL '}${show(d.base)}`;
+  const used = 7 + at.length + (here ? show(here.value).length : 1), normal = `${used + 7 + show(d.base).length > 28 ? '' : 'NORMAL '}${show(d.base)}`;
   g.put(28 - normal.length, 3, normal, 'd');
   const ev = ui.play, playing = player.playing && ev?.phrases?.[ui.track] === pid ? ev.steps?.[ui.track] ?? ev.step : -1;
-  g.gfx(0, GRAPH_Y, 28, GRAPH_H, curveGraph(lane, d, own, row, playing));
+  g.gfx(0, GRAPH_Y, 28, GRAPH_H, curveGraph(lane.slice(top, top + 16), d, (s) => own(top + s), row - top, playing - top));
   g.zone(0, GRAPH_Y, 28, GRAPH_H + 1, 'Draw the curve', `data-curve="${GRAPH_H / (GRAPH_H + 1)}"`);
-  for (let s = 0; s < 16; s += 4) g.put(s * 1.75, GRAPH_Y + GRAPH_H, step1(s), 'd');
-  g.put(Math.round(row * 1.75), GRAPH_Y + GRAPH_H, at, c.row === GRAPH ? 'i c' : 'a');
+  for (let s = 0; s < 16; s += 4) if (top + s < ph.length) g.put(s * 1.75, GRAPH_Y + GRAPH_H, step1(s), 'd');
+  g.put(Math.round((row - top) * 1.75), GRAPH_Y + GRAPH_H, step1(row), c.row === GRAPH ? 'i c' : 'a');
   const old = !point && here?.own; // a value recorded before there were points
   const mode = MODES.indexOf(point?.mode ?? (old ? 'HOLD' : c.shape ?? 'LOCK'));
   SHAPES.forEach((name, i) => {
@@ -255,7 +257,7 @@ function renderCurves(app, g, S) {
   const pad = d.key.startsWith('pad.') ? Number(d.key.split('.')[1]) : null, name = pad === null ? '' : p.instruments[d.inst].pads[pad].name;
   const hit = pad === null || [ph[row], ...(ph[row].notes ?? [])].some((x) => x.n === 60 + pad);
   let next = null;
-  for (let k = 1; k < 16 && next === null; k++) if (pointAt(ph, (row + k) % 16, d.key, d.inst)) next = step1(row + k);
+  for (let k = 1; k < ph.length && next === null; k++) if (pointAt(ph, (row + k) % ph.length, d.key, d.inst)) next = stepName(ph, (row + k) % ph.length);
   const about = [
     !hit && point ? `NO ${name} ON STEP ${at}. USE STAYS OR ITS STEP` : 'ON THIS STEP, THEN NORMAL AGAIN',
     pad === null ? 'STAYS THERE UNTIL THE NEXT POINT' : `EVERY ${name} FROM HERE TO THE NEXT POINT`,
@@ -270,7 +272,7 @@ function putPoint(app, c, ph, d, value) {
   const { ui } = app, row = ui.phrase.row;
   const had = pointAt(ph, row, d.key, d.inst);
   if (setPoint(ph, row, d.key, d.inst, clamp(value, 0, d.max), had ? null : c.shape ?? 'LOCK')) return true;
-  app.msg(d.inst !== null && instOn(ph, row, d.inst) !== d.inst ? `STEP ${step1(row)} PLAYS ANOTHER INSTRUMENT` : 'THIS STEP HOLDS 16 POINTS. ERASE ONE');
+  app.msg(d.inst !== null && instOn(ph, row, d.inst) !== d.inst ? `STEP ${stepName(ph, row)} PLAYS ANOTHER INSTRUMENT` : 'THIS STEP HOLDS 16 POINTS. ERASE ONE');
   return false;
 }
 /** The shape of the point here, or of all points of the knob; new points get it as well. */
@@ -278,7 +280,7 @@ function setShape(app, { c, ph, knob: d }, mode, all) {
   c.shape = mode;
   if (!d || d.gone) return;
   if (moves(app.project, app.ui.phraseId, d.key, d.inst)) adopt(app.project, app.ui.phraseId, d.key, d.inst, d.base);
-  for (let row = 0; row < 16; row++) {
+  for (let row = 0; row < ph.length; row++) {
     const x = all || row === app.ui.phrase.row ? pointAt(ph, row, d.key, d.inst) : null;
     if (x) x.mode = mode;
   }

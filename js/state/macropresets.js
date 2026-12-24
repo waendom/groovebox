@@ -3,7 +3,7 @@
 // one. The effects it needs are the macros' own: slots C and D of the track, which exist only while a macro
 // uses them. The player's effects A and B are never touched. Macros share an effect of the same type; with C
 // and D taken by others a move comes without that part (plan().missing).
-import { FX_DEFS, fxSlot, slotValues, OWN, SLOT } from './fxdefs.js';
+import { FX_DEFS, fxSlot, slotValues, OWN, SLOT, chOf } from './fxdefs.js';
 import { editMorph, morphOf, morphable } from './morph.js';
 import { ofTrack } from './steps.js';
 
@@ -43,7 +43,7 @@ export function plan(p, tr, k, inst, x, pads = []) {
   const free = MACRO_SLOTS.filter((s) => !taken.includes(s));
   const effect = (type, want) => {
     // one that another macro brought: its settings stay, this one adds what it moves
-    let s = taken.find((q) => { const slot = p.fx[tr].slots[q]; return slot?.type === type && (type !== 'multifilter' || slotValues(slot)[0] === want[0]); });
+    let s = taken.find((q) => { const slot = p.fx[chOf(tr)].slots[q]; return slot?.type === type && (type !== 'multifilter' || slotValues(slot)[0] === want[0]); });
     if (s === undefined) {
       s = free.shift();
       if (s === undefined) { missing++; return; }
@@ -71,7 +71,7 @@ export function plan(p, tr, k, inst, x, pads = []) {
 
 /** Take away the effects in C and D that no macro of the track moves any more. set(s): the slot changed. */
 export function trimEffects(p, tr, set = () => {}) {
-  const slots = p.fx[tr].slots, keys = p.morphs?.[tr]?.flatMap((m) => m.t.map((t) => t.key)) ?? [];
+  const slots = p.fx[chOf(tr)].slots, keys = p.morphs?.[tr]?.flatMap((m) => m.t.map((t) => t.key)) ?? [];
   for (const s of MACRO_SLOTS) if (slots[s]?.on && !keys.some((key) => key.startsWith(`fx.${s}.`))) { slots[s].on = false; set(s); }
   while (slots.length > OWN && !slots.at(-1).on) { slots.pop(); set(slots.length); }
 }
@@ -80,7 +80,7 @@ export function clearMacro(p, tr, k, set = () => {}) {
   const m = editMorph(p, tr, k);
   // for a few hours of 22.12.2026 presets put their effects into A and B
   for (const { s, type, was, old } of m.s ?? []) {
-    const slot = p.fx[tr].slots[s];
+    const slot = p.fx[chOf(tr)].slots[s];
     if (slot.type !== type) continue; // another effect was chosen there since
     if (old) slot.params[type] = [...old]; else delete slot.params[type];
     Object.assign(slot, { type: was, on: false });
@@ -94,7 +94,7 @@ export function clearMacro(p, tr, k, set = () => {}) {
 
 /** Put preset x into macro k (cleared before, its slider at 0%). Returns the plan. */
 export function loadPreset(p, tr, k, inst, x, pads, set = () => {}) {
-  const got = plan(p, tr, k, inst, x, pads), m = editMorph(p, tr, k), slots = p.fx[tr].slots;
+  const got = plan(p, tr, k, inst, x, pads), m = editMorph(p, tr, k), slots = p.fx[chOf(tr)].slots;
   for (const { s, type, values } of got.slots) {
     while (slots.length <= s) slots.push(fxSlot(type));
     slots[s] = fxSlot(type, true, values);

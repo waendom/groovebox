@@ -5,6 +5,7 @@
 import { LH } from '../ui/grid.js';
 import { hex, clamp } from '../state/notes.js';
 import { SOURCES, CYCLE_MAX, maskAt, cellsFrom, emptyCell, sanitizeRhythm } from '../state/rhythm.js';
+import { pageOf } from '../state/phrases.js';
 import { bindable, bindMachine } from '../state/turing.js';
 import { rowsPage, number, choice, door } from './rows.js';
 import { machineHere, editMachine, instHere, moveInCopy } from './turing.js';
@@ -34,8 +35,9 @@ function preview(app, m, inst) {
   if (m.src !== 'PHRASE') return Array.from({ length: 16 }, (_, i) => maskAt(m, from + i));
   const cid = p.song[ui.song.row]?.[ui.track], pid = player.tmPhrase?.[ui.track] ?? (cid != null ? p.chains[cid]?.find((r) => r.p !== null)?.p : null) ?? ui.phraseId;
   let at = null;
+  const e = ui.play, top = player.playing && e?.phrases?.[ui.track] === pid ? pageOf(e.steps?.[ui.track] ?? 0) : 0; // (of a long phrase the page that plays)
   const added = player.band.view.get(pid); // what a musician played between the written notes, dark
-  return (p.phrases[pid] ?? Array(16).fill(null)).map((st, i) => { at = st?.i ?? at; return st && st.n !== null && st.n >= 0 && (at === null || at === inst) ? { on: 1, acc: (st.v ?? 127) > 0x68 } : added?.[i] ? { on: 1, dim: 1 } : null; });
+  return (p.phrases[pid] ?? Array(16).fill(null)).map((st, i) => { at = st?.i ?? at; return st && st.n !== null && st.n >= 0 && (at === null || at === inst) ? { on: 1, acc: (st.v ?? 127) > 0x68 } : added?.[i] ? { on: 1, dim: 1 } : null; }).slice(top, top + 16);
 }
 
 /** HOLD: the lanes stay as they play in this bar (their hits are written into the machine), or move again. */

@@ -87,7 +87,7 @@ export function bindable(p, tr) {
   if (inst === null) return { why: all.size ? 'ITS RECEIVER CHANGES' : 'NO INSTRUMENT ON THE TRACK' };
   if (list.some((ph) => phraseInsts(ph).includes(inst) && phraseInsts(ph).length > 1)) return { inst, why: 'ITS PHRASE HAS TWO INSTRUMENTS' };
   if (p.machines?.[inst]) return { inst, why: 'THE INSTRUMENT HAS A MACHINE' };
-  for (let t = 0; t < 8; t++) {
+  for (let t = 0; t < p.tracks.length; t++) {
     if (t === tr) continue;
     if (p.turing[t]?.mode && (p.turing[t].recv ?? null) === inst) return { inst, why: `T${t + 1} SENDS TO IT AS WELL` };
     for (const id of trackPhrases(p, t)) if (phraseInsts(p.phrases[id]).includes(inst)) return { inst, why: `T${t + 1} PLAYS THE INSTRUMENT TOO` };
@@ -104,7 +104,7 @@ export function bindMachine(p, tr) {
   return inst;
 }
 /** Older songs: every machine whose instrument is beyond doubt. Doing it again changes nothing. */
-export function bindMachines(p) { for (let tr = 0; tr < 8; tr++) if (p.turing?.[tr]?.mode) bindMachine(p, tr); }
+export function bindMachines(p) { for (let tr = 0; tr < (p.tracks?.length ?? 8); tr++) if (p.turing?.[tr]?.mode) bindMachine(p, tr); }
 
 /**
  * Chance that a bit flips, from how far the knob is open (RANDOM 0..100). Like a tap: just off the

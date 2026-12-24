@@ -22,6 +22,7 @@ import { instOn } from '../state/steps.js';
 import { keyRange, pluckedStrings, expressiveReed } from '../state/acoustic.js';
 import { maskAt } from '../state/rhythm.js';
 import { trackGroove, groovePos } from '../state/groove.js';
+import { PAGE, chainBars, chainAt, pagesOf, stepsOf } from '../state/phrases.js';
 
 const PLAY = { drums, bass, keys, pad, arp, lead, cloud };
 const isNote = (st) => st && st.n !== null && st.n !== NOTE_OFF;
@@ -47,7 +48,7 @@ export class Band {
     this.states = new Map();
     this.beat = -1;
     this.bar = -1;
-    this.out = Array(8).fill(null);
+    this.out = Array(16).fill(null);
     this.known = new Map();
     this.done = new Set();
     this.here = null;
@@ -158,7 +159,7 @@ export class Band {
   }
   /** Two whole bars stay, with the one that is being played. */
   keep(pl, form) {
-    this.windows.push({ ...form, row: pl.pos.row, crow: pl.pos.crow, mode: pl.mode.mode, tracks: Array(8).fill(null) });
+    this.windows.push({ ...form, row: pl.pos.row, crow: pl.pos.crow, mode: pl.mode.mode, tracks: Array(16).fill(null) });
     if (this.windows.length > 3) this.windows.shift();
   }
 
@@ -166,9 +167,9 @@ export class Band {
   place(pl) {
     const p = pl.p, m = pl.mode, lead = p.band.part;
     const L = lead !== null && m.mode === 'song' ? pl.live[lead] : null;
-    if (L && !L.stop) return { row: L.row ?? pl.pos.row, bar: L.crow, bars: chainBars(p, L.cid), live: true };
+    if (L && !L.stop) return { row: L.row ?? pl.pos.row, bar: L.crow, bars: Math.max(1, chainBars(p, p.chains[L.cid])), live: true };
     if (m.mode === 'song') return { row: pl.pos.row, bar: pl.pos.crow, bars: pl.rowLength(pl.pos.row) };
-    if (m.mode === 'chain') return { row: m.row ?? 0, bar: pl.pos.crow, bars: chainBars(p, m.chainId) };
+    if (m.mode === 'chain') return { row: m.row ?? 0, bar: pl.pos.crow, bars: Math.max(1, chainBars(p, p.chains[m.chainId])) };
     return { row: m.row ?? 0, bar: Math.floor(pl.stepIndex / 16), bars: 1, loop: true };
   }
 
@@ -263,7 +264,7 @@ export class Band {
     if (p.key?.scale) return [null, null];
     const pcs = Array(12).fill(0);
     let low = null, from = 200;
-    for (let tr = 0; tr < 8; tr++) {
+    for (let tr = 0; tr < p.tracks.length; tr++) {
       const at = pl.phraseAt(tr);
       if (!at) continue;
       const ph = p.phrases[at.p];
@@ -275,19 +276,18 @@ export class Band {
     return [pcs, low];
   }
 
-  /** The written rows of the next steps of a track, HOP followed: [{ row, ps, inst, at }] for this beat. */
+  /** The written rows of the next steps of a track, HOP followed: [{ row, ps, inst, at, pass }] for this beat. */
   ahead(pl, tr, from, count) {
     const at = pl.phraseAt(tr);
     if (!at) return null;
     const ph = pl.p.phrases[at.p];
-    const step = pl.pos.step;
-    let off = step === 0 ? 0 : pl.hopOff[tr], done = step === 0 ? 0 : pl.hopDone[tr];
     const out = Array(4).fill(null);
+    let x = pl.placeIn(tr, at), pass = pl.passes[tr].get(at.p) ?? 0;
     for (let k = from; k < from + count; k++) {
-      const s = (step & ~3) + k, ps = (s + off) % 16, row = ph?.[ps];
-      out[k] = { row, ps, inst: instOn(ph, ps, null) ?? this.p.band.home[tr], at };
-      const hop = row?.fx.find((f) => f?.c === 'HOP');
-      if (hop && (!(hop.a >> 4) || done < hop.a >> 4)) { done++; off = ((hop.a & 15) - (s + 1) + 32) % 16; }
+      const row = ph?.[x.ps];
+      if (x.starts) pass++;
+      out[k] = { row, ps: x.ps, inst: instOn(ph, x.ps, null) ?? this.p.band.home[tr], at, pass };
+      x = pl.placeAfter(x, row);
     }
     return { at, ph, steps: out };
   }
@@ -297,9 +297,9 @@ export class Band {
     this.now = now;
     this.known = new Map();
     this.done = new Set();
-    this.out = Array(8).fill(null);
+    this.out = Array(16).fill(null);
     const tracks = [], jobs = [];
-    for (let tr = 0; tr < 8; tr++) {
+    for (let tr = 0; tr < p.tracks.length; tr++) {
       const a = this.ahead(pl, tr, k0, 4 - k0);
       tracks.push(a);
       if (!a) continue;
@@ -340,7 +340,7 @@ export class Band {
       let sure = 1;
       for (const f of row.fx) {
         if (f?.c === 'CHA') sure *= f.a / 255;
-        if (f?.c === 'NTH' && f.a >> 4 && f.a & 15) { const pass = (pl.passes[tr].get(x.at.p) ?? 0) + (pl.pos.step === 0 ? 1 : 0); if (((pass - 1) % (f.a >> 4)) + 1 !== (f.a & 15)) sure = 0; }
+        if (f?.c === 'NTH' && f.a >> 4 && f.a & 15 && ((x.pass - 1) % (f.a >> 4)) + 1 !== (f.a & 15)) sure = 0;
       }
       if (sure >= .5) for (const y of [row, ...(row.notes ?? [])]) list.push({ k, n: y.n + x.at.t, v: (y.v ?? 127) / 127, sure, len: (y.len ?? row.len ?? 32) / 16 });
     } else if (x.cell?.on && !(row && row.n === NOTE_OFF)) list.push({ k, n: 60, v: x.cell.acc ? .9 : .7, sure: x.cell.cha / 100, len: x.cell.len });
@@ -428,23 +428,30 @@ export class Band {
   }
   /** The next 16th, from `from` on, for which the caller has something written in this bar or the next. */
   returns(inst, from) {
-    const start = this.bar * 16;
-    for (let b = 0; b < 2; b++) for (let a = Math.max(from, start + b * 16); a < start + b * 16 + 16; a++) {
-      const s = a & 15;
-      for (let tr = 0; tr < 8; tr++) { const ph = this.p.phrases[this.phraseIn(tr, b)]; if (ph && isNote(ph[s]) && instOn(ph, s, null) === inst) return a; }
+    const { pl, p } = this, start = this.bar * 16;
+    for (let b = 0; b < 2; b++) {
+      const lines = p.tracks.map((_, tr) => this.phraseIn(tr, b));
+      for (let a = Math.max(from, start + b * 16); a < start + b * 16 + 16; a++) for (let tr = 0; tr < lines.length; tr++) {
+        const x = lines[tr], ph = x && p.phrases[x.p];
+        if (!ph) continue;
+        const len = stepsOf(ph), c = len % PAGE ? pl.cur[tr] : null; // (one that runs on against the bars: counted from where it is)
+        const s = c?.p === x.p ? (((c.ps + a - this.abs) % len) + len) % len : (x.page * PAGE + (a & 15)) % len;
+        if (isNote(ph[s]) && instOn(ph, s, null) === inst) return a;
+      }
     }
     return Infinity;
   }
-  /** The phrase track tr plays now (b = 0) or in the next bar, as far as the song says. */
+  /** The phrase track tr plays now (b = 0) or in the next bar, as far as the song says, and which of its pages: { p, page }. */
   phraseIn(tr, b) {
     const { pl, p } = this;
-    if (!b) return pl.phraseAt(tr)?.p ?? null;
+    if (!b) return pl.phraseAt(tr);
     const m = pl.mode, L = m.mode === 'song' ? pl.live[tr] : null;
-    if (m.mode === 'phrase') return tr === m.track ? m.phraseId : null;
+    if (m.mode === 'phrase') return tr === m.track ? { p: m.phraseId, page: (pl.pos.crow + 1) % pagesOf(p.phrases[m.phraseId]) } : null;
     if (L?.stop) return null;
     const cid = L ? L.cid : m.mode === 'chain' ? (tr === m.track ? m.chainId : null) : p.song[this.after.row]?.[tr];
     const chain = cid === null || cid === undefined ? null : p.chains[cid];
-    return chain ? chain[(L ? L.crow + 1 : m.mode === 'chain' ? pl.pos.crow + 1 : this.after.bar) % chainBars(p, cid)]?.p ?? null : null;
+    const x = chain && chainAt(p, chain, L ? L.crow + 1 : m.mode === 'chain' ? pl.pos.crow + 1 : this.after.bar), row = x && chain[x.row];
+    return row && row.p !== null ? { p: row.p, page: x.page } : null;
   }
 
   /* ---------- one musician, one beat ---------- */
@@ -707,7 +714,7 @@ export class Band {
     const w = this.windows.at(-1), step = this.abs & 15, p = pl.p;
     if (!w) return;
     const loud = this.audible(p, tr);
-    const t = w.tracks[tr] ??= { p: at.p, cid: at.cid, crow: at.crow, t: at.t, live: at.live ? { ...pl.live[tr] } : null, loud, steps: Array(16).fill(null), insts: new Set() };
+    const t = w.tracks[tr] ??= { p: at.p, cid: at.cid, crow: at.crow, page: at.page ?? 0, t: at.t, live: at.live ? { ...pl.live[tr] } : null, loud, steps: Array(16).fill(null), insts: new Set() };
     if (st) t.steps[step] = { st, transpose, fired: fired ? { ...fired } : null, gen: gen ? 1 : 0, ps, inst };
     let v = this.view.get(at.p);
     if (!v) { this.view.set(at.p, v = Array(16).fill(null)); if (this.view.size > 64) this.view.delete(this.view.keys().next().value); }
@@ -737,7 +744,7 @@ export class Band {
   }
   liveEnd(x, time) { if (x) x.len = Math.max(.25, (time - x.time) / x.dur); }
 
-  /** For the PHRASE page: what was added to this phrase's 16 steps last, or null. Looking changes nothing. */
+  /** For the PHRASE page: what was added to this phrase's steps last, or null. Looking changes nothing. */
   shown(p, pid) { return p.band?.fixed?.[pid] ? null : this.view.get(pid) ?? null; }
 
   note(player, inst, step0, text, by) {
@@ -746,7 +753,6 @@ export class Band {
   }
 }
 
-const chainBars = (p, cid) => { let last = 0; p.chains[cid]?.forEach((x, i) => { if (x.p !== null) last = i + 1; }); return Math.max(1, last); };
 const CODES = {};
 const chordCode = (n) => (CODES[n] ??= Object.keys(CODES).length);
 /** Long to short swung eighth by tempo: about 3:1 when slow, 2:1 around 200 BPM, even when very fast. */

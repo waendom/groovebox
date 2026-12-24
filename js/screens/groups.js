@@ -7,6 +7,7 @@ import { GROUPS, GROUP_CH } from '../state/fxdefs.js';
 import { groupName, membersOf, setGroup, groupByRole, defaultGroups } from '../state/groups.js';
 import { frozenIn, planFreeze } from '../state/freeze.js';
 import { trackInsts, guessRole, blockOf } from '../ensemble/setup.js';
+import { bankTracks } from '../state/tracks.js';
 import { rowsPage } from './rows.js';
 
 const nums = (list) => list.map((t) => t + 1).join(' ');
@@ -19,13 +20,13 @@ export function rolesOf(p, row = 0) {
   });
 }
 /** The eight tracks of the bank the cursor is in. */
-export const bankOf = (app) => { const from = app.ui.track >> 3 << 3; return app.project.tracks.map((_, t) => t).slice(from, from + 8); };
+const bankOf = (app) => bankTracks(app.project, app.ui.track);
 
 export const groups = rowsPage({
   id: 'groups', path: 'MIXER/GROUPS', parent: 'mixer', width: 11,
   help: {
     about: 'UP TO FOUR GROUPS OF TRACKS, EACH WITH A LEVEL, A MUTE AND TWO EFFECTS (PAGE E, CHANNELS A TO D).',
-    keys: [['A+LEFT/RIGHT ON A', 'LEVEL OF THE GROUP'], ['A ON A', 'MUTE THE GROUP'], ['A+B ON A', 'SOLO ITS TRACKS'], ['A+LEFT/RIGHT ON T1', 'WHICH GROUP IT IS IN'], ['BY ROLE', 'DRUMS, BASS, HARMONY, MELODY'], ['B', 'BACK TO MIXER']],
+    keys: [['GROUP: A+←→', 'ITS LEVEL'], ['GROUP: A', 'MUTE ALL ITS TRACKS'], ['GROUP: A+B', 'SOLO ALL ITS TRACKS'], ['TRACK: A+←→', 'WHICH GROUP IT IS IN'], ['BY ROLE', 'DRUMS, BASS, CHORDS, TUNE'], ['B', 'BACK TO MIXER']],
   },
   inst: () => null,
   rows(app) {
@@ -59,7 +60,7 @@ export const freeze = rowsPage({
   id: 'freeze', path: 'MIXER/FREEZE', parent: 'mixer', width: 11,
   help: {
     about: 'A FROZEN TRACK PLAYS FROM SAMPLES: SOUND, EFFECTS AND MUSICIAN REST. A FROZEN GROUP NEEDS ONE TRACK.',
-    keys: [['A ON A TRACK', 'FREEZE IT / BRING IT BACK'], ['A ON A GROUP', 'ALL OF IT INTO ONE TRACK'], ['VOLUME, NEW FX', 'STILL WORK ON TOP'], ['TEMPO', 'FROZEN SOUND KEEPS ITS OWN'], ['SAMPLES', 'NAMED FRZ, YOURS TO USE'], ['B', 'BACK TO MIXER']],
+    keys: [['A ON TRACK', 'FREEZE / BRING BACK'], ['A ON GROUP', 'ALL INTO ONE TRACK'], ['VOLUME, NEW FX', 'STILL WORK ON TOP'], ['TEMPO', 'FROZEN SOUND KEEPS ITS OWN'], ['SAMPLES', 'NAMED FRZ, YOURS TO USE'], ['B', 'BACK TO MIXER']],
   },
   rows(app) {
     const { project: p, ui } = app, rows = [];

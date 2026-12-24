@@ -3,11 +3,11 @@ import { Grid } from '../ui/grid.js';
 import { rightPanel, info, hints, title, who } from '../ui/panel.js';
 import { hex, clamp } from '../state/notes.js';
 import { drumTitle } from '../state/schema.js';
-import { FX_DEFS, slotValues, OWN } from '../state/fxdefs.js';
+import { chOf, FX_DEFS, slotValues, OWN } from '../state/fxdefs.js';
 import { fxEncoder, fxNow, setFxCtrl, toggleFxSlot, openFxList } from './fx.js';
 import { encoderCompact } from '../ui/knob.js';
 import { STEP } from './common.js';
-import { chainLength } from '../sequencer/player.js';
+import { chainBars, barOfRow } from '../state/phrases.js';
 
 export const ROLLS = [['1/8', 2], ['1/16', 1], ['1/32', 0.5], ['1/16T', 2 / 3]];
 const BAR_X = [5, 9, 14, 19, 25];
@@ -58,8 +58,8 @@ export const pads = {
     let where = '';
     if (ev) {
       const cid = ev.chains?.[ui.track];
-      const bar = ev.mode === 'phrase' ? 'LOOP' : cid === undefined || cid === null ? '-' : `${(ev.crows[ui.track] ?? 0) + 1}/${chainLength(p.chains[cid])}`;
-      where = `BAR ${bar.slice(0, 4)}`;
+      const bar = ev.mode === 'phrase' ? 'LOOP' : cid === undefined || cid === null ? '-' : `${barOfRow(p, p.chains[cid], ev.crows[ui.track] ?? 0) + ((ev.steps[ui.track] ?? 0) >> 4) + 1}/${chainBars(p, p.chains[cid])}`;
+      where = `BAR ${bar}`;
     }
     title(g, 'LIVE PADS', where);
     who(g, app, { inst: kitId });
@@ -85,7 +85,7 @@ export const pads = {
     g.put(BAR_X[4], 14, 'REC', ui.rec ? 'i r' : c.zone === 'bar' && c.item === 4 ? 'h' : 'd');
     if (c.zone === 'bar' && c.item === 4) g.put(BAR_X[4] - 1, 14, '▶', 'a');
     // the current track's two effects, SP style
-    const ch = ui.track;
+    const ch = chOf(ui.track);
     p.fx[ch].slots.slice(0, OWN).forEach((slot, s) => {
       const x = FX_X[s];
       const def = FX_DEFS[slot.type];
@@ -105,7 +105,7 @@ export const pads = {
       const s = c.fx < 4 ? 0 : 1;
       const slot = p.fx[ch].slots[s];
       const def = FX_DEFS[slot.type];
-      if (c.fx % 4 === 0) info(g, app, [[`T${ch + 1} FX ${'AB'[s]} `, 'd'], [def.name, 'h'], [slot.on ? ' ON' : ' OFF', 'd']]);
+      if (c.fx % 4 === 0) info(g, app, [[`T${ui.track + 1} FX ${'AB'[s]} `, 'd'], [def.name, 'h'], [slot.on ? ' ON' : ' OFF', 'd']]);
       else { const cd = def.ctrl[c.fx % 4 - 1]; info(g, app, [[`${def.name} `, 'd'], [`${cd.label} `, ''], [String(cd.fmt(slotValues(slot)[c.fx % 4 - 1])), 'h']]); }
       hints(g, c.fx % 4 === 0 ? [['A', 'ON/OFF'], ['A+↑↓', 'LIST'], ['←→', 'NEXT'], ['↑', 'ROLL']] : [['A+←→', 'TURN'], ['A+↑↓', 'x16'], ['B+←→', 'TRACK']]);
     } else {
@@ -135,7 +135,7 @@ export const pads = {
         }
         return true;
       case 'opt':
-        if (ev.dir === 'left' || ev.dir === 'right') { app.setTrack(clamp(ui.track + (ev.dir === 'left' ? -1 : 1), 0, 7)); app.msg(`TRACK ${ui.track + 1}: PADS PLAY THROUGH ITS FX, REC WRITES HERE`); }
+        if (ev.dir === 'left' || ev.dir === 'right') { app.setTrack(clamp(ui.track + (ev.dir === 'left' ? -1 : 1), 0, p.tracks.length - 1)); app.msg(`TRACK ${ui.track + 1}: PADS PLAY THROUGH ITS FX, REC WRITES HERE`); }
         return true;
       case 'a':
         if (c.zone === 'pads') app.hitPad(padKitId(app), c.i, null, true);
@@ -152,7 +152,7 @@ export const pads = {
 function fxStripInput(app, ev) {
   const { ui, project: p, engine } = app;
   const c = ui.pads;
-  const ch = ui.track;
+  const ch = chOf(ui.track);
   const s = c.fx < 4 ? 0 : 1;
   const slot = p.fx[ch].slots[s];
   const knob = c.fx % 4 - 1;
@@ -162,7 +162,7 @@ function fxStripInput(app, ev) {
       else if (ev.dir === 'left' || ev.dir === 'right') c.fx = clamp(c.fx + (ev.dir === 'left' ? -1 : 1), 0, 7);
       return true;
     case 'opt':
-      if (ev.dir === 'left' || ev.dir === 'right') app.setTrack(clamp(ui.track + (ev.dir === 'left' ? -1 : 1), 0, 7));
+      if (ev.dir === 'left' || ev.dir === 'right') app.setTrack(clamp(ui.track + (ev.dir === 'left' ? -1 : 1), 0, p.tracks.length - 1));
       return true;
     case 'a': engine.unlock(); if (knob >= 0 && slot.on) engine.retrigger(ch, s); return true;
     case 'aUp':

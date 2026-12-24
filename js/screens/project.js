@@ -4,6 +4,7 @@ import { Grid } from '../ui/grid.js';
 import { keyName, SCALES } from '../state/scale.js';
 import { DEMOS } from '../state/demos.js';
 import { firstCall } from '../ensemble/firstcall.js';
+import { longTides } from '../state/tides.js';
 import { movingParts } from '../ensemble/moving.js';
 import { rightPanel, info, hints, title, who } from '../ui/panel.js';
 import { clamp } from '../state/notes.js';
@@ -14,12 +15,12 @@ import { strength } from '../state/steps.js';
 
 const SKINS = ['lcd', 'vfd', 'crt'];
 const CHARS = ' ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.#';
-const ROWS = ['NAME', 'TEMPO', 'SWING', 'CLICK', 'COUNT-IN', 'QUANTIZE', 'LAUNCH', 'KEY', 'DISPLAY', 'VIBRATE', 'SAVE', 'LOAD', 'EXPORT', 'IMPORT', 'NEW', 'DEMO', 'TOUR', 'STORAGE', 'AUDIO', 'SELF TEST', 'VERSIONS'];
+const ROWS = ['NAME', 'TEMPO', 'SWING', 'CLICK', 'COUNT-IN', 'QUANTIZE', 'LAUNCH', 'KEY', 'TRACKS', 'DISPLAY', 'VIBRATE', 'SAVE', 'LOAD', 'EXPORT', 'IMPORT', 'NEW', 'DEMO', 'TOUR', 'STORAGE', 'AUDIO', 'SELF TEST', 'VERSIONS'];
 const ABOUT = [
   'NAME OF THE SONG (USED WHEN SAVING)', 'TEMPO IN BPM', 'SHIFTS EVERY SECOND STEP',
   'CLICK: OFF, WHILE REC IS ARMED, OR ALWAYS', 'BARS OF CLICKS FIRST. REC×2 STARTS WITH IT',
   '0% FREE TIMING. 100% SNAPS TO THE GRID', 'PERFORM: START AT NEXT BAR OR CHAIN END',
-  'SONG KEY: EDIT+←→ ROOT, EDIT+↑↓ SCALE', 'LCD, VFD OR AMBER CRT', 'SHORT BUZZ ON EACH KEY (THIS DEVICE)',
+  'SONG KEY: EDIT+←→ ROOT, EDIT+↑↓ SCALE', '8, OR 16 IN TWO BANKS (A 1-8, B 9-16)', 'LCD, VFD OR AMBER CRT', 'SHORT BUZZ ON EACH KEY (THIS DEVICE)',
   'SAVE THIS PROJECT IN THE BROWSER', 'OPEN A SAVED PROJECT',
   'AS A FILE, A WAV OR SINGLE CHANNELS', 'OPENS A SONG FILE, ADDS IT TO YOUR LIST',
   'START AN EMPTY PROJECT', 'ONE OF THE DEMO SONGS, AT RANDOM', 'A SHORT TOUR ON A DEMO, YOUR SONG STAYS',
@@ -174,9 +175,9 @@ export const project = {
       return g;
     }
     const vals = [null, p.bpm.toFixed(1), `${p.swing}%`, CLICK[p.rec.click], ['OFF', '1 BAR', '2 BARS'][p.rec.countIn] ?? 'OFF', strength(p.rec) + '%',
-      p.rec.launch ? 'CHAIN END' : 'NEXT BAR', keyName(p.key), p.skin.toUpperCase(), app.vibrateSupported?.() ? (app.vibrateOn() ? 'ON' : 'OFF') : 'NOT ON THIS DEVICE', 'SAVE NOW', `${storage.projects().length} SAVED + DEMOS ▸`, 'FILE OR WAV ▸', 'OPEN A FILE', 'EMPTY SONG', 'RANDOM', 'START',
+      p.rec.launch ? 'CHAIN END' : 'NEXT BAR', keyName(p.key), p.tracks.length > 8 ? '16 IN TWO BANKS' : '8', p.skin.toUpperCase(), app.vibrateSupported?.() ? (app.vibrateOn() ? 'ON' : 'OFF') : 'NOT ON THIS DEVICE', 'SAVE NOW', `${storage.projects().length} SAVED + DEMOS ▸`, 'FILE OR WAV ▸', 'OPEN A FILE', 'EMPTY SONG', 'RANDOM', 'START',
       storageLabel(), 'RESTART ENGINE', 'EDIT OPENS', 'SAVE / RESTORE'];
-    // 21 rows, 17 lines: the list scrolls with the cursor
+    // 22 rows, 17 lines: the list scrolls with the cursor
     const VIS = 17;
     c.top = clamp(c.top ?? 0, Math.max(0, c.row - VIS + 1), Math.min(c.row, ROWS.length - VIS));
     ROWS.forEach((label, i) => {
@@ -198,7 +199,7 @@ export const project = {
       else if (ui.versionError) info(g, app, [[ui.versionError, 'r']]);
       else info(g, app, [[ui.savedAt ? `AUTOSAVED ${new Date(ui.savedAt).toTimeString().slice(0, 5)}. ` : 'AUTOSAVE ON. ', 'd'], ['EDIT: ASK TO KEEP', 'd']]);
     } else info(g, app, [[ABOUT[c.row], 'd']]);
-    hints(g, c.row === 0 ? [['A', 'NAME, RANDOM, KEYBOARD']] : c.row === R.KEY ? [['A+←→', 'ROOT'], ['A+↑↓', 'SCALE']] : c.row < R.SAVE ? [['A+←→', 'CHANGE']] : c.row === R.EXPORT ? [['A', 'EXPORT WINDOW']] : [['A', c.row === R.NEW || c.row === R.DEMO ? 'TWICE TO CONFIRM' : 'DO IT']]);
+    hints(g, c.row === R.TRACKS ? [['A', p.tracks.length > 8 ? 'BACK TO 8' : 'MAKE IT 16']] : c.row === 0 ? [['A', 'NAME, RANDOM, KEYBOARD']] : c.row === R.KEY ? [['A+←→', 'ROOT'], ['A+↑↓', 'SCALE']] : c.row < R.SAVE ? [['A+←→', 'CHANGE']] : c.row === R.EXPORT ? [['A', 'EXPORT WINDOW']] : [['A', c.row === R.NEW || c.row === R.DEMO ? 'TWICE TO CONFIRM' : 'DO IT']]);
     return g;
   },
   /** Leaving the page closes the name window. */
@@ -238,12 +239,14 @@ export const project = {
         if (ev.dir === 'left' || ev.dir === 'right') p.key.root = wrap(p.key.root + d, 12);
         else p.key.scale = wrap(p.key.scale + (ev.dir === 'up' ? 1 : -1), SCALES.length);
       }
+      if (c.row === R.TRACKS) app.setTracks(d > 0 ? 16 : 8);
       if (c.row === R.DISPLAY) { p.skin = SKINS[wrap(SKINS.indexOf(p.skin) + Math.sign(d), 3)]; app.applySkin(); }
       if (c.row === R.VIBRATE) { if (app.vibrateSupported()) { app.setVibrate(!app.vibrateOn()); if (app.vibrateOn()) navigator.vibrate(30); } else app.msg('THIS BROWSER CANNOT VIBRATE'); }
       return true;
     }
     if (ev.type === 'a' || ev.type === 'aDouble') {
       if (c.row === 0) { openName(app); return true; }
+      if (c.row === R.TRACKS) { app.setTracks(p.tracks.length > 8 ? 8 : 16); return true; }
       if (c.row === R.VERSIONS) { openVersions(app); return true; }
       if (c.row === R.SAVE) { app.saveCurrent(); return true; }
       if (c.row === R.EXPORT) { ui.export.row = 0; app.go('export'); return true; }
@@ -270,9 +273,9 @@ export const project = {
 
 /**
  * The band's own song, sixteen bars to hear what LISTENING does (off and on), and one that is all LANES and simulated
- * drums. Not among DEMOS: the tour and START never pick them.
+ * drums, and one of long phrases and grains on two banks. Not among DEMOS: the tour and START never pick them.
  */
-const MORE = [{ name: 'FIRST CALL', make: () => firstCall() }, { name: 'MOVING PARTS', make: () => movingParts() }];
+const MORE = [{ name: 'FIRST CALL', make: () => firstCall() }, { name: 'MOVING PARTS', make: () => movingParts() }, { name: 'LONG TIDES', make: () => longTides() }];
 /** Your saved songs (newest first), then the demo songs that come with the app. */
 function songList() {
   return [...storage.projects(), ...[...DEMOS, ...MORE].map((d) => ({ name: d.name, factory: true, make: d.make }))];

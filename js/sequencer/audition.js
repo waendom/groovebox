@@ -42,7 +42,7 @@ export class Audition {
     pl.firstTime = t0 - lead;
     if (click) e.click(t0, true);
     this.used = true;
-    this.run = { pl, track, step, sd, lead, t0, k: 0, steps: ringSteps(rows, step), restAt: Infinity, planned: t0 };
+    this.run = { pl, track, step, sd, lead, t0, k: 0, steps: ringSteps(rows, step), long: rows.length, restAt: Infinity, planned: t0 };
     this.tick();
     if (this.run) this.run.timer = setInterval(() => this.tick(), TICK);
   }
@@ -52,12 +52,13 @@ export class Audition {
     while (r.k <= r.steps && r.t0 + r.k * sd - r.lead < now + AHEAD) {
       const t = r.t0 + r.k * sd;
       if (r.k < r.steps) {
-        pl.pos = { row: 0, crow: 0, step: (r.step + r.k) % 16 };
-        pl.playStep(t, sd, pl.pos.step % 2 === 1);
+        const at = (r.step + r.k) % r.long;
+        pl.pos = { row: 0, crow: at >> 4, step: at & 15 };
+        pl.playStep(t, sd, at % 2 === 1);
         r.planned = t + sd;
       } else {
         // the next note would come here: the mono voice lets go, gates end by themselves (at most a round)
-        const end = r.t0 + 16 * sd;
+        const end = r.t0 + r.long * sd;
         for (const v of [pl.curVoice[track], ...(pl.chordV[track] ?? [])]) v?.noteOff(t);
         let quiet = t;
         for (const x of pl.poly[track]) { x.end = Math.min(x.end, Math.max(end, t)); quiet = Math.max(quiet, x.end); }

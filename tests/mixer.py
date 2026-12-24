@@ -12,7 +12,7 @@ def mixer_checks(browser, base, add=None):
     ctx = browser.new_context(viewport={'width': 390, 'height': 844}, is_mobile=True, has_touch=True)
     page = ctx.new_page()
     errors = []
-    page.on('pageerror', lambda e: errors.append(str(e)))
+    page.on('pageerror', lambda e: errors.append((e.stack or str(e))[:300]))
     page.goto(f'{base}/index.html?demo&test#mixer')
     page.wait_for_selector("html[data-ready='true']", timeout=15000)
     js = page.evaluate

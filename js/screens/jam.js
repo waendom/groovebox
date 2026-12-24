@@ -81,7 +81,7 @@ export const jam = {
     const c = cur(app), [dr, dc] = MOVE[ev.dir] ?? [0, 0], d = JAM[c.i];
     switch (ev.type) {
       case 'move': c.i = walk(c.i, dr, dc); return true;
-      case 'opt': if (dc) app.setTrack((app.ui.track + dc + 8) % 8); return true;
+      case 'opt': if (dc) app.nextTrack(dc); return true;
       case 'edit':
         if (d) own(app)[d.key] = clamp(at(app, c.i) + { left: -1, right: 1, up: 10, down: -10 }[ev.dir], 0, 100);
         else if (c.i === SIZE) c.size = clamp(c.size + Math.sign(STEP[ev.dir]), 0, STOPS.length - 1);

@@ -1,7 +1,7 @@
 // The band of a song, p.band. It is only there when the song uses it, so older songs stay as they are.
 //   on        the musicians play (1/0); play: they listen to each other (1/0); neither rolls anything again
 //   mode      REPEAT, EVOLVE, FREE JAM (ensemble/random.js); seed: where all their choices start
-//   home[8]   the instrument whose musician plays a track where the phrase names no instrument
+//   home      by track: the instrument whose musician plays a track where the phrase names no instrument
 //   players   by instrument: { role, prof (profile id), auto, feel, human, skill, energy, expr, vari, harm,
 //             open (1: may also reshape written notes), uid (names its random numbers), kit?, lock? }
 //   links     who listens to whom: { a, b, how, amt, win, on } (ensemble/listen.js)
@@ -21,11 +21,11 @@ import { sanitizeJam } from '../ensemble/jam.js';
 
 export const HARMS = ['FOLLOW', 'OWN KEY', 'IGNORE'];
 
-export function defaultBand(seed = 1) {
-  return { on: 0, play: 1, mode: 'REPEAT', seed, style: null, home: Array(8).fill(null), players: {}, links: [], chords: {}, form: {}, cond: defaultConductor(), part: null, fixed: {}, profiles: {}, v: PROFILE_VERSION };
+export function defaultBand(seed = 1, tracks = 8) {
+  return { on: 0, play: 1, mode: 'REPEAT', seed, style: null, home: Array(tracks).fill(null), players: {}, links: [], chords: {}, form: {}, cond: defaultConductor(), part: null, fixed: {}, profiles: {}, v: PROFILE_VERSION };
 }
 /** The band, made when something is set up for the first time. */
-export const bandOf = (p) => (p.band ??= defaultBand(p.seed ?? 1));
+export const bandOf = (p) => (p.band ??= defaultBand(p.seed ?? 1, p.tracks.length));
 
 export const defaultPlayer = (role, uid, prof = null) => ({ role, prof: prof ?? factoryProfiles(role)[0].id, ...KNOBS, harm: 'FOLLOW', open: 0, uid });
 /** A number no other player has. */
@@ -63,7 +63,7 @@ export function sanitizeBand(p) {
   b.play = b.play ? 1 : 0;
   if (!PLAY_MODES.includes(b.mode)) b.mode = 'REPEAT';
   b.seed = int(b.seed, 0, 0x7fffffff, 1);
-  b.home = Array.from({ length: 8 }, (_, i) => (has(b.home[i]) ? b.home[i] : null));
+  b.home = Array.from({ length: p.tracks?.length ?? 8 }, (_, i) => (has(b.home[i]) ? b.home[i] : null));
   for (const [id, x] of Object.entries(b.players)) {
     if (!has(Number(id)) || !ROLES.includes(x?.role)) { delete b.players[id]; continue; }
     if (!(b.profiles[x.prof] || factoryProfile(x.prof))) x.prof = factoryProfiles(x.role)[0].id;
@@ -92,6 +92,6 @@ export function sanitizeBand(p) {
   b.cond = { ...d.cond, ...b.cond, on: b.cond.on ? 1 : 0, change: int(b.cond.change, 0, 100, 50), len: int(b.cond.len, 2, 16, 8), reg: int(b.cond.reg, 0, 0xffff, d.cond.reg) };
   setKnob(b.cond, b.cond.knob ?? 100);
   sanitizeJam(b, int);
-  if (!(Number.isInteger(b.part) && b.part >= 0 && b.part < 8)) b.part = null;
+  if (!(Number.isInteger(b.part) && b.part >= 0 && b.part < (p.tracks?.length ?? 8))) b.part = null;
   for (const pid of Object.keys(b.fixed)) if (!p.phrases?.[pid]) delete b.fixed[pid];
 }

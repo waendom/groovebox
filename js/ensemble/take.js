@@ -7,9 +7,9 @@ import { emptyPhrase, emptyStep, emptyChain } from '../state/demo.js';
 import { NOTE_OFF, NOTE_MIN, NOTE_MAX } from '../state/notes.js';
 import { bandOf } from '../state/band.js';
 import { defaultTuring } from '../state/turing.js';
+import { PAGE, chainLength, chainBars, chainAt, pagesOf, rowBars } from '../state/phrases.js';
 
 const clone = (x) => JSON.parse(JSON.stringify(x));
-const rows = (chain) => { let last = 0; chain?.forEach((r, i) => { if (r.p !== null) last = i + 1; }); return last; };
 /** Commands that have done their work: whether, which and where a step plays is decided now. */
 const DONE = ['CHA', 'NTH', 'RND', 'HOP'];
 
@@ -37,9 +37,9 @@ function written(rec, t) {
   if (!fits(out.n) || out.notes?.some((x) => !fits(x.n)) || (out.notes?.length ?? 0) > 7) return null;
   return out;
 }
-/** A track's bar as a phrase and the transpose its chain row needs. */
-function phraseOf(track) {
-  for (const t of track.t ? [track.t, 0] : [0]) {
+/** A track's bar as a phrase and the transpose its chain row needs (or gets: only). */
+function phraseOf(track, only = null) {
+  for (const t of only !== null ? [only] : track.t ? [track.t, 0] : [0]) {
     const ph = emptyPhrase();
     if (track.steps.every((rec, i) => { const st = written(rec, t); if (st) ph[i] = st; return st; })) return { ph, t };
   }
@@ -70,18 +70,32 @@ export function planTake(p, bars, tracks, at = {}) {
     }
     for (const g of groups.values()) {
       const src = g.cid !== undefined && g.cid !== null ? p.chains[g.cid] : null;
-      let list;
+      let list, bars = 0;
       if (src) {
-        const len = rows(src), song = g.mode === 'song' && !g.live;
-        const want = song ? Math.min(16, Math.max(len, ...(p.song[g.row] ?? []).map((c) => (c === null ? 0 : rows(p.chains[c]))))) : len;
-        // a chain that was played round and round gets a row for every bar of its song row
-        list = Array.from({ length: want }, (_, i) => ({ ...src[i % len] }));
-      } else list = [{ p: g.list[0].t.p, t: 0 }];
-      const place = (x) => (g.mode === 'song' && !g.live ? x.w.crow : g.live ? x.t.crow : x.w.crow) % list.length;
-      const same = g.list.length > 1 && new Set(g.list.map(place)).size < g.list.length;
-      if (same && list.length > 1) return { error: 'THE SAME ROW TWICE: TAKE ONE BAR' };
+        const len = chainLength(src), want = g.mode === 'song' && !g.live ? rowBars(p, g.row) : 0;
+        list = src.slice(0, len).map((r) => ({ ...r }));
+        // a chain that was played round and round gets rows for every bar of its song row
+        while (list.length < 16 && chainBars(p, list) < want) list.push({ ...src[list.length % len] });
+        bars = chainBars(p, list);
+      } else { list = [{ p: g.list[0].t.p, t: 0 }]; bars = pagesOf(p.phrases[g.list[0].t.p]); }
+      // which row and which page of its phrase a bar is
+      const place = (x) => (g.live ? { row: x.t.crow, page: x.t.page ?? 0 } : src ? chainAt(p, list, x.w.crow) ?? { row: 0, page: 0 } : { row: 0, page: x.t.page ?? 0 });
+      const same = g.list.length > 1 && new Set(g.list.map((x) => { const { row, page } = place(x); return row * 8 + page; })).size < g.list.length;
+      if (same && bars > 1) return { error: 'THE SAME ROW TWICE: TAKE ONE BAR' };
+      // the bars of a phrase of several pages go into one copy of it, the page they were played on
+      const long = new Map();
+      if (!same) for (const x of [...g.list]) {
+        const { row, page } = place(x), was = p.phrases[list[row]?.p];
+        if (pagesOf(was) < 2) continue;
+        const made = phraseOf(x.t, long.get(row)?.t.t ?? null);
+        if (!made) { full = 'A NOTE DOES NOT FIT INTO A STEP'; continue; }
+        if (!long.has(row)) long.set(row, { w: x.w, t: { p: x.t.p, t: made.t }, row, ph: Array.from({ length: pagesOf(was) * PAGE }, (_, i) => clone(was[i % was.length])) });
+        long.get(row).ph.splice(page * PAGE, PAGE, ...made.ph);
+        g.list.splice(g.list.indexOf(x), 1);
+      }
+      g.list.push(...long.values());
       g.list.forEach((x, i) => {
-        const made = phraseOf(x.t);
+        const made = x.ph ? { ph: x.ph, t: x.t.t } : phraseOf(x.t);
         if (!made) { full = 'A NOTE DOES NOT FIT INTO A STEP'; return; }
         const text = JSON.stringify(made.ph);
         let hit = phrases.find((y) => y.text === text);
@@ -92,7 +106,7 @@ export function planTake(p, bars, tracks, at = {}) {
           usedP.add(id);
           phrases.push(hit = { id, ph: made.ph, text, from: x.t.p });
         }
-        const r = same ? i : place(x);
+        const r = same ? i : x.row ?? place(x).row;
         list[r] = { p: hit.id, t: made.t };
       });
       needC++;
@@ -139,7 +153,7 @@ export function roomyCopy(p) {
 
 /** The bars as a small song of their own, for listening: the same steps, nobody decides. */
 export function takeSong(p, bars, tracks) {
-  const x = { ...p, band: undefined, machines: undefined, turing: Array.from({ length: 8 }, (_, i) => defaultTuring(i)), phrases: {}, chains: {}, motion: {}, song: [Array(8).fill(null)] };
+  const x = { ...p, band: undefined, machines: undefined, turing: p.tracks.map((_, i) => defaultTuring(i)), phrases: {}, chains: {}, motion: {}, song: [Array(p.tracks.length).fill(null)] };
   let id = 0;
   for (const tr of tracks) {
     const c = emptyChain();

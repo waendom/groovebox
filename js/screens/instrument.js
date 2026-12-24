@@ -866,7 +866,7 @@ export const samples = {
   help: {
     about: 'FACTORY SAMPLES (F) AND YOURS (U). SAMPLE THE MASTER, A TRACK OR THE INPUT.',
     keys: [['UP/DOWN', 'CHOOSE'], ['PLAY', 'LISTEN'], ['PIANO KEY', 'LISTEN AT THAT NOTE'], ['A', 'USE IN THE SAMPLER'], ['A+RIGHT', 'EDIT A COPY OF IT'], ['A ON IMPORT', 'LOAD AN AUDIO FILE'], ['RIGHT ON IMPORT', 'ENGLISH SPEECH'],
-      ['A+←→ ON FROM', 'MASTER, TRACK, INPUT, GROUP'], ['A ON LENGTH', 'RECORD, IN TIME'], ['A+B', 'DELETE YOUR SAMPLE'], ['B', 'BACK']],
+      ['A+←→ ON FROM', 'MASTER, TRACK, INPUT..'], ['A ON LENGTH', 'RECORD, IN TIME'], ['A+B', 'DELETE YOUR SAMPLE'], ['B', 'BACK']],
   },
   render(app) {
     const s = app.ui.samples;

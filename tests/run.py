@@ -252,8 +252,8 @@ def app_checks(browser, base):
       return { pages: all.reduce((n, p) => n + p.length, 0), long: all.flat().filter((p) => p.length > 16).length,
         lonely: all.flat().filter((p) => p.length && p.at(-1).h).length, heads: all.flat(2).filter((l) => l.h).length,
         wide: all.flat(2).filter((l) => [...l.t].length > 42).length }; }""")
-    nsteps.append(('Handbuch: Zwischenüberschriften, Seiten ≤ 16 Zeilen, keine Überschrift am Seitenende, höchstens 57 Seiten',
-        man['heads'] >= 40 and man['long'] == 0 and man['lonely'] == 0 and man['wide'] == 0 and man['pages'] <= 57, man))
+    nsteps.append(('Handbuch: Zwischenüberschriften, Seiten ≤ 16 Zeilen, keine Überschrift am Seitenende, höchstens 59 Seiten',
+        man['heads'] >= 40 and man['long'] == 0 and man['lonely'] == 0 and man['wide'] == 0 and man['pages'] <= 59, man))
     page.locator('[data-item=man7]').click(); time.sleep(0.15)
     txt = page.inner_text('#screen'); nsteps.append(('Kategorie COMMANDS erklärt die Gruppen und Befehle', all(w in txt for w in ['THREE LETTERS', 'SEQUENCER', 'PAGE 1/'])))
     press('[data-key=right]'); nsteps.append(('Pfeil blättert', 'PAGE 2/' in page.inner_text('#screen')))
@@ -503,7 +503,7 @@ def app_checks(browser, base):
       const { renderPlan, tracksInSong } = await import('./js/audio/render.js');
       const keepSong = JSON.stringify(a.project.song), keepEx = JSON.stringify(a.ui.export);
       a.project.song = a.project.song.map((r, i) => (i === 0 ? r : r.map(() => null))); // one row: short renders
-      a.go('project'); a.ui.project.row = a.ui.project.row = 12; a.screenInput({ type: 'a' });
+      a.go('project'); a.ui.project.row = a.ui.project.row = 13; a.screenInput({ type: 'a' });
       const opened = a.ui.screen === 'export';
       const s = a.ui.export; Object.assign(s, { as: 0, row: 0, expert: false });
       const rowsFile = exportRows(s).join(' ');
@@ -851,7 +851,7 @@ def tour_checks(browser, base):
       a.player.stop(); OscillatorNode.prototype.start = start0;
       // from PROJECT: a demo for the tour, then the song, the page and the undo come back
       a.project.name = 'MY SONG'; a.snapshot(); const undo = a.undoCount();
-      a.go('project'); a.ui.project.row = 16; a.dirty(); a.screenInput({ type: 'a' }); await wait(200);
+      a.go('project'); a.ui.project.row = 17; a.dirty(); a.screenInput({ type: 'a' }); await wait(200);
       const demo = a.project.name;
       document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await wait(200);
       const back = { name: a.project.name, screen: a.ui.screen, undo: a.undoCount() === undo, tour: !!document.querySelector('.tour') };
@@ -1219,7 +1219,7 @@ def app_more_checks(browser, base):
 
     # WAV export from the PROJECT page: EDIT on EXPORT opens the window, EDIT+→ on AS picks WAV: WHOLE MIX, EXPERT END
     # SEAMLESS; EDIT on START renders the whole song and downloads it (24 bit, peaks under -1 dBFS)
-    wx = page.evaluate("""async () => { const a = groovebox, u = a.ui; a.go('project'); u.project.row = 12; a.screenInput({ type: 'a' });
+    wx = page.evaluate("""async () => { const a = groovebox, u = a.ui; a.go('project'); u.project.row = 13; a.screenInput({ type: 'a' });
       const { exportRows } = await import('/js/screens/export.js'); const keep = JSON.stringify(u.export); const s = u.export;
       Object.assign(s, { as: 0, row: 0, expert: true, end: 0, loops: 1, bits: 0, rate: 0 });
       a.screenInput({ type: 'edit', dir: 'right' }); s.row = exportRows(s).indexOf('end'); a.screenInput({ type: 'edit', dir: 'right' });
@@ -1295,7 +1295,7 @@ def app_more_checks(browser, base):
     # idle voices sleep: a synth note dies away, the voice stops its oscillators; the next note wakes it
     zz = page.evaluate("""async () => { const a = groovebox, p = a.project, e = a.engine;
       const syn = Number(Object.keys(p.instruments).find((k) => p.instruments[k].type === 'synth'));
-      e.unlock(); e.preview(syn, 48); const v = e.voice(8, syn);
+      e.unlock(); e.preview(syn, 48); const v = e.voice(16, syn);
       const awake = !v.asleep && v.sources.length > 0;
       const t0 = performance.now(); while (!v.asleep && performance.now() - t0 < 6000) await new Promise((r) => setTimeout(r, 100));
       const slept = !!v.asleep, srcAsleep = v.sources.length, after = +((performance.now() - t0) / 1000).toFixed(1);
@@ -1325,17 +1325,17 @@ def app_more_checks(browser, base):
       inst.tic = 1; inst.table = { rows: Array.from({ length: 16 }, (_, k) => ({ n: [0, 12, 7, 5][k % 4], v: null, fx: [null, null, null] })) };
       a.ui.kbdBase = 60; a.dirty(); await wait(80); const key = document.querySelector('[data-note="60"]'); const down = () => key.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 41 }));
       const up = () => window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 41 }));
-      down(); await wait(250); const T1 = pl.tbl[8]; const rows1 = T1 ? T1.row : -1; const clock = !!pl.liveClock;
-      up(); await wait(2600); const stopped = pl.tbl[8] === null || pl.tbl[8].until !== null && pl.tbl[8] !== T1;
+      down(); await wait(250); const T1 = pl.tbl[16]; const rows1 = T1 ? T1.row : -1; const clock = !!pl.liveClock;
+      up(); await wait(2600); const stopped = pl.tbl[16] === null || pl.tbl[16].until !== null && pl.tbl[16] !== T1;
       a.player.start({ mode: 'song', row: 0 }); await wait(300);
-      down(); await wait(250); const T2 = pl.tbl[8]; const rows2 = T2 ? T2.row : -1; up();
+      down(); await wait(250); const T2 = pl.tbl[16]; const rows2 = T2 ? T2.row : -1; up();
       a.player.stop(); await wait(100);
       const kit = p.instruments[1]; const keepK = JSON.stringify({ tic: kit.tic, table: kit.table ?? null });
       kit.table = { rows: Array.from({ length: 16 }, () => ({ n: 0, v: null, fx: [null, null, null] })) };
-      a.hitPad(1, 2, null, true); const kt = pl.tbl[8]; const kitLive = !!kt && kt.kit && kt.pad === 2;
+      a.hitPad(1, 2, null, true); const kt = pl.tbl[16]; const kitLive = !!kt && kt.kit && kt.pad === 2;
       const r = JSON.parse(keep); inst.tic = r.tic; if (r.table) inst.table = r.table; else delete inst.table;
       const rk = JSON.parse(keepK); kit.tic = rk.tic; if (rk.table) kit.table = rk.table; else delete kit.table;
-      pl.tbl[8] = null; a.go('song');
+      pl.tbl[16] = null; a.go('song');
       return { rows1, clock, stopped, rows2, kitLive }; }""")
     add(res, 'App', 'Tabellen beim Live-Spiel: Klavier im Stand und beim Abspielen, Ende nach dem Loslassen, Live-Pads',
         lt['rows1'] > 2 and lt['clock'] and lt['stopped'] and lt['rows2'] > 2 and lt['kitLive'], str(lt))
@@ -1609,7 +1609,7 @@ def roundtrip(browser, base):
     def tap(sel):
         b = page.locator(sel).first.bounding_box(); page.touchscreen.tap(b['x'] + b['width'] / 2, b['y'] + b['height'] / 2); time.sleep(0.2)
     def project_row(name):
-        page.evaluate("""(name) => { const a = groovebox; a.go('project'); a.ui.project.row = ['NAME','TEMPO','SWING','CLICK','COUNT-IN','QUANTIZE','LAUNCH','KEY','DISPLAY','VIBRATE','SAVE','LOAD','EXPORT','IMPORT','NEW','DEMO','TOUR','STORAGE','AUDIO','SELF TEST'].indexOf(name); a.dirty(); }""", name)
+        page.evaluate("""(name) => { const a = groovebox; a.go('project'); a.ui.project.row = ['NAME','TEMPO','SWING','CLICK','COUNT-IN','QUANTIZE','LAUNCH','KEY','TRACKS','DISPLAY','VIBRATE','SAVE','LOAD','EXPORT','IMPORT','NEW','DEMO','TOUR','STORAGE','AUDIO','SELF TEST'].indexOf(name); a.dirty(); }""", name)
         time.sleep(0.15)
     FP = """async () => { const a = groovebox, p = a.project; const id = p.instruments[6].sample; const e = await a.engine.samples.ensure(id);
       let h = 0; if (e?.ch) for (const c of e.ch) for (let i = 0; i < c.length; i += 1) h = (h * 31 + Math.round(c[i] * 1e7)) % 2147483647;

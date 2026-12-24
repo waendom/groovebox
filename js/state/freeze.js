@@ -9,12 +9,12 @@ import { defaults, SAMPLER_PARAMS, SLICE_FREE, conv } from './schema.js';
 import { chOf, FX_DEFS } from './fxdefs.js';
 import { migrateInst } from './migrate.js';
 import { instOn } from './steps.js';
+import { PAGE, emptyStep, chainBars as barsOf, rowBars, runsOn } from './phrases.js';
 
 export const UNITY = 0xd8; // the volume byte nearest to 0 dB; the samples make up for the rest
 export const MOST_SECONDS = 60;
 const free = (o, n, from = 0) => { const out = []; for (let i = from; i < 256 && out.length < n; i++) if (!o[i]) out.push(i); return out; };
-const chainBars = (p, cid) => { let last = 0; p.chains[cid]?.forEach((x, i) => { if (x.p !== null) last = i + 1; }); return Math.max(1, last); };
-const rowBars = (p, r) => Math.max(1, ...p.song[r].map((c) => (c === null ? 0 : chainBars(p, c))));
+const chainBars = (p, cid) => Math.max(1, barsOf(p, p.chains[cid]));
 /** The instruments written on a track. */
 const instsOf = (p, tr) => {
   const out = new Set();
@@ -23,9 +23,9 @@ const instsOf = (p, tr) => {
   if (home != null) out.add(home);
   return out;
 };
-/** Does the track play something else in every place of the song: a musician, a machine, the older Turing machine? */
+/** Does the track play something else in every place of the song: a musician, a machine, the older Turing machine, a phrase that runs on over the bars? */
 const moves = (p, tr) => {
-  if (p.turing?.[tr]?.mode) return true;
+  if (p.turing?.[tr]?.mode || p.song.some((row) => (p.chains[row[tr]] ?? []).some((x) => x.p !== null && runsOn(p.phrases[x.p])))) return true;
   return [...instsOf(p, tr)].some((i) => p.machines?.[i]?.mode || (p.band?.on && p.band.players[i]?.auto > 0));
 };
 /** Tracks another one listens to: a sidechain, a GRAIN instrument with a track as its SOURCE. */
@@ -96,10 +96,11 @@ export function applyFreeze(p, plan, samples) {
     const x = samples[k], chain = x ? chn[i] : null;
     if (x) {
       p.instruments[insts[i]] = migrateInst({ type: 'sampler', name, sample: x.id, flat: 1, cuts: x.cuts, cutsFor: x.id, p: { ...defaults(SAMPLER_PARAMS), slice: SLICE_FREE, fmode: 0, d: 255, r: 24, vol: UNITY } });
-      const ph = emptyPhrase(), c = emptyChain();
-      Object.assign(ph[0], { n: 60, v: 127, i: insts[i] });
+      // (a chain has 16 rows: a longer part gets a phrase of eight bars, a slice on each of its pages)
+      const c = emptyChain(), per = part.bars > 16 ? 8 : 1, ph = Array.from({ length: per * PAGE }, emptyStep);
+      for (let b = 0; b < per; b++) Object.assign(ph[b * PAGE], { n: 60 + b, v: 127, i: insts[i] });
       p.phrases[phr[i]] = ph;
-      for (let b = 0; b < part.bars; b++) c[b] = { ...c[b], p: phr[i], t: b };
+      for (let b = 0; b < part.bars; b += per) c[b / per] = { ...c[b / per], p: phr[i], t: b };
       p.chains[chain] = c;
       if (p.band) p.band.fixed[phr[i]] = 1;
       i++;

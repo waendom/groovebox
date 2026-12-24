@@ -1,12 +1,12 @@
 import { rangeLabel, limitKey, pluckedStrings, expressiveReed } from '../state/acoustic.js';
-// Tracker views: SONG (8 tracks of chains), CHAIN (16 phrases + transpose), PHRASE (16 steps),
+// Tracker views: SONG (8 or 16 tracks of chains), CHAIN (16 phrases + transpose), PHRASE (its steps, 16 on a page),
 // FXHELP (command list opened with A+up/down on a command).
 import { Grid } from '../ui/grid.js';
 import { rightPanel, info, hints, title, who } from '../ui/panel.js';
 import { hex, clamp, noteName, NOTE_MIN, NOTE_MAX, NOTE_OFF } from '../state/notes.js';
 import { COMMANDS, COMMAND_ORDER, GROUPS } from '../sequencer/commands.js';
 import { tableOf } from './table.js';
-import { chainLength } from '../sequencer/player.js';
+import { chainLength, chainBars, pagesOf, pageOf, stepName, lengthName } from '../state/phrases.js';
 import { emptyChain } from '../state/demo.js';
 import {
   wrap, STEP, MOVE, newChain, newPhrase, newInstrumentId, cloneChain, clonePhrase, cloneInstrument,
@@ -16,6 +16,7 @@ import { synthPreset } from '../state/presets.js';
 import { typeName } from './instrument.js';
 import { sliceCountOf } from '../state/schema.js';
 import { stepHasMotion } from '../state/motion.js';
+import { bankFrom, bankTracks } from '../state/tracks.js';
 
 const isPlayingChain = (app, track, chainId) => {
   const e = app.ui.play;
@@ -50,7 +51,7 @@ const chainSpec = (app, ch) => ({
 // phrase: note, vol, inst, then three commands (each spans two cursor columns: letters, value)
 const PH_KIND = ['n', 'v', 'i', 'fx', 'fx', 'fx'];
 const phraseSpec = (app, ph) => ({
-  view: 'phrase', rows: 16, fields: 6, field: (c) => (c < 3 ? c : 3 + ((c - 3) >> 1)), colOf: (f) => (f < 3 ? f : 3 + (f - 3) * 2), kind: (f) => PH_KIND[f],
+  view: 'phrase', rows: ph.length, fields: 6, field: (c) => (c < 3 ? c : 3 + ((c - 3) >> 1)), colOf: (f) => (f < 3 ? f : 3 + (f - 3) * 2), kind: (f) => PH_KIND[f],
   get(r, f) {
     const { n, notes, len, micro, locks } = ph[r];
     if (!f && (notes || len || micro || locks)) return { n, notes, len, micro, locks };
@@ -71,7 +72,7 @@ const phraseSpec = (app, ph) => ({
 export const song = {
   helpFor: (app) => (app.ui.perf ? PERF_HELP : song.help),
   help: {
-    about: 'ARRANGEMENT: 8 TRACKS, ONE CHAIN PER TRACK AND ROW. AN EMPTY ROW LOOPS BACK.',
+    about: 'ARRANGEMENT: ONE CHAIN PER TRACK AND ROW. AN EMPTY ROW LOOPS BACK. 16 TRACKS: PROJECT, TRACKS.',
     keys: [['A', 'INSERT LAST CHAIN'], ['A A', 'NEW UNUSED CHAIN'], ['A+ARROWS', 'CHANGE CHAIN NUMBER'],
       ['A+B', 'DELETE'], ['B+UP/DOWN', 'JUMP 16 ROWS'], ['B+LEFT/RIGHT', 'SOLO TRACKS TO ONE SIDE'],
       ['PLAY / LEFT+PLAY', 'PLAY / QUEUE ROW'], ['SHIFT+B', 'SELECT (GREEN), B COPY'], ['B+ARROWS', 'MOVE THE SELECTION'], ['SHIFT+A', 'PASTE, AGAIN FOR COPY'], ['SAME CHAIN', 'PASTE TO DUPLICATE'],
@@ -94,7 +95,9 @@ export const song = {
     if (perf) g.put(22, 0, 'PERFORM', 'i');
     who(g, app);
     // track heads; in performance: ▶ own chain, blinking ▶ starts soon, blinking ■ stops soon, ■ silent
-    p.tracks.forEach((t, i) => {
+    const from = bankFrom(c.col); // the bank the cursor is in
+    bankTracks(p, c.col).forEach((i) => {
+      const t = p.tracks[i];
       let ch = t.mute ? 'M' : t.solo ? 'S' : String(i + 1);
       let cls = i === c.col ? 'h b' : t.mute ? 'r' : 'd';
       if (perf && !t.mute) {
@@ -102,7 +105,7 @@ export const song = {
         // small signs (▸ ▪): the full-size ▶ ■ crowd the track numbers
         if (st.cue?.stop) { ch = ui.blink ? '▪' : ' '; cls = 'a'; } else if (st.cue) { ch = ui.blink ? '▸' : ' '; cls = 'a'; } else if (st.now === 'stop') ch = '▪'; else if (st.now === 'chain') { ch = '▸'; cls = 'a'; }
       }
-      g.put(4 + i * 3, 2, ch, cls);
+      g.put(4 + (i - from) * 3, 2, ch, cls);
     });
     for (let i = 0; i < 16; i++) {
       const r = c.top + i;
@@ -111,14 +114,14 @@ export const song = {
       if (perf ? pl.playing && perfRows.has(r) : ui.play && ui.play.mode === 'song' && ui.play.row === r) g.put(-1, y, perf ? '▸' : '▶', 'a');
       if (app.player.cue === r) g.put(-1, y, '▷', 'a');
       g.put(0, y, hex(r), r === c.row ? 'h b' : r % 4 ? 'd' : '');
-      for (let t = 0; t < 8; t++) {
-        const v = p.song[r][t];
-        g.put(4 + t * 3, y, v === null ? '--' : hex(v), mark(r, t) || (r === c.row && t === c.col ? 'i c' : v === null ? 'd' : ''));
+      for (let t = from; t < from + 8; t++) {
+        const v = p.song[r][t], x = 4 + (t - from) * 3;
+        g.put(x, y, v === null ? '--' : hex(v), mark(r, t) || (r === c.row && t === c.col ? 'i c' : v === null ? 'd' : ''));
         if (perf) {
           // the cell a track loops is marked ▶ (blinking ■ when it goes out), a waiting cell blinks ▶
           const st = pl.trackState(t);
-          if (st.cue?.row === r && st.cue.cid !== undefined) { if (ui.blink) g.put(3 + t * 3, y, '▸', 'a'); }
-          else if (st.live?.row === r && !st.live.stop) g.put(3 + t * 3, y, st.cue?.stop ? (ui.blink ? '▪' : ' ') : '▸', 'a');
+          if (st.cue?.row === r && st.cue.cid !== undefined) { if (ui.blink) g.put(x - 1, y, '▸', 'a'); }
+          else if (st.live?.row === r && !st.live.stop) g.put(x - 1, y, st.cue?.stop ? (ui.blink ? '▪' : ' ') : '▸', 'a');
         }
       }
     }
@@ -152,7 +155,7 @@ export const song = {
         const [dr, dc] = MOVE[ev.dir];
         // the whole field, empty cells too (SHIFT+→ opens only a cell with a chain: goView)
         c.row = clamp(c.row + dr, 0, 63);
-        c.col = clamp(c.col + dc, 0, 7);
+        c.col = clamp(c.col + dc, 0, p.tracks.length - 1);
         ui.track = c.col;
         return true;
       }
@@ -160,7 +163,7 @@ export const song = {
         if (ev.dir === 'up' || ev.dir === 'down') { c.row = clamp(c.row + (ev.dir === 'up' ? -16 : 16), 0, 63); return true; }
         p.tracks.forEach((t, i) => { t.solo = ev.dir === 'left' ? i <= c.col : i >= c.col; });
         app.engine.updateTracks();
-        app.msg(`SOLO TRACKS ${ev.dir === 'left' ? `1-${c.col + 1}` : `${c.col + 1}-8`}`);
+        app.msg(`SOLO TRACKS ${ev.dir === 'left' ? `1-${c.col + 1}` : `${c.col + 1}-${p.tracks.length}`}`);
         return true;
       case 'a':
         if (cell === null) { app.ensureChain(ui.last.chain); p.song[c.row][c.col] = ui.last.chain; } else ui.last.chain = cell;
@@ -204,7 +207,7 @@ export const song = {
 
 /** When a row of the song starts, counted from the first row of its block (the rows without a gap), as m:ss. */
 function rowTime(p, row) {
-  const bars = (r) => Math.max(0, ...p.song[r].map((id) => (id === null ? 0 : chainLength(p.chains[id]))));
+  const bars = (r) => Math.max(0, ...p.song[r].map((id) => (id === null ? 0 : chainBars(p, p.chains[id]))));
   let n = 0;
   for (let r = row - 1; r >= 0 && bars(r); r--) n += bars(r);
   const s = Math.round(n * 240 / p.bpm);
@@ -255,6 +258,9 @@ export const chain = {
         g.put(0, y, hex(r), r === c.row ? 'h b' : r % 4 ? 'd' : '');
         g.put(4, y, row.p === null ? '--' : hex(row.p), mark(r, 0) || (c.row === r && c.col === 0 ? 'i c' : row.p === null ? 'd' : ''));
         g.put(7, y, tsp(row.t), mark(r, 1) || (c.row === r && c.col === 1 ? 'i c' : row.t ? '' : 'd'));
+        // (a phrase that is not 16 steps long says so)
+        const ph = row.p === null ? null : p.phrases[row.p];
+        if (ph && ph.length !== 16) g.put(12, y, ph.length % 16 ? lengthName(ph) : `${pagesOf(ph)} BARS`, 'd');
       }
     }
     rightPanel(g, app, 'chain');
@@ -262,7 +268,7 @@ export const chain = {
     if (lines) { info(g, app, lines.info); hints(g, lines.hints); return g; }
     info(g, app, !row ? [['', '']] : c.col === 1 ? [['TRANSPOSE ', 'd'], [`${row.t >= 0 ? '+' : ''}${row.t} SEMITONES`, '']]
       : row.p === null ? [['EMPTY.', 'd'], [' EDIT INSERTS ', ''], [hex(ui.last.phrase), 'h'], [', EDIT×2 NEW', '']]
-        : [[`PHRASE ${hex(row.p)}`, 'h'], [`: ${p.phrases[row.p]?.filter((s) => s.n !== null).length ?? 0} NOTES`, '']]);
+        : [[`PHRASE ${hex(row.p)}`, 'h'], [`: ${p.phrases[row.p]?.filter((s) => s.n !== null).length ?? 0} NOTES${(p.phrases[row.p]?.length ?? 16) !== 16 ? `, ${lengthName(p.phrases[row.p])}` : ''}`, '']]);
     hints(g, pasteHint(app, 'chain', c.col === 1 ? [['A+←→', '±1'], ['A+↑↓', 'OCTAVE'], ['A+B', 'RESET']] : row?.p == null ? [['A', 'INSERT'], ['A A', 'NEW'], ['A+B', 'DEL']] : [['A', 'INSERT'], ['A+B', 'DEL'], ['SHIFT+→', 'OPEN'], ['A+←→', '±1'], ['A+↑↓', '±16']]));
     return g;
   },
@@ -274,7 +280,7 @@ export const chain = {
     if (cur && gridEdit(app, ev, chainSpec(app, cur))) return true;
     if (ev.type === 'opt') {
       if (ev.dir === 'left' || ev.dir === 'right') {
-        ui.track = wrap(ui.track + (ev.dir === 'left' ? -1 : 1), 8);
+        app.nextTrack(ev.dir === 'left' ? -1 : 1);
         ui.song.col = ui.track;
         ui.chainId = p.song[ui.song.row][ui.track];
       } else {
@@ -388,10 +394,10 @@ const homeInst = ({ project: p, ui }) => { const i = p.band?.home?.[ui.track]; r
 
 export const phrase = {
   help: {
-    about: '16 STEPS OF ONE TRACK: NOTE, VOLUME, INSTRUMENT AND 3 FX COMMANDS.',
+    about: 'THE STEPS OF ONE TRACK: NOTE, VOLUME, INSTRUMENT, 3 FX COMMANDS. 16 STEPS, OR UP TO 128 IN PAGES: B (TAP), LENGTH.',
     keys: [['A', 'INSERT LAST VALUE'], ['A A', 'NEW INSTRUMENT (I COLUMN)'], ['A+LEFT/RIGHT', 'NOTE ±1, VALUE ±1'],
-      ['A+UP/DOWN', 'OCTAVE, VALUE ±10, FX LIST'], ['A+B', 'DELETE (ON EMPTY NOTE: OFF)'], ['B+UP/DOWN', 'PREV/NEXT PHRASE IN CHAIN'],
-      ['B+LEFT/RIGHT', 'PREV/NEXT TRACK'], ['PIANO / PLAY', 'WRITE NOTE / LOOP PHRASE'], ['SHIFT+UP', 'ON A NOTE: CHORDS, CURVES'], ['B (TAP)', 'TOOLS AND DUPLICATE'],
+      ['A+UP/DOWN', 'OCTAVE, VALUE ±10, FX LIST'], ['A+B', 'DELETE (ON EMPTY NOTE: OFF)'], ['B+UP/DOWN', 'PREV/NEXT PAGE OR PHRASE'],
+      ['B+LEFT/RIGHT', 'PREV/NEXT TRACK'], ['PIANO / PLAY', 'WRITE NOTE / LOOP PHRASE'], ['SHIFT+UP', 'ON A NOTE: CHORDS, CURVES'], ['B (TAP)', 'LENGTH, TOOLS, DUPLICATE'],
       ['SHIFT+B', 'SELECT (GREEN), B COPY'], ['B+ARROWS', 'MOVE THE SELECTION'], ['SHIFT+A', 'PASTE, AGAIN FOR COPY'], ['SAME INST', 'PASTE TO DUPLICATE']],
   },
   helpFor(app) {
@@ -422,23 +428,30 @@ export const phrase = {
     const c = ui.phrase;
     const mark = markOf(app, spec), lines = selLines(app, spec);
     const g = new Grid();
-    title(g, 'PHRASE', hex(ui.phraseId) + uses(Object.values(p.chains).reduce((n, ch) => n + ch.filter((r) => r.p === ui.phraseId).length, 0)));
+    const pages = pagesOf(ph), top = pageOf(c.row), used = uses(Object.values(p.chains).reduce((n, ch) => n + ch.filter((r) => r.p === ui.phraseId).length, 0));
+    title(g, 'PHRASE', hex(ui.phraseId) + (pages > 1 ? ' '.repeat(9) : '') + used);
     who(g, app, { inst: instAt(app, ph, c.row) });
     [[2, 'N'], [6, 'V'], [9, 'I'], [12, 'FX1'], [18, 'FX2'], [24, 'FX3']].forEach(([x, name], i) => g.put(x, 2, name, (COLS[c.col].f === undefined ? c.col : 3 + COLS[c.col].f) === i ? 'h b' : 'd'));
     const e = ui.play;
     const play = e && e.phrases[ui.track] === ui.phraseId ? (e.steps?.[ui.track] ?? e.step) : -1;
+    // a long phrase: which page this is (a touch turns it), and the one that plays when that is another
+    if (pages > 1) {
+      const on = play >= 0 && pageOf(play) !== top ? ` ▶${(play >> 4) + 1}` : '';
+      g.screen(() => g.put(10, 0, '◂', 'a').put(11, 0, `${(top >> 4) + 1}/${pages}`, 'h').put(14, 0, '▸', 'a').put(15, 0, on, 'a')
+        .zone(9, 0, 4, 1, 'Page before', 'data-tap="-1"').zone(13, 0, 4, 1, 'Next page', 'data-tap="1"'));
+    }
     // what a musician or a machine added here last: dark, with a ring; nothing of it is written
     const added = app.player.band?.shown(p, ui.phraseId);
     for (let s = 0; s < 16; s++) {
-      const y = 3 + s;
-      const st = ph[s];
-      const moved = stepHasMotion(p, ui.phraseId, s);
+      const y = 3 + s, at = top + s, st = ph[at];
+      if (!st) { g.put(2, y, `↻ ${lengthName(ph)}`, 'd').zone(0, y, 28, 1, 'Length of the phrase', 'data-tap="len"'); break; } // it ends within this page
+      const moved = stepHasMotion(p, ui.phraseId, at);
       const markStep = st.notes?.length ? '+' : st.locks?.length ? '~' : st.micro ? (st.micro < 0 ? '<' : '>') : st.len ? '·' : '';
-      const ghost = added?.[s] ?? null, empty = st.n === null;
+      const ghost = added?.[at] ?? null, empty = st.n === null;
       // the first step of each beat (0, 4, 8, C): a bold number and empty cells a shade darker
       const beat = s % 4 === 0, none = beat ? 'q' : 'd';
       if (markStep) g.put(1, y, markStep, 'a'); else if (ghost) g.put(1, y, '○', 'd');
-      g.put(0, y, s.toString(16).toUpperCase(), s === play ? (moved ? 'i a' : 'i') : s === c.row ? (moved ? 'a b' : 'h b') : moved ? (beat ? 'a b' : 'a') : beat ? 'h b' : 'd');
+      g.put(0, y, s.toString(16).toUpperCase(), at === play ? (moved ? 'i a' : 'i') : at === c.row ? (moved ? 'a b' : 'h b') : moved ? (beat ? 'a b' : 'a') : beat ? 'h b' : 'd');
       COLS.forEach((d, col) => {
         let text, cls;
         if (ghost && empty && (d.k === 'n' || (d.k === 'v' && st.v === null))) { text = d.k === 'n' ? noteName(ghost.n) : hex(ghost.v ?? 127); cls = 'd'; }
@@ -449,7 +462,7 @@ export const phrase = {
           text = d.part === 'c' ? (fx ? fx.c : '---') : (fx ? hex(fx.a) : '--');
           cls = fx ? 'a' : none;
         }
-        cls = mark(s, col) || (c.row === s && c.col === col ? 'i c' : cls);
+        cls = mark(at, col) || (c.row === at && c.col === col ? 'i c' : cls);
         g.put(d.x, y, text, cls);
       });
     }
@@ -463,7 +476,7 @@ export const phrase = {
       const inst = p.instruments[instAt(app, ph, c.row)];
       const n = st.n;
       const ghost = added?.[c.row], who = p.band?.players?.[instAt(app, ph, c.row)]?.role ?? 'TURING';
-      let txt = n === null && ghost ? `${who} PLAYED ${noteName(ghost.n)}. TAKE KEEPS IT` : n === null ? `EMPTY. EDIT INSERTS ${noteName(limitKey(inst, ui.last.note))}` : n === NOTE_OFF ? 'NOTE OFF' : noteName(n);
+      let txt = n === null && ghost ? `${who} PLAYED ${noteName(ghost.n)}. TAKE KEEPS IT` : n === null ? `${pages > 1 ? stepName(ph, c.row) + ' ' : ''}EMPTY. EDIT INSERTS ${noteName(limitKey(inst, ui.last.note))}` : n === NOTE_OFF ? 'NOTE OFF' : noteName(n);
       if (n !== null && n !== NOTE_OFF && inst?.type === 'kit') txt += `  PAD ${n - 59} ${inst.pads[n - 60]?.name ?? '-'}`;
       if (n !== null && n !== NOTE_OFF && inst?.type === 'sampler' && sliceCountOf(inst)) txt += n - 60 >= 0 && n - 60 < sliceCountOf(inst) ? `  SLICE ${n - 59}` : '  NO SLICE HERE';
       if (inst?.type === 'vocoder' && n != null && n >= 0) {
@@ -507,19 +520,22 @@ export const phrase = {
     switch (ev.type) {
       case 'move': {
         const [dr, dc] = MOVE[ev.dir];
-        c.row = wrap(c.row + dr, 16);
+        c.row = wrap(c.row + dr, ph.length); // (a long phrase turns its page)
         c.col = clamp(c.col + dc, 0, COLS.length - 1);
         return true;
       }
       case 'opt': {
         if (ev.dir === 'up' || ev.dir === 'down') {
-          const ch = p.chains[ui.chainId];
-          if (!ch) { ui.phraseId = clamp(ui.phraseId + (ev.dir === 'up' ? -1 : 1), 0, 255); return true; }
+          // the pages of a long phrase first, then the phrase before or after it in the chain
+          const ch = p.chains[ui.chainId], up = ev.dir === 'up', to = pageOf(c.row) + (up ? -16 : 16), was = ui.phraseId;
+          if (to >= 0 && to < ph.length) { c.row = Math.min(ph.length - 1, to + (c.row & 15)); return true; }
+          const land = () => { const n = p.phrases[ui.phraseId]?.length ?? 16; if (ui.phraseId !== was) c.row = Math.min(n - 1, (up ? pageOf(n - 1) : 0) + (c.row & 15)); };
+          if (!ch) { ui.phraseId = clamp(ui.phraseId + (ev.dir === 'up' ? -1 : 1), 0, 255); land(); return true; }
           const rows = ch.map((r, i) => (r.p !== null ? i : -1)).filter((i) => i >= 0);
           const next = ev.dir === 'down' ? rows.find((r) => r > ui.chain.row) : [...rows].reverse().find((r) => r < ui.chain.row);
-          if (next !== undefined) { ui.chain.row = next; ui.phraseId = ch[next].p; }
+          if (next !== undefined) { ui.chain.row = next; ui.phraseId = ch[next].p; land(); }
         } else {
-          ui.track = wrap(ui.track + (ev.dir === 'left' ? -1 : 1), 8);
+          app.nextTrack(ev.dir === 'left' ? -1 : 1);
           ui.song.col = ui.track;
           ui.chainId = p.song[ui.song.row][ui.track];
           const pid = ui.chainId === null ? null : p.chains[ui.chainId]?.[ui.chain.row]?.p;
@@ -600,8 +616,15 @@ export const phrase = {
     const ph = app.project.phrases[ui.phraseId];
     const st = ph[ui.phrase.row];
     fillNote(ui, st, n, ph, ui.phrase.row, homeInst(app));
-    ui.phrase.row = wrap(ui.phrase.row + 1, 16);
+    ui.phrase.row = wrap(ui.phrase.row + 1, ph.length);
     return true;
+  },
+  /** A touch: another page of a long phrase, or the line under a short one, which opens LENGTH. */
+  tap(app, v) {
+    const c = app.ui.phrase, ph = app.project.phrases[app.ui.phraseId];
+    if (v === 'len') { app.goView('phtools'); app.ui.tools.row = 0; return; }
+    c.row = Math.min(ph.length - 1, wrap((c.row >> 4) + Number(v), pagesOf(ph)) * 16 + (c.row & 15));
+    app.dirty();
   },
 
   context(app) {

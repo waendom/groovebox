@@ -236,9 +236,9 @@ console.log('Count-in while playing, drum chords, tables, ARP and GLD with gates
   Object.assign(ph[1],{n:61,v:100,i:2,notes:[{n:66,v:100,len:16}]});
   p.key={root:0,scale:1};
   const app={project:p,ui:{phraseId:0,tools:{amount:16},last:{}}};
-  applyTool(app,4);
+  applyTool(app,'FIT TO KEY');
   assert.deepEqual([ph[1].n,ph[1].notes[0].n],[60,65]);
-  applyTool(app,3);
+  applyTool(app,'HUMANIZE');
   assert.notEqual(ph[1].notes[0].v,100);
 }
 // Playing a note into a step: a chord grows, the same key does not double, a new take replaces all.
