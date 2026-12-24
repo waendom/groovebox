@@ -127,7 +127,12 @@ export const SLOT = 'ABCD', OWN = 2;
 export const MASTER_CH = 8;
 export const INPUT_CH = 9;
 export const CHANNELS = 10;
-export const chLabel = (c) => (c === MASTER_CH ? 'MASTER' : c === INPUT_CH ? 'INPUT' : `T${c + 1}`);
+/** Behind them, only in songs that have them: the groups A..D (groups.js) and the tracks of bank B. */
+export const GROUPS = 4, GROUP_CH = 10, BANK_CH = GROUP_CH + GROUPS;
+/** The channel of a track, and the track of a channel (null: it is none). */
+export const chOf = (tr) => (tr < 8 ? tr : tr - 8 + BANK_CH);
+export const trackOf = (c) => (c < 8 ? c : c >= BANK_CH ? c - BANK_CH + 8 : null);
+export const chLabel = (c) => (c === MASTER_CH ? 'MASTER' : c === INPUT_CH ? 'INPUT' : c >= GROUP_CH && c < BANK_CH ? `GROUP ${'ABCD'[c - GROUP_CH]}` : `T${trackOf(c) + 1}`);
 export function defaultSlots(ch) {
   if (ch === MASTER_CH) return [fxSlot('isolator'), fxSlot('tapestop')];
   if (ch === INPUT_CH) return [fxSlot('compressor'), fxSlot('reverb')];

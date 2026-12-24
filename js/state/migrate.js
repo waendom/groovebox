@@ -8,6 +8,8 @@ import { defaultTuring, sanitizeMachines, bindMachines } from './turing.js';
 import { sanitizeBand } from './band.js';
 // Bring stored data up to date. v3: per-track effect slots replace the two global buses,
 // drum pads and synth outputs route to FX or DRY, recording settings, samplers.
+import { sanitizeGroups, fillChannels } from './groups.js';
+import { sanitizeFrozen } from './freeze.js';
 import { defaultFx, defaultSlots, FX_DEFS, fxSlot, CHANNELS, OWN, SLOT } from './fxdefs.js';
 import { DRUM_PARAMS, DRUM_MODELS, MACRY_PARAMS, GRAIN_PARAMS, FM_PARAMS, ACOUSTIC_PARAMS, ACOUSTIC_MODELS, defaults } from './schema.js';
 import { defaultMods, modSlot } from './mods.js';
@@ -100,6 +102,8 @@ export function migrateProject(p) {
   if (!p) return p;
   if (!validFx(p.fx)) p.fx = defaultFx();
   while (p.fx.length < CHANNELS) p.fx.push({ slots: defaultSlots(p.fx.length) });
+  sanitizeGroups(p);
+  if (p.tracks) fillChannels(p);
   for (const ch of p.fx) for (const s of ch.slots) if (!s.params) Object.assign(s, fxSlot(s.type, s.on));
   delete p.bus;
   for (const t of p.tracks ?? []) if (t.swing === undefined) t.swing = null; // own swing (MIXER SW), null = project SWING
@@ -131,11 +135,12 @@ export function migrateProject(p) {
     delete st.tk;
   }
   sanitizeMorphs(p, sanitizePreset);
-  for (let c = 0; c < CHANNELS; c++) trimEffects(p, c); // C and D: only for macros that use them
+  for (let c = 0; c < p.fx.length; c++) trimEffects(p, c); // C and D: only for macros that use them
   // grooves (GROOVE page) last: a project gets its fields in the same order however often it is migrated
   if (!Array.isArray(p.grooves) || p.grooves.length !== GROOVES) p.grooves = defaultGrooves();
   p.grooves = p.grooves.map((x, i) => (i === 0 || !Array.isArray(x?.t) || !x.t.length ? { t: i === 0 ? [6, 6] : [6, 6] } : { t: x.t.slice(0, 16).map((v) => Math.max(1, Math.min(TICK_MAX, v | 0))) }));
   sanitizeBand(p);
+  if (p.tracks) sanitizeFrozen(p);
   p.v = VERSION;
   return p;
 }

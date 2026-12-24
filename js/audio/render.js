@@ -9,6 +9,7 @@ import { prepareProject } from './vocoder.js';
 import { Engine, LIMIT_LOOKAHEAD } from './engine.js';
 import { Player } from '../sequencer/player.js';
 import { conv } from '../state/schema.js';
+import { chOf, GROUP_CH } from '../state/fxdefs.js';
 
 const PIECE = 0.05;       // seconds between planning steps
 const TAIL = 6;           // RING OUT: how long tails may ring after the last step (silence is cut off)
@@ -91,16 +92,17 @@ export function renderPlan(project, { loops = 1, end = 'ring' } = {}) {
  * Render the whole song (every block, first row to last), loops times in a row. opts:
  *   loops: 1..MAX_LOOPS; end: 'ring' (tails ring out, silence at the end cut off) or 'seamless' (exactly
  *         loops passes, the tails of the pass before at the start: the file loops without a seam)
- *   stem: null, or a track 0..7: that track alone, before the master (no master effects, compressor,
+ *   stem: null, or a track (or a list of them): that track alone, before the master (no master effects, compressor,
  *         reverb or limiter), so the stems add up to the mix before the master
  *   only: null, or tracks: these alone through the master, as if the others were muted (mute and solo
  *         of the project aside). Without stem and only: the whole mix, as mute and solo let it through
+ *   marks: null, or an array that gets { t, row, crow } of every bar of the passes that are returned
  *   samples: the live SampleLibrary (its samples are shared, not copied)
  *   salt: the number of the FREE JAM run to play (Band.salt), 0 for a first one
  *   sampleRate, onProgress(0..1), raw (tests: also the whole render and where the cut lies)
  * Returns { channels: [left, right], sampleRate, rendered (seconds computed) } or { error }.
  */
-export async function renderAudio(project, { loops = 1, end = 'ring', stem = null, only = null, samples = null, sampleRate = 48000, onProgress = () => {}, raw = false, piece = PIECE, salt = 0 } = {}) {
+export async function renderAudio(project, { loops = 1, end = 'ring', stem = null, only = null, samples = null, sampleRate = 48000, onProgress = () => {}, raw = false, marks = null, piece = PIECE, salt = 0 } = {}) {
   const p = JSON.parse(JSON.stringify(project)); // commands change effect settings while they play
   p.rec = { ...p.rec, click: 0 };
   const plan = renderPlan(p, { loops, end });
@@ -131,18 +133,22 @@ export async function renderAudio(project, { loops = 1, end = 'ring', stem = nul
   let latency = e.limiter ? Math.round(LIMIT_LOOKAHEAD * sampleRate) : 0;
   // the track levels from the first sample on (live they glide there in 10 ms: a muted track would leak)
   const solo = p.tracks.some((t) => t.solo);
-  for (let t = 0; t < 8; t++) {
-    const tr = p.tracks[t], g = e.ch[t].vol.gain;
+  for (let t = 0; t < p.tracks.length; t++) {
+    const tr = p.tracks[t], g = e.ch[chOf(t)].vol.gain;
     g.cancelScheduledValues(0);
     g.setValueAtTime(tr.mute || (solo && !tr.solo) ? 0 : conv.level(tr.vol), 0);
   }
+  (p.groups ?? []).forEach((x, i) => { const g = e.ch[GROUP_CH + i].vol.gain; g.cancelScheduledValues(0); g.setValueAtTime(x.mute ? 0 : conv.level(x.vol), 0); });
   if (stem !== null) {
-    // only this track, straight out: the master section stays silent
-    for (let t = 0; t < 8; t++) { e.ch[t].vol.disconnect(); if (t === stem) e.ch[t].vol.connect(off.destination); }
+    // only this track (or these), with its group, straight out: the master section stays silent
+    const mine = [stem].flat();
+    p.tracks.forEach((_, t) => { if (!mine.includes(t)) e.ch[chOf(t)].vol.disconnect(); });
+    e.masterIn.disconnect();
+    e.masterIn.connect(off.destination);
     latency = 0;
   } else if (only) {
     // the chosen tracks through the master, the others not connected at all
-    for (let t = 0; t < 8; t++) if (!only.includes(t)) e.ch[t].vol.disconnect();
+    p.tracks.forEach((_, t) => { if (!only.includes(t)) e.ch[chOf(t)].vol.disconnect(); });
   }
 
   let now = -0.08; // the player starts 80 ms after "now": the first step comes at 0
@@ -161,6 +167,7 @@ export async function renderAudio(project, { loops = 1, end = 'ring', stem = nul
   let endAt = null, passAt = null;
   pl.playStep = (t, stepDur, odd) => {
     if (pl.stepIndex === plan.steps && passAt === null) passAt = t; // where the second pass starts (seamless)
+    if (marks && pl.pos.step === 0 && pl.stepIndex < steps && pl.stepIndex >= plan.steps * (plan.passes - loops)) marks.push({ t, row: pl.pos.row, crow: pl.pos.crow });
     if (next[pl.pos.row] !== undefined) pl.cue = next[pl.pos.row];
     if (pl.stepIndex < steps) return playStep(t, stepDur, odd);
     if (endAt === null) {

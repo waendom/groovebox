@@ -206,10 +206,10 @@ export class SampleLibrary {
   }
 
   /** Store a new user sample. ch: [Float32Array, Float32Array?] */
-  async add(name, ch, sr, root = 60) {
+  async add(name, ch, sr, root = 60, seconds = MAX_SECONDS) {
     const id = this.nextUserId();
     if (!id) throw new Error('NO FREE SAMPLE SLOTS');
-    const max = Math.floor(sr * MAX_SECONDS);
+    const max = Math.floor(sr * seconds);
     const cut = ch.slice(0, 2).map((d) => d.slice(0, max));
     const e = { id, name: name.toUpperCase().replace(/[^A-Z0-9 _.#-]/g, '').slice(0, 12) || id, src: 'U', root, sr, ch: cut, peaks: peaksOf(cut) };
     await idbSamples('readwrite', (s) => s.add({ id, name: e.name, root, sr, ch: cut }));

@@ -8,8 +8,10 @@ import { paramRows, editParam, PARAM_HINTS } from '../ui/params.js';
 import { encoder } from '../ui/knob.js';
 import { hex, clamp } from '../state/notes.js';
 import { MASTER_PARAMS, conv } from '../state/schema.js';
-import { FX_DEFS, FX_ORDER, SLOT, OWN, MASTER_CH, INPUT_CH, CHANNELS, slotValues, fxDefaults, chLabel, motionLabel } from '../state/fxdefs.js';
+import { FX_DEFS, FX_ORDER, SLOT, OWN, MASTER_CH, INPUT_CH, GROUPS, GROUP_CH, chOf, trackOf, slotValues, fxDefaults, chLabel, motionLabel } from '../state/fxdefs.js';
 import { phraseOfChannel } from '../state/motion.js';
+import { membersOf } from '../state/groups.js';
+import { frozenIn } from '../state/freeze.js';
 import { fxMoves, dropCurve } from '../state/curves.js';
 import { clone } from '../state/presets.js';
 import { wrap, STEP } from './common.js';
@@ -63,9 +65,16 @@ export function fxEncoder(app, c, s, i, active, onFocus) {
 }
 
 const HEAD_Y = [4, 10];
+/** The channels of a song in the order of the page: tracks, master, input, groups. */
+const channelsOf = (p) => [...p.tracks.map((_, t) => chOf(t)), MASTER_CH, INPUT_CH, ...(p.groups ? Array.from({ length: GROUPS }, (_, g) => GROUP_CH + g) : [])];
+/** Line 2: [channel, label, column]: the eight tracks of the bank (of tracks 9 to 16 the last digit), M, IN, ABCD. */
+const channelRow = (p, ui) => {
+  const from = (trackOf(ui.fxCh) ?? ui.track) >> 3 << 3;
+  return [...p.tracks.slice(from, from + 8).map((_, k) => [chOf(from + k), String(from + k + 1).slice(-1), 3 + 2 * k]), [MASTER_CH, 'M', 19], [INPUT_CH, 'IN', 21], ...(p.groups ? 'ABCD'.split('').map((l, g) => [GROUP_CH + g, l, 24 + g]) : [])];
+};
 // the cursor's rows: two per slot (name, knobs), then CURVES or INPUT (not on the master)
 const slotsOf = (app, c) => app.project.fx[c].slots.length;
-const rowsOf = (app, c) => 2 * slotsOf(app, c) + (c === MASTER_CH ? 0 : 1);
+const rowsOf = (app, c) => 2 * slotsOf(app, c) + (trackOf(c) === null && c !== INPUT_CH ? 0 : 1);
 /** The macros of a track that move the effect in slot s, as 'MACRO 1' or 'MACROS 1 2'. */
 function macrosOn(app, c, s) {
   const ks = app.project.morphs?.[c]?.flatMap((m, k) => (m.t.some((t) => t.key.startsWith(`fx.${s}.`)) ? [k + 1] : [])) ?? [];
@@ -82,7 +91,8 @@ export const fx = {
   },
   enter(app, from) {
     if (from === 'fxlist' || from === 'fx') return;
-    app.ui.fxCh = from === 'mixer' && app.ui.mixer.row >= 8 ? MASTER_CH : app.ui.track;
+    const g = from === 'groups' ? app.ui.band?.groups?.row : null;
+    app.ui.fxCh = g !== null && g < GROUPS && app.project.groups ? GROUP_CH + g : from === 'mixer' && app.ui.mixer.row > 8 ? MASTER_CH : chOf(app.ui.track);
   },
   render(app) {
     const { project: p, ui } = app;
@@ -94,11 +104,9 @@ export const fx = {
     cur.from = from;
     const g = new Grid();
     title(g, 'FX');
-    who(g, app, { channel: c < 8 ? null : chLabel(c) });
+    who(g, app, { channel: trackOf(c) !== null ? null : chLabel(c) });
     g.put(0, 2, 'CH', 'd');
-    for (let i = 0; i < CHANNELS; i++) {
-      const lbl = i === MASTER_CH ? 'M' : i === INPUT_CH ? 'IN' : String(i + 1);
-      const x = 3 + i * 2;
+    for (const [i, lbl, x] of channelRow(p, ui)) {
       const any = p.fx[i].slots.some((sl) => sl.on);
       g.put(x, 2, lbl, i === c ? 'i' : any ? 'h' : 'd');
       g.zone(x, 2, lbl.length, 1, `Effects of ${chLabel(i)}`, `data-fxch="${i}"`);
@@ -121,7 +129,7 @@ export const fx = {
     if (n > OWN) g.put(0, 15, from ? '▲' : '▼', 'a').put(2, 15, from ? 'A, B: YOUR EFFECTS' : 'C, D: EFFECTS OF THE MACROS', 'd').zone(0, 15, 29, 1, 'The other effects', `data-fxpair="${from ? 0 : OWN}"`);
     // bottom row: motion (tracks) or the input switch (input channel)
     const pid = phraseOfChannel(app, c);
-    if (c < 8) {
+    if (trackOf(c) !== null) {
       const on = !!p.rec.motion;
       const sel = (k) => cur.row === last && cur.col === k;
       g.put(0, 16, 'CURVES', 'd').put(7, 16, on ? ' REC ON ' : ' REC OFF', sel(0) ? 'i c' : on ? 'h' : 'd').put(17, 16, ' ERASE ', sel(1) ? 'i c' : '');
@@ -137,7 +145,8 @@ export const fx = {
       g.zone(7, 16, 7, 1, 'Open the audio input', 'data-fxinput="0"');
       g.zone(15, 16, 12, 1, 'Monitor the input', 'data-fxinput="1"');
       g.put(0, 17, 'MIC OR LINE IN, THRU A AND B', 'd').put(0, 18, 'SAMPLE IT: INST > SAMPLES', 'd');
-    } else g.put(0, 17, 'AFTER ALL TRACKS, BEFORE THE', 'd').put(0, 18, 'MIXER COMPRESSOR AND REVERB', 'd');
+    } else if (c !== MASTER_CH) g.put(0, 17, `TRACKS ${membersOf(p, c - GROUP_CH).map((t) => t + 1).join(' ') || 'NONE YET'}`, 'd').put(0, 18, 'WHO IS IN IT: MIXER, GROUPS', 'd');
+    else g.put(0, 17, 'AFTER ALL TRACKS, BEFORE THE', 'd').put(0, 18, 'MIXER COMPRESSOR AND REVERB', 'd');
     rightPanel(g, app, 'fx');
     const s = Math.min(n - 1, cur.row >> 1);
     const slot = p.fx[c].slots[s];
@@ -175,8 +184,9 @@ export const fx = {
         return true;
       case 'opt':
         if (ev.dir === 'left' || ev.dir === 'right') {
-          ui.fxCh = wrap(c + (ev.dir === 'left' ? -1 : 1), CHANNELS);
-          if (ui.fxCh < 8) app.setTrack(ui.fxCh);
+          const all = channelsOf(p);
+          ui.fxCh = all[wrap(all.indexOf(c) + (ev.dir === 'left' ? -1 : 1), all.length)];
+          if (trackOf(ui.fxCh) !== null) app.setTrack(trackOf(ui.fxCh));
         } else cur.row = ev.dir === 'up' ? 0 : 2;
         return true;
       case 'a':
@@ -205,7 +215,7 @@ export const fx = {
       case 'del':
         if (knobs) {
           const pid = phraseOfChannel(app, c);
-          if (c < 8 && pid !== null && dropCurve(p, pid, fxKey(app, c, s, cur.col), null)) app.msg(`CURVE ${SLOT[s]}${cur.col + 1} ERASED IN PHRASE ${hex(pid)}`);
+          if (trackOf(c) !== null && pid !== null && dropCurve(p, pid, fxKey(app, c, s, cur.col), null)) app.msg(`CURVE ${SLOT[s]}${cur.col + 1} ERASED IN PHRASE ${hex(pid)}`);
           else app.msg('NO CURVE TO ERASE HERE');
           return true;
         }
@@ -241,7 +251,7 @@ export function bottomAction(app, c, col) {
       .catch(() => { app.msg('NO INPUT: MICROPHONE BLOCKED OR MISSING'); app.dirty(); });
     return;
   }
-  if (c > 7) return;
+  if (trackOf(c) === null) return;
   if (col === 0) { p.rec.motion = p.rec.motion ? 0 : 1; app.msg(`KNOB RECORDING ${p.rec.motion ? 'ON' : 'OFF'}`); return; }
   const pid = phraseOfChannel(app, c);
   const lanes = pid === null ? [] : fxMoves(p, pid, c);
@@ -263,7 +273,7 @@ export const fxlist = {
     if (L.row > L.top + 15) L.top = L.row - 15;
     const g = new Grid();
     title(g, 'FX/EFFECTS', `SLOT ${'ABCD'[L.slot]}`);
-    who(g, app, { channel: c < 8 ? null : chLabel(c) });
+    who(g, app, { channel: trackOf(c) !== null ? null : chLabel(c) });
     const curType = p.fx[c].slots[L.slot].type;
     for (let i = 0; i < 16; i++) {
       const r = L.top + i;
@@ -316,7 +326,7 @@ export function pickFx(app, r) {
 export const mixer = {
   help: {
     about: 'TRACK LEVELS, MUTE, SOLO AND FX STATE. MASTER: COMPRESSOR, REVERB, LEVEL.',
-    keys: [['UP/DOWN', 'CHOOSE'], ['A+LEFT/RIGHT', 'FINE'], ['A+UP/DOWN', 'COARSE'], ['A', 'MUTE TRACK'],
+    keys: [['UP/DOWN', 'CHOOSE'], ['A+LEFT/RIGHT', 'FINE'], ['A+UP/DOWN', 'COARSE'], ['A', 'MUTE TRACK'], ['A ON GROUPS', 'TRACKS THAT GO TOGETHER'], ['A ON FREEZE', 'A TRACK FROM SAMPLES'], ['G, FZ', 'ITS GROUP / IT IS FROZEN'],
       ['B+SHIFT', 'MUTE (ANY VIEW)'], ['B+PLAY', 'SOLO (ANY VIEW)'], ['B+SHIFT+PLAY', 'CLEAR MUTES/SOLOS'], ['SHIFT+DOWN', 'TRACK FX']],
   },
   render(app) {
@@ -327,7 +337,7 @@ export const mixer = {
     who(g, app);
     g.oy = 1;
     const col = ui.mixer.col ?? 0;
-    g.put(2, 1, 'TRACK', 'd').put(9, 1, 'VOL', row < 8 && !col ? 'h b' : 'd').put(20, 1, 'FX', 'd').put(23, 1, 'M', 'd').put(25, 1, 'S', 'd').put(27, 1, 'SW', row < 8 && col ? 'h b' : 'd');
+    g.put(2, 1, 'TRACK', 'd').put(9, 1, 'VOL', row < 8 && !col ? 'h b' : 'd').put(18, 1, p.groups ? 'G' : ' ', 'd').put(20, 1, 'FX', 'd').put(23, 1, 'M', 'd').put(25, 1, 'S', 'd').put(27, 1, 'SW', row < 8 && col ? 'h b' : 'd');
     p.tracks.forEach((t, i) => {
       const y = 2 + i;
       const cur = row === i;
@@ -336,29 +346,35 @@ export const mixer = {
       // SW: the track's own swing; dim = it follows the project's SWING; G = a groove plays instead (GROOVE page)
       if (t.groove) g.put(27, y, 'G' + (t.groove ?? 0).toString(16).toUpperCase(), cur && col === 1 ? 'i c' : 'a');
       else g.put(27, y, String(t.swing ?? p.swing).padStart(2), cur && col === 1 ? 'i c' : t.swing === null || t.swing === undefined ? 'd' : 'h');
-      const [on, off] = bar(t.vol / 255, 7);
+      const [on, off] = bar(t.vol / 255, p.groups ? 5 : 7);
+      if (t.group !== undefined) g.put(18, y, 'ABCD'[t.group], 'a');
       g.put(12, y, on, cur ? 'h' : '').put(12 + on.length, y, off, 'd');
-      p.fx[i].slots.slice(0, OWN).forEach((s, k) => g.put(20 + k, y, s.on ? '●' : '○', s.on ? 'h' : 'd'));
+      if (frozenIn(p, i) !== null) g.put(20, y, 'FZ', 'a');
+      else p.fx[i].slots.slice(0, OWN).forEach((s, k) => g.put(20 + k, y, s.on ? '●' : '○', s.on ? 'h' : 'd'));
       if (p.fx[i].slots.length > OWN) g.put(22, y, '+', 'a'); // and the macros' own
       g.put(23, y, 'M', t.mute ? 'i r' : 'd').put(25, y, 'S', t.solo ? 'i' : 'd');
     });
+    // two pages further: groups of tracks, and tracks that play from samples
+    const doors = row === 8, open = ui.mixer.door ?? 0;
+    [['GROUPS', 0, 'groups'], ['FREEZE', 11, 'freeze']].forEach(([t, x, to], i) => g.put(x, 10, t, doors && open === i ? 'i c' : 'h').put(x + 6, 10, '▸', 'a').zone(x, 10, 8, 1, t, `data-go="${to}"`));
     g.put(0, 11, 'MASTER', 'd');
     p.fx[MASTER_CH].slots.forEach((s, k) => g.put(20 + k, 11, s.on ? '●' : '○', s.on ? 'h' : 'd'));
-    paramRows(g, 12, MASTER_PARAMS, p.master, row - 8);
+    paramRows(g, 12, MASTER_PARAMS, p.master, row - 9);
     rightPanel(g, app, 'mixer');
     const tsw = row < 8 ? p.tracks[row].swing ?? null : null;
     if (row < 8 && col === 1 && p.tracks[row].groove) info(g, app, [[`T${row + 1} PLAYS GROOVE ${p.tracks[row].groove.toString(16).toUpperCase().padStart(2, '0')}: `, 'h'], ['SWING OFF (PAGE G)', 'd']]);
     else if (row < 8 && col === 1) info(g, app, tsw === null ? [[`T${row + 1} SWING ${p.swing}%: `, 'h'], ['FOLLOWS PROJECT SWING', 'd']] : [[`T${row + 1} SWING ${tsw}%: `, 'h'], ['OWN, A+B = PROJECT', 'd']]);
     else if (row < 8) { const t = p.tracks[row]; info(g, app, [[`TRACK ${row + 1} ${t.name}`, 'h'], [`  ${conv.db(t.vol)}`, '']]); }
-    else { const d = MASTER_PARAMS[row - 8]; info(g, app, [[d.label, 'd'], [` ${d.fmt(p.master[d.k])}`, 'h']]); }
-    hints(g, row < 8 && col === 1 ? [['A+←→', '±1'], ['A+↑↓', '±5'], ['A+B', 'PROJECT']] : row < 8 ? [['A+←→', 'VOLUME'], ['A', 'MUTE'], ['→', 'SWING']] : [...PARAM_HINTS, ['SHIFT+↓', 'FX']]);
+    else if (doors) info(g, app, [[open ? 'TRACKS THAT PLAY FROM SAMPLES, TO SAVE POWER' : 'TRACKS THAT SHARE A LEVEL AND EFFECTS', 'd']]);
+    else { const d = MASTER_PARAMS[row - 9]; info(g, app, [[d.label, 'd'], [` ${d.fmt(p.master[d.k])}`, 'h']]); }
+    hints(g, row < 8 && col === 1 ? [['A+←→', '±1'], ['A+↑↓', '±5'], ['A+B', 'PROJECT']] : row < 8 ? [['A+←→', 'VOLUME'], ['A', 'MUTE'], ['→', 'SWING']] : doors ? [['A', 'OPEN'], ['←→', 'CHOOSE']] : [...PARAM_HINTS, ['SHIFT+↓', 'FX']]);
     return g;
   },
   input(app, ev) {
     const { project: p, ui } = app;
     const row = ui.mixer.row;
     if (ev.type === 'move' && (ev.dir === 'up' || ev.dir === 'down')) {
-      ui.mixer.row = wrap(row + (ev.dir === 'up' ? -1 : 1), 8 + MASTER_PARAMS.length);
+      ui.mixer.row = wrap(row + (ev.dir === 'up' ? -1 : 1), 9 + MASTER_PARAMS.length);
       if (ui.mixer.row < 8) { ui.track = ui.mixer.row; app.engine.setPreviewTarget(ui.track); }
       return true;
     }
@@ -375,7 +391,12 @@ export const mixer = {
       if (ev.type === 'a') { t.mute = !t.mute; app.engine.updateTracks(); return true; }
       return false;
     }
-    if (ev.type === 'edit') { editParam(MASTER_PARAMS[row - 8], p.master, ev.dir); app.engine.updateMaster(); return true; }
+    if (row === 8) {
+      if (ev.type === 'move') ui.mixer.door = ev.dir === 'right' ? 1 : 0;
+      else if (ev.type === 'a') app.goView(ui.mixer.door ? 'freeze' : 'groups');
+      return ev.type === 'move' || ev.type === 'a' || ev.type === 'edit';
+    }
+    if (ev.type === 'edit') { editParam(MASTER_PARAMS[row - 9], p.master, ev.dir); app.engine.updateMaster(); return true; }
     return false;
   },
 };

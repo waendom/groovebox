@@ -15,7 +15,7 @@ import { GrainVoice } from './grainvoice.js';
 import { SampleLibrary } from './samples.js';
 import { createFx, FX_TRIGGERED } from './fx.js';
 import { VOCAL_MODEL, conv } from '../state/schema.js';
-import { OWN, slotValues, MASTER_CH, INPUT_CH, CHANNELS, FX_DEFS } from '../state/fxdefs.js';
+import { OWN, slotValues, MASTER_CH, INPUT_CH, CHANNELS, GROUPS, GROUP_CH, BANK_CH, chOf, FX_DEFS } from '../state/fxdefs.js';
 
 export const PREVIEW_TRACK = 8;
 
@@ -141,14 +141,14 @@ export class Engine {
       return s;
     };
     this.ch = [];
-    for (let c = 0; c < CHANNELS; c++) {
+    const channel = this.makeChannel = (c) => {
       const slots = [makeSlot(), makeSlot()];
       slots[0].out.connect(slots[1].in);
       if (c === MASTER_CH) {
         this.masterIn.connect(slots[0].in);
         slots[1].out.connect(this.comp);
         this.ch.push({ slots });
-        continue;
+        return;
       }
       if (c === INPUT_CH) {
         // live input (microphone / line in): its own two effects, then monitored into the master
@@ -156,7 +156,15 @@ export class Engine {
         inG.connect(slots[0].in);
         slots[1].out.connect(monitor).connect(this.masterIn);
         this.ch.push({ slots, inG, monitor, out: slots[1].out });
-        continue;
+        return;
+      }
+      if (c >= GROUP_CH && c < BANK_CH) {
+        // a group: its tracks -> its two effects -> its level -> master
+        const pre = g(), vol = g();
+        pre.connect(slots[0].in);
+        slots[1].out.connect(vol).connect(this.masterIn);
+        this.ch.push({ slots, pre, vol });
+        return;
       }
       // pre: the track with its effects, before its volume (what an ear and FREEZE hear)
       const fxIn = g(), dryIn = g(), pre = g(), vol = g();
@@ -164,8 +172,9 @@ export class Engine {
       slots[1].out.connect(pre);
       dryIn.connect(pre);
       pre.connect(vol).connect(this.masterIn);
-      this.ch.push({ slots, fxIn, dryIn, pre, vol });
-    }
+      this.ch.push({ slots, fxIn, dryIn, pre, vol, to: this.masterIn });
+    };
+    for (let c = 0; c < CHANNELS; c++) channel(c);
     this.tracks = this.ch.slice(0, 8).map((c) => [c.fxIn, c.dryIn]);
     this.pv = [g(), g()];
     this.tracks.push(this.pv);
@@ -438,7 +447,7 @@ export class Engine {
   }
   trimSlots(c) {
     const { slots, pre } = this.ch[c];
-    while (slots.length > OWN && !slots.at(-1).on && !slots.at(-1).fx && !this.p.fx[c].slots[slots.length - 1]) {
+    while (slots.length > OWN && !slots.at(-1).on && !slots.at(-1).fx && !this.p.fx[c]?.slots[slots.length - 1]) {
       const s = slots.pop(), last = slots.at(-1);
       last.out.disconnect(s.in);
       last.out.connect(pre);
@@ -449,7 +458,7 @@ export class Engine {
   /** Bring one slot in line with the project. at: the audio time of a tracker command (E), else now. */
   applySlot(c, i, at = null) {
     if (!this.ctx) return;
-    const d = this.p.fx[c].slots[i] ?? { on: false };
+    const d = this.p.fx[c]?.slots[i] ?? { on: false };
     if (!this.ch[c].slots[i]) { if (!d.on) return; this.addSlots(c, i); }
     const s = this.ch[c].slots[i];
     const t = Math.max(at ?? 0, this.ctx.currentTime);
@@ -478,7 +487,10 @@ export class Engine {
     }
   }
 
-  applyAllFx() { for (let c = 0; c < this.ch.length; c++) for (let i = 0; i < Math.max(this.ch[c].slots.length, this.p.fx[c].slots.length); i++) this.applySlot(c, i); }
+  applyAllFx() {
+    this.route();
+    for (let c = 0; c < this.ch.length; c++) for (let i = 0; i < Math.max(this.ch[c].slots.length, this.p.fx[c]?.slots.length ?? 0); i++) this.applySlot(c, i);
+  }
 
   /**
    * The song starts (on) or stops (off). On stop every active effect fades out: its tail (echo,
@@ -633,8 +645,19 @@ export class Engine {
   }
 
   /* ---------- tracks ---------- */
+  /** The channels only some songs have (groups, tracks 9 to 16), and which way every track goes to the master. */
+  route() {
+    while (this.ch.length < Math.max(CHANNELS, this.p.fx.length)) this.makeChannel(this.ch.length);
+    this.p.tracks.forEach((t, i) => {
+      const c = this.ch[chOf(i)], to = t.group !== undefined ? this.ch[GROUP_CH + t.group].pre : this.masterIn;
+      if (c.to === to) return;
+      c.vol.disconnect(c.to);
+      c.vol.connect(c.to = to);
+    });
+  }
   updateTracks() {
     if (!this.ctx) return;
+    this.route();
     this.updateEars();
     const tr = this.p.tracks;
     const solo = tr.some((t) => t.solo);
@@ -643,6 +666,7 @@ export class Engine {
       const v = tr[t].mute || (solo && !tr[t].solo) ? 0 : conv.level(tr[t].vol);
       this.ch[t].vol.gain.setTargetAtTime(v, t0, 0.01);
     }
+    (this.p.groups ?? []).forEach((x, g) => this.ch[GROUP_CH + g].vol.gain.setTargetAtTime(x.mute ? 0 : conv.level(x.vol), t0, 0.01));
   }
 
   /** Preview voices (piano, auditions) sound through this track's effects. */
@@ -753,8 +777,9 @@ export class Engine {
     return this.scopeAn;
   }
 
-  /** Node to record from: 'master', a track number, or 'input' (all after their effects). */
+  /** Node to record from: 'master', a track number, 'input', or a group as 'g0'..'g3' (all after their effects). */
   recordSource(src) {
+    if (/^g\d$/.test(src)) return this.ch[GROUP_CH + +src[1]]?.vol ?? this.masterG;
     if (src === 'input') return this.ch[INPUT_CH].out;
     if (typeof src === 'number') return this.ch[src].vol;
     return this.masterG;

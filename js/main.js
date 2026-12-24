@@ -23,6 +23,8 @@ import { clearMacro, loadPreset, trimEffects } from './state/macropresets.js';
 import { macrosOf } from './state/macros.js';
 import { strength, tighten, writeNote } from './state/steps.js';
 import { checkpoint } from './state/history.js';
+import { planFreeze, cutPart, applyFreeze, unfreeze, UNITY, MOST_SECONDS } from './state/freeze.js';
+import { conv } from './state/schema.js';
 import { openVersions, versionError } from './screens/versions.js';
 import { storage, setStorageReadonly } from './state/storage.js';
 import { usedUserSamples, makeProjectFile, readProjectFile, remapSamples, freeName, fileNameFor } from './state/transfer.js';
@@ -377,6 +379,51 @@ const app = {
       needsDraw = true;
     }
   },
+  /**
+   * FREEZE (state/freeze.js, the page MIXER/FREEZE): render what these tracks play, before the master, and play it from
+   * samples from now on. Their instruments, effects and musicians rest. One undo step; UNFREEZE brings everything back.
+   */
+  async freeze(tracks, name = null) {
+    if (ui.rendering) { app.msg('STILL RENDERING, ONE MOMENT'); return false; }
+    const { renderAudio } = await import('./audio/render.js');
+    const mine = project, plan = planFreeze(project, tracks);
+    if (plan.error) { app.msg(plan.error); return false; }
+    if (player.playing) { player.stop(); stopRoll(app); }
+    ui.rendering = true;
+    needsDraw = true;
+    const what = name ?? `TRACK ${tracks[0] + 1}`;
+    try {
+      const marks = [], sr = engine.ctx?.sampleRate ?? 48000;
+      const r = await renderAudio(plan.q, { loops: 1, end: 'seamless', stem: tracks, samples: engine.samples, sampleRate: sr, salt: player.band.salt, marks, onProgress: (x) => app.msg(`FREEZING ${what}: ${Math.round(x * 100)}%`) });
+      if (r.error) { app.msg(r.error); return false; }
+      const gain = plan.scale / conv.level(UNITY) / (tracks.length > 1 ? conv.level(UNITY) : 1), made = [];
+      const cuts = plan.parts.map((x) => cutPart(x, marks, r.channels, marks[0]?.t ?? 0, sr, gain));
+      if (!cuts.some(Boolean)) { app.msg('NOTHING IS HEARD ON THIS TRACK'); return false; }
+      if (cuts.some((x) => x?.secs > MOST_SECONDS)) { app.msg(`A PART IS LONGER THAN ${MOST_SECONDS} S`); return false; }
+      for (const [i, x] of cuts.entries()) made.push(x && { id: (await engine.samples.add(`FRZ T${tracks[0] + 1} ${i + 1}`, x.ch, sr, 60, MOST_SECONDS)).id, cuts: x.cuts, secs: x.secs });
+      if (project !== mine) return false;
+      app.snapshot();
+      plan.name = name ?? undefined;
+      const error = applyFreeze(project, plan, made);
+      if (error) { app.msg(error); return false; }
+      engine.reload();
+      const parts = made.filter(Boolean), secs = Math.round(parts.reduce((a, x) => a + x.secs, 0));
+      app.msg(`${what} FROZEN: ${parts.length} PART${parts.length > 1 ? 'S' : ''}, ${secs} S`);
+      storage.persist();
+      scheduleAutosave();
+      return true;
+    } catch (e) {
+      app.msg(`NOT FROZEN: ${String(e.message || e).toUpperCase().slice(0, 28)}`);
+      return false;
+    } finally { ui.rendering = false; needsDraw = true; }
+  },
+  unfreeze(to) {
+    app.snapshot();
+    if (player.playing) player.stop();
+    if (!unfreeze(project, to)) return;
+    engine.reload();
+    app.msg(`TRACK ${to + 1} PLAYS ITSELF AGAIN`);
+  },
   /** Open the file picker for a project file (touch grants it only after the finger lifts). */
   requestProjectFile() {
     const ua = navigator.userActivation;
@@ -387,7 +434,7 @@ const app = {
     const { project: data, samples } = readProjectFile(text);
     const map = {};
     for (const smp of samples) {
-      const r = await engine.samples.add(smp.name, smp.ch, smp.sr, smp.root);
+      const r = await engine.samples.add(smp.name, smp.ch, smp.sr, smp.root, MOST_SECONDS); // (frozen tracks are longer than recordings)
       map[smp.id] = r.id;
     }
     remapSamples(data, map);
@@ -692,13 +739,14 @@ const app = {
     }
     const dur = bars * 16 * engine.stepDur();
     ui.resampling = true;
-    const what = src === 'input' ? 'INPUT' : typeof src === 'number' ? `TRACK ${src + 1}` : 'MASTER';
+    const group = /^g\d$/.test(src) ? `GROUP ${'ABCD'[+src[1]]}` : null;
+    const what = group ?? (src === 'input' ? 'INPUT' : typeof src === 'number' ? `TRACK ${src + 1}` : 'MASTER');
     app.msg(`SAMPLING ${what}, ${bars} BAR${bars > 1 ? 'S' : ''}`);
     const rec = await engine.record(t0, dur, engine.recordSource(src));
     if (started) player.stop();
     ui.resampling = false;
     try {
-      const r = await engine.samples.add(src === 'input' ? 'INPUT' : typeof src === 'number' ? `TRACK ${src + 1}` : 'RESAMPLE', rec.ch, rec.sr);
+      const r = await engine.samples.add(group ?? (src === 'input' ? 'INPUT' : typeof src === 'number' ? `TRACK ${src + 1}` : 'RESAMPLE'), rec.ch, rec.sr);
       const obj = currentInst(app);
       if (plays(obj)) { obj.sample = r.id; if (obj.type === 'grain') { obj.p.src = 0; engine.patchChanged(ui.instId); } app.msg(`SAMPLED TO ${r.id}, NOW IN THE SAMPLER`); app.go('inst'); }
       else app.msg(`SAMPLED TO ${r.id}`);

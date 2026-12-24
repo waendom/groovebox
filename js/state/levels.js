@@ -48,7 +48,8 @@ export function sourceGain(o) {
     case 'acoustic': return gain(acoustic[o.p.model] ?? 0);
     case 'choir': return gain(1);
     case 'macry': return gain(macry[o.p.model] ?? 0);
-    case 'sampler': return gain(o.sample === 'F06' || o.sample === 'F07' ? -10 : -7);
+    case 'sampler': if (o.flat) return 1; // a frozen track (freeze.js): as loud as it was recorded
+      return gain(o.sample === 'F06' || o.sample === 'F07' ? -10 : -7);
     case 'vocoder': return gain(1);
     case 'grain': return gain(o.p.src ? 0 : -1);
     default: return 1;

@@ -850,7 +850,8 @@ function cycleSample(app, obj, d) {
 
 /* ================= SAMPLES (sub-view of a sampler) ================= */
 const RESAMPLE_BARS = [1, 2, 4, 8];
-const SOURCES = ['MASTER', 'TRACK', 'INPUT'];
+/** What SAMPLES can record; a group only while the track is in one. */
+const sources = (app) => ['MASTER', 'TRACK', 'INPUT', ...(app.project.tracks[app.ui.track].group === undefined ? [] : ['GROUP'])];
 const HEAD = 3; // rows before the list: import, from, length
 function openSamples(app) {
   const obj = currentInst(app);
@@ -860,16 +861,16 @@ function openSamples(app) {
   app.ui.samples = { row: i < 0 ? HEAD : i + HEAD, top: 0, bars: prev.bars ?? 1, src: prev.src ?? 0 };
   app.go('samples');
 }
-export const sourceLabel = (app, src) => (src === 1 ? `TRACK ${app.ui.track + 1} + FX` : src === 2 ? 'INPUT + FX' : 'MASTER');
+export const sourceLabel = (app, src) => (src === 1 ? `TRACK ${app.ui.track + 1} + FX` : src === 2 ? 'INPUT + FX' : src === 3 ? `GROUP ${'ABCD'[app.project.tracks[app.ui.track].group] ?? ''} + FX` : 'MASTER');
 export const samples = {
   help: {
     about: 'FACTORY SAMPLES (F) AND YOURS (U). SAMPLE THE MASTER, A TRACK OR THE INPUT.',
     keys: [['UP/DOWN', 'CHOOSE'], ['PLAY', 'LISTEN'], ['PIANO KEY', 'LISTEN AT THAT NOTE'], ['A', 'USE IN THE SAMPLER'], ['A+RIGHT', 'EDIT A COPY OF IT'], ['A ON IMPORT', 'LOAD AN AUDIO FILE'], ['RIGHT ON IMPORT', 'ENGLISH SPEECH'],
-      ['A+←→ ON FROM', 'MASTER / TRACK / INPUT'], ['A ON LENGTH', 'RECORD, IN TIME'], ['A+B', 'DELETE YOUR SAMPLE'], ['B', 'BACK']],
+      ['A+←→ ON FROM', 'MASTER, TRACK, INPUT, GROUP'], ['A ON LENGTH', 'RECORD, IN TIME'], ['A+B', 'DELETE YOUR SAMPLE'], ['B', 'BACK']],
   },
   render(app) {
     const s = app.ui.samples;
-    s.src ??= 0;
+    s.src = Math.min(s.src ?? 0, sources(app).length - 1);
     const lib = app.engine.samples;
     const list = lib.list();
     const total = HEAD + list.length;
@@ -900,7 +901,7 @@ export const samples = {
     });
     rightPanel(g, app, 'samples');
     if (s.row === 0) info(g, app, [[s.speech ? 'ENGLISH TEXT OR /ARPABET TO SAMPLE' : 'RIGHT: SPEECH   AUDIO FILE UP TO 30 S', 'd']]);
-    else if (s.row === 1) info(g, app, [[['THE WHOLE MIX, AFTER THE MASTER FX', 'THE CURRENT TRACK, AFTER ITS FX', 'MIC / LINE IN, AFTER THE INPUT FX'][s.src], 'd']]);
+    else if (s.row === 1) info(g, app, [[['THE WHOLE MIX, AFTER THE MASTER FX', 'THE CURRENT TRACK, AFTER ITS FX', 'MIC / LINE IN, AFTER THE INPUT FX', 'THE GROUP OF THIS TRACK, AFTER ITS FX'][s.src], 'd']]);
     else if (s.row === 2) info(g, app, [['STARTS ON THE NEXT BAR, OR STARTS THE SONG', 'd']]);
     else { const e = list[li]; info(g, app, [[`${e.id} ${e.name}`, 'h'], [e.src === 'F' ? '  RENDERED FROM PRESETS' : '  YOURS', 'd']]); }
     hints(g, s.row === 1 ? [['A+←→', 'SOURCE']] : s.row === 2 ? [['A', 'RECORD'], ['A+←→', 'BARS']]
@@ -923,7 +924,7 @@ export const samples = {
       case 'edit':
         // EDIT+RIGHT on a sample: the sample editor (start, end, fades, normalize, reverse)
         if (e && ev.dir === 'right') { engine.stopAudition(); openSampleEdit(app, e.id); return true; }
-        if (s.row === 1 && (ev.dir === 'left' || ev.dir === 'right')) s.src = wrap(s.src + (ev.dir === 'left' ? -1 : 1), SOURCES.length);
+        if (s.row === 1 && (ev.dir === 'left' || ev.dir === 'right')) s.src = wrap(s.src + (ev.dir === 'left' ? -1 : 1), sources(app).length);
         if (s.row === 2 && (ev.dir === 'left' || ev.dir === 'right')) s.bars = clamp(s.bars + (ev.dir === 'left' ? -1 : 1), 0, RESAMPLE_BARS.length - 1);
         return true;
       case 'play': case 'preview':
@@ -938,7 +939,7 @@ export const samples = {
         return true;
       case 'aUp':
         // starts on release, so A+LEFT/RIGHT can set the length first
-        if (ev.tap && s.row === 2) { app.resample(RESAMPLE_BARS[s.bars], [ 'master', ui.track, 'input'][s.src]); return true; }
+        if (ev.tap && s.row === 2) { app.resample(RESAMPLE_BARS[s.bars], ['master', ui.track, 'input', `g${app.project.tracks[ui.track].group}`][s.src]); return true; }
         return false;
       case 'del':
         if (e?.src === 'U') { lib.remove(e.id).then(() => app.dirty()); app.msg(`DELETED ${e.id} ${e.name}`); }

@@ -75,7 +75,7 @@ export function readProjectFile(text) {
 /** Rewrites sample ids in the project's samplers: map = { oldId: newId }. */
 export function remapSamples(project, map) {
   for (const inst of Object.values(project.instruments ?? {})) {
-    if (['sampler', 'grain'].includes(inst?.type) && map[inst.sample]) inst.sample = map[inst.sample];
+    if (['sampler', 'grain'].includes(inst?.type) && map[inst.sample]) { if (inst.cutsFor === inst.sample) inst.cutsFor = map[inst.sample]; inst.sample = map[inst.sample]; }
     if (inst?.type === 'kit') for (const pad of inst.pads ?? []) if (pad?.sample && map[pad.sample]) pad.sample = map[pad.sample];
   }
   return project;

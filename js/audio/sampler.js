@@ -61,7 +61,8 @@ export class SamplerVoice {
   update() {
     const p = this.inst.p;
     this.crush.curve = p.degrade > 3 ? bitCurve(Math.round(16 - (p.degrade / 255) * 13)) : null;
-    const mode = ['allpass', 'lowpass', 'highpass', 'bandpass'][p.fmode];
+    // (a frozen track stays as it was wave by wave: a peak of 0 dB does nothing, an all-pass turns the phases)
+    const mode = [this.inst.flat ? 'peaking' : 'allpass', 'lowpass', 'highpass', 'bandpass'][p.fmode];
     this.filter.type = mode;
     this.filter.frequency.value = p.fmode === 0 ? 1000 : Math.min(conv.cutoff(p.cutoff), this.ctx.sampleRate / 2 - 100);
     this.filter.Q.value = p.fmode === 0 ? 0.0001 : (p.fmode === 3 ? 0.7 + (p.reso / 255) * 14 : (p.reso / 255) * 20);
@@ -133,7 +134,7 @@ export class SamplerVoice {
       src.loopStart = start0 + (p.loopst / 255) * r.len * 0.98;
       src.loopEnd = start0 + r.len;
       src.start(t, start);
-    } else src.start(t, start, r.len - skip);
+    } else src.start(t, start, r.len - skip + (this.inst.flat ? SMOOTH.xfade + 0.002 : 0)); // (frozen: bar after bar without a seam)
     this.cur = { src, fade, fadeP, base: r.rate };
     const bank = this.modBank;
     if (bank?.hasPitch && src.detune) bank.connectPitch(src.detune);
