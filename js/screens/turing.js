@@ -292,7 +292,7 @@ export const turing = {
     about: 'TURING MACHINE OF THE INSTRUMENT. TURN THE BIG KNOB; LOCK WHAT YOU LIKE.',
     keys: [['UP/DOWN', 'CHOOSE'], ['A ON KNOB', 'LOCK THE LAST NOTES / BACK'], ['A+LEFT/RIGHT', 'TURN, CHANGE VALUE'], ['A+UP/DOWN', 'KNOB: NEXT MARK'],
       ['A ON MODE', 'OFF / PITCH / FREE'], ['A ON WRITE', 'PRINT INTO PHRASE'], ['REC', 'RECORDS IT LIKE A KEYBOARD'],
-      ['SHIFT+DOWN', 'RHYTHM: WHICH STEPS PLAY'], ['B+LEFT/RIGHT', 'PREV/NEXT TRACK'], ['A+B ON KEY', 'BACK TO THE SONG KEY']],
+      ['SHIFT+LEFT', 'RHYTHM: WHICH STEPS PLAY'], ['B+LEFT/RIGHT', 'PREV/NEXT TRACK'], ['A+B ON KEY', 'BACK TO THE SONG KEY']],
   },
   render(app) {
     const { project: p, ui } = app;
@@ -344,8 +344,8 @@ export const turing = {
     const says = k <= -97 ? `THE LOOP REPEATS EVERY ${2 * tm.len} STEPS` : locked ? `THE LAST ${tm.len} STEPS REPEAT`
       : `CHANCE OF SOMETHING NEW EACH STEP: ${Math.max(1, Math.round(flipChance(tm.rnd) * 100))}%`;
     info(g, app, c.row === 6 && mask ? [['A NEW NOTE EVERY 1, 2, 4 HITS (↑↓ STEPS)', 'd']] : c.row === 7 && !h.old ? [[inst === null ? 'WRITE AN INSTRUMENT OR GIVE IT A PLAYER' : 'THE MACHINE BELONGS TO THIS INSTRUMENT', 'd']] : c.row === 7 && muted && inst !== null ? [[`INST ${hex(inst)} IS NOT IN PHRASE ${pid === null ? '--' : hex(pid)}: SILENT`, 'a']] : [[c.row === 0 ? says : ABOUT[c.row], 'd']]);
-    hints(g, c.row === 0 ? [['A', locked ? 'UNLOCK' : 'LOCK'], ['A+←→', 'TURN'], ['SHIFT+↓', 'RHYTHM']]
-      : [...(c.row === 8 ? [['A', 'WRITE']] : c.row === 7 ? [['A+←→', h.old ? 'RECEIVER' : 'INST']] : c.row === 2 ? [['A', 'MODE']] : [['A+←→', 'CHANGE']]), ['SHIFT+↓', 'RHYTHM'], ['B+←→', 'TRACK']]);
+    hints(g, c.row === 0 ? [['A', locked ? 'UNLOCK' : 'LOCK'], ['A+←→', 'TURN'], ['SHIFT+←', 'RHYTHM']]
+      : [...(c.row === 8 ? [['A', 'WRITE']] : c.row === 7 ? [['A+←→', h.old ? 'RECEIVER' : 'INST']] : c.row === 2 ? [['A', 'MODE']] : [['A+←→', 'CHANGE']]), ['SHIFT+←', 'RHYTHM'], ['B+←→', 'TRACK']]);
     return g;
   },
   input(app, ev) {

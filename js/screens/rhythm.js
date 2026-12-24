@@ -51,11 +51,11 @@ function hold(app) {
   app.msg('THE PATTERN STAYS');
 }
 export const rhythm = rowsPage({
-  id: 'rhythm', path: 'RHYTHM', inst: instHere, hint: () => [['SHIFT+↓', 'BAND']],
+  id: 'rhythm', path: 'RHYTHM', inst: instHere, hint: () => [['SHIFT+→', 'TURING']],
   help: {
     about: 'WHICH STEPS THE TURING MACHINE PLAYS, BESIDE YOUR NOTES. CHOOSE A SOURCE, THEN PLAY.',
     keys: [['PHRASE', 'THE NOTES YOU WROTE'], ['EUCLID', 'HITS SPREAD OVER THE CYCLE'], ['CUSTOM', 'STEP BY STEP, SEE STEPS'], ['LANES', 'A PATCH THAT KEEPS MOVING'], ['FORM, SPAN', 'FULLER, EMPTIER OVER BARS'], ['HOLD', 'THE PATTERN STAYS AS IT IS'], ['CYCLE', 'LENGTH OF THE RHYTHM'],
-      ['LENGTH ON TURING', 'LENGTH OF THE MELODY'], ['A', 'USE, OPEN, NEXT'], ['A+ARROWS', 'CHANGE'], ['B+LEFT/RIGHT', 'PREV/NEXT TRACK'], ['SHIFT+DOWN', 'BAND: THE MUSICIANS']],
+      ['LENGTH ON TURING', 'LENGTH OF THE MELODY'], ['A', 'USE, OPEN, NEXT'], ['A+ARROWS', 'CHANGE'], ['B+LEFT/RIGHT', 'PREV/NEXT TRACK'], ['SHIFT+RIGHT', 'TURING: WHICH NOTES']],
   },
   rows(app) {
     const { project: p, ui } = app, h = machineHere(app), m = h.tm, inst = h.inst;

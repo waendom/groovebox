@@ -93,9 +93,11 @@ export function renderMenu(app, screen, screenId) {
     // one line per SELECT+arrow step
     g.put(10, yOf(0), '─').put(18, yOf(0), '─').put(27, yOf(0), '─').put(34, yOf(0), '─');
     const views = mapViews(app, m.cur);
+    // RHYTHM belongs to TURING and JAM to BAND, not to CHAIN above them
+    g.put(18, yOf(VIEWS.rhythm.r), '─').put(18, yOf(VIEWS.jam.r), '─');
     // a vertical line between two views that sit on top of each other
     const at = new Set(Object.values(views).map((v) => `${v.c}:${v.r}`));
-    for (const v of Object.values(views)) if (at.has(`${v.c}:${v.r + 1}`)) g.put(COLX[v.c] + 1, yOf(v.r) + 1, '│', 'd');
+    for (const v of Object.values(views)) if (v.c !== VIEWS.rhythm.c || v.r < 0) if (at.has(`${v.c}:${v.r + 1}`)) g.put(COLX[v.c] + 1, yOf(v.r) + 1, '│', 'd');
     for (const [id, v] of Object.entries(views)) {
       const x = COLX[v.c], y = yOf(v.r), l = LABEL[id];
       if (!(id === 'skip' && app.ui.skipNew && !app.ui.blink && id !== here)) g.put(x, y, l, id === here && !perfHere ? 'i' : id === 'skip' && app.ui.skipNew ? 'a' : v.soon ? 'd' : '');

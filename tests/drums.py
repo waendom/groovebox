@@ -130,7 +130,8 @@ def drum_checks(browser, base, add=None):
     # 5. LANES with keys alone, from an empty phrase that only names the kit
     js("""() => { const p = a.project; delete p.machines; delete p.band; p.instruments[1] = PR.kitPreset('STUDIO'); a.setTrack(0); a.go('phrase');
       p.phrases[u.phraseId].forEach((st, i) => { Object.assign(st, { n: null, v: null, i: i ? null : 1, fx: [null, null, null] }); delete st.notes; delete st.len; }); u.instId = 1; a.dirty(); }""")
-    held(SHIFT, 'ArrowDown', 2)  # TURING, RHYTHM
+    held(SHIFT, 'ArrowDown')  # TURING
+    held(SHIFT, 'ArrowLeft')  # RHYTHM, beside it
     for _ in range(3):
         held(EDIT, 'ArrowRight')
     src = js("() => a.project.machines?.[1]?.src")

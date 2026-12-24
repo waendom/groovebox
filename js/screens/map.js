@@ -1,12 +1,12 @@
 // View map, laid out like the M8: the main row is SONG - CHAIN - PHRASE - INSTRUMENT.
-// PROJECT sits above SONG. MIXER and the track FX stand below SONG or CHAIN, whichever you came from, and only while
-// you are on one of the four. The instrument has a column of its
-// own: MODS above it, the LIVE PADS below it (they play the instrument you just saw) and the
-// DRUM SYNTH below the pads. MACROS (knobs moved together) is right of INST. Above PHRASE it goes into depth:
-// TURING is below PHRASE, and in the same column RHYTHM (when its machine plays) and BAND (the musicians)
-// with JAM below it (eight sliders for all of them). They and
-// CURVES show while you are in PHRASE's column; one that the phrase uses stays on the map everywhere (state/inuse.js).
-// NOTE while its cursor is on a note, above that CURVES (what knobs do over the phrase). GROOVE sits above CHAIN and is on the map only while you are on CHAIN. The performance mode is not a view of its own: SELECT+LEFT on SONG
+// PROJECT sits above SONG, MIXER and the track FX below it, only while you are on one of the three. The instrument has a
+// column of its own: MODS above it, the LIVE PADS below it (they play the instrument you just saw) and the
+// DRUM SYNTH below the pads. MACROS (knobs moved together) is right of INST. Below PHRASE stand two pages, each with one
+// that belongs to it on its left, there only while you are on one of the two: TURING (which notes) with RHYTHM (when),
+// BAND (the musicians) with JAM (eight sliders for all of them). Above PHRASE it goes into depth: NOTE while the cursor
+// is on a note, then CURVES (what knobs do over the phrase). So PHRASE never unfolds more than two pages downwards; TURING,
+// BAND and CURVES stay on the map everywhere while the phrase uses them (state/inuse.js). GROOVE sits above CHAIN and is
+// on the map only while you are on CHAIN. The performance mode is not a view of its own: SELECT+LEFT on SONG
 // switches the song view into it, and only then the maps show a blinking F in column 0.
 import { phraseUses } from '../state/inuse.js';
 
@@ -22,9 +22,9 @@ export const VIEWS = {
   pads: { r: 1, c: 4, code: 'L', name: 'LIVE PADS' },
   voice: { r: 2, c: 4, code: 'D', name: 'DRUM SYNTH' },
   turing: { r: 1, c: 3, code: 'T', name: 'TURING' },
-  rhythm: { r: 2, c: 3, code: 'R', name: 'RHYTHM' },
-  band: { r: 3, c: 3, code: 'B', name: 'BAND' },
-  jam: { r: 4, c: 3, code: 'J', name: 'JAM' },
+  rhythm: { r: 1, c: 2, code: 'R', name: 'RHYTHM' },
+  band: { r: 2, c: 3, code: 'B', name: 'BAND' },
+  jam: { r: 2, c: 2, code: 'J', name: 'JAM' },
   groove: { r: -1, c: 2, code: 'G', name: 'GROOVE' },
   step: { r: -1, c: 3, code: 'N', name: 'NOTE' },
   curves: { r: -2, c: 3, code: 'U', name: 'CURVES' },
@@ -46,12 +46,12 @@ export const onNote = (app) => {
   const { ui, project } = app;
   return COLUMN.includes(home(ui.screen)) && ui.screen !== 'step' && ui.phrase?.col === 0 && (project.phrases?.[ui.phraseId]?.[ui.phrase.row]?.n ?? -1) >= 0;
 };
-/** PHRASE and the pages above and below it. U, T, R, B and J show while you are on one of them, or while the phrase uses them. */
+/** PHRASE and the pages that belong to it. T and B show while you are on one of them, or while the phrase uses them. */
 const COLUMN = ['phrase', 'step', 'curves', 'turing', 'rhythm', 'band', 'jam'];
-/** MIXER and TRACK FX: only while you are on SONG or CHAIN, or on one of them. */
+/** R stands beside T, J beside B: only while you are on one of the two. */
+const PAIRS = [['turing', 'rhythm'], ['band', 'jam']];
+/** MIXER and TRACK FX: only while you are on SONG, or on one of them. */
 const UNDER = ['mixer', 'fx'];
-/** The column MIXER and TRACK FX stand in: below CHAIN when you came from there (ui.under, set in main.js go), else below SONG. */
-const underCol = ({ ui }) => (ui.screen === 'chain' || (ui.screen !== 'song' && ui.under === 'chain') ? VIEWS.chain.c : VIEWS.song.c);
 /** Views that are not on the map now. at: the cursor of the menu, whose map shows every page of the app (only G, N, U, S, L
  *  and D come and go there too); without it the small map beside the pages, which is also what SHIFT+arrows walk. */
 export const hiddenViews = (app, at = null) => [
@@ -60,11 +60,16 @@ export const hiddenViews = (app, at = null) => [
   ...(CHAIN_VIEWS.includes(home(app.ui.screen)) || CHAIN_VIEWS.includes(at) ? [] : ['groove']),
   ...(app.ui.screen === 'step' || at === 'step' || onNote(app) ? [] : ['step']),
   ...(() => {
-    const here = home(app.ui.screen), uses = phraseUses(app);
-    if (COLUMN.includes(here)) return [];
-    return ['curves', 'turing', 'rhythm', 'band', 'jam'].filter((id) => !uses[id] && (at === null || (id === 'curves' && !COLUMN.includes(at))));
+    const here = home(app.ui.screen), uses = phraseUses(app), inCol = COLUMN.includes(here);
+    if (at !== null) return inCol || COLUMN.includes(at) || uses.curves ? [] : ['curves'];
+    return [
+      ...(uses.curves || (inCol && (here === 'step' || here === 'curves' || !onNote(app))) ? [] : ['curves']),
+      ...(inCol || uses.turing ? [] : ['turing']),
+      ...(inCol || uses.band ? [] : ['band']),
+      ...PAIRS.filter((pair) => !pair.includes(here)).map((pair) => pair[1]),
+    ];
   })(),
-  ...(at !== null || ['song', 'chain', ...UNDER].includes(home(app.ui.screen)) ? [] : UNDER),
+  ...(at !== null || ['song', ...UNDER].includes(home(app.ui.screen)) ? [] : UNDER),
 ];
 /** SKIP BACK (S): under INST while a skip back recording exists; the kit views move one row down. */
 export const SKIP_VIEW = { r: 1, c: 4, code: 'S', name: 'SKIP BACK' };
@@ -77,7 +82,6 @@ export function mapViews(app, at = null) {
     if (hidden.includes(id)) continue;
     out[id] = skip && KIT_VIEWS.includes(id) ? { ...v, r: v.r + 1 } : v;
   }
-  for (const id of UNDER) if (out[id]) out[id] = { ...out[id], c: underCol(app) };
   if (out.curves && !out.step) out.curves = { ...out.curves, r: -1 };
   if (skip) out.skip = SKIP_VIEW;
   return out;

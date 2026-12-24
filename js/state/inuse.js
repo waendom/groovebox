@@ -1,5 +1,5 @@
-// Which of CURVES, TURING, RHYTHM, BAND and JAM the phrase you are at uses (ui.phraseId on ui.track): their letters stay on
-// the map on every page (screens/map.js). It goes by what is stored, not by what sounds just now, so nothing flickers.
+// Which of CURVES, TURING and BAND the phrase you are at uses (ui.phraseId on ui.track): their letters stay on the map on
+// every page (screens/map.js). TURING stands for RHYTHM too, BAND for JAM. It goes by what is stored, not by what sounds just now, so nothing flickers.
 import { phraseInsts } from './turing.js';
 
 export function phraseUses({ project: p, ui }) {
@@ -11,8 +11,6 @@ export function phraseUses({ project: p, ui }) {
   return {
     curves: !!ph?.some((st) => st.locks?.length) || Object.values(p.motion?.[ui.phraseId] ?? {}).some((lane) => lane?.some?.((v) => v !== null && v !== undefined)),
     turing: on.length > 0 || !!p.turing?.[ui.track]?.mode,
-    rhythm: on.some((m) => (m.src ?? 'PHRASE') !== 'PHRASE'),
-    band: !!p.band?.on && insts.some((i) => p.band.players?.[i]),
-    jam: !!p.band?.on && Object.keys(p.band.players ?? {}).length > 0, // (its sliders move the whole band, whatever the track)
+    band: !!p.band?.on && Object.keys(p.band.players ?? {}).length > 0, // (JAM moves the whole band, whatever the track)
   };
 }

@@ -108,9 +108,9 @@ every page (no key, SHIFT, EDIT, OPTION held), every menu level and manual page 
 ## Views (screens): `js/screens/*`, registry `js/screens/index.js` (`SCREENS`)
 
 Every view: `{ help:{about,keys}, render(app) → Grid, input(app, ev) → bool, pianoNote?, enter?, context? (on leave) }`.
-Map (letters, positions, SHIFT+arrow neighbours, hidden views): `js/screens/map.js` (`VIEWS`, `PARENT`, `neighbour`, `mapViews`, `hiddenViews`). U, T, R, B: only in PHRASE's
-column (`COLUMN`) or while the phrase uses them (`phraseUses` in `js/state/inuse.js`); V, E: only on S, C, V, E (`UNDER`), below the one
-you came from (`underCol`, `ui.under` set in main.js `go`). The menu's map (`mapViews(app, cursor)`) shows them all.
+Map (letters, positions, SHIFT+arrow neighbours, hidden views): `js/screens/map.js` (`VIEWS`, `PARENT`, `neighbour`, `mapViews`, `hiddenViews`). T, B: only in PHRASE's
+column (`COLUMN`) or while the phrase uses them (`phraseUses` in `js/state/inuse.js`); R left of T, J left of B only on one of the two (`PAIRS`); U above P only without
+a note under the cursor, else above N once you are on it, or while used; V, E: only on S, V, E (`UNDER`). Never more than two pages downwards from P. The menu's map (`mapViews(app, cursor)`) shows them all.
 
 | Map | View id | File | Notes |
 |---|---|---|---|
@@ -124,12 +124,12 @@ you came from (`underCol`, `ui.under` set in main.js `go`). The menu's map (`map
 | (OPT tap in phrase) | `phtools` | `tools.js` | `TOOLS`: LENGTH (1 to 128 steps, EDIT doubles; what is cut comes back while the page is open), euclid, rotate, reverse, humanize, fit to key, to grid, duplicate; acts when EDIT is let go (`tapped`) |
 | G (above C, on the map only while on CHAIN: `CHAIN_VIEWS` in `hiddenViews`) | `groove` | `groove.js` | groove tables `p.grooves[0..15].t` (ticks per step, 00 straight and fixed), track choice `p.tracks[t].groove`; helpers `js/state/groove.js` (`groovePos`, `trackGroove`, `defaultGrooves`); timing in `playStep` (per-track `t` and `sdT`, no swing) and `grooveLead()` (plans earlier); MIXER SW shows `G<n>` |
 | T (below P) | `turing` | `turing.js` | knob left, beside it the notes as a piano roll (`rollSvg`), below LOOP (LEDs) and FLOW in the columns of the settings, LENGTH is the first of those; receiver `trackInst`/`nextReceiver`, mute `tmMuted` |
-| R (below T) | `rhythm`, `rsteps` | `rhythm.js` | RHYTHM: where a machine's notes fall (PHRASE with the other sources to choose: `use(`; EUCLID, CUSTOM, LANES with FORM, SPAN, `hold(`, NEW). A page of the map: OPT does not leave it |
+| R (left of T, only while on T or R: `PAIRS`) | `rhythm`, `rsteps` | `rhythm.js` | RHYTHM: where a machine's notes fall (PHRASE with the other sources to choose: `use(`; EUCLID, CUSTOM, LANES with FORM, SPAN, `hold(`, NEW). A page of the map: OPT does not leave it |
 | (LANES on RHYTHM) | `lanes` | `lanes.js` | eight lanes: line 2 pad / source / condition / with / on, `laneSvg`, eight knobs `KNOBS` (the last: WANDER of the pad, FORM of a melody), `editLanes`, `startLanes`, zone `data-lanes`; state and playing: see Rhythm that develops |
 | (PLAYER on BAND) | `plr`, `plrknobs`, `plrprof`, `plrkit` | `musician.js` | role, profile, AUTONOMY, FEEL; its five knobs; what the profile is made of; which pad plays which part |
-| B (below R) | `band`, `blinks`, `bchords`, `bform`, `bcond` | `band.js` | the musicians: band sets, LISTENING, EVERY PASS, the doors to PLAYER and TAKE; one connection; chords per song row; form per song row; conductor |
+| B (below T) | `band`, `blinks`, `bchords`, `bform`, `bcond` | `band.js` | the musicians: band sets, LISTENING, EVERY PASS, the doors to PLAYER and TAKE; one connection; chords per song row; form per song row; conductor |
 | (CAST on BAND) | `bcast` | `cast.js` | every track with its role; EDIT+↑↓ swaps tracks, GIVE ROLES |
-| J (below B) | `jam` | `jam.js` | eight sliders for the whole band, BREAK, SIZE, GLIDE, per song row; meaning: `js/ensemble/jam.js` |
+| J (left of B, only while on B or J: `PAIRS`) | `jam` | `jam.js` | eight sliders for the whole band, BREAK, SIZE, GLIDE, per song row; meaning: `js/ensemble/jam.js` |
 | (TAKE on BAND) | `btake` | `take.js` | the last two whole bars: listen, lock, take one track or all |
 | (EDIT+→ on a sample in SAMPLES) | `smpedit` | `smpedit.js` | sample editor: `openSampleEdit(app, id)`, `processSample(ch, sr, { from, to, fin, fout, norm, rev })` (always saved as a new sample via `samples.add`), listening via `engine.auditionChannels(ch, sr, note, root)` |
 | (A on SLICES FREE in the sampler) | `cuts` | `cuts.js` | slice editor; hit detection `js/audio/onsets.js` (`detectHits`, `evenCuts`, `cutsOf(inst, lib)` → `inst.cuts`, `inst.cutsFor`) |

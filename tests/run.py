@@ -186,23 +186,25 @@ def app_checks(browser, base):
     for frm, key, to in [('mixer', 'right', 'chain'), ('fx', 'right', 'chain'), ('pads', 'left', 'phrase'), ('mods', 'left', 'phrase'), ('project', 'right', 'chain')]:
         page.evaluate(f"() => {{ groovebox.go('song'); groovebox.go('{frm}'); groovebox.dirty(); }}")
         chord('[data-key=select]', f'[data-key={key}]'); nsteps.append((f'{frm.upper()} + SEL+{"→" if key == "right" else "←"} → {to.upper()}', st()['screen'] == to))
-    # what is on the map where: V and E below S or C (the one you came from), U T R B on P's column or while the phrase uses them
+    # what is on the map where: V and E below S only there; from P two pages down (T, B), R beside T and J beside B only there; above P one page (N on a
+    # note, else U); T, B and U everywhere while the phrase uses them
     where = page.evaluate("""async () => { const a = groovebox, u = a.ui, keep = JSON.stringify(a.project), p = a.project, wait = () => new Promise((r) => setTimeout(r, 60)), out = {};
       const shows = async (id) => { a.go(id); a.dirty(); await wait(); const lh = document.querySelector('#screen').getBoundingClientRect();
         return [...document.querySelectorAll('#screen .s-m')].map((x) => { const r = x.getBoundingClientRect(); return x.textContent + Math.round(((r.left + r.right) / 2 - lh.left) / lh.width * 44 - 0.5) + ':' + Math.floor((r.top + r.bottom - 2 * lh.top) / 2 / lh.height * 21); }); };
       const only = (l, letters) => l.filter((x) => letters.includes(x[0])).sort().join(' ');
       delete p.machines; delete p.band; p.turing.forEach((t) => { t.mode = 0; }); delete p.motion; u.phraseId = 0x51; a.ensurePhrase(0x51); const ph = p.phrases[0x51];
       ph.forEach((s, i) => { delete s.locks; s.n = i ? null : 60; s.i = i ? null : 2; }); u.phrase.row = 1; u.phrase.col = 0;
-      out.song = only(await shows('song'), 'VEUTRB'); out.mixS = only(await shows('mixer'), 'VE'); out.chain = only(await shows('chain'), 'VEUTRB'); out.mixC = only(await shows('fx'), 'VE');
-      out.project = only(await shows('project'), 'VEUTRB'); out.phrase = only(await shows('phrase'), 'VEUTRB'); out.turing = only(await shows('turing'), 'VEUTRB'); out.inst = only(await shows('inst'), 'VEUTRB');
+      out.song = only(await shows('song'), 'VEUTRB'); out.mixS = only(await shows('mixer'), 'VE'); out.chain = only(await shows('chain'), 'VEUTRBJ'); out.fxC = only(await shows('fx'), 'VE');
+      out.project = only(await shows('project'), 'VEUTRB'); out.phrase = only(await shows('phrase'), 'VENUTRBJ'); u.phrase.row = 0; out.note = only(await shows('phrase'), 'VENUTRBJ'); out.step = only(await shows('step'), 'NUTRBJ'); u.phrase.row = 1; out.turing = only(await shows('turing'), 'VEUTRBJ'); out.rhythm = only(await shows('rhythm'), 'VEUTRBJ'); out.band = only(await shows('band'), 'VEUTRBJ'); out.jam = only(await shows('jam'), 'VEUTRBJ'); out.inst = only(await shows('inst'), 'VEUTRB');
       p.machines = { 2: { ...(await import('./js/state/turing.js')).defaultMachine(2), mode: 1 } }; out.t = only(await shows('inst'), 'VEUTRB');
-      p.machines[2].src = 'EUCLID'; out.r = only(await shows('song'), 'UTRB'); p.machines[2].mode = 0; out.off = only(await shows('song'), 'UTRB');
+      p.machines[2].src = 'EUCLID'; out.r = only(await shows('song'), 'UTRBJ'); p.machines[2].mode = 0; out.off = only(await shows('song'), 'UTRB');
       ph[0].locks = [{ key: 'cutoff', value: 9, mode: 'LOCK' }]; out.u = only(await shows('inst'), 'UTRB'); delete ph[0].locks;
-      const { bandOf } = await import('./js/state/band.js'), { assign } = await import('./js/ensemble/setup.js'); assign(p, 2, 'BASS', { tr: null }); bandOf(p).on = 1; out.b = only(await shows('mods'), 'UTRB'); bandOf(p).on = 0; out.bOff = only(await shows('mods'), 'UTRB');
+      const { bandOf } = await import('./js/state/band.js'), { assign } = await import('./js/ensemble/setup.js'); assign(p, 2, 'BASS', { tr: null }); bandOf(p).on = 1; out.b = only(await shows('mods'), 'UTRBJ'); bandOf(p).on = 0; out.bOff = only(await shows('mods'), 'UTRB');
       for (const k of Object.keys(p)) delete p[k]; Object.assign(p, JSON.parse(keep)); a.engine.reload?.(); a.go('song'); a.dirty(); await wait(); return out; }""")
-    want = {'song': 'E33:16 V33:15', 'mixS': 'E33:16 V33:15', 'chain': 'E35:16 V35:15', 'mixC': 'E35:16 V35:15', 'project': '', 'phrase': 'B37:17 R37:16 T37:15 U37:13', 'turing': 'B37:17 R37:16 T37:15 U37:13', 'inst': '',
-            't': 'T37:15', 'r': 'R37:16 T37:15', 'off': '', 'u': 'U37:13', 'b': 'B37:17', 'bOff': ''}
-    nsteps.append(('Karte zeigt V und E nur bei S oder C, U T R B nur bei P oder wenn die Phrase sie nutzt', where == want, str({k: v for k, v in where.items() if v != want[k]})))
+    want = {'song': 'E33:16 V33:15', 'mixS': 'E33:16 V33:15', 'chain': '', 'fxC': 'E33:16 V33:15', 'project': '', 'phrase': 'B37:16 T37:15 U37:13', 'note': 'B37:16 N37:13 T37:15', 'step': 'B37:16 N37:13 T37:15 U37:12',
+            'turing': 'B37:16 R35:15 T37:15 U37:13', 'rhythm': 'B37:16 R35:15 T37:15 U37:13', 'band': 'B37:16 J35:16 T37:15 U37:13', 'jam': 'B37:16 J35:16 T37:15 U37:13', 'inst': '',
+            't': 'T37:15', 'r': 'T37:15', 'off': '', 'u': 'U37:13', 'b': 'B37:16', 'bOff': ''}
+    nsteps.append(('Karte zeigt V und E nur bei S (auf C nicht), unter P höchstens T und B, R neben T und J neben B erst dort, darüber N oder U; T, B, U überall, wenn die Phrase sie nutzt', where == want, str({k: v for k, v in where.items() if v != want[k]})))
     # the beats in PHRASE: bold numbers and darker empty cells on 0, 4, 8 and C, also while the cursor is elsewhere
     beats = page.evaluate("""async () => { const a = groovebox; a.ui.phraseId = 0x51; a.ensurePhrase(0x51); a.ui.phrase.row = 1; a.go('phrase'); a.dirty(); await new Promise((r) => setTimeout(r, 80));
       const l = [...document.querySelectorAll('#screen .ln')].slice(3, 19), has = (el, c) => !!el.querySelector(c); const out = [l.map((x, i) => has(x, '.s-b') ? i : null).filter((x) => x !== null).join(), l.map((x, i) => has(x, '.s-q') ? i : null).filter((x) => x !== null).join()];

@@ -28,7 +28,7 @@ two whole bars become ordinary phrases with their rests, loudness, lengths and t
   dim with a ○ in PHRASE and are never written by themselves.
 - EVERY PASS: REPEAT is the same each time round, EVOLVE changes bit by bit, FREE JAM is always new.
 - PLAYER on BAND: one musician, for the instrument of the track you are on.
-- RHYTHM, the R on the map between TURING and BAND, gives a Turing machine its own places: the phrase, EUCLID (hits, cycle, rotate), CUSTOM steps or LANES (below).
+- RHYTHM, the R on the map left of TURING (while you are there), gives a Turing machine its own places: the phrase, EUCLID (hits, cycle, rotate), CUSTOM steps or LANES (below).
   Machines belong to an instrument now; machines of older songs go on as they were.
 - `?bandlog` prints who answered whom in the browser console.
 
@@ -41,7 +41,7 @@ this repository. Nobody played those, so they show that the way works, not how a
 
 ### JAM: the band as one instrument
 
-J on the map, below BAND. Eight sliders every player reads for its own role: ENERGY, DENSITY, TENSION, SPACE, COMPLEXITY,
+J on the map, left of BAND (while you are there). Eight sliders every player reads for its own role: ENERGY, DENSITY, TENSION, SPACE, COMPLEXITY,
 HUMAN, SURPRISE, COHESION. In the middle they change nothing. With ENERGY up the hats get busier, filters open and fills
 grow; TENSION adds colours to the chords; SPACE takes phrases out. BREAK stops everybody and brings them back together.
 GLIDE makes a slider arrive slowly, SONG ROW keeps a setting for one row of the song. Exports sound the same.
@@ -138,9 +138,9 @@ right column (32 to 42) is the same everywhere: transport, TRACK LEVEL with
 the note and level of each track, and the map. The strip above the screen
 shows the wave of the track and its peak in dB.
 
-The map shows what matters where you are: V and E below S or C while you are on one of these, U, T, R, B and J
-while you are on P. If the phrase uses one of those (curves, a Turing machine, a rhythm, a musician), its
-letter stays on every page. The menu always shows all pages.
+The map shows what matters where you are: V and E below S while you are there; on P, T and B below it and N (on a
+note) or U above it. R stands left of T and J left of B once you are on them. If the phrase uses curves, a Turing
+machine or the band, U, T or B stays on every page. The menu always shows all pages.
 
 TABLE left the map on 22.12.2026. Instruments of older songs that bring a
 table still play it. TABLE on the first row of INST opens it there.

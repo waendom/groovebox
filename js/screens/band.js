@@ -30,7 +30,7 @@ export const band = rowsPage({
   help: {
     about: 'THE MUSICIANS. A BAND SET LOOKS FOR PARTS YOU HAVE AND ADDS THE MISSING ONES. THEN PLAY.',
     keys: [['A ON BAND SET', 'PUT IT INTO THIS SONG'], ['PLAYER', 'WHO PLAYS THIS TRACK'], ['TAKE', 'KEEP THE BARS YOU HEARD'], ['LISTENING OFF', 'EVERYBODY PLAYS ALONE'], ['REPEAT', 'THE SAME EVERY TIME'], ['EVOLVE', 'CHANGES BIT BY BIT'], ['FREE JAM', 'NEW EVERY TIME'],
-      ['A ON NEW DICE', 'ANOTHER VERSION OF ALL'], ['A ON NEW SONG', 'YOUR SONG IS SAVED'], ['B+LEFT/RIGHT', 'PREV/NEXT TRACK'], ['SHIFT+UP', 'RHYTHM']],
+      ['A ON NEW DICE', 'ANOTHER VERSION OF ALL'], ['A ON NEW SONG', 'YOUR SONG IS SAVED'], ['B+LEFT/RIGHT', 'PREV/NEXT TRACK'], ['SHIFT+LEFT', 'JAM: ALL AT ONCE']],
   },
   rows(app) {
     const { project: p, ui } = app, b = p.band, c = (ui.band ??= {}).band ??= { row: 0 };

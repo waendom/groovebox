@@ -422,22 +422,25 @@ function mapTest() {
   const G = 'Navigation';
   // away from CHAIN the map has no G; on CHAIN (and on GROOVE) G stands above C
   const without = (...ids) => Object.fromEntries(Object.entries(VIEWS).filter(([k]) => !ids.includes(k)));
-  const noG = without('groove', 'step', 'curves');
+  const noG = without('groove', 'step', 'curves', 'rhythm', 'jam');
   const paths = [['song', 'left', null], ['song', 'up', 'project'], ['song', 'down', 'mixer'], ['mixer', 'down', 'fx'],
     ['song', 'right', 'chain'], ['phrase', 'right', 'inst'], ['inst', 'up', 'mods'], ['inst', 'down', 'pads'], ['pads', 'down', 'voice'],
     ['voice', 'up', 'pads'], ['pads', 'up', 'inst'], ['module', 'down', 'pads'],
     // left and right always go on to the nearest view that way
     ['mixer', 'right', 'chain'], ['fx', 'right', 'chain'], ['project', 'right', 'chain'], ['pads', 'left', 'turing'],
-    ['voice', 'left', 'rhythm'], ['mods', 'left', 'phrase'], ['inst', 'right', 'macros'], ['macros', 'left', 'inst'], ['mods', 'right', 'macros'], ['table', 'right', 'macros'], ['macros', 'right', null], ['mixer', 'left', null],
-    ['phrase', 'down', 'turing'], ['turing', 'up', 'phrase'], ['turing', 'left', 'chain'], ['turing', 'right', 'pads'],
-    // RHYTHM, BAND and JAM stand below TURING; PLAYER and TAKE are inside BAND, LANES inside RHYTHM
-    ['turing', 'down', 'rhythm'], ['rhythm', 'down', 'band'], ['band', 'up', 'rhythm'], ['rhythm', 'up', 'turing'], ['band', 'down', 'jam'], ['jam', 'up', 'band'], ['jam', 'down', null], ['band', 'left', 'chain'], ['plr', 'up', 'rhythm'], ['btake', 'up', 'rhythm'], ['lanes', 'down', 'band']].map((x) => [...x, noG]);
+    ['voice', 'left', 'band'], ['mods', 'left', 'phrase'], ['inst', 'right', 'macros'], ['macros', 'left', 'inst'], ['mods', 'right', 'macros'], ['table', 'right', 'macros'], ['macros', 'right', null], ['mixer', 'left', null],
+    ['phrase', 'down', 'turing'], ['turing', 'up', 'phrase'], ['turing', 'right', 'pads'],
+    // BAND stands below TURING; PLAYER and TAKE are inside BAND
+    ['turing', 'down', 'band'], ['band', 'up', 'turing'], ['band', 'down', null], ['band', 'right', 'voice'], ['plr', 'up', 'turing'], ['btake', 'up', 'turing']].map((x) => [...x, noG]);
+  // RHYTHM stands left of TURING while you are on one of them (LANES are inside RHYTHM), JAM left of BAND
+  const beside = [['turing', 'left', 'rhythm', 'jam'], ['rhythm', 'right', 'turing', 'jam'], ['rhythm', 'left', 'song', 'jam'], ['rhythm', 'down', null, 'jam'], ['lanes', 'right', 'turing', 'jam'],
+    ['band', 'left', 'jam', 'rhythm'], ['jam', 'right', 'band', 'rhythm'], ['jam', 'up', null, 'rhythm'], ['jam', 'down', null, 'rhythm']].map(([a, d, b, off]) => [a, d, b, without('groove', 'step', 'curves', 'mixer', 'fx', off)]);
   const onChain = [['chain', 'up', 'groove'], ['chain', 'down', null], ['groove', 'down', 'chain'], ['groove', 'left', 'project'],
-    ['groove', 'right', 'phrase'], ['groove', 'up', null]].map((x) => [...x, without('step', 'curves')]);
+    ['groove', 'right', 'phrase'], ['groove', 'up', null]].map((x) => [...x, without('step', 'curves', 'rhythm', 'jam', 'mixer', 'fx')]);
   // N stands above PHRASE while its cursor is on a note, U (CURVES) above it
   const onNote = [['phrase', 'up', 'step'], ['step', 'down', 'phrase'], ['step', 'up', 'curves'], ['curves', 'down', 'step'], ['curves', 'up', null], ['curves', 'right', 'mods'], ['curves', 'left', 'chain'], ['step', 'right', 'mods'], ['step', 'left', 'chain'], ['phrase', 'right', 'inst'], ['phrase', 'left', 'chain'],
-    ['inst', 'left', 'phrase']].map((x) => [...x, without('groove')]);
-  const all = [...paths, ...onChain, ...onNote];
+    ['inst', 'left', 'phrase']].map((x) => [...x, without('groove', 'rhythm', 'jam')]);
+  const all = [...paths, ...beside, ...onChain, ...onNote];
   const bad = all.filter(([a, d, b, v]) => neighbour(a, d, v) !== b).map(([a, d, b, v]) => `${a}+${d} → ${neighbour(a, d, v)} statt ${b}`);
   add(G, `SELECT-Wege (${all.length})`, bad.length ? 'fail' : 'ok', bad.length ? bad.join('; ') : 'alle Wege wie im Plan');
 }

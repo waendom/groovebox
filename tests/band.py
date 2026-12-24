@@ -62,17 +62,18 @@ def band_checks(browser, base, add=None):
 
     EDIT, OPT, SHIFT = 'KeyX', 'KeyZ', 'ShiftLeft'
 
-    # 1. with keys alone: PHRASE, then SHIFT+down to TURING, RHYTHM and BAND (OPTION leaves none of them), a set into the song
+    # 1. with keys alone: PHRASE, then SHIFT+down to TURING, left to RHYTHM, back and down to BAND (OPTION leaves none of them), a set into the song
     js("""() => { a.player.stop(); const p = a.project; delete p.band; delete p.machines; a.setTrack(1); a.go('phrase'); a.dirty(); }""")
     held(SHIFT, 'ArrowDown')
     one = screen()
     key(OPT)
     one += screen()
-    held(SHIFT, 'ArrowDown')
+    held(SHIFT, 'ArrowLeft')
     two = screen()
     key(OPT)
     two += screen()
     before = js("() => JSON.stringify(a.project.phrases)")
+    held(SHIFT, 'ArrowRight')
     held(SHIFT, 'ArrowDown')
     three = screen()
     ok = row('BAND SET')
@@ -88,8 +89,8 @@ def band_checks(browser, base, add=None):
     back = screen()
     held(SHIFT, 'ArrowUp')
     top = screen()
-    check('Nur mit Tasten: PHRASE, SHIFT+↓ zu TURING, RHYTHM und BAND, OPTION verlässt keine davon, Band-Set in den Song, geschriebene Phrasen bleiben, SHIFT+↑ zurück',
-          [one, two, three, back, top] == ['turing' * 2, 'rhythm' * 2, 'band' * 2, 'rhythm', 'turing'] and ok and style == 'FUNK' and set_up['on'] and set_up['links'] >= 5 and 'DRUMS' in set_up['players'] and kept,
+    check('Nur mit Tasten: PHRASE, SHIFT+↓ zu TURING, SHIFT+← zu RHYTHM, zurück und SHIFT+↓ zu BAND, OPTION verlässt keine davon, Band-Set in den Song, geschriebene Phrasen bleiben, SHIFT+↑ zurück',
+          [one, two, three, back, top] == ['turing' * 2, 'rhythm' * 2, 'band' * 2, 'turing', 'phrase'] and ok and style == 'FUNK' and set_up['on'] and set_up['links'] >= 5 and 'DRUMS' in set_up['players'] and kept,
           f'{one} {two} {three} {back} {top}, {style}, {set_up}, Phrasen gleich {kept}')
     # RHYTHM with SOURCE PHRASE offers the other sources: EDIT puts one to work, the cursor is on its first setting
     js("() => { a.project.machines = {}; a.setTrack(1); a.go('rhythm'); a.dirty(); }")
@@ -209,10 +210,11 @@ def band_checks(browser, base, add=None):
     def pad(*keys):
         js("(k) => padFrame(k)", list(keys)); js("() => padFrame([])"); wait(40)
     js("() => padFrame([])")
-    pad(0, 13)  # B with down: SHIFT + down
+    pad(0, 14)  # B with left: SHIFT + left
     g1 = screen()
     js("() => connectPad(false)"); wait(80)
     js("() => connectPad(true)"); js("() => padFrame([])"); wait(80)
+    pad(0, 15)
     pad(0, 13)
     for _ in range(20):
         if js("() => document.querySelector(`[data-tap='${u.band.band.row}']`)?.getAttribute('aria-label') === 'TAKE'"):
@@ -223,7 +225,7 @@ def band_checks(browser, base, add=None):
     pad(3)
     g3 = screen()
     keys_left = js("() => a.heldKeys?.().length ?? 0")
-    check('Gamepad allein: TURING, SHIFT+↓ zu RHYTHM und BAND, TAKE, OPTION zurück; nach Trennen und Wiederverbinden geht es weiter, keine Taste hängt', [g1, g2, g3] == ['rhythm', 'btake', 'band'] and not keys_left, f'{g1} {g2} {g3}, gehalten {keys_left}')
+    check('Gamepad allein: TURING, SHIFT+← zu RHYTHM, zurück und SHIFT+↓ zu BAND, TAKE, OPTION zurück; nach Trennen und Wiederverbinden geht es weiter, keine Taste hängt', [g1, g2, g3] == ['rhythm', 'btake', 'band'] and not keys_left, f'{g1} {g2} {g3}, gehalten {keys_left}')
     js("() => connectPad(false)")
 
     # 7b. a band put in while a rhythm of its own already plays, in the middle of a bar: it joins, nothing trips
@@ -239,7 +241,7 @@ def band_checks(browser, base, add=None):
 
     # 7c. JAM: a finger on a slider, a key on it, BREAK while it plays, a row with sliders of its own, undo
     js("() => { u.song.row = 0; a.go('band'); u.band.jam = undefined; delete a.project.band.jam; a.dirty(); }")
-    held('ShiftLeft', 'ArrowDown')
+    held('ShiftLeft', 'ArrowLeft')
     j1, before = screen(), js("() => a.project.band.jam === undefined")
     z = page.locator('#screen [aria-label^="SPACE"]').bounding_box()
     page.touchscreen.tap(z['x'] + z['width'] * .8, z['y'] + z['height'] * .7); wait(120)
