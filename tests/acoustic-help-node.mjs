@@ -54,6 +54,6 @@ for (const title of ['COMMANDS','INSTRUMENTS']) {
     all += grid(inst,'inst');
     menuTap(app,'mnext');
   }
-  for(const term of ['STR03','DMP','BRH',...(title==='COMMANDS'?['PUP','PDN']:['CHOIR','VOCODER','EIGHT TYPES','KALIMBA','GONG','UPRIGHT','HANDPAN','HARP','SAX','HARMONICA','CELESTA','SITAR','DUDUK'])]) assert.ok(all.includes(term),term);
+  for(const term of ['STR03','DMP','BRH',...(title==='COMMANDS'?['PUP','PDN']:['CHOIR','VOCODER','NINE TYPES','KALIMBA','GONG','UPRIGHT','HANDPAN','HARP','SAX','HARMONICA','CELESTA','SITAR','DUDUK'])]) assert.ok(all.includes(term),term);
 }
 console.log('INST, PHRASE, inherited guitar, other track instruments, MORE and MANUAL passed');
