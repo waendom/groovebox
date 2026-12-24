@@ -1,16 +1,14 @@
 #!/usr/bin/env python3
-"""Headless test run for the groovebox (Playwright + Chrome).
+"""The browser checks of the groovebox (Playwright + Chrome), one function per part. check.py runs them (and the other
+test files) side by side, and only those a change can have touched:
 
-  python3 tests/run.py                    run everything, exit code 1 on any failure
-  python3 tests/run.py --update-baseline  also store the render fingerprints in tests/baseline.json
-  python3 tests/run.py --json out.json    also write all results as JSON
+  python3 tests/run.py                    what the change since origin/main touches, exit code 1 on any failure
+  python3 tests/run.py --all              everything
+  python3 tests/run.py --list             what would run, and why
 
-Runs tests/index.html (offline renders, migration, screen texts, scheduler) and then checks the
-app itself: every screen renders, the deck reacts to touch, the layout fits from 320 to 430 px,
-and the scheduler keeps its lookahead with the screen redrawing under 4x CPU throttling.
 The app is opened with ?demo&test, so it neither loads nor overwrites saved projects.
 """
-import argparse, functools, http.server, json, os, re, socketserver, sys, threading, time
+import functools, http.server, json, os, re, socketserver, threading, time
 from playwright.sync_api import sync_playwright
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -34,35 +32,40 @@ def add(results, group, name, ok, detail, status=None):
     results.append({'group': group, 'name': name, 'status': status or ('ok' if ok else 'fail'), 'detail': detail})
 
 
-def suite(browser, base, at_once=4):
-    """The offline suite, a few steps per page (all of them in one page keep over 6 GB of audio memory), then
-    the device, stress and scheduler checks in a page of their own."""
-    with open(os.path.join(ROOT, 'tests', 'suite.js')) as f:
-        names = [n.strip() for n in re.search(r'const steps = \[(.*?)\];', f.read(), re.S).group(1).split(',') if n.strip()]
+def suite(browser, base, names, at_once=4):
+    """Steps of the offline suite (tests/suite.js), a few per page (all in one page keep over 6 GB of audio memory)."""
     res, fp = [], {}
-    for part in [names[i:i + at_once] for i in range(0, len(names), at_once)] + [None]:
-        ctx = browser.new_context()
-        page = ctx.new_page()
-        page.set_default_timeout(240000)
-        errors = []
-        page.on('pageerror', lambda e: errors.append(str(e)))
-        if part:
-            page.goto(f"{base}/tests/index.html?only={','.join(part)}")
-            r, f = page.evaluate("async () => { const m = await import('./suite.js'); await m.runOffline(); return [m.results, m.fingerprints]; }")
-        else:
-            page.goto(f'{base}/tests/index.html?auto&only=-')
-            page.wait_for_selector("html[data-done='true']")
-            r, f = page.evaluate('[window.__results, window.__fingerprints]')
-        ctx.close()
+    for part in [names[i:i + at_once] for i in range(0, len(names), at_once)]:
+        r, f = suite_page(browser, f"{base}/tests/index.html?only={','.join(part)}",
+                          "async () => { const m = await import('./suite.js'); await m.runOffline(); return [m.results, m.fingerprints]; }")
         res += r
         fp.update(f)
-        for e in errors:
-            res.append({'group': 'Testlauf', 'name': 'Fehler auf der Testseite', 'status': 'fail', 'detail': e})
     return res, fp
 
 
-def app_checks(browser, base):
-    res = []
+def device(browser, base, stress=False):
+    """The device checks and the scheduler of the test page; the stress test only when asked: it measures the machine."""
+    return suite_page(browser, f"{base}/tests/index.html?auto&only=-{'' if stress else '&nostress'}", None)[0]
+
+
+def suite_page(browser, url, run):
+    ctx = browser.new_context()
+    page = ctx.new_page()
+    page.set_default_timeout(240000)
+    errors = []
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    page.goto(url)
+    if run:
+        r, f = page.evaluate(run)
+    else:
+        page.wait_for_selector("html[data-done='true']")
+        r, f = page.evaluate('[window.__results, window.__fingerprints]')
+    ctx.close()
+    return r + [{'group': 'Testlauf', 'name': 'Fehler auf der Testseite', 'status': 'fail', 'detail': e} for e in errors], f
+
+
+def phone(browser, base):
+    """The app on a phone, with a demo song, and real touch: (ctx, page, errors, cdp, centre, press, chord, st)."""
     ctx = browser.new_context(viewport={'width': 390, 'height': 844}, is_mobile=True, has_touch=True, device_scale_factor=3)
     page = ctx.new_page()
     errors = []
@@ -70,6 +73,31 @@ def app_checks(browser, base):
     page.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
     page.goto(f'{base}/index.html?demo&test#song')
     page.wait_for_selector("html[data-ready='true']", timeout=15000)
+    cdp = ctx.new_cdp_session(page)
+    def centre(sel):
+        b = page.locator(sel).first.bounding_box()
+        return b['x'] + b['width'] / 2, b['y'] + b['height'] / 2
+    def press(sel):
+        x, y = centre(sel); page.touchscreen.tap(x, y); time.sleep(0.15)
+    def chord(sel1, sel2):
+        (x1, y1), (x2, y2) = centre(sel1), centre(sel2)
+        tp = lambda pts: [{'x': x, 'y': y, 'id': i} for i, (x, y) in pts]
+        cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': tp([(0, (x1, y1))])}); time.sleep(0.08)
+        cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': tp([(0, (x1, y1)), (1, (x2, y2))])}); time.sleep(0.08)
+        cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': tp([(0, (x1, y1))])}); time.sleep(0.05)
+        cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []}); time.sleep(0.15)
+    st = lambda: page.evaluate("() => ({ screen: groovebox.ui.screen, playing: groovebox.player.playing, row: groovebox.ui.song.row, base: groovebox.ui.kbdBase, rec: !!groovebox.ui.rec, cell: groovebox.project.song[groovebox.ui.song.row][groovebox.ui.song.col] })")
+    return ctx, page, errors, cdp, centre, press, chord, st
+
+
+def quiet_console(res, part, errors):
+    add(res, 'App', f'Konsole ohne Fehler ({part})', not errors, '; '.join(errors[:5]) if errors else 'keine Fehlermeldungen')
+
+
+def app_checks(browser, base):
+    """The app on a phone, first part: every page, the deck, the map, PERFORM, recording, the sounds' pages."""
+    res = []
+    ctx, page, errors, cdp, centre, press, chord, st = phone(browser, base)
 
     # every screen, with and without the menu, renders 21 lines without an error
     ids = page.evaluate("async () => Object.keys((await import('/js/screens/index.js')).SCREENS)")
@@ -89,20 +117,6 @@ def app_checks(browser, base):
     add(res, 'App', f'Alle {len(ids)} Ansichten mit und ohne Menü', not bad, '; '.join(bad) if bad else 'je 21 Zeilen, keine Fehler')
 
     # the deck with real touch events
-    cdp = ctx.new_cdp_session(page)
-    def centre(sel):
-        b = page.locator(sel).first.bounding_box()
-        return b['x'] + b['width'] / 2, b['y'] + b['height'] / 2
-    def press(sel):
-        x, y = centre(sel); page.touchscreen.tap(x, y); time.sleep(0.15)
-    def chord(sel1, sel2):
-        (x1, y1), (x2, y2) = centre(sel1), centre(sel2)
-        tp = lambda pts: [{'x': x, 'y': y, 'id': i} for i, (x, y) in pts]
-        cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': tp([(0, (x1, y1))])}); time.sleep(0.08)
-        cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': tp([(0, (x1, y1)), (1, (x2, y2))])}); time.sleep(0.08)
-        cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': tp([(0, (x1, y1))])}); time.sleep(0.05)
-        cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []}); time.sleep(0.15)
-    st = lambda: page.evaluate("() => ({ screen: groovebox.ui.screen, playing: groovebox.player.playing, row: groovebox.ui.song.row, base: groovebox.ui.kbdBase, rec: !!groovebox.ui.rec, cell: groovebox.project.song[groovebox.ui.song.row][groovebox.ui.song.col] })")
     page.evaluate("() => { groovebox.ui.song.row = 0; groovebox.ui.song.col = 0; groovebox.dirty(); }")
     steps = []
     s0 = st(); press('[data-key=down]'); s = st(); steps.append(('↓', s['row'] == s0['row'] + 1))
@@ -353,20 +367,6 @@ def app_checks(browser, base):
     clip = 'CLIP' in page.inner_text('#screen')
     add(res, 'App', 'CLIP-Anzeige bei Übersteuerung', clip, 'erscheint über den Pegeln' if clip else 'nicht erschienen')
 
-    # scheduler inside the app, screen redrawing, CPU throttled 4x
-    page.evaluate("""() => { window.__head = []; const p = groovebox.player; const orig = p.schedule.bind(p);
-      p.schedule = function () { orig(); if (p.playing) window.__head.push(p.next - p.e.now); };
-      groovebox.engine.unlock(); }""")
-    time.sleep(0.4)
-    cdp.send('Emulation.setCPUThrottlingRate', {'rate': 4})
-    page.evaluate("() => { groovebox.player.skipped = 0; groovebox.player.start({ mode: 'song', row: 0 }); }")
-    time.sleep(6)
-    r = page.evaluate("() => { const h = window.__head; return { n: h.length, min: Math.min(...h), skipped: groovebox.player.skipped ?? 0, state: groovebox.engine.ctx.state }; }")
-    page.evaluate("() => groovebox.player.stop()")
-    cdp.send('Emulation.setCPUThrottlingRate', {'rate': 1})
-    ok = r['state'] == 'running' and r['n'] > 100 and r['min'] > 0 and r['skipped'] == 0
-    add(res, 'Scheduler', 'Vorlauf in der App, 4× CPU-Drosselung (6 s)', ok, f"{r['n']} Ticks, kleinster Vorlauf {r['min'] * 1000:.0f} ms, {r['skipped']} Sprünge, Audio {r['state']}")
-
     # layout from 320 to 430 px
     for w, h in VIEWPORTS:
         page.set_viewport_size({'width': w, 'height': h}); time.sleep(0.35)
@@ -548,8 +548,9 @@ def app_checks(browser, base):
       Object.assign(tm, { mode: 1, len: 4 }); a.go('turing'); a.ui.turing = { row: 0 }; a.ui.song.row = 2; a.player.start({ mode: 'song', row: 2 });
       await new Promise((r) => setTimeout(r, 900)); document.querySelector('[data-tmlock]').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 7 }));
       const locked = tm.knob === 100 && tm.rnd === 0; const h0 = a.player.tmHist[3].slice(-4).map((o) => o.n).join(' ');
-      await new Promise((r) => setTimeout(r, 4 * a.engine.stepDur() * 1000 + 120)); const h1 = a.player.tmHist[3].slice(-8).map((o) => o.n);
-      const loops = h1.slice(0, 4).join(' ') === h1.slice(4).join(' ');
+      // two rounds after the lock (counted in steps, not in time): the same four, and they are the four that were heard
+      const at = a.player.stepIndex; for (let i = 0; i < 400 && a.player.stepIndex < at + 9; i++) await new Promise((r) => setTimeout(r, 25)); const h1 = a.player.tmHist[3].slice(-8).map((o) => o.n);
+      const loops = h1.length === 8 && h1.slice(0, 4).join(' ') === h1.slice(4).join(' ') && `${h0} ${h0}`.includes(h1.slice(4).join(' '));
       a.screenInput({ type: 'a' }); a.screenInput({ type: 'aUp', tap: true }); const back = tm.knob === 80; a.player.stop(); tm.mode = 0; a.go('song');
       return { locked, loops, back, h0, h1: h1.join(' ') }; }""")
     add(res, 'App', 'Turing: LOCK fängt die letzten Töne ein und lässt sie loopen', tl['locked'] and tl['loops'] and tl['back'], str(tl))
@@ -609,6 +610,88 @@ def app_checks(browser, base):
       return { micro: note?.micro, len: note?.len, single: codes.filter((c) => c.length !== 3) }; }""")
     add(res, 'App', 'Live-Aufnahme speichert Timing und Länge separat', not lr['single'] and abs(lr.get('micro',100))<=48 and lr.get('len',0)>0, str(lr))
 
+    quiet_console(res, 'Seiten', errors)
+    ctx.close()
+    return res
+
+
+def clock_checks(browser, base):
+    """What goes by a real clock: the player's lookahead with a slow processor, quick taps with several fingers. check.py runs it alone."""
+    res = []
+    ctx, page, errors, cdp, centre, press, chord, st = phone(browser, base)
+    # scheduler inside the app, screen redrawing, CPU throttled 4x
+    page.evaluate("""() => { window.__head = []; const p = groovebox.player; const orig = p.schedule.bind(p);
+      p.schedule = function () { orig(); if (p.playing) window.__head.push(p.next - p.e.now); };
+      groovebox.engine.unlock(); }""")
+    time.sleep(0.4)
+    cdp.send('Emulation.setCPUThrottlingRate', {'rate': 4})
+    page.evaluate("() => { groovebox.player.skipped = 0; groovebox.player.start({ mode: 'song', row: 0 }); }")
+    time.sleep(6)
+    r = page.evaluate("() => { const h = window.__head; return { n: h.length, min: Math.min(...h), skipped: groovebox.player.skipped ?? 0, state: groovebox.engine.ctx.state }; }")
+    page.evaluate("() => groovebox.player.stop()")
+    cdp.send('Emulation.setCPUThrottlingRate', {'rate': 1})
+    ok = r['state'] == 'running' and r['n'] > 100 and r['min'] > 0 and r['skipped'] == 0
+    add(res, 'Scheduler', 'Vorlauf in der App, 4× CPU-Drosselung (6 s)', ok, f"{r['n']} Ticks, kleinster Vorlauf {r['min'] * 1000:.0f} ms, {r['skipped']} Sprünge, Audio {r['state']}")
+
+    # undo gesture: two fingers on the screen, tapped twice quickly (real touch events through CDP)
+    def tap(points, hold=0.04):
+        for n in range(1, len(points) + 1):
+            cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [dict(pt, id=k + 1) for k, pt in enumerate(points[:n])]})
+        time.sleep(hold); cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
+    def gesture(points, gap=0.08, times=2):
+        for k in range(times):
+            tap(points); time.sleep(gap if k < times - 1 else 0)
+        time.sleep(0.15)
+    box = page.evaluate("() => { const r = document.querySelector('#screen').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }")
+    mid = [{'x': box[0] + box[2] * 0.35, 'y': box[1] + box[3] * 0.5}, {'x': box[0] + box[2] * 0.6, 'y': box[1] + box[3] * 0.55}]
+    setup = "(bpm) => { const a = groovebox; a.go('song'); a.ui.menu.open = false; a.snapshot(); a.project.bpm = bpm; a.ui.msg = null; a.dirty(); }"
+    bpm = lambda: page.evaluate("() => groovebox.project.bpm")
+    page.evaluate(setup, 177); b0 = page.evaluate("() => groovebox.undoCount()"); gesture(mid)
+    undone = bpm() != 177 and 'UNDONE' in (page.evaluate("() => groovebox.ui.msg?.text ?? ''"))
+    page.evaluate(setup, 166); gesture(mid, times=1); time.sleep(0.5); one = bpm() == 166
+    gesture(mid, gap=0.7); slow = bpm() == 166
+    gesture(mid[:1]); single = bpm() == 166
+    # the first finger lands on an effect slot (which switches it and takes a snapshot): both come back
+    page.evaluate("() => { const a = groovebox; a.goView('fx'); a.snapshot(); a.project.bpm = 155; a.dirty(); }"); time.sleep(0.2)
+    slot = page.evaluate("() => { const z = document.querySelector('.zone[data-fxslot]'); if (!z) return null; const r = z.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }")
+    before = page.evaluate("() => JSON.stringify(groovebox.project.fx)")
+    if slot: gesture([{'x': slot[0], 'y': slot[1]}, mid[1]])
+    after = page.evaluate("() => JSON.stringify(groovebox.project.fx)")
+    zone = bool(slot) and before == after and bpm() == 166
+    # two fingers on the drum pads (L) stay a musical double hit: four hits, no undo
+    page.evaluate("() => { const a = groovebox, p = a.project; a.ui.instId = Number(Object.keys(p.instruments).find((k) => p.instruments[k].type === 'kit')); a.goView('pads'); a.dirty(); }"); time.sleep(0.2)
+    pads = page.evaluate("() => [...document.querySelectorAll('.zone[data-pad]')].slice(0, 2).map((z) => { const r = z.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })")
+    page.evaluate("() => { const a = groovebox, orig = a.hitPad; a.padCount = 0; a.hitPad = (...x) => { a.padCount++; return orig.apply(a, x); }; a.hitPadOrig = orig; }")
+    if len(pads) == 2: gesture(pads)
+    padsOk = len(pads) == 2 and bpm() == 166 and page.evaluate("() => groovebox.padCount") == 4
+    page.evaluate("() => { const a = groovebox; a.hitPad = a.hitPadOrig; delete a.hitPadOrig; delete a.padCount; a.go('song'); }")
+    add(res, 'App', 'Undo-Geste: zwei Finger, zweimal schnell getippt', undone and one and slow and single and zone and padsOk,
+        f'Doppeltipp mit zwei Fingern macht rückgängig: {undone}; ein Tipp: nichts {one}; zu langsam: nichts {slow}; ein Finger: nichts {single}; erster Finger auf FX-Slot: Slot und Schritt davor zurück {zone}; auf den Pads: vier Schläge, kein Undo {padsOk}')
+
+    # redo: menu/app, three-finger double tap, keyboard; a new edit ends the redo chain
+    rd = page.evaluate("""() => { const a = groovebox, p = a.project; a.go('song');
+      a.snapshot(); p.bpm = 171; a.undo(); const back = p.bpm !== 171; a.redo(); const again = p.bpm === 171;
+      a.undo(); a.snapshot(); p.bpm = 150; const ended = a.redoCount() === 0;
+      // a value that moves by itself while the song plays (recorded motion writes effect values) is no edit: redo stays
+      a.snapshot(); p.bpm = 160; a.undo(); p.swing = (p.swing + 1) % 100; const motionKeeps = a.redoCount() === 1; a.redo(); const motionRedo = p.bpm === 160;
+      return { back, again, ended, motionKeeps, motionRedo }; }""")
+    three = [mid[0], mid[1], {'x': box[0] + box[2] * 0.5, 'y': box[1] + box[3] * 0.3}]
+    page.evaluate("() => { const a = groovebox; a.snapshot(); a.project.bpm = 172; a.undo(); a.ui.msg = null; }")
+    gesture(three); g3 = bpm() == 172 and 'REDONE' in page.evaluate("() => groovebox.ui.msg?.text ?? ''")
+    page.keyboard.press('Control+z'); kz = bpm() != 172
+    page.keyboard.press('Control+y'); ky = bpm() == 172
+    page.keyboard.press('Control+z'); page.keyboard.press('Control+Shift+z'); ksz = bpm() == 172
+    add(res, 'App', 'Redo: Menü, drei Finger doppelt, Strg+Z/Strg+Y/Strg+Shift+Z; neue Änderung beendet Redo, Bewegung beim Abspielen nicht', all(rd.values()) and g3 and kz and ky and ksz,
+        f'{rd}, drei Finger {g3}, Strg+Z {kz}, Strg+Y {ky}, Strg+Shift+Z {ksz}')
+    quiet_console(res, 'Uhr', errors)
+    ctx.close()
+    return res
+
+
+def tour_checks(browser, base):
+    """The tour of the first visit, played through once (it is slow on purpose: people read it)."""
+    res = []
+    ctx, page, errors, cdp, centre, press, chord, st = phone(browser, base)
     # TOUR: 14 bubbles along one through-running track of a demo song, text in short lines with bold key words, the
     # bubble one size all the way and clear of the window's edges. The first one asks for PLAY. Each: read (what it
     # talks about is lit, the text types itself, nothing reaches the app), then your turn (keys lit with a hand, YOUR
@@ -813,6 +896,15 @@ def app_checks(browser, base):
     add(res, 'App', 'Tour beim ersten Besuch: fragt zuerst (YES/NO), nur die zwei Knöpfe antworten; aus PROJECT ohne Frage',
         ask['text'] == 'WELCOME! WANT A QUICK TOUR? ABOUT 2 MINUTES.' and ask['count'] == '' and ask['no'] == 'NO' and ask['noShown'] and ask['yes'] == 'YES'
         and ask['still'] and ask['started'] and ask['ended'] and ask['direct'] and ask['song'] and ask['gone'], str(ask))
+    quiet_console(res, 'Tour', errors)
+    ctx.close()
+    return res
+
+
+def app_more_checks(browser, base):
+    """The app on a phone, second part: held keys, undo, export, editors, the drum picture."""
+    res = []
+    ctx, page, errors, cdp, centre, press, chord, st = phone(browser, base)
     # the cursor shows the keys held: SHIFT tiny arrows beside it (and beside this page's letter on the map), EDIT the
     # accent colour, OPTION a dashed frame; held a moment, the hint line at the bottom says what that key does on the
     # page (a quick tap leaves it); a key tapped alone shows the same for a moment (data-tap, a state, no fade), a key that
@@ -1107,57 +1199,6 @@ def app_checks(browser, base):
       delete p.instruments[0x42]; a.go('song'); return out; }""")
     add(res, 'App', 'INST bleibt bedienbar, wenn das Instrument unter einer zu tiefen Cursor-Zeile wechselt', all(x.startswith('inst ') and 'FAILED' not in x and x.endswith('true') for x in ir), str(ir))
 
-    # undo gesture: two fingers on the screen, tapped twice quickly (real touch events through CDP)
-    cdp = ctx.new_cdp_session(page)
-    def tap(points, hold=0.04):
-        for n in range(1, len(points) + 1):
-            cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [dict(pt, id=k + 1) for k, pt in enumerate(points[:n])]})
-        time.sleep(hold); cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
-    def gesture(points, gap=0.08, times=2):
-        for k in range(times):
-            tap(points); time.sleep(gap if k < times - 1 else 0)
-        time.sleep(0.15)
-    box = page.evaluate("() => { const r = document.querySelector('#screen').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }")
-    mid = [{'x': box[0] + box[2] * 0.35, 'y': box[1] + box[3] * 0.5}, {'x': box[0] + box[2] * 0.6, 'y': box[1] + box[3] * 0.55}]
-    setup = "(bpm) => { const a = groovebox; a.go('song'); a.ui.menu.open = false; a.snapshot(); a.project.bpm = bpm; a.ui.msg = null; a.dirty(); }"
-    bpm = lambda: page.evaluate("() => groovebox.project.bpm")
-    page.evaluate(setup, 177); b0 = page.evaluate("() => groovebox.undoCount()"); gesture(mid)
-    undone = bpm() != 177 and 'UNDONE' in (page.evaluate("() => groovebox.ui.msg?.text ?? ''"))
-    page.evaluate(setup, 166); gesture(mid, times=1); time.sleep(0.5); one = bpm() == 166
-    gesture(mid, gap=0.7); slow = bpm() == 166
-    gesture(mid[:1]); single = bpm() == 166
-    # the first finger lands on an effect slot (which switches it and takes a snapshot): both come back
-    page.evaluate("() => { const a = groovebox; a.goView('fx'); a.snapshot(); a.project.bpm = 155; a.dirty(); }"); time.sleep(0.2)
-    slot = page.evaluate("() => { const z = document.querySelector('.zone[data-fxslot]'); if (!z) return null; const r = z.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }")
-    before = page.evaluate("() => JSON.stringify(groovebox.project.fx)")
-    if slot: gesture([{'x': slot[0], 'y': slot[1]}, mid[1]])
-    after = page.evaluate("() => JSON.stringify(groovebox.project.fx)")
-    zone = bool(slot) and before == after and bpm() == 166
-    # two fingers on the drum pads (L) stay a musical double hit: four hits, no undo
-    page.evaluate("() => { const a = groovebox, p = a.project; a.ui.instId = Number(Object.keys(p.instruments).find((k) => p.instruments[k].type === 'kit')); a.goView('pads'); a.dirty(); }"); time.sleep(0.2)
-    pads = page.evaluate("() => [...document.querySelectorAll('.zone[data-pad]')].slice(0, 2).map((z) => { const r = z.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })")
-    page.evaluate("() => { const a = groovebox, orig = a.hitPad; a.padCount = 0; a.hitPad = (...x) => { a.padCount++; return orig.apply(a, x); }; a.hitPadOrig = orig; }")
-    if len(pads) == 2: gesture(pads)
-    padsOk = len(pads) == 2 and bpm() == 166 and page.evaluate("() => groovebox.padCount") == 4
-    page.evaluate("() => { const a = groovebox; a.hitPad = a.hitPadOrig; delete a.hitPadOrig; delete a.padCount; a.go('song'); }")
-    add(res, 'App', 'Undo-Geste: zwei Finger, zweimal schnell getippt', undone and one and slow and single and zone and padsOk,
-        f'Doppeltipp mit zwei Fingern macht rückgängig: {undone}; ein Tipp: nichts {one}; zu langsam: nichts {slow}; ein Finger: nichts {single}; erster Finger auf FX-Slot: Slot und Schritt davor zurück {zone}; auf den Pads: vier Schläge, kein Undo {padsOk}')
-
-    # redo: menu/app, three-finger double tap, keyboard; a new edit ends the redo chain
-    rd = page.evaluate("""() => { const a = groovebox, p = a.project; a.go('song');
-      a.snapshot(); p.bpm = 171; a.undo(); const back = p.bpm !== 171; a.redo(); const again = p.bpm === 171;
-      a.undo(); a.snapshot(); p.bpm = 150; const ended = a.redoCount() === 0;
-      // a value that moves by itself while the song plays (recorded motion writes effect values) is no edit: redo stays
-      a.snapshot(); p.bpm = 160; a.undo(); p.swing = (p.swing + 1) % 100; const motionKeeps = a.redoCount() === 1; a.redo(); const motionRedo = p.bpm === 160;
-      return { back, again, ended, motionKeeps, motionRedo }; }""")
-    three = [mid[0], mid[1], {'x': box[0] + box[2] * 0.5, 'y': box[1] + box[3] * 0.3}]
-    page.evaluate("() => { const a = groovebox; a.snapshot(); a.project.bpm = 172; a.undo(); a.ui.msg = null; }")
-    gesture(three); g3 = bpm() == 172 and 'REDONE' in page.evaluate("() => groovebox.ui.msg?.text ?? ''")
-    page.keyboard.press('Control+z'); kz = bpm() != 172
-    page.keyboard.press('Control+y'); ky = bpm() == 172
-    page.keyboard.press('Control+z'); page.keyboard.press('Control+Shift+z'); ksz = bpm() == 172
-    add(res, 'App', 'Redo: Menü, drei Finger doppelt, Strg+Z/Strg+Y/Strg+Shift+Z; neue Änderung beendet Redo, Bewegung beim Abspielen nicht', all(rd.values()) and g3 and kz and ky and ksz,
-        f'{rd}, drei Finger {g3}, Strg+Z {kz}, Strg+Y {ky}, Strg+Shift+Z {ksz}')
     # undo while playing: voices and effects of unchanged instruments keep running
     sm = page.evaluate("""async () => { const a = groovebox, p = a.project, e = a.engine; a.go('song'); a.player.start({ mode: 'song', row: 0 });
       await new Promise((r) => setTimeout(r, 600));
@@ -1386,8 +1427,14 @@ def app_checks(browser, base):
     page.evaluate("() => { const a = groovebox, pad = a.project.instruments[dk.kit].pads[0]; a.hitPad = dk.hit; for (const k of Object.keys(pad)) delete pad[k]; Object.assign(pad, JSON.parse(dk.keep)); delete window.dk; a.go('song'); }")
     add(res, 'App', 'DRUM SYNTH: Bild zeigt den Klang, Griffe drehen die Regler, Tipp spielt, ein Undo pro Zug', tap and all(all(x[1:5]) for x in dg), f'{dg}, Tipp {tap}')
 
-    add(res, 'App', 'Konsole ohne Fehler', not errors, '; '.join(errors[:5]) if errors else 'keine Fehlermeldungen')
+    quiet_console(res, 'Bedienung', errors)
     ctx.close()
+    return res
+
+
+def storage_checks(browser, base):
+    """Old and new files mixed after an update; saving, export, import, autosave."""
+    res = []
     # right after an update a cached old file can meet new ones: the page fetches all again and starts, and gives up after two tries
     old = re.sub(r'export const viewOf.*', '', open(os.path.join(ROOT, 'js/screens/drumgraph.js')).read())
     def rescue_try(bad):
@@ -1398,15 +1445,16 @@ def app_checks(browser, base):
             else: route.continue_()
         pg.route('**/js/screens/drumgraph.js', serve_old)
         loads = []; pg.on('load', lambda _: loads.append(1))
-        pg.goto(base + '/index.html?test'); pg.wait_for_timeout(4000) # (not time.sleep: the route needs the loop)
+        pg.goto(base + '/index.html?test') # (below not time.sleep: the route needs the loop)
+        for _ in range(100):
+            pg.wait_for_timeout(200)
+            if len(loads) >= bad + 1 or len(loads) >= 3: break
+        pg.wait_for_timeout(1500) # it is up now, or has given up: nothing loads any more
         ready = pg.evaluate("() => document.documentElement.dataset.ready ?? ''"); ctx.close()
         return ready, len(loads)
     r1, r2 = rescue_try(1), rescue_try(99)
     add(res, 'App', 'Alte und neue Dateien gemischt nach einem Update: Seite lädt sich frisch, höchstens zweimal', r1 == ('true', 2) and r2 == ('', 3), f'eine alte Datei: {r1}, dauerhaft kaputt: {r2}')
-    res += roundtrip(browser, base)
-    res += wide_checks(browser, base)
-    res += margin_checks(browser, base)
-    return res
+    return res + roundtrip(browser, base)
 
 
 def pixel_ratio_checks(pw, base):
@@ -1648,39 +1696,6 @@ def roundtrip(browser, base):
     return res
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument('--update-baseline', action='store_true')
-    ap.add_argument('--json')
-    args = ap.parse_args()
-    httpd, base = serve()
-    t0 = time.time()
-    with sync_playwright() as pw:
-        browser = pw.chromium.launch(executable_path=CHROME, args=['--autoplay-policy=no-user-gesture-required', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'])
-        res, fp = suite(browser, base)
-        res += app_checks(browser, base)
-        import band, drums
-        res += band.band_checks(browser, base, add)
-        res += drums.drum_checks(browser, base, add)
-        browser.close()
-        res += pixel_ratio_checks(pw, base)
-    httpd.shutdown()
-    if args.update_baseline:
-        with open(os.path.join(ROOT, 'tests', 'baseline.json'), 'w') as f:
-            json.dump(fp, f, separators=(',', ':'))
-    if args.json:
-        with open(args.json, 'w') as f:
-            json.dump(res, f, ensure_ascii=False, indent=1)
-    label = {'ok': 'OK     ', 'fail': 'FEHLER ', 'warn': 'WARNUNG', 'known': 'BEKANNT'}
-    group = None
-    for r in res:
-        if r['group'] != group:
-            group = r['group']; print(f'\n{group}')
-        print(f"  {label[r['status']]} {r['name']}: {r['detail']}")
-    n = lambda s: sum(1 for r in res if r['status'] == s)
-    print(f"\n{len(res)} Tests in {time.time() - t0:.0f} s: {n('ok')} OK, {n('fail')} Fehler, {n('warn')} Warnungen, {n('known')} bekannt")
-    sys.exit(1 if n('fail') else 0)
-
-
 if __name__ == '__main__':
-    main()
+    import check
+    check.main()

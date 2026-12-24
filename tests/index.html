@@ -78,7 +78,7 @@ async function run() {
   await runOffline();
   show();
   await device(prep);
-  await stress(prep);
+  if (!new URLSearchParams(location.search).has('nostress')) await stress(prep); // (check.py: it measures the machine, not the app)
   summary.textContent += ' · Scheduler läuft …';
   await schedulerTest(prep);
   show();

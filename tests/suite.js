@@ -1022,30 +1022,11 @@ async function knobsTest() {
 async function acousticModelsTest() {
   const G = 'ACOUSTIC – instrument models';
   const { ACOUSTIC_MODEL_IDS, ACOUSTIC_KNOBS } = await import('../js/state/schema.js');
-  const { REGISTERS } = await import('../js/state/acoustic.js');
   const sounds = [];
   for (const make of ACOUSTIC_DEFAULTS) {
     const inst = make(), model = ACOUSTIC_MODEL_IDS[inst.p.model];
-    const knobs = ACOUSTIC_KNOBS.map(k => inst.p[k] / 255);
-    const sustained = ['violin', 'clarinet', 'trumpet', 'cello', 'flute', 'sax', 'harmonica', 'duduk'].includes(model);
-    const cfg = { model, knobs, pedal: inst.p.pedal, gates: [0.6] };
-    const d = await pmRender(1.3, [[0.02, 0, 0.8]], cfg);
-    const d2 = await pmRender(1.3, [[0.02, 0, 0.8]], cfg);
-    const peak = d.reduce((m, x) => Math.max(m, Math.abs(x)), 0);
-    const level = rmsOf(d, 0.22, 0.5), tail = rmsOf(d, 1.15, 1.3);
-    const pitches = [];
-    for (const key of REGISTERS[inst.p.model]) {
-      const cents = (key - 60) * 100, f = 440 * 2 ** ((key - 69) / 12);
-      const pitched = await pmRender(0.7, [[0.02, cents, 0.8]], { model, knobs });
-      pitches.push(pmPitch(pmWin(pitched, 0.15, 0.5), f));
-    }
-    const quiet = await pmRender(0.7, [[0.02, 0, 0.25]], { model, knobs });
-    const vel = rmsOf(quiet, 0.15, 0.5) < rmsOf(d, 0.15, 0.5) * 0.85;
-    const good = d.every(Number.isFinite) && peak > 0.015 && peak < 1 && level > 0.0005 &&
-      (!sustained || tail < level * 0.12) && d.every((x, i) => x === d2[i]) && vel &&
-      pitches.every(x => Math.abs(x) < 15);
-    add(G, inst.name + ': tonality, level, release, velocity, repeatability', good ? 'ok' : 'fail',
-      `peak ${peak.toFixed(3)}, RMS ${level.toFixed(4)}, tail ${tail.toFixed(5)}, cents ${pitches.map(x => x.toFixed(1)).join('/')}, velocity ${vel}`);
+    // (pitch, level, tail, velocity and repeatability of all 60 presets at two rates: acoustic-node.mjs)
+    const d = await pmRender(1.3, [[0.02, 0, 0.8]], { model, knobs: ACOUSTIC_KNOBS.map(k => inst.p[k] / 255), pedal: inst.p.pedal, gates: [0.6] });
     const fromEngine = await renderInst(inst, 60, 1.2);
     add(G, inst.name + ': plays through Engine and mixer', fromEngine.every(Number.isFinite) && rmsOf(fromEngine, 0.15, 0.55) > 0.0005 ? 'ok' : 'fail', `RMS ${rmsOf(fromEngine, 0.15, 0.55).toFixed(4)}`);
     sounds.push(d);

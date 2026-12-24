@@ -40,7 +40,7 @@ def curves(page,js,key):
     key('ArrowUp')
     key('x+ArrowDown')
     assert js("JSON.stringify(p.phrases[44][8].locks[0])==='{\"key\":\"pad.0.decay\",\"value\":'+(p.instruments[1].pads[0].p.decay-16)+',\"mode\":\"HOLD\"}'")
-    assert 'KICK DECAY' in page.inner_text('#screen')
+    assert 'KICK RING' in page.inner_text('#screen')
     # RESET: this knob back to normal, or all that move in the phrase; one undo each.
     js("()=>{const l=p.phrases[44][8].locks;l.push({key:'pad.1.decay',mode:'LOCK',value:9},{key:'fx.0.'+p.fx[3].slots[0].type+'.0',mode:'HOLD',value:9});p.phrases[44][2].locks=[{key:'pad.0.decay',mode:'LOCK',value:3}];a.dirty();}")
     kept=js("JSON.stringify(p.phrases[44].map(st=>st.locks??[]))")

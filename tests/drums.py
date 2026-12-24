@@ -44,7 +44,7 @@ SOUND = """async () => {
 }"""
 
 
-def drum_checks(browser, base, add=None, wav=None):
+def drum_checks(browser, base, add=None):
     from run import add as run_add
     add = add or run_add
     res = []
@@ -193,20 +193,35 @@ def drum_checks(browser, base, add=None, wav=None):
     r = js("""async () => { const { SCREENS } = await import('./js/screens/index.js'); a.go('phrase'); const st = a.project.phrases[u.phraseId][0]; Object.assign(st, { n: 62, v: 100, i: 1 }); u.phrase = { row: 0, col: 0 }; a.goView('step'); Object.assign(u.detail, { area: 'list', row: 0, col: 2 });
       SCREENS.step.input(a, { type: 'edit', dir: 'right' }); SCREENS.step.input(a, { type: 'edit', dir: 'right' }); SCREENS.step.input(a, { type: 'edit', dir: 'up' }); a.dirty(); await new Promise((r) => setTimeout(r, 100)); const t = document.querySelector('#screen').innerText; return { rep: st.rep, up: st.up, shown: t.includes('3x▲') && t.includes('BURST') }; }""")
     check('NOTE: BURST eines Schlags', r == {'rep': 3, 'up': 1, 'shown': True}, r)
+    check('Keine Fehler in der Konsole', not errors, errors[:3])
+    ctx.close()
+    return res
 
-    # 8. the example song as sound: the same every time, every track there, and different from bar to bar
+
+def song_checks(browser, base, add=None, wav=None):
+    """The example song MOVING PARTS as sound (no page is looked at)."""
+    from run import add as run_add
+    res, ctx = [], browser.new_context()
+    check = lambda name, ok, detail='': (add or run_add)(res, 'Drums', name, bool(ok), str(detail))
+    page = ctx.new_page()
+    page.set_default_timeout(60000)
+    page.goto(f'{base}/index.html?demo&test')
+    page.wait_for_selector("html[data-ready='true']", timeout=15000)
+    js = page.evaluate
+    js("() => { window.a = groovebox; }")
+    # the example song as sound: the same every time, every track there, and different from bar to bar
     js(SOUND)
     r = js("""async () => { const one = await sound(moving()); let d = 0, n = 0;
-      for (const t of [0, 1]) { await sound(moving(2), { stem: t }); const A = last.channels.map((c) => c.slice()); await sound(moving(2), { stem: t }); n += Math.abs(A[0].length - last.channels[0].length); last.channels.forEach((c, k) => { for (let i = 0; i < Math.min(c.length, A[k].length); i++) d = Math.max(d, Math.abs(c[i] - A[k][i])); }); }
+      const stems = [];
+      for (const t of [0, 1]) { stems.push((await sound(moving(2), { stem: t })).rms); const A = last.channels.map((c) => c.slice()); await sound(moving(2), { stem: t }); n += Math.abs(A[0].length - last.channels[0].length); last.channels.forEach((c, k) => { for (let i = 0; i < Math.min(c.length, A[k].length); i++) d = Math.max(d, Math.abs(c[i] - A[k][i])); }); }
       if (n) d = 1;
-      const stems = []; for (let t = 0; t < 6; t++) stems.push((await sound(moving(2), { stem: t })).rms); return { one, d, stems }; }""")
+      for (let t = 2; t < 6; t++) stems.push((await sound(moving(2), { stem: t })).rms); return { one, d, stems }; }""")
     check('MOVING PARTS: Export ohne Fehler, beide Trommel-Spuren zweimal gleich, jede Spur klingt', not r['one'].get('error') and not r['one']['bad'] and .2 < r['one']['peak'] <= 1 and r['d'] < 1e-3 and min(r['stems']) > 1e-3, f"Spitze {r['one']['peak']:.2f}, Pegel {r['one']['rms']:.3f}, {r['one']['seconds']:.0f} s in {r['one']['ms'] / 1000:.1f} s, Abweichung {r['d']:.1e}, Spuren {[round(x, 3) for x in r['stems']]}")
     if wav:
         for name, call in [('moving-parts', 'sound(moving())'), ('moving-parts-drums', 'sound(moving(), { stem: 0 })'), ('moving-parts-hands', 'sound(moving(), { stem: 1 })')]:
             js(f"async () => {{ await {call}; }}")
             with open(f'{wav}/{name}.wav', 'wb') as f:
                 f.write(base64.b64decode(js("() => wavOf()")))
-    check('Keine Fehler in der Konsole', not errors, errors[:3])
     ctx.close()
     return res
 
@@ -219,7 +234,7 @@ def main():
     httpd, base = serve()
     with sync_playwright() as pw:
         b = pw.chromium.launch(executable_path=CHROME, args=['--autoplay-policy=no-user-gesture-required'])
-        res = drum_checks(b, base, wav=args.wav)
+        res = drum_checks(b, base) + song_checks(b, base, wav=args.wav)
         b.close()
     for r in res:
         print(('OK     ' if r['status'] == 'ok' else 'FEHLER ') + r['name'] + ': ' + str(r['detail'])[:600])

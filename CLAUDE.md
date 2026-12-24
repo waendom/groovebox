@@ -8,7 +8,10 @@ how to test and how to deploy. Search with `grep -n "<string>" <file>` and read 
 `CODEMAP.md` in the same commit when you add or move files, views or concepts.
 
 Working rules
-- Tests: `timeout 700 python3 tests/run.py --json /tmp/r.json > /tmp/r.txt` (all must pass before a push).
+- Tests: `python3 tests/check.py` runs what the change since `origin/main` can have touched and must pass before a push
+  (pages about 2.5 min, sound about 5.5 min; run it in the background with a timeout of 900 s). Not more than that: no
+  `--all` "to be sure", no second run of what passed. While working, run only the part you are on: `python3 tests/check.py app`
+  (`--list` names them). A new test goes into a part of `check.py`, or nobody runs it. Wait for an event, never for a time.
 - Never overwrite the user's saved songs: test pages use `?test`.
 - Deploy: push `main`, then check the Pages deployment status (see CODEMAP).
 - UI text is English upper case in the pixel font; the user talks German.

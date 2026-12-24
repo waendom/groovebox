@@ -590,13 +590,14 @@ The JS renderer and prosody rules are written for this project.
 - On the phone, PROJECT → SELF TEST → ACOUSTIC 30 min starts an optional live playback test.
   Keep the tab visible. The device may omit output dropout counts or JS heap readings.
 - In the browser: PROJECT → SELF TEST, or open `tests/index.html`
-- Headless (Playwright + Chrome): `python3 tests/run.py`
+- Before a push: `python3 tests/check.py` (Playwright + Chrome, Node). It runs every test file here, side by side, but only
+  the parts the change since `origin/main` can have touched; `--all` runs everything, `--list` says what and why
   (`--update-baseline` stores new reference renders after an intended change of the sound)
 
-Drums and lanes: `node tests/drums-node.mjs`, `node tests/lanes-node.mjs`, `python3 tests/drums.py` (also in `run.py`; with
+Drums and lanes: `node tests/drums-node.mjs`, `node tests/lanes-node.mjs`, `python3 tests/drums.py` (with
 `--wav FOLDER` it writes MOVING PARTS).
 
-The band: `node tests/ensemble-node.mjs`, `node tests/learn-node.mjs`, `python3 tests/band.py` (also in `run.py`) and
+The band: `node tests/ensemble-node.mjs`, `node tests/learn-node.mjs`, `python3 tests/band.py` and
 `python3 tests/bandaudio.py --wav FOLDER` (the same events live, as WAV and as single tracks; writes FIRST CALL as A and B).
 
 ## Structure
