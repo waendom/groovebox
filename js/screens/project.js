@@ -1,41 +1,19 @@
-// PROJECT (above SONG): name, tempo, swing, display, save / load / new / demo.  PROJECTS: saved list.
+// PROJECT (above SONG): the current song. What belongs to its music stands here, everything else behind a door:
+// RECORDING, TRANSFER, SYSTEM and LEARN (projectpages.js), LOAD, and VERSIONS (versions.js). It fits without scrolling:
+// 14 rows and three empty lines fill the 17 lines, so a new setting goes onto one of those pages.
 import { openVersions, renderVersions, versionInput } from './versions.js';
+import { versionCount } from '../state/history.js';
 import { Grid } from '../ui/grid.js';
 import { keyName, SCALES } from '../state/scale.js';
-import { DEMOS } from '../state/demos.js';
-import { firstCall } from '../ensemble/firstcall.js';
-import { longTides } from '../state/tides.js';
-import { movingParts } from '../ensemble/moving.js';
 import { rightPanel, info, hints, title, who } from '../ui/panel.js';
 import { clamp } from '../state/notes.js';
 import { storage } from '../state/storage.js';
 import { wrap } from './common.js';
 import { randomName } from '../state/names.js';
-import { strength } from '../state/steps.js';
+import { rowsPage, number, choice, door, sure } from './rows.js';
+import { recordingName, statusLine } from './projectpages.js';
 
-const SKINS = ['lcd', 'vfd', 'crt'];
 const CHARS = ' ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.#';
-const ROWS = ['NAME', 'TEMPO', 'SWING', 'CLICK', 'COUNT-IN', 'QUANTIZE', 'LAUNCH', 'KEY', 'TRACKS', 'DISPLAY', 'VIBRATE', 'SAVE', 'LOAD', 'EXPORT', 'IMPORT', 'NEW', 'DEMO', 'TOUR', 'STORAGE', 'AUDIO', 'SELF TEST', 'VERSIONS'];
-const ABOUT = [
-  'NAME OF THE SONG (USED WHEN SAVING)', 'TEMPO IN BPM', 'SHIFTS EVERY SECOND STEP',
-  'CLICK: OFF, WHILE REC IS ARMED, OR ALWAYS', 'BARS OF CLICKS FIRST. REC×2 STARTS WITH IT',
-  '0% FREE TIMING. 100% SNAPS TO THE GRID', 'PERFORM: START AT NEXT BAR OR CHAIN END',
-  'SONG KEY: EDIT+←→ ROOT, EDIT+↑↓ SCALE', '8, OR 16 IN TWO BANKS (A 1-8, B 9-16)', 'LCD, VFD OR AMBER CRT', 'SHORT BUZZ ON EACH KEY (THIS DEVICE)',
-  'SAVE THIS PROJECT IN THE BROWSER', 'OPEN A SAVED PROJECT',
-  'AS A FILE, A WAV OR SINGLE CHANNELS', 'OPENS A SONG FILE, ADDS IT TO YOUR LIST',
-  'START AN EMPTY PROJECT', 'ONE OF THE DEMO SONGS, AT RANDOM', 'A SHORT TOUR ON A DEMO, YOUR SONG STAYS',
-  'KEPT = BROWSER KEEPS IT. EDIT ASKS AGAIN',
-  'SOUND CRACKLES? EDIT RESTARTS THE AUDIO',
-  'CHECKS THIS DEVICE, SOUND AND LOAD', 'SAVE A VERSION OR RESTORE AS A COPY',
-];
-const CLICK = ['OFF', 'REC', 'ON'];
-/** KEPT when the browser promised to keep this site's data, AT RISK when it may clear it. */
-function storageLabel() {
-  const { persisted, usage } = storage.info;
-  const mb = usage === null ? '' : `, ${(usage / 1048576).toFixed(1)} MB`;
-  return (persisted ? 'KEPT' : persisted === false ? 'AT RISK' : 'UNKNOWN') + mb;
-}
-const R = Object.fromEntries(ROWS.map((r, i) => [r, i]));
 
 /* ---------- the name window: EDIT on NAME opens it; under the name RANDOM, under that a keyboard ----------
    Arrows move (with EDIT held too: EDIT+↓ goes to RANDOM, EDIT+↓↓ into the keyboard). EDIT types the key
@@ -144,69 +122,62 @@ function renderName(g, app) {
   }));
 }
 
-function confirm(app, row) {
-  const c = app.ui.project;
-  if (c.confirm === row && performance.now() < c.until) { c.confirm = null; return true; }
-  c.confirm = row; c.until = performance.now() + 2500;
-  app.msg('PRESS EDIT AGAIN TO CONFIRM');
-  return false;
-}
+const count = (n, one, more) => (n === null ? '...' : n ? `${n} ${n === 1 ? one : more}` : 'NONE YET');
+const page = rowsPage({
+  id: 'project', path: 'PROJECT', width: 12, flush: true,
+  cursor: (app) => app.ui.project,
+  info: (app, row) => statusLine(app, row?.about),
+  help: {
+    about: 'THE CURRENT SONG. IT IS AUTOSAVED IN THIS BROWSER; THE INFO LINE SAYS WHEN, AND WHEN SOMETHING IS WRONG.',
+    keys: [['UP/DOWN', 'CHOOSE'], ['A+ARROWS', 'CHANGE A VALUE'], ['A ON ▸', 'OPEN, B GOES BACK'], ['A ON NAME', 'NAME: RANDOM, KEYBOARD'], ['A A ON NEW', 'AN EMPTY SONG'], ['A ON SAVE', 'INTO YOUR LIST (LOAD)'],
+      ['TRANSFER', 'FILES AND WAV'], ['SYSTEM', 'DISPLAY, STORAGE, SELF TEST'], ['LEARN', 'TOUR, MANUAL, DEMO SONGS'], ['SHIFT+DOWN', 'SONG']],
+  },
+  rows(app) {
+    const { project: p, ui } = app, c = ui.project;
+    return [
+      { label: 'NAME', about: 'EDIT OPENS A KEYBOARD', value: p.name || 'UNTITLED', act: () => openName(app), hint: [['A', 'NAME, RANDOM, KEYBOARD']] },
+      number('TEMPO', '60 TO 240 BPM', { get: () => p.bpm, set: (v) => { p.bpm = v; app.engine.retime(); }, lo: 60, hi: 240, fmt: (v) => `${v.toFixed(1)} BPM` }),
+      { label: 'KEY', about: 'ROOT AND SCALE OF THE SONG', value: keyName(p.key), hint: [['A+←→', 'ROOT'], ['A+↑↓', 'SCALE']], edit: (dir) => {
+        if (dir === 'left' || dir === 'right') p.key.root = wrap(p.key.root + (dir === 'left' ? -1 : 1), 12);
+        else p.key.scale = wrap(p.key.scale + (dir === 'up' ? 1 : -1), SCALES.length);
+      } },
+      number('SWING', 'SHIFTS EVERY SECOND STEP', { get: () => p.swing, set: (v) => { p.swing = v; }, lo: 50, hi: 75, big: 5, fmt: (v) => `${v}%` }),
+      choice('TRACKS', '16 COME IN TWO BANKS', [8, 16], p.tracks.length, (n) => app.setTracks(n), (n) => (n > 8 ? '16 IN TWO BANKS' : '8'), { hint: [['A', p.tracks.length > 8 ? 'BACK TO 8' : 'MAKE IT 16']] }),
+      { ...door(app, 'RECORDING', 'CLICK, COUNT-IN, QUANTIZE', 'prec', recordingName(p)), gap: 1 },
+      choice('LAUNCH', 'WHEN A CUE IN PERFORM GOES', [0, 1], p.rec.launch ? 1 : 0, (v) => { p.rec.launch = v; }, (v) => (v ? 'CHAIN END' : 'NEXT BAR')),
+      { label: 'NEW', gap: 1, about: 'START FROM NOTHING', value: 'EMPTY SONG', quiet: true, hint: [['A', 'CONFIRM ×2']], act: () => { if (sure(app, c, 'NEW')) { app.loadProject('new'); app.msg('NEW EMPTY PROJECT'); } } },
+      { ...door(app, 'LOAD', 'YOUR SAVED SONGS', 'projects', count(storage.projects().length, 'PROJECT', 'PROJECTS')), act: () => { ui.projects = { row: 0 }; app.go('projects'); } },
+      { label: 'SAVE', about: storage.hasProject(p.name) ? 'OVER THE ONE IN YOUR LIST' : 'INTO YOUR LIST (LOAD)', value: 'SAVE NOW', quiet: true, act: () => app.saveCurrent(), hint: [['A', 'SAVE']] },
+      { label: 'VERSIONS', about: 'EARLIER STATES OF THE SONG', value: count(versionCount(p.name, app.dirty), 'SAVED', 'SAVED'), opens: true, act: () => openVersions(app), hint: [['A', 'OPEN']] },
+      door(app, 'TRANSFER', 'FILES, WAV MIX AND STEMS', 'transfer', 'IMPORT / EXPORT'),
+      { ...door(app, 'SYSTEM', storage.info.persisted === false ? 'STORAGE: ASK TO KEEP IT' : 'DISPLAY, STORAGE, AUDIO', 'system', app.skin().toUpperCase()), gap: 1 },
+      door(app, 'LEARN', 'START HERE, OR SEE MORE', 'learn', 'TOUR / DEMOS'),
+    ];
+  },
+});
 
 export const project = {
-  help: {
-    about: 'SONG SETTINGS AND STORAGE. YOUR WORK IS ALSO AUTOSAVED IN THIS BROWSER.',
-    keys: [['UP/DOWN', 'CHOOSE'], ['A+ARROWS', 'CHANGE VALUE'], ['A ON NAME', 'NAME: RANDOM, KEYBOARD'],
-      ['CLICK, COUNT-IN', 'LIVE RECORDING HELPERS'], ['A ON SAVE/LOAD', 'SAVE / OPEN LIST'], ['A ON EXPORT', 'EXPORT WINDOW'],
-      ['A ON VERSIONS', 'SAVE / RESTORE COPIES'], ['A ON IMPORT', 'OPEN A SONG FILE'], ['A A ON NEW/DEMO', 'CONFIRM'], ['A ON TOUR', 'SHOW THE TOUR AGAIN'], ['SHIFT+DOWN', 'SONG']],
-  },
+  ...page,
+  // in the name window every key that types is an edit; VERSIONS has its own way (main.js onInput)
+  edits: (app, ev) => (app.ui.nameKb ? ['a', 'aDouble', 'edit', 'del'].includes(ev.type) : page.edits(app, ev)),
   render(app) {
-    const { project: p, ui } = app;
-    const c = ui.project;
+    const { ui } = app;
+    if (ui.versions && !ui.nameKb) return renderVersions(new Grid(), app);
+    if (!ui.nameKb) return page.render(app);
     const g = new Grid();
-    if (ui.versions && !ui.nameKb) return renderVersions(g, app);
-    title(g, 'PROJECT');
+    title(g, ui.nameKb.draft ? 'PROJECT/VERSIONS/NAME' : 'PROJECT/NAME');
     who(g, app);
     g.oy = 1;
-    if (ui.nameKb) {
-      renderName(g, app);
-      rightPanel(g, app, 'project');
-      info(g, app, [[ui.nameKb.draft ? 'OK SAVES, OPT CANCELS' : 'EDIT TYPES, OPT+EDIT DELETES, OPT CLOSES', 'd']]);
-      hints(g, [['ARROWS', 'MOVE'], ['A', ui.nameKb.focus === 1 ? 'NEW NAME' : 'TYPE'], ['B', 'CLOSE']]);
-      return g;
-    }
-    const vals = [null, p.bpm.toFixed(1), `${p.swing}%`, CLICK[p.rec.click], ['OFF', '1 BAR', '2 BARS'][p.rec.countIn] ?? 'OFF', strength(p.rec) + '%',
-      p.rec.launch ? 'CHAIN END' : 'NEXT BAR', keyName(p.key), p.tracks.length > 8 ? '16 IN TWO BANKS' : '8', p.skin.toUpperCase(), app.vibrateSupported?.() ? (app.vibrateOn() ? 'ON' : 'OFF') : 'NOT ON THIS DEVICE', 'SAVE NOW', `${storage.projects().length} SAVED + DEMOS ▸`, 'FILE OR WAV ▸', 'OPEN A FILE', 'EMPTY SONG', 'RANDOM', 'START',
-      storageLabel(), 'RESTART ENGINE', 'EDIT OPENS', 'SAVE / RESTORE'];
-    // 22 rows, 17 lines: the list scrolls with the cursor
-    const VIS = 17;
-    c.top = clamp(c.top ?? 0, Math.max(0, c.row - VIS + 1), Math.min(c.row, ROWS.length - VIS));
-    ROWS.forEach((label, i) => {
-      if (i < c.top || i >= c.top + VIS) return;
-      const y = 1 + i - c.top;
-      const cur = c.row === i;
-      g.put(0, y, label, cur ? 'h b' : 'd');
-      if (i === 0) {
-        const s = p.name.padEnd(12).slice(0, 12);
-        [...s].forEach((ch, k) => g.put(9 + k, y, ch === ' ' ? '·' : ch, cur ? 'i c' : ch === ' ' ? 'd' : 'h'));
-      } else g.put(9, y, vals[i], cur ? 'i c' : 'h');
-    });
+    renderName(g, app);
     rightPanel(g, app, 'project');
-    if (c.row === R.STORAGE) {
-      // on STORAGE the info line tells how the autosave is doing
-      const ok = storage.available();
-      if (!ok) info(g, app, [['NO STORAGE HERE: EXPORT TO KEEP SONGS', 'r']]);
-      else if (ui.saveError) info(g, app, [['AUTOSAVE FAILED: EXPORT YOUR SONG', 'r']]);
-      else if (ui.versionError) info(g, app, [[ui.versionError, 'r']]);
-      else info(g, app, [[ui.savedAt ? `AUTOSAVED ${new Date(ui.savedAt).toTimeString().slice(0, 5)}. ` : 'AUTOSAVE ON. ', 'd'], ['EDIT: ASK TO KEEP', 'd']]);
-    } else info(g, app, [[ABOUT[c.row], 'd']]);
-    hints(g, c.row === R.TRACKS ? [['A', p.tracks.length > 8 ? 'BACK TO 8' : 'MAKE IT 16']] : c.row === 0 ? [['A', 'NAME, RANDOM, KEYBOARD']] : c.row === R.KEY ? [['A+←→', 'ROOT'], ['A+↑↓', 'SCALE']] : c.row < R.SAVE ? [['A+←→', 'CHANGE']] : c.row === R.EXPORT ? [['A', 'EXPORT WINDOW']] : [['A', c.row === R.NEW || c.row === R.DEMO ? 'TWICE TO CONFIRM' : 'DO IT']]);
+    info(g, app, [[ui.nameKb.draft ? 'OK SAVES, OPT CANCELS' : 'EDIT TYPES, OPT+EDIT DELETES, OPT CLOSES', 'd']]);
+    hints(g, [['ARROWS', 'MOVE'], ['A', ui.nameKb.focus === 1 ? 'NEW NAME' : 'TYPE']]);
     return g;
   },
   /** Leaving the page closes the name window. */
   context(app) { closeName(app); app.ui.versions = null; },
   input(app, ev) {
-    const { project: p, ui } = app;
-    const c = ui.project;
+    const { project: p, ui } = app, c = ui.project;
     if (ui.nameKb) {
       const n = ui.nameKb;
       if (ev.type === 'move' || ev.type === 'edit') { nameMove(app, ev.dir); return true; }
@@ -217,109 +188,13 @@ export const project = {
       }
       if (ev.type === 'del') { nameType(app, 'DEL'); return true; }
       if (ev.type === 'b') { closeName(app); if (n.draft) return true; app.msg(`NAME "${p.name}"`); return true; }
-      if (ev.type === 'aUp') return true;
-      return false;
+      return ev.type === 'aUp';
     }
-    if (ui.versions) return versionInput(app, ev, done => {
+    if (ui.versions) return versionInput(app, ev, (done) => {
       ui.nameKb = { focus: 0, kr: 1, kc: 0, pos: 0, draft: { name: '' }, done };
     });
-    if (ev.type === 'move') {
-      if (ev.dir === 'up' || ev.dir === 'down') c.row = wrap(c.row + (ev.dir === 'up' ? -1 : 1), ROWS.length);
-      return true;
-    }
-    if (ev.type === 'edit') {
-      const d = { left: -1, right: 1, up: 10, down: -10 }[ev.dir];
-      if (c.row === R.TEMPO) { p.bpm = clamp(p.bpm + d, 60, 240); app.engine.retime(); }
-      if (c.row === R.SWING) p.swing = clamp(p.swing + Math.sign(d) * (Math.abs(d) > 1 ? 5 : 1), 50, 75);
-      if (c.row === R.CLICK) p.rec.click = clamp(p.rec.click + Math.sign(d), 0, 2);
-      if (c.row === R['COUNT-IN']) p.rec.countIn = clamp(p.rec.countIn + Math.sign(d), 0, 2);
-      if (c.row === R.QUANTIZE) p.rec.strength = clamp(strength(p.rec) + (Math.abs(d) > 1 ? Math.sign(d) * 10 : d), 0, 100);
-      if (c.row === R.LAUNCH) p.rec.launch = p.rec.launch ? 0 : 1;
-      if (c.row === R.KEY) {
-        if (ev.dir === 'left' || ev.dir === 'right') p.key.root = wrap(p.key.root + d, 12);
-        else p.key.scale = wrap(p.key.scale + (ev.dir === 'up' ? 1 : -1), SCALES.length);
-      }
-      if (c.row === R.TRACKS) app.setTracks(d > 0 ? 16 : 8);
-      if (c.row === R.DISPLAY) { p.skin = SKINS[wrap(SKINS.indexOf(p.skin) + Math.sign(d), 3)]; app.applySkin(); }
-      if (c.row === R.VIBRATE) { if (app.vibrateSupported()) { app.setVibrate(!app.vibrateOn()); if (app.vibrateOn()) navigator.vibrate(30); } else app.msg('THIS BROWSER CANNOT VIBRATE'); }
-      return true;
-    }
-    if (ev.type === 'a' || ev.type === 'aDouble') {
-      if (c.row === 0) { openName(app); return true; }
-      if (c.row === R.TRACKS) { app.setTracks(p.tracks.length > 8 ? 8 : 16); return true; }
-      if (c.row === R.VERSIONS) { openVersions(app); return true; }
-      if (c.row === R.SAVE) { app.saveCurrent(); return true; }
-      if (c.row === R.EXPORT) { ui.export.row = 0; app.go('export'); return true; }
-      if (c.row === R.IMPORT) { app.requestProjectFile(); return true; }
-      if (c.row === R.STORAGE) {
-        storage.persist(true).then(async (kept) => {
-          await storage.refreshInfo();
-          app.msg(kept ? 'THE BROWSER KEEPS THIS DATA' : 'NOT GRANTED: EXPORT YOUR SONGS TO BE SAFE');
-        });
-        return true;
-      }
-      if (c.row === R.LOAD) { ui.projects = { row: 0 }; app.go('projects'); return true; }
-      if (c.row === R.NEW && confirm(app, R.NEW)) { app.loadProject('new'); app.msg('NEW EMPTY PROJECT'); }
-      if (c.row === R.DEMO && confirm(app, R.DEMO)) { app.loadProject('demo'); app.msg('DEMO LOADED'); }
-      if (c.row === R.TOUR) app.startTour(true);
-      if (c.row === R.AUDIO) app.audioReset();
-      // a fresh address each time: GitHub Pages lets browsers keep files 10 minutes, the test page must be the current one
-      if (c.row === R['SELF TEST']) { app.player.stop(); location.href = new URL(`tests/index.html?v=${Date.now()}`, location.href).href; }
-      return true;
-    }
-    return false;
-  },
-};
-
-/**
- * The band's own song, sixteen bars to hear what LISTENING does (off and on), and one that is all LANES and simulated
- * drums, and one of long phrases and grains on two banks. Not among DEMOS: the tour and START never pick them.
- */
-const MORE = [{ name: 'FIRST CALL', make: () => firstCall() }, { name: 'MOVING PARTS', make: () => movingParts() }, { name: 'LONG TIDES', make: () => longTides() }];
-/** Your saved songs (newest first), then the demo songs that come with the app. */
-function songList() {
-  return [...storage.projects(), ...[...DEMOS, ...MORE].map((d) => ({ name: d.name, factory: true, make: d.make }))];
-}
-
-export const projects = {
-  help: {
-    about: 'YOUR SONGS (NEWEST FIRST), THEN THE DEMO SONGS.',
-    keys: [['UP/DOWN', 'CHOOSE'], ['A', 'OPEN'], ['A+B TWICE', 'DELETE'], ['B', 'BACK']],
-  },
-  render(app) {
-    const list = songList();
-    const s = app.ui.projects;
-    s.row = clamp(s.row, 0, Math.max(0, list.length - 1));
-    const g = new Grid();
-    title(g, 'PROJECT/LOAD');
-    who(g, app);
-    s.top ??= 0;
-    if (s.row < s.top) s.top = s.row;
-    if (s.row > s.top + 15) s.top = s.row - 15;
-    list.slice(s.top, s.top + 16).forEach((x, k) => {
-      const i = s.top + k;
-      g.put(0, 2 + k, x.name.slice(0, 16), i === s.row ? 'i c' : 'h')
-        .put(18, 2 + k, x.factory ? 'DEMO' : new Date(x.saved).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }), x.factory ? 'a' : 'd');
-    });
-    rightPanel(g, app, 'projects');
-    info(g, app, [['OPENING REPLACES THE CURRENT PROJECT', 'd']]);
-    hints(g, [['A', 'OPEN'], ['A+B ×2', 'DELETE']]);
-    return g;
-  },
-  input(app, ev) {
-    const list = songList();
-    const s = app.ui.projects;
-    const it = list[s.row];
-    if (ev.type === 'move' && (ev.dir === 'up' || ev.dir === 'down')) { s.row = clamp(s.row + (ev.dir === 'up' ? -1 : 1), 0, Math.max(0, list.length - 1)); return true; }
-    if (ev.type === 'b') { app.go('project'); return true; }
-    if (ev.type === 'a' && it) { app.loadProject(it.factory ? it.make() : it.name).then((ok) => { if (ok) { app.msg(`OPENED "${it.name}"`); app.go('song'); } }); return true; }
-    if (ev.type === 'del' && it?.factory) { app.msg('DEMO SONGS CANNOT BE DELETED'); return true; }
-    if (ev.type === 'del' && it) {
-      // a deleted song is gone for good: the first EDIT+OPT only asks
-      if (s.confirm === it.name && performance.now() < s.until) { s.confirm = null; storage.deleteProject(it.name).then(() => app.msg(`DELETED "${it.name}"`)); }
-      else { s.confirm = it.name; s.until = performance.now() + 2500; app.msg(`EDIT+OPT AGAIN DELETES "${it.name}"`); }
-      return true;
-    }
-    return false;
+    // NAME opens as EDIT goes down: held, the arrows already move in the window
+    if (c.row === 0 && (ev.type === 'a' || ev.type === 'aDouble')) { openName(app); return true; }
+    return page.input(app, ev);
   },
 };

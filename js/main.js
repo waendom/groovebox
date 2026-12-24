@@ -7,6 +7,7 @@ import { VIEWS, home, neighbour, hiddenViews, mapViews, KIT_VIEWS } from './scre
 import { SCREENS } from './screens/index.js';
 import { exportDefaults } from './screens/export.js';
 import { nameKeyboard, nameTap } from './screens/project.js';
+import { SKINS } from './screens/projectpages.js';
 import { renderMenu, menuInput, menuTap, menuState, helpState } from './screens/menu.js';
 import { createDemo, emptyProject, emptyChain, emptyPhrase } from './state/demo.js';
 import { randomDemo } from './state/demos.js';
@@ -55,7 +56,7 @@ if (params.has('test')) setStorageReadonly(true);
 
 /* ---------- project: last session, else one of the demo songs at random (?test and ?demo: the test fixture, createDemo) ---------- */
 const project = params.has('test') || params.has('demo') ? createDemo() : randomDemo();
-let restored = false, damagedSession = false;
+let restored = false, damagedSession = false, savedBefore = null, oldSkin = null;
 if (!params.has('demo')) {
   const saved = storage.loadAutosave();
   try {
@@ -63,14 +64,22 @@ if (!params.has('demo')) {
     if (Array.isArray(p?.song) && p.song.length && p.song.every(row => Array.isArray(row) && row.length === p.tracks?.length)
         && Array.isArray(p.tracks) && [8, 16].includes(p.tracks.length) && p.tracks.every(Boolean)
         && Number.isFinite(p.bpm) && p.bpm > 0 && p.instruments && p.phrases && p.chains) {
+      oldSkin = p.skin;
       Object.assign(project, migrateProject(p));
       restored = true;
+      savedBefore = saved.saved ?? null;
     }
   } catch { /* The independent version list remains accessible. */ }
   damagedSession = !restored && !params.has('test') && storage.hasSession();
 }
 migrateProject(project);
-if (['lcd', 'vfd', 'crt'].includes(params.get('skin'))) project.skin = params.get('skin');
+/* ---------- the display (LCD, VFD, CRT) belongs to this device, not to a song (until 24.12.2026 each song had one) ---------- */
+const SKIN_KEY = 'groovebox.skin';
+let skin = 'lcd';
+const keepSkin = () => { if (!storage.readonly) try { localStorage.setItem(SKIN_KEY, skin); } catch { /* private mode */ } };
+try { skin = localStorage.getItem(SKIN_KEY); } catch { /* private mode */ }
+if (!SKINS.includes(skin)) { skin = SKINS.includes(oldSkin) ? oldSkin : 'lcd'; keepSkin(); }
+if (SKINS.includes(params.get('skin'))) skin = params.get('skin');
 
 const engine = new Engine(project);
 const player = new Player(project, engine);
@@ -97,6 +106,7 @@ function initialUi() {
   };
 }
 const ui = initialUi();
+ui.savedAt = savedBefore;
 
 const screenEl = document.getElementById('screen');
 
@@ -243,7 +253,6 @@ function saveBlob(blob, name) {
  */
 function restoreProject(json) {
   const data = JSON.parse(json);
-  data.skin = project.skin;
   const changed = [];
   const old = project.instruments ?? {};
   for (const [id, inst] of Object.entries(data.instruments ?? {})) {
@@ -308,8 +317,10 @@ const app = {
     engine.setPreviewTarget(t);
     needsDraw = true;
   },
+  skin: () => skin,
+  setSkin(name) { skin = name; keepSkin(); app.applySkin(); },
   applySkin() {
-    root.dataset.skin = project.skin;
+    root.dataset.skin = skin;
     const css = getComputedStyle(root);
     const bg = css.getPropertyValue('--bg').trim();
     scope.setColors(css.getPropertyValue('--fg').trim(), css.getPropertyValue('--dim').trim());
@@ -318,6 +329,7 @@ const app = {
   async saveCurrent() {
     const name = project.name;
     const [saved, point] = await Promise.allSettled([storage.saveProject(project), checkpoint(project, engine.samples, 'SAVE')]);
+    ui.saveFailed = !saved.value;
     if (!saved.value) app.msg('SAVE FAILED. EXPORT YOUR SONG');
     else if (point.status === 'rejected') app.msg('SAVED. VERSION FAILED. EXPORT A COPY');
     else app.msg('SAVED "' + name + '"');
@@ -332,7 +344,6 @@ const app = {
     undoStack.length = redoStack.length = 0;
     lastSnapType = lastRec = touch = ui.learn = null;
     recTake = false;
-    fresh.skin = project.skin;
     useProject(fresh);
     freshView();
     scheduleAutosave();
@@ -356,7 +367,7 @@ const app = {
     }
   },
   /**
-   * Audio export (render.js, the PROJECT/EXPORT window): the whole song, loops times in a row, as WAV.
+   * Audio export (render.js, the PROJECT/TRANSFER windows): the whole song, loops times in a row, as WAV.
    * o: { loops, end: 'ring' | 'seamless', bits: 16 | 24 | 32 (float), sampleRate, tracks: null (the whole mix,
    * as mute and solo let it through) or the channels chosen, each: one WAV per channel (before the master)
    * or false (the chosen channels together, through the master) }. It renders offline from a copy of the
@@ -554,6 +565,8 @@ const app = {
     SCREENS[id].enter?.(app, from);
   },
   closeMenu() { ui.menu.open = false; needsDraw = true; },
+  /** The manual's topics (LEARN); OPT leads back to the page. */
+  openManual() { ui.menu = { ...helpState(ui.screen), level: 'manual', mcat: 0 }; needsDraw = true; },
   /**
    * The tour (speech bubbles). It always runs on a demo song: the first visit has one already and
    * keeps it afterwards; started from PROJECT it opens a demo and puts your song, your pages and your
@@ -571,7 +584,6 @@ const app = {
       player.stop();
       if (ui.perf) app.togglePerf();
       const demo = randomDemo();
-      demo.skin = project.skin;
       useProject(demo);
       freshView();
     }
@@ -602,6 +614,9 @@ const app = {
   pianoDown(n) { pianoDown(n); }, pianoUp(n) { pianoUp(n); },
   /** One input event straight to the current view (tests, keyboard). */
   screenInput(ev) { app.fitStep(); const r = SCREENS[ui.screen].input?.(app, ev); needsDraw = true; return r; },
+  /** For the tests: the cursor of a settings page on the row called so (and with this value); EDIT pressed and let go. */
+  pick(label, value = null) { needsDraw = true; return SCREENS[ui.screen].find(app, label, value); },
+  press() { app.screenInput({ type: 'a' }); app.screenInput({ type: 'aUp', tap: true }); },
   /** Performance mode of the song view: tracks play chains of their own instead of the row. */
   togglePerf() {
     ui.perf = !ui.perf;
@@ -1126,8 +1141,12 @@ function scheduleAutosave() {
 // Keep the fast last-session save, even during an uninterrupted take. Keep
 // history off the input path and coalesce automatic versions within a minute.
 let saveDeadline = null, versionTimer = null, lastAuto = 0;
+let savedText = restored ? JSON.stringify(project) : null, differs = null; // what the last autosave wrote; whether the song is another by now (null: not looked yet)
+/** Changes that the autosave has not written yet (it waits a moment). Moving about is no change. */
+app.unsaved = () => { if (!saveTimer) return false; differs ??= JSON.stringify(project) !== savedText; return differs; };
 function scheduleSession() {
   if (tourHold || storage.readonly) return;
+  differs = null;
   clearTimeout(saveTimer);
   saveTimer = setTimeout(saveSession, 1500);
   saveDeadline ??= setTimeout(saveSession, 8000);
@@ -1138,7 +1157,7 @@ function autoVersion() {
   versionTimer = null;
   if (tourHold || storage.readonly || !project.name.trim() || (ui.nameKb && !ui.nameKb.draft)) return;
   lastAuto = Date.now();
-  checkpoint(project, engine.samples).then(() => { ui.versionError = null; }).catch(err => {
+  checkpoint(project, engine.samples).then(() => { ui.versionError = null; if (home(ui.screen) === 'project') needsDraw = true; }).catch(err => {
     const text = versionError(err);
     if (ui.versionError !== text) app.msg(text);
     ui.versionError = text;
@@ -1151,12 +1170,14 @@ function saveSession() {
   clearTimeout(saveDeadline);
   saveTimer = saveDeadline = null;
   if (tourHold || storage.readonly) return;
-  const ok = storage.autosave(project);
+  const text = JSON.stringify(project), ok = storage.autosave(text);
+  if (home(ui.screen) === 'project') needsDraw = true; // (its info line tells)
   if (ok) {
+    savedText = text;
     ui.savedAt = Date.now();
     if (ui.saveError) { ui.saveError = false; needsDraw = true; }
   } else if (ok === false) {
-    if (!ui.saveError) app.msg('AUTOSAVE FAILED. EXPORT THE SONG (PROJECT)');
+    if (!ui.saveError) app.msg('AUTOSAVE FAILED. EXPORT: PROJECT/TRANSFER');
     ui.saveError = true;
     needsDraw = true;
   }

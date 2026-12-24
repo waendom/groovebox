@@ -496,21 +496,19 @@ def app_checks(browser, base):
       return { shown, pm: !!e.pm, running: e.ctx.state, piano, preview, list, loaded, newParams, knobPage, violin, free, plain, vocalTab, vocal }; }""")
     add(res, 'App', 'ACOUSTIC: INST-Seite, Mini-Piano, Vorhören und Presets laden; Typ VOCAL mit CHOIR, SOLO MALE und SOLO FEMALE', ac['shown'] and ac['pm'] and ac['piano'] > 0.001 and ac['preview'] > 0.001 and ac['list'] and ac['loaded'] and ac['newParams'] and ac['knobPage'] and ac['violin'] and ac['free'] and ac['plain'] and ac['vocalTab'] and ac['vocal'], str(ac))
 
-    # the export window (PROJECT > EXPORT): rows for file / whole mix / channels, EXPERT opens and closes, channels
+    # the export windows (PROJECT > TRANSFER, WAV MIX and WAV STEMS): their rows, EXPERT opens and closes, channels
     # toggle (only those with chains), and the exports themselves: names, files, bit depth, rate, loops
     ex = page.evaluate("""async () => { const a = groovebox; a.player.stop();
       const { decodeWav } = await import('./js/state/wav.js'); const { exportRows } = await import('./js/screens/export.js');
       const { renderPlan, tracksInSong } = await import('./js/audio/render.js');
       const keepSong = JSON.stringify(a.project.song), keepEx = JSON.stringify(a.ui.export);
       a.project.song = a.project.song.map((r, i) => (i === 0 ? r : r.map(() => null))); // one row: short renders
-      a.go('project'); a.ui.project.row = a.ui.project.row = 13; a.screenInput({ type: 'a' });
-      const opened = a.ui.screen === 'export';
-      const s = a.ui.export; Object.assign(s, { as: 0, row: 0, expert: false });
-      const rowsFile = exportRows(s).join(' ');
-      a.screenInput({ type: 'edit', dir: 'right' }); const rowsMix = exportRows(s).join(' ');
+      a.go('transfer'); a.pick('EXPORT', 'WAV MIX'); a.press();
+      const s = a.ui.export, opened = a.ui.screen === 'export' && s.as === 1 && s.row === 0; s.expert = false;
+      const rowsMix = exportRows(s).join(' ');
       s.row = exportRows(s).indexOf('expert'); a.screenInput({ type: 'a' }); const rowsExpert = exportRows(s).join(' ');
       a.screenInput({ type: 'a' }); const closed = !s.expert;
-      a.screenInput({ type: 'edit', dir: 'right' }); s.row = 0; a.screenInput({ type: 'edit', dir: 'right' }); const rowsCh = exportRows(s).join(' ');
+      a.screenInput({ type: 'b' }); a.pick('EXPORT', 'WAV STEMS'); a.press(); const rowsCh = exportRows(s).join(' ');
       const used = tracksInSong(a.project), unused = [0, 1, 2, 3, 4, 5, 6, 7].find((t) => !used.includes(t));
       s.row = exportRows(s).indexOf('tracks'); a.screenInput({ type: 'edit', dir: 'down' }); const none = s.tracks.every((x) => !x);
       a.screenInput({ type: 'edit', dir: 'up' }); const all = used.every((t) => s.tracks[t]) && s.tracks.filter(Boolean).length === used.length;
@@ -528,18 +526,18 @@ def app_checks(browser, base):
       const t1 = performance.now(); while (!a.ui.rendering && performance.now() - t1 < 2000) await new Promise((r) => setTimeout(r, 20));
       while (a.ui.rendering) await new Promise((r) => setTimeout(r, 50));
       const mix = await Promise.all(a.downloads.map(async (d) => { const w = decodeWav(await d.blob.arrayBuffer()); return { name: d.name, bits: w.bits, rate: w.sampleRate, sec: w.channels[0].length / w.sampleRate }; }));
-      // the groovebox file
-      Object.assign(s, { as: 0, row: 1 }); a.downloads = []; a.screenInput({ type: 'a' });
+      // the groovebox file, right from TRANSFER
+      a.screenInput({ type: 'b' }); a.pick('EXPORT', 'PROJECT'); a.downloads = []; a.press();
       const t2 = performance.now(); while (!a.downloads.length && performance.now() - t2 < 3000) await new Promise((r) => setTimeout(r, 20));
       const file = a.downloads.map((d) => d.name);
       a.screenInput({ type: 'b' }); const back = a.ui.screen === 'project';
       a.project.song = JSON.parse(keepSong); a.ui.export = JSON.parse(keepEx); a.go('song'); a.dirty();
-      return { opened, rowsFile, rowsMix, rowsExpert, closed, rowsCh, none, all, off, unusedStays, stems, passSec: plan.seconds, mix, file, back }; }""")
+      return { opened, rowsMix, rowsExpert, closed, rowsCh, none, all, off, unusedStays, stems, passSec: plan.seconds, mix, file, back }; }""")
     stems_ok = (len(ex['stems']) == 2 and all(x['bits'] == 16 and x['rate'] == 44100 and '-x2-loop-' in x['name'] and x['name'].endswith('bpm.wav') for x in ex['stems'])
                 and all(abs(x['n'] - round(2 * ex['passSec'] * 44100)) <= 1 for x in ex['stems']))
     mix_ok = len(ex['mix']) == 1 and ex['mix'][0]['bits'] == 24 and ex['mix'][0]['rate'] == 48000 and '-mix-' in ex['mix'][0]['name'] and ex['mix'][0]['sec'] >= ex['passSec']
-    ok = (ex['opened'] and ex['rowsFile'] == 'as go' and ex['rowsMix'] == 'as loops expert go' and ex['rowsExpert'] == 'as loops expert bits rate end go' and ex['closed']
-          and ex['rowsCh'] == 'as loops tracks files expert go' and ex['none'] and ex['all'] and ex['off'] and ex['unusedStays'] and stems_ok and mix_ok
+    ok = (ex['opened'] and ex['rowsMix'] == 'loops expert go' and ex['rowsExpert'] == 'loops expert bits rate end go' and ex['closed']
+          and ex['rowsCh'] == 'loops tracks files expert go' and ex['none'] and ex['all'] and ex['off'] and ex['unusedStays'] and stems_ok and mix_ok
           and len(ex['file']) == 1 and ex['file'][0].endswith('.groovebox.json') and ex['back'])
     add(res, 'App', 'Export-Fenster: Datei, ganzer Mix, Channels (einzeln), Loops, Experten (Bit, Rate, Ende), Dateien richtig', ok, str(ex))
 
@@ -555,12 +553,11 @@ def app_checks(browser, base):
       return { locked, loops, back, h0, h1: h1.join(' ') }; }""")
     add(res, 'App', 'Turing: LOCK fängt die letzten Töne ein und lässt sie loopen', tl['locked'] and tl['loops'] and tl['back'], str(tl))
 
-    # the LOAD list ends with the demo songs; opening one replaces the project
-    dm = page.evaluate("""async () => { const a = groovebox; a.go('projects'); a.ui.projects = { row: 0 }; a.dirty(); await new Promise((r) => setTimeout(r, 100));
+    # the demo songs are behind LEARN, and LOAD leads there too
+    dm = page.evaluate("""async () => { const a = groovebox; a.go('projects'); a.ui.projects = { row: 999 }; a.dirty(); await new Promise((r) => setTimeout(r, 100)); a.press(); const there = a.ui.screen === 'demos'; a.dirty(); await new Promise((r) => setTimeout(r, 100));
       const txt = document.querySelector('#screen').innerText; const names = ['DUSTY CRATES', 'VELVET HOUR', 'ROLLING SOUL'].filter((n) => txt.includes(n));
-      const before = a.project.name; const list = txt.split('\\n'); let row = 0; for (let i = 0; i < 40; i++) { a.ui.projects.row = i; a.dirty(); }
-      return { names, txt: txt.slice(0, 40) }; }""")
-    add(res, 'App', 'Demo-Songs stehen in der LOAD-Liste', len(dm['names']) == 3, str(dm['names']))
+      return { names, there }; }""")
+    add(res, 'App', 'Demo-Songs unter LEARN/DEMOS, auch von LOAD aus', len(dm['names']) == 3 and dm['there'], str(dm))
 
     # TURING: a swipe over the big knob turns it, and the drawn knob follows every move (not only at the end)
     page.evaluate("async () => { const { editMachine } = await import('./js/screens/turing.js'); const a = groovebox; a.player.stop(); a.ui.track = 3; a.go('turing'); a.ui.turing = { row: 0 }; const tm = window.TM = editMachine(a); tm.knob = 0; tm.rnd = 100; tm.dbl = 0; a.dirty(); }"); time.sleep(0.15)
@@ -851,7 +848,7 @@ def tour_checks(browser, base):
       a.player.stop(); OscillatorNode.prototype.start = start0;
       // from PROJECT: a demo for the tour, then the song, the page and the undo come back
       a.project.name = 'MY SONG'; a.snapshot(); const undo = a.undoCount();
-      a.go('project'); a.ui.project.row = 17; a.dirty(); a.screenInput({ type: 'a' }); await wait(200);
+      a.go('learn'); a.pick('TOUR'); a.dirty(); a.press(); await wait(200);
       const demo = a.project.name;
       document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await wait(200);
       const back = { name: a.project.name, screen: a.ui.screen, undo: a.undoCount() === undo, tour: !!document.querySelector('.tour') };
@@ -868,7 +865,7 @@ def tour_checks(browser, base):
     demo_names = ['DUSTY CRATES', 'VELVET HOUR', 'ROLLING SOUL', 'NIGHT BUS']
     add(res, 'App', 'Tour: 14 Blasen in einer Größe, beginnt mit PLAY, nach SHIFT+Pfeil sofort weiter, NEXT füllt sich in 10 s, Hand auf der Karte, Undo überall, Kernsatz hervorgehoben',
         tour['pages'] == want_pages and tour['notes'] == want_notes and not tour['off'] and tour['closed'] and len(tour['sizes']) == 1
-        and tour['demo'] in demo_names and tour['back'] == {'name': 'MY SONG', 'screen': 'project', 'undo': True, 'tour': False} and tour['words'] <= 320, str(tour))
+        and tour['demo'] in demo_names and tour['back'] == {'name': 'MY SONG', 'screen': 'learn', 'undo': True, 'tour': False} and tour['words'] <= 320, str(tour))
     # the first visit (the tour starts by itself) asks first: YES / NO, nothing else answers it (a tap in the dark,
     # PLAY); YES shows bubble 1 as usual; NO ends the tour; from PROJECT it starts without the question
     ask = page.evaluate("""async () => { const a = groovebox, wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -1217,14 +1214,13 @@ def app_more_checks(browser, base):
       u.chain.row = ch.findIndex((r) => r && r.p !== null); a.goView('phrase'); const opened2 = u.screen === 'phrase'; a.go('song'); return { row, blocked, opened, blocked2, opened2 }; }""")
     add(res, 'App', 'SONG→CHAIN nur mit Chain in der Zelle, CHAIN→PHRASE nur mit Phrase in der Zeile', vb['blocked'] and vb['opened'] and vb['blocked2'] and vb['opened2'], str(vb))
 
-    # WAV export from the PROJECT page: EDIT on EXPORT opens the window, EDIT+→ on AS picks WAV: WHOLE MIX, EXPERT END
+    # WAV export from the TRANSFER page: EDIT on EXPORT WAV MIX opens the window, EXPERT END
     # SEAMLESS; EDIT on START renders the whole song and downloads it (24 bit, peaks under -1 dBFS)
-    wx = page.evaluate("""async () => { const a = groovebox, u = a.ui; a.go('project'); u.project.row = 13; a.screenInput({ type: 'a' });
+    wx = page.evaluate("""async () => { const a = groovebox, u = a.ui; a.go('transfer'); a.pick('EXPORT', 'WAV MIX'); a.press();
       const { exportRows } = await import('/js/screens/export.js'); const keep = JSON.stringify(u.export); const s = u.export;
-      Object.assign(s, { as: 0, row: 0, expert: true, end: 0, loops: 1, bits: 0, rate: 0 });
-      a.screenInput({ type: 'edit', dir: 'right' }); s.row = exportRows(s).indexOf('end'); a.screenInput({ type: 'edit', dir: 'right' });
+      Object.assign(s, { expert: true, end: 0, loops: 1, bits: 0, rate: 0 }); s.row = exportRows(s).indexOf('end'); a.screenInput({ type: 'edit', dir: 'right' });
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-      const txt = document.querySelector('#screen').innerText, label = txt.includes('WAV: WHOLE MIX') && txt.includes('SEAMLESS LOOP');
+      const txt = document.querySelector('#screen').innerText, label = txt.includes('TRANSFER/WAV MIX') && txt.includes('SEAMLESS LOOP');
       s.row = exportRows(s).indexOf('go'); a.lastDownload = null; const t0 = performance.now(); a.screenInput({ type: 'a' });
       while (!a.lastDownload && performance.now() - t0 < 120000) await new Promise((r) => setTimeout(r, 200));
       const d = a.lastDownload; u.export = JSON.parse(keep); if (!d) return { label, done: false, msg: u.msg?.text };
@@ -1608,12 +1604,12 @@ def roundtrip(browser, base):
         page.wait_for_selector("html[data-ready='true'][data-storage='ready']", timeout=20000)
     def tap(sel):
         b = page.locator(sel).first.bounding_box(); page.touchscreen.tap(b['x'] + b['width'] / 2, b['y'] + b['height'] / 2); time.sleep(0.2)
-    def project_row(name):
-        page.evaluate("""(name) => { const a = groovebox; a.go('project'); a.ui.project.row = ['NAME','TEMPO','SWING','CLICK','COUNT-IN','QUANTIZE','LAUNCH','KEY','TRACKS','DISPLAY','VIBRATE','SAVE','LOAD','EXPORT','IMPORT','NEW','DEMO','TOUR','STORAGE','AUDIO','SELF TEST'].indexOf(name); a.dirty(); }""", name)
+    def transfer_row(name):
+        page.evaluate("(name) => { const a = groovebox; a.go('transfer'); a.pick(name, 'PROJECT'); a.dirty(); }", name)
         time.sleep(0.15)
     FP = """async () => { const a = groovebox, p = a.project; const id = p.instruments[6].sample; const e = await a.engine.samples.ensure(id);
       let h = 0; if (e?.ch) for (const c of e.ch) for (let i = 0; i < c.length; i += 1) h = (h * 31 + Math.round(c[i] * 1e7)) % 2147483647;
-      const copy = JSON.parse(JSON.stringify(p)); copy.instruments[6].sample = 'X'; delete copy.skin; return { json: JSON.stringify(copy), hash: h, len: e?.ch?.[0].length ?? 0, id, name: p.name }; }"""
+      const copy = JSON.parse(JSON.stringify(p)); copy.instruments[6].sample = 'X'; return { json: JSON.stringify(copy), hash: h, len: e?.ch?.[0].length ?? 0, id, name: p.name }; }"""
     steps = []
     try:
         # projects saved before 12/2026 sat in one localStorage key: they must move into IndexedDB
@@ -1642,9 +1638,7 @@ def roundtrip(browser, base):
           const x = await a.engine.samples.add('ROUND', ch, 44100, 50);
           a.project.instruments[6].sample = x.id; a.project.name = 'ROUNDTRIP'; a.project.bpm = 133; a.project.phrases[0][3].n = 61; a.dirty(); }""")
         before = page.evaluate(FP)
-        project_row('EXPORT')
-        tap('[data-key=a]')  # opens the export window: AS is GROOVEBOX FILE, ↓ goes to START
-        tap('[data-key=down]')
+        transfer_row('EXPORT')
         with page.expect_download(timeout=15000) as dl:
             tap('[data-key=a]')
         path = dl.value.path()
@@ -1658,7 +1652,7 @@ def roundtrip(browser, base):
         boot(f'{base}/index.html')
         empty = page.evaluate("() => ({ user: groovebox.engine.samples.user().length, name: groovebox.project.name })")
         steps.append(('Browserdaten gelöscht', left == 0 and empty['user'] == 0 and empty['name'] != 'ROUNDTRIP', f"Reste {left}, eigene Samples {empty['user']}, Projekt {empty['name']}"))
-        project_row('IMPORT')
+        transfer_row('IMPORT')
         with page.expect_file_chooser(timeout=10000) as fc:
             tap('[data-key=a]')
         fc.value.set_files(path)

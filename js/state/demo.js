@@ -1,5 +1,5 @@
 // Test fixture: the first demo song (a short DnB loop at 174 BPM, 4 song rows, 8 bars), loaded by ?test and
-// ?demo pages. The factory songs of the LOAD list are in demos.js (their NIGHT BUS is a new song).
+// ?demo pages. The factory songs of the DEMOS list are in demos.js (their NIGHT BUS is a new song).
 import { parseNote } from './notes.js';
 import { MASTER_PARAMS, LFO_DIVS, defaults } from './schema.js';
 import { synthPreset, kitPreset, samplerPreset } from './presets.js';
@@ -74,7 +74,6 @@ export function createDemo() {
     name: 'NIGHT BUS',
     bpm: 174,
     swing: 54,
-    skin: 'lcd',
     song,
     chains,
     phrases,
@@ -120,7 +119,6 @@ export function emptyProject() {
     name: 'NEW SONG',
     bpm: 120,
     swing: 50,
-    skin: 'lcd',
     song: Array.from({ length: 64 }, () => Array(8).fill(null)),
     chains: {},
     phrases: { 0x00: emptyPhrase() },

@@ -21,7 +21,7 @@ def run(browser, url):
           window.st = (await import('./js/state/storage.js')).storage;
           window.lib = a.engine.samples;
           window.key = (type, dir) => a.input({type, dir});
-          window.openList = () => { a.go('project'); a.ui.project.row = 21; key('a'); };
+          window.openList = () => { a.go('project'); a.pick('VERSIONS'); a.press(); };
         }""")
 
     # Simulate the last release with one v2 sample and local metadata.

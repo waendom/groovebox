@@ -36,7 +36,7 @@ def long_checks(browser, base, add=None):
         return page.inner_text('#screen')
 
     # sixteen tracks: switched on in PROJECT, the bank by touch and by walking on, every page about tracks shows it
-    js("() => { a.go('project'); u.project.row = 8; }")
+    js("() => { a.go('project'); a.pick('TRACKS'); }")
     frame()
     key('ArrowRight', 'KeyX')
     n = js('() => p.tracks.length')
@@ -50,7 +50,7 @@ def long_checks(browser, base, add=None):
     js("() => { a.go('song'); a.setTrack(7); }")
     key('ArrowRight')
     onward = js('() => u.track')
-    js("() => { for (const row of p.song) for (let t = 0; t < 8; t++) row[8 + t] = row[t]; p.tracks[9].mute = false; a.setTrack(0); a.go('project'); u.project.row = 8; }")
+    js("() => { for (const row of p.song) for (let t = 0; t < 8; t++) row[8 + t] = row[t]; p.tracks[9].mute = false; a.setTrack(0); a.go('project'); a.pick('TRACKS'); }")
     frame()
     key('ArrowLeft', 'KeyX')
     kept = js('() => [p.tracks.length, u.msg?.text]')

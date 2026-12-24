@@ -94,8 +94,24 @@ export function checkpoint(project, library, reason = 'AUTO', label = '') {
       if (expired.length) prune([...rows, row], expired, versions, scores, recordings);
       return true;
     }));
-  queue = task.catch(() => {});
+  queue = task.catch(() => {}).then(() => { stale = true; });
   return task;
+}
+
+// How many versions each song has, for PROJECT: read once, and again after something was saved or deleted.
+let counts = null, stale = true, asking = false;
+/** Versions of the song called so, null while they are being counted for the first time. then: called when the number is there. */
+export function versionCount(name, then) {
+  if (stale && !asking) {
+    asking = true; stale = false;
+    versionList().catch(() => []).then((rows) => {
+      counts = new Map();
+      for (const r of rows) counts.set(r.name, (counts.get(r.name) ?? 0) + 1);
+      asking = false;
+      then?.();
+    });
+  }
+  return counts ? counts.get(name) ?? 0 : null;
 }
 
 export async function versionList() {
@@ -109,6 +125,7 @@ export async function deleteVersion(id) {
   return transact(stores, 'readwrite', async (versions, scores, recordings) => {
     const rows = await request(versions.getAll());
     prune(rows, rows.filter(r => r.id === id), versions, scores, recordings);
+    stale = true;
   });
 }
 

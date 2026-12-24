@@ -23,7 +23,7 @@ The quick way: BAND, the B on the map (PHRASE, then SHIFT + down three times). E
 fresh. PLAY. To keep what you just heard: TAKE on the same page, then TAKE THIS (one track) or TAKE ALL. The last
 two whole bars become ordinary phrases with their rests, loudness, lengths and timing; one undo takes them back.
 
-- LOAD opens FIRST CALL, 16 bars to compare LISTENING OFF and ON (BAND page).
+- PROJECT, LEARN opens FIRST CALL, 16 bars to compare LISTENING OFF and ON (BAND page).
 - AUTONOMY 0 plays exactly what is written, up to 33 only touch and timing change, above that players add notes. They show
   dim with a ○ in PHRASE and are never written by themselves.
 - EVERY PASS: REPEAT is the same each time round, EVOLVE changes bit by bit, FREE JAM is always new.
@@ -48,6 +48,20 @@ GLIDE makes a slider arrive slowly, SONG ROW keeps a setting for one row of the 
 
 CAST (on BAND) lists every track with its role. EDIT + left/right gives another one, EDIT + up/down moves the whole track.
 
+## PROJECT
+
+The page above SONG holds what belongs to the current song and fits on the screen without scrolling. EDIT opens the rows with ▸,
+OPTION goes back to the same row. Each of them says in short what is inside.
+
+- **RECORDING**: click, count-in, quantize.
+- **LOAD**, **SAVE**, **VERSIONS**: your songs in this browser.
+- **TRANSFER**: a song file in or out, a WAV of the mix, WAV stems.
+- **SYSTEM**: display, vibration, storage, audio, self test. These belong to the device and stay when you open another song.
+- **LEARN**: the tour, the manual and all demo songs.
+
+The right end of the info line tells how saving is doing: AUTOSAVED with the time, UNSAVED CHANGES for the moment until it is written,
+STORAGE AT RISK when the browser may clear this site's data, SAVE FAILED. A failed autosave also shows as NOT SAVED! on every page.
+
 ## Long phrases and sixteen tracks
 
 A phrase has 16 steps unless you change it: tap OPTION in PHRASE, LENGTH, 1 to 128 steps. EDIT doubles it with its notes. Long
@@ -56,11 +70,11 @@ A length that is no whole bar, 12 or 20 steps, runs on over the bars against the
 it, and begins again with the song's loop.
 
 PROJECT, TRACKS switches to 16 tracks in two banks. The pages look as before; BANK A over the track levels turns to tracks
-9 to 16. LOAD opens LONG TIDES, a song made of long phrases, grains and both banks.
+9 to 16. PROJECT, LEARN opens LONG TIDES, a song made of long phrases, grains and both banks.
 
 More tracks need more power. On the machine these numbers come from, one that renders the sound without a page, 16 modular
-synth tracks took about 40 % of real time, with four-note chords on each about 100 %. A phone is slower: PROJECT, SELF TEST, STRESS
-TEST measures yours. FREEZE saves the most.
+synth tracks took about 40 % of real time, with four-note chords on each about 100 %. A phone is slower: PROJECT, SYSTEM, SELF TEST,
+STRESS TEST measures yours. FREEZE saves the most.
 
 ## Grains, groups, freeze
 
@@ -75,7 +89,7 @@ TEST measures yours. FREEZE saves the most.
 
 RHYTHM (R on the map, below TURING), LANES, then LANES again. Up to eight lanes make one rhythm, patched together as on a modular
 system. A lane plays one pad of a kit, or one part of a melody (the Turing machine's line, root, third, fifth, octave), beside
-what is written in the phrase. LOAD opens MOVING PARTS, a song that is mostly lanes.
+what is written in the phrase. PROJECT, LEARN opens MOVING PARTS, a song that is mostly lanes.
 
 - Where its steps come from: EUCLID, PLACES (where such a drum is usually hit), COINS (thrown once, then kept), DIVIDE
   (every so many steps) or LANE (an echo of another lane). Beside it a condition with another lane: AND, NOT, OR, XOR.
@@ -250,7 +264,7 @@ EDIT plays the step as the song does, with its curves, commands, table and
 the track's effects, up to the next note. Every change plays it again. On
 CURVES a tap of OPTION plays it without them. On START a click marks the
 grid. Chance, HOP, tempo and effect commands are left
-out. PLAY loops the phrase with everything. QUANTIZE in PROJECT controls
+out. PLAY loops the phrase with everything. QUANTIZE (PROJECT, RECORDING) controls
 the recording strength from 0% (free) to 100% (grid). TO GRID in PHRASE
 TOOLS pulls a recorded phrase to the grid afterwards.
 
@@ -619,9 +633,9 @@ The JS renderer and prosody rules are written for this project.
 - `node tests/song-pass-node.mjs` checks loop timing, held notes and downbeat retriggers.
 - `node tests/acoustic-node.mjs` checks the processor, registers, controls, presets and editor.
   Add `--soak` for an accelerated 60 minutes at 48 kHz across twenty models.
-- On the phone, PROJECT → SELF TEST → ACOUSTIC 30 min starts an optional live playback test.
+- On the phone, PROJECT → SYSTEM → SELF TEST → ACOUSTIC 30 min starts an optional live playback test.
   Keep the tab visible. The device may omit output dropout counts or JS heap readings.
-- In the browser: PROJECT → SELF TEST, or open `tests/index.html`
+- In the browser: PROJECT → SYSTEM → SELF TEST, or open `tests/index.html`
 - Before a push: `python3 tests/check.py` (Playwright + Chrome, Node). It runs every test file here, side by side, but only
   the parts the change since `origin/main` can have touched; `--all` runs everything, `--list` says what and why
   (`--update-baseline` stores new reference renders after an intended change of the sound)
@@ -657,7 +671,7 @@ and duduk use model-based voicing. No instrument recordings are bundled.
 
 ## Project versions and recovery
 
-Open PROJECT, move up once from NAME to VERSIONS, then press EDIT.
+Open PROJECT and press EDIT on VERSIONS. The row says how many there are.
 Choose SAVE NAMED VERSION and enter a label on the same keyboard used
 for song names. OK saves the point. OPTION cancels the draft.
 Use left/right to switch between the current project name and all songs,
@@ -690,7 +704,7 @@ Use HTTPS or localhost for audio worklets and version fingerprints.
 - Run `python3 tests/foundation.py` with Playwright and the CHROME
   environment variable pointing to Chromium. It starts an isolated
   browser profile and tests recovery, rollback and live vs. WAV timing.
-- PROJECT → SELF TEST → Nur Gerät checks eight tracks with both FX slots,
+- PROJECT → SYSTEM → SELF TEST → Nur Gerät checks eight tracks with both FX slots,
   a recorded motion value, loop boundaries, immediate replay and silence
   after stop. For a sustained hardware check run ACOUSTIC 30 min with
   the page visible. Browser emulation cannot measure a phone's audio output.

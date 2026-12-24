@@ -14,9 +14,10 @@ function read(key, fallback) {
   try { const s = localStorage.getItem(key); return s ? JSON.parse(s) : fallback; } catch { return fallback; }
 }
 /** true: written, false: failed (storage full or blocked), null: not tried (read-only test mode) */
-function write(key, value) {
+const write = (key, value) => writeText(key, JSON.stringify(value));
+function writeText(key, text) {
   if (readonly) return null;
-  try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch { return false; }
+  try { localStorage.setItem(key, text); return true; } catch { return false; }
 }
 
 let index = [];          // saved projects, newest first: { name, saved }
@@ -115,7 +116,8 @@ export const storage = {
     return true;
   },
 
-  autosave(project) { return write(KEYS.autosave, { saved: Date.now(), data: project }); },
+  /** text: the project as JSON. */
+  autosave(text) { return writeText(KEYS.autosave, `{"saved":${Date.now()},"data":${text}}`); },
   loadAutosave() { return read(KEYS.autosave, null); },
   hasSession() {
     try { return localStorage.getItem(KEYS.autosave) !== null; }

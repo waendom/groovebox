@@ -1,4 +1,4 @@
-// Factory songs in the LOAD list, for everyone. Four original pieces that together use every feature
+// Factory songs under PROJECT/LEARN/DEMOS, for everyone. Four original pieces that together use every feature
 // of the app (tests/suite.js `demoCoverageTest` checks it):
 //   DUSTY CRATES  boom bap, 89 BPM, C minor: SAMPLE pads, chord chops (sampler, REV), sliced break (8),
 //                 E.PIANO (FM), MacrySyn FORMANT with a table and HARMONIC, a bass ducked by a TRIG mod,
@@ -17,7 +17,7 @@
 // of one phrase with transposes (the tour goes down it, the playhead always in view): DUSTY CRATES
 // KEYS, VELVET HOUR KEYS, ROLLING SOUL PAD, NIGHT BUS CHORDS.
 // A held sound ends where its track falls silent (endBeforeSilence), also at the loop back to the start.
-// A first visit (no autosave yet) and DEMO in PROJECT open one of the four at random. The old NIGHT BUS
+// A first visit (no autosave yet) and RANDOM on DEMOS open one of the four at random. The old NIGHT BUS
 // (`createDemo` in demo.js) stays the test fixture for `?test` pages.
 import { ph, emptyProject, emptyChain } from './demo.js';
 import { synthPreset, kitPreset, samplerPreset, macryPreset, fmPreset } from './presets.js';
@@ -475,7 +475,7 @@ function nightBus() {
   return p;
 }
 
-/** The factory songs of the LOAD list. */
+/** The factory songs of the DEMOS list. */
 /**
  * A held sound (a pad, a bass, a long sample) ends where its track falls silent, instead of ringing on
  * into the quiet part: the last phrase a chain plays before an empty song cell (the loop back to the

@@ -19,6 +19,14 @@ export const isEdit = (ev) => ev.type === 'a' || ev.type === 'aDouble' || ev.typ
 /** Whether an event changes something, so that main.js keeps the state before it (its `edits` contract). */
 export const willEdit = (c, ev) => ev.type === 'edit' || ev.type === 'del' || (ev.type === 'aUp' && !!ev.tap && !!c.pressed);
 
+/** Asks once before something that cannot be taken back: true when the same thing is wanted again within 2.5 s. */
+export function sure(app, c, what, say = 'PRESS EDIT AGAIN TO CONFIRM') {
+  if (c.confirm === what && performance.now() < c.until) { c.confirm = null; return true; }
+  c.confirm = what; c.until = performance.now() + 2500;
+  app.msg(say);
+  return false;
+}
+
 /** 0..1 as ten marks. */
 export const marks = (v, n = 10) => '▮'.repeat(Math.round(clamp(v, 0, 1) * n)) + '·'.repeat(n - Math.round(clamp(v, 0, 1) * n));
 
@@ -41,10 +49,12 @@ export const door = (app, label, about, to, value = '') => ({ label, about, valu
 
 /**
  * def: { id, path, parent, sub(app), help, rows(app) → [row | null], gap (row index → empty lines before it),
- * draw(app, g, y) extra picture, input(app, ev) first look at an event, inst(app) }.
+ * draw(app, g, y) extra picture, input(app, ev) first look at an event, inst(app), width (column of the values),
+ * flush: the values of doors stand in that column too, info(app, row) the info line, cursor(app) }. A row with
+ * quiet: true changes nothing in the song, so it makes no undo step.
  */
 export function rowsPage(def) {
-  const cur = (app) => (app.ui.band ??= {})[def.id] ??= { row: 0 };
+  const cur = def.cursor ?? ((app) => (app.ui.band ??= {})[def.id] ??= { row: 0 });
   const list = (app) => def.rows(app).filter(Boolean);
   const pick = (app) => { const c = cur(app), l = list(app); c.row = clamp(c.row, 0, Math.max(0, l.length - 1)); return [c, l, l[c.row]]; };
   return {
@@ -52,7 +62,7 @@ export function rowsPage(def) {
     enter: def.enter,
     cursor: cur,
     mergeEdits: true,
-    edits: (app, ev) => willEdit(cur(app), ev) && !(ev.type === 'aUp' && pick(app)[2]?.opens),
+    edits: (app, ev) => willEdit(cur(app), ev) && !pick(app)[2]?.quiet && !(ev.type === 'aUp' && pick(app)[2]?.opens),
     render(app) {
       const [c, l, row] = pick(app), g = new Grid();
       title(g, def.path, def.sub?.(app));
@@ -65,7 +75,8 @@ export function rowsPage(def) {
         const text = [...String(r.value ?? '')].slice(0, 28 - w - (r.bar != null ? 11 : 0)).join('');
         if (r.opens) {
           g.put([...r.label].length + 1, y, '▸', on ? 'i c' : 'a');
-          if (text) g.put(Math.max(w + 2, [...r.label].length + 3), y, [...String(r.value)].slice(0, 28 - Math.max(w + 2, [...r.label].length + 3)).join(''), r.cls ?? 'h');
+          const at = Math.max(def.flush ? w : w + 2, [...r.label].length + 3);
+          if (text) g.put(at, y, [...String(r.value)].slice(0, 28 - at).join(''), r.cls ?? 'h');
         } else if (text || on) g.put(w, y, text || '--', on ? 'i c' : r.cls ?? 'h');
         if (r.bar != null) g.put(18, y, marks(r.bar), r.barCls ?? (on ? 'a' : ''));
         if (r.enc) g.enc(0, y, 28, 1, { label: r.label, focus: () => { c.row = i; }, ...r.enc });
@@ -74,7 +85,7 @@ export function rowsPage(def) {
       });
       def.draw?.(app, g, y, c, row);
       rightPanel(g, app, def.id);
-      info(g, app, row?.info?.() ?? [[row?.about ?? '', 'd']]);
+      info(g, app, row?.info?.() ?? def.info?.(app, row) ?? [[row?.about ?? '', 'd']]);
       hints(g, [...(row?.hint ?? []), ...(def.hint?.(app, row) ?? [])]);
       return g;
     },
@@ -95,12 +106,18 @@ export function rowsPage(def) {
         default: return false;
       }
     },
+    /** The cursor on the row called so (and with this value); false: there is none. */
+    find(app, label, value = null) {
+      const i = list(app).findIndex((r) => r.label === label && (value === null || r.value === value));
+      if (i >= 0) cur(app).row = i;
+      return i >= 0;
+    },
     /** Touch: the first tap chooses a row, the next one does what EDIT does; a row that opens does so at once. */
     tap(app, id) {
       if (def.tap?.(app, id)) return;
       const c = cur(app), i = Number(id), row = list(app)[i];
       if (!row) return;
-      if (c.row === i || row.opens) { c.row = i; app.snapshot(); row.act?.(); } else c.row = i;
+      if (c.row === i || row.opens) { c.row = i; if (!row.quiet) app.snapshot(); row.act?.(); } else c.row = i;
     },
   };
 }

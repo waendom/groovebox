@@ -86,7 +86,7 @@ export const TOUR = [
   { page: 'inst', text: '[REC] *RECORDS* WHAT\nYOU PLAY INTO THE\nSONG. WITH [REH]\nNOTHING IS RECORDED.', look: ['[data-rec]', '[data-reh]'] },
   { page: 'song', text: 'BACK ON THE *SONG*:\nABOVE IT IS THE\n*PROJECT*.', look: [{ map: true }],
     act: SHIFT_TO('up', 'project', []) },
-  { page: 'project', text: 'THE *PROJECT*: *TEMPO*,\n*SWING* (SHUFFLE) AND\n*QUANTIZE* (TIMING).\nBELOW: NEW, LOAD AND\nEXPORT. IT AUTOSAVES.', look: [{ area: 'page' }] },
+  { page: 'project', text: 'THE *PROJECT*: *TEMPO*,\n*KEY*, *SWING* (SHUFFLE).\nBELOW: LOAD, SAVE AND\n*TRANSFER* (WAV, FILES).\nIT AUTOSAVES.', look: [{ area: 'page' }] },
   { page: 'song', last: true, look: [{ area: 'song' }, '[data-help]'],
     text: (c) => `{A *SONG* PLAYS *CHAINS*,\n*CHAINS* PLAY *PHRASES*,\n*PHRASES* PLAY *NOTES*.}STUCK? [?] HELPS.\n${c.fromProject ? 'YOUR SONG COMES BACK.' : "NOW IT'S YOUR TURN!"}` },
 ];

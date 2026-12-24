@@ -147,6 +147,7 @@ export function migrateProject(p) {
   p.grooves = p.grooves.map((x, i) => (i === 0 || !Array.isArray(x?.t) || !x.t.length ? { t: i === 0 ? [6, 6] : [6, 6] } : { t: x.t.slice(0, 16).map((v) => Math.max(1, Math.min(TICK_MAX, v | 0))) }));
   sanitizeBand(p);
   if (p.tracks) sanitizeFrozen(p);
+  delete p.skin; // the display belongs to the device now (main.js)
   p.v = VERSION;
   return p;
 }
