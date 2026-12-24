@@ -1,0 +1,22 @@
+// The sound buffer of a device (js/state/buffer.js): modes, what a song that drops out gets, what is no reason to grow.
+import assert from 'node:assert/strict';
+import { SoundBuffer, HINTS } from '../js/state/buffer.js';
+const store = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), m }; };
+const play = (b, song, open, counts, id = {}) => { let grew = 0; counts.forEach((n, i) => { if (b.watch(i * 500, n, song, open, id)) grew++; }); return grew; };
+const s = store(), b = new SoundBuffer(s);
+assert.equal(HINTS[0], 'interactive'); assert.deepEqual([b.mode, b.level('A')], ['auto', 0]);
+assert.equal(play(b, 'A', 0, [0, 5, 9, 9, 9, 9, 9, 9]), 0, 'the start of a song does not count');
+assert.equal(play(b, 'A', 0, Array.from({ length: 60 }, (_, i) => Math.floor(i / 12))), 0, 'one dropout now and then is chance');
+assert.equal(play(b, 'A', 0, [0, 0, 0, 0, 2, 4, 6, 8, 10, 12, 14, 16]), 1, 'grows once, then waits for the next PLAY');
+assert.deepEqual([b.level('A'), b.level('B')], [1, 0]);
+assert.equal(play(b, 'A', 1, [0, 0, 0, 0, 2, 4, 6, 8]), 1); assert.equal(b.level('A'), 2);
+assert.equal(play(b, 'A', 2, [0, 0, 0, 0, 9, 19, 29]), 0, 'there is no longer one'); assert.equal(b.level('A'), 2);
+assert.equal(play(b, 'C', 0, Array(20).fill(null)), 0, 'a browser that does not count');
+assert.equal(new SoundBuffer(s).level('A'), 2, 'kept on the device');
+b.setMode('short'); assert.equal(b.level('A'), 0); assert.equal(play(b, 'A', 0, [0, 0, 0, 0, 9, 19, 29]), 0, 'SHORT stays short');
+b.setMode('long'); assert.equal(b.level('B'), 2); assert.equal(new SoundBuffer(s).mode, 'long'); b.setMode('auto');
+for (let i = 0; i < 60; i++) b.grow(`S${i}`);
+assert.ok(Object.keys(b.grown).length <= 40 && b.level('S59') === 1 && b.level('S0') === 0);
+const r = store(), t = new SoundBuffer(r, true); t.grow('X'); t.setMode('long'); assert.equal(r.m.size, 0, 'test pages write nothing');
+s.setItem('groovebox.buffers', '{oops'); assert.equal(new SoundBuffer(s).level('A'), 0); assert.equal(new SoundBuffer(null).level('A'), 0);
+console.log('ok');

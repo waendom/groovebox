@@ -15,6 +15,7 @@ import { ACOUSTIC_KNOBS, ACOUSTIC_MODEL_IDS } from '../js/state/schema.js';
 import { VOCAL_PRESETS, ACOUSTIC_PRESETS, ACOUSTIC_DEFAULTS, FM_PRESETS, MACRY_PRESETS } from '../js/state/presets.js';
 import { renderAudio } from '../js/audio/render.js';
 import { SampleLibrary } from '../js/audio/samples.js';
+import { HINTS } from '../js/state/buffer.js';
 
 const G = 'Gerät';
 /** Shown in the results, so a pasted list says which test ran (browsers may keep old files for a while). */
@@ -448,6 +449,41 @@ export async function stressTest({ ctx }, add) {
   add(SG, 'Tempo des WAV-Exports', speed ? 'ok' : 'warn',
     speed ? `${desc(ref)}: ${speed.toFixed(1)}× Echtzeit; eine Minute Song braucht ausklingend etwa ${Math.round(60 / speed)} s, nahtlos etwa ${Math.round(120 / speed)} s` : 'nicht gemessen');
   await acousticCost(add, SG);
+}
+
+/**
+ * A real song, not even load: the fullest row of LONG TIDES (nine tracks with grains, simulated drums, physical models,
+ * FM, reverb), with the short and the long output buffer. An even load keeps a phone's processor clocked up; a song does not.
+ */
+export async function songTest(add, seconds = 12) {
+  const SG = 'Echter Song', rows = [];
+  try {
+    const { longTides } = await import('../js/state/tides.js');
+    const make = () => { const q = longTides(), p = migrateProject(q) ?? q; p.song = p.song.map((r, i) => (i === 0 ? p.song[3] : r.map(() => null))); return p; };
+    for (const level of [0, 1]) {
+      const p = make(), ctx = new AudioContext({ latencyHint: HINTS[level] });
+      const e = new Engine(p, ctx); e.buffer = level;
+      e.samples = new SampleLibrary();
+      const pl = new Player(p, e);
+      try {
+        await ctx.resume();
+        await e.loadWorklet();
+        await sleep(500);
+        pl.start({ mode: 'song', row: 0 });
+        await sleep(1500); // (the voices are built)
+        const from = e.dropouts(), t0 = ctx.currentTime, w0 = performance.now(), each = [];
+        let was = from;
+        for (let k = 0; k < seconds / 2; k++) { await sleep(2000); const n = e.dropouts(); each.push(n === null ? 0 : n - was); was = n; }
+        rows.push({ level, ms: Math.round(ctx.baseLatency * 1000), out: Math.round((ctx.outputLatency || 0) * 1000), drops: from === null ? null : was - from, each, skipped: pl.skipped ?? 0, clock: (ctx.currentTime - t0) / ((performance.now() - w0) / 1000) });
+      } finally { pl.stop(); pl.worker?.terminate(); retire(e); await ctx.close().catch(() => {}); }
+      await sleep(300);
+    }
+    const say = (r) => `Puffer ${r.ms} ms (Ausgabe ${r.out} ms): ${r.drops === null ? 'Aussetzer misst dieser Browser nicht' : `${r.drops} Aussetzer in ${seconds} s`}${r.drops ? ` (je 2 s: ${r.each.join(' ')})` : ''}${r.skipped ? `, ${r.skipped} Steps übersprungen` : ''}${Math.abs(r.clock - 1) > 0.02 ? `, Audiouhr ${r.clock.toFixed(2)}×` : ''}`;
+    const [short, long] = rows;
+    add(SG, 'LONG TIDES, Zeile 03 (neun Spuren)', short.drops === null || long.drops > 2 ? 'warn' : short.drops > 2 ? 'warn' : 'ok', rows.map(say).join('; '));
+    const p = make(), t0 = performance.now(), r = await renderAudio(p, { loops: 1, end: 'ring', samples: new SampleLibrary() }), speed = r.rendered / ((performance.now() - t0) / 1000);
+    add(SG, 'LONG TIDES, Zeile 03 als WAV', speed > 1.3 ? 'ok' : 'warn', `${speed.toFixed(1)}× Echtzeit, Spitze ${(20 * Math.log10(Math.max(...r.channels.map((c) => c.reduce((m, x) => Math.max(m, Math.abs(x)), 0))))).toFixed(1)} dBFS`);
+  } catch (err) { add(SG, 'LONG TIDES', 'fail', `Abbruch: ${err.message}`); }
 }
 
 // Offline throughput is headroom, not a guarantee of glitch-free live performance.

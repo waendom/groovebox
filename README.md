@@ -76,6 +76,10 @@ More tracks need more power. On the machine these numbers come from, one that re
 synth tracks took about 40 % of real time, with four-note chords on each about 100 %. A phone is slower: PROJECT, SYSTEM, SELF TEST,
 STRESS TEST measures yours. FREEZE saves the most.
 
+PROJECT, SYSTEM, BUFFER is how far ahead the sound is worked out on this device. AUTO starts short, so keys and pads answer at
+once; a song that drops out gets a longer buffer (40, then 80 ms) from its next PLAY on, and keeps it on this device. SHORT
+and LONG set it by hand. The stress test also plays the fullest row of LONG TIDES with the short and the long buffer.
+
 ## Grains, groups, freeze
 
 - **GRAIN** (a type on INST) plays a sample in small pieces, over the whole keyboard: POSITION, SIZE, DENSITY, SPRAY, JITTER, SPREAD,

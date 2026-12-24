@@ -9,6 +9,7 @@ import { DEMOS } from '../state/demos.js';
 import { firstCall } from '../ensemble/firstcall.js';
 import { movingParts } from '../ensemble/moving.js';
 import { longTides } from '../state/tides.js';
+import { MODES } from '../state/buffer.js';
 import { strength } from '../state/steps.js';
 import { rowsPage, number, choice, door, sure } from './rows.js';
 
@@ -80,7 +81,7 @@ export const system = page({
   id: 'system', path: 'PROJECT/SYSTEM', parent: 'project',
   help: {
     about: 'SETTINGS OF THIS DEVICE. THEY STAY WHEN YOU OPEN ANOTHER SONG.',
-    keys: [['DISPLAY', 'LCD, VFD OR AMBER CRT'], ['VIBRATE', 'A SHORT BUZZ ON EACH KEY'], ['STORAGE', 'KEPT: THE BROWSER KEEPS IT'], ['A ON STORAGE', 'ASK THE BROWSER TO KEEP IT'], ['A ON AUDIO', 'RESTART IT WHEN IT CRACKLES'], ['A ON SELF TEST', 'SOUND, LOAD, STRESS TEST'], ['B', 'BACK TO PROJECT']],
+    keys: [['DISPLAY', 'LCD, VFD OR AMBER CRT'], ['VIBRATE', 'A SHORT BUZZ ON EACH KEY'], ['STORAGE', 'KEPT: THE BROWSER KEEPS IT'], ['A ON STORAGE', 'ASK THE BROWSER TO KEEP IT'], ['BUFFER', 'LONG: SAFER. SHORT: QUICKER'], ['A ON AUDIO', 'RESTART IT WHEN IT CRACKLES'], ['A ON SELF TEST', 'SOUND, LOAD, STRESS TEST'], ['B', 'BACK TO PROJECT']],
   },
   rows: (app) => [
     choice('DISPLAY', 'THIS DEVICE, EVERY SONG', SKINS, app.skin(), (v) => app.setSkin(v), (v) => v.toUpperCase(), { quiet: true }),
@@ -89,6 +90,7 @@ export const system = page({
       : { label: 'VIBRATE', about: 'ONLY ANDROID CAN DO THAT', value: 'NOT ON THIS ONE', cls: 'd', quiet: true, act: () => app.msg('THIS BROWSER CANNOT VIBRATE') },
     { label: 'STORAGE', gap: 1, about: storage.info.persisted ? 'THE BROWSER KEEPS IT' : 'EDIT ASKS TO KEEP IT', value: storageName(), cls: storage.info.persisted === false ? 'a' : 'h', quiet: true, hint: [['A', 'ASK TO KEEP']],
       act: () => storage.persist(true).then(async (kept) => { await storage.refreshInfo(); app.msg(kept ? 'THE BROWSER KEEPS THIS DATA' : 'NOT GRANTED: EXPORT YOUR SONGS TO BE SAFE'); }) },
+    choice('BUFFER', app.buffer.mode === 'auto' ? 'GROWS IF A SONG DROPS OUT' : app.buffer.mode === 'long' ? 'SAFE SOUND, SLOWER KEYS' : 'QUICK KEYS, MAY CRACKLE', MODES, app.buffer.mode, (v) => { app.buffer.setMode(v); app.msg('FROM THE NEXT PLAY ON'); }, (v) => `${v.toUpperCase()}${app.bufferMs() ? `, ${app.bufferMs()} MS NOW` : ''}`, { quiet: true }),
     { label: 'AUDIO', about: 'WHEN THE SOUND CRACKLES', value: 'RESTART ENGINE', quiet: true, act: () => app.audioReset(), hint: [['A', 'RESTART']] },
     // a fresh address each time: GitHub Pages lets browsers keep files 10 minutes, the test page must be the current one
     { label: 'SELF TEST', about: 'SOUND, LOAD, STRESS TEST', value: 'RUN', opens: true, hint: [['A', 'OPEN']], act: () => { app.player.stop(); location.href = new URL(`tests/index.html?v=${Date.now()}`, location.href).href; } },

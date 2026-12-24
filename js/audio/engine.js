@@ -1,3 +1,4 @@
+import { HINTS } from '../state/buffer.js';
 import { VocoderVoice, prepareSpeech } from './vocoder.js';
 // Audio graph:
 //   voices -> track (FX in | DRY in) -> slot A -> slot B -> track volume -> master
@@ -60,17 +61,26 @@ export class Engine {
     this.grains = false;      // the granular module (loadGrain)
     this.ears = new Map();    // track -> the node that keeps its last seconds for GRAIN instruments
     this.onFxChange = () => {};
+    this.buffer = 0;          // the level of the open context (HINTS)
+    this.wantBuffer = () => this.buffer; // the level the song needs on this device (main.js)
     if (ctx) this.build();
   }
 
   ensure() {
     if (!this.ctx) {
       const AC = window.AudioContext || window.webkitAudioContext;
-      this.ctx = new AC({ latencyHint: 'interactive' });
+      this.buffer = this.wantBuffer();
+      this.ctx = new AC({ latencyHint: HINTS[this.buffer] });
       this.build();
     }
     return this.ctx;
   }
+
+  /** A song that starts gets the output buffer this device needs for it (state/buffer.js): a new context when that is another one. */
+  get bufferDue() { return !!this.ctx?.close && !this.inputOpen && this.wantBuffer() !== this.buffer; }
+  fitBuffer() { this.restart(); this.unlock(); }
+  /** Dropouts since the context was opened, as the browser counts them, or null. */
+  dropouts() { const s = this.ctx?.playbackStats ?? this.ctx?.playoutStats; return s?.underrunEvents ?? s?.fallbackFramesEvents ?? null; }
 
   /** Must run inside a user gesture (tap or key). */
   unlock() {
@@ -118,7 +128,8 @@ export class Engine {
     this.verbG = g(0);
     this.masterG = g();
     this.comp.connect(this.masterG);
-    this.comp.connect(this.verb).connect(this.verbG).connect(this.masterG);
+    this.verb.connect(this.verbG).connect(this.masterG);
+    this.verbOn = false;
     // safety clipper: unchanged below 0.9, above it bends softly towards 1.0 instead of the hard
     // clipping at the output; an analyser before it shows when the mix goes over 0 dBFS
     this.clipPre = g(0.5);
@@ -633,6 +644,8 @@ export class Engine {
     c.attack.value = 0.005;
     c.release.value = (20 + m.rel * 3) / 1000;
     this.verbG.gain.value = (m.verb / 255) * 0.7;
+    // a reverb nobody hears is not worked out (it is the most expensive single part of the master)
+    if (this.verbOn !== m.verb > 0) { this.verbOn = m.verb > 0; if (this.verbOn) this.comp.connect(this.verb); else this.comp.disconnect(this.verb); }
     this.masterG.gain.value = conv.level(m.vol) * 0.9;
     if (rebuildVerb || this.verbSize !== m.size) {
       this.verbSize = m.size;

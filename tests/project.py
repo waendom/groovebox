@@ -73,6 +73,13 @@ def project_checks(browser, base, add=None):
           all(x and y for _, x, y in ways) and deep and song and touch == 'system' and touched == 'project' and not errors, f'{ways} {deep} {song} {touch} {touched} {errors[:1]}')
 
     # what the rows say
+    # the sound buffer: a song that drops out gets a longer one from its next PLAY on, only this song; SHORT and LONG by hand
+    grows = js("""async () => { const e = a.engine, wait = (f) => new Promise((ok, no) => { const t0 = performance.now(), look = () => (f() ? ok() : performance.now() - t0 > 9000 ? no(Error('kein größerer Puffer')) : setTimeout(look, 60)); look(); });
+      const name = a.project.name, was = e.dropouts, out = []; e.unlock(); await e.ctx.resume(); a.player.start({ mode: 'song', row: 0 }); const ctx = e.ctx; let n = 0; e.dropouts = () => (n += 2);
+      out.push(e.buffer); await wait(() => a.buffer.level(name) === 1); out.push(/NEXT PLAY/.test(a.ui.msg?.text), e.buffer, e.ctx === ctx, a.player.playing); delete e.dropouts; a.player.stop();
+      const small = a.bufferMs(); a.player.start({ mode: 'song', row: 0 }); await wait(() => e.running && a.player.stepIndex > 2 && e.hits.some((h) => h.level > 0)); out.push(e.buffer, e.ctx !== ctx, a.bufferMs() > small); a.player.stop();
+      a.go('system'); a.pick('BUFFER'); a.screenInput({ type: 'edit', dir: 'right' }); a.player.start({ mode: 'song', row: 0 }); out.push(e.buffer); a.player.stop(); a.screenInput({ type: 'edit', dir: 'left' }); a.project.name = 'ANOTHER'; out.push(e.wantBuffer()); a.project.name = name; a.buffer.grown = {}; return out; }""")
+    check('Ein Song mit Aussetzern bekommt ab dem nächsten PLAY einen längeren Puffer, nur er; SHORT von Hand', grows == [0, True, 0, True, True, 1, True, True, 0, 0], grows)
     js("async () => { a.project.name = 'SUMME'; a.go('prec'); a.pick('QUANTIZE'); }")
     for _ in range(10):
         key('ArrowDown', 'KeyX')

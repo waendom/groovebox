@@ -115,7 +115,7 @@ a note under the cursor, else above N once you are on it, or while used; V, E: o
 | Map | View id | File | Notes |
 |---|---|---|---|
 | P (above S) | `project` | `project.js` | the current song, 14 rows without scrolling (a `rowsPage`; full: new settings go behind a door); name window (`openName`, `nameType`, `nameRandom`, `nameKeyboard`), names pool `js/state/names.js` |
-| (▸ on PROJECT) | `prec` RECORDING, `transfer`, `system`, `learn`, `demos`, `projects` LOAD, `export` | `projectpages.js`, `export.js` | `saveStatus`, `statusLine`: how saving is doing, in the info line of all these pages (`app.unsaved` in main.js); `SHOWN`: the songs LEARN points out |
+| (▸ on PROJECT) | `prec` RECORDING, `transfer`, `system`, `learn`, `demos`, `projects` LOAD, `export` | `projectpages.js`, `export.js` | `saveStatus`, `statusLine`: how saving is doing, in the info line of all these pages (`app.unsaved` in main.js); `SHOWN`: the songs LEARN points out; SYSTEM's BUFFER = `js/state/buffer.js` (`SoundBuffer`: AUTO/SHORT/LONG, level by song name on this device; `watchBuffer` in main.js counts dropouts, `Engine.wantBuffer`/`bufferDue`/`fitBuffer`, taken up in `Player.start`; tests `buffer-node.mjs`, `project.py`; on a phone: `songTest` in `tests/device.js`) |
 | S | `song` | `tracker.js` (`export const song`) | perform mode inside (`ui.perf`); the cursor reaches every cell (16 tracks: two banks, `bankFrom(ui.track)`; BANK A/B above TRACK LEVEL turns, `data-bank`, `app.otherBank`), SHIFT+→ only from a cell with a chain (`goView`) |
 | C | `chain` | `tracker.js` | a phrase that is not 16 steps long says its bars or steps |
 | N (above P, on a note) | `step` | `step.js` | NOTE: the notes of a step, their picture (`rollOf`), chords; see Sequencer details |

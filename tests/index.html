@@ -32,7 +32,7 @@
 // files for 10 minutes (GitHub Pages), and a test from before a release would test the wrong thing
 const v = new URLSearchParams(location.search).get('v') ?? String(Date.now());
 const { runOffline, prepareScheduler, schedulerTest, results, fingerprints, add } = await import(`./suite.js?v=${v}`);
-const { deviceTests, micTest, stressTest, acousticSoak } = await import(`./device.js?v=${v}`);
+const { deviceTests, micTest, stressTest, songTest, acousticSoak } = await import(`./device.js?v=${v}`);
 
 const out = document.getElementById('out');
 const summary = document.getElementById('summary');
@@ -65,6 +65,9 @@ async function device(prep) {
 async function stress(prep) {
   summary.textContent = 'Stresstest läuft (laut) …';
   try { await stressTest(prep, add); } catch (err) { add('Stresstest', 'Stresstest', 'fail', `Abbruch: ${err.message}`); }
+  show();
+  summary.textContent = 'Echter Song läuft, zweimal 12 Sekunden …';
+  await songTest(add);
   show();
 }
 

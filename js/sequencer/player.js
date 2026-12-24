@@ -147,6 +147,7 @@ export class Player {
     if (o.mode === 'chain' && !chainLength(this.p.chains[o.chainId])) return false;
     if (o.mode === 'phrase' && !this.p.phrases[o.phraseId]) return false;
     if (this.playing) this.stop();
+    if (this.e.bufferDue) this.e.fitBuffer();
     this.onStart?.();
     this.mode = o;
     this.pos = { row: o.row ?? 0, crow: 0, step: 0 };

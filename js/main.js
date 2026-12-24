@@ -1,4 +1,5 @@
 import { syncSpeechEditor, vocalTap } from './screens/vocal-pages.js';
+import { SoundBuffer } from './state/buffer.js';
 import { prepareProject } from './audio/vocoder.js';
 import { auditionKey, pianoBase, limitKey, rangeLabel } from './state/acoustic.js';
 // Boot: project state, audio, sequencer, buttons, piano and live recording, menu, autosave,
@@ -82,6 +83,9 @@ if (!SKINS.includes(skin)) { skin = SKINS.includes(oldSkin) ? oldSkin : 'lcd'; k
 if (SKINS.includes(params.get('skin'))) skin = params.get('skin');
 
 const engine = new Engine(project);
+/* the sound buffer of this device: short, and longer for songs that drop out here (state/buffer.js) */
+const buffer = new SoundBuffer((() => { try { return localStorage; } catch { return null; } })(), storage.readonly);
+engine.wantBuffer = () => buffer.level(project.name);
 const player = new Player(project, engine);
 const audition = new Audition(engine); // NOTE page: one step heard on its own (app.hearStep)
 const taken = new TakePlayer(engine); // TAKE page: bars that were kept, heard while the song is stopped
@@ -542,6 +546,8 @@ const app = {
   },
   /** For developers: say why every player does what it does (on: true), or read what was said. */
   bandLog(on) { if (on !== undefined) player.band.debug = !!on; return player.band.log.map((x) => `${x.bar}.${x.beat} ${x.role} ${x.text}${x.because ? ` <- ${x.because} (${player.band.p?.band?.players[x.of]?.role ?? 'INST ' + hex(x.of)})` : ''}`); },
+  buffer,
+  bufferMs: () => Math.round((engine.ctx?.baseLatency ?? 0) * 1000),
   audioReset() {
     audition.stop();
     taken.stop();
@@ -1288,11 +1294,20 @@ function pianoKeyFor(n) {
   const base = ui.kbdBase;
   return n >= base && n < base + 12 ? n : base + ((((n - base) % 12) + 12) % 12);
 }
+let bufferAt = 0;
+/** Twice a second while a song plays: does it drop out on this device? Then its next PLAY gets a longer buffer. */
+function watchBuffer(now) {
+  if (now - bufferAt < 500) return;
+  bufferAt = now;
+  if (!player.playing) { buffer.seen = null; return; }
+  if (buffer.watch(now, engine.dropouts(), project.name, engine.buffer, engine.ctx)) app.msg('DROPOUTS. NEXT PLAY: LONGER SOUND BUFFER');
+}
 let frameId;
 function frame(now) {
   frameId = requestAnimationFrame(frame);
   pollGamepad(now);
   letGo();
+  watchBuffer(now);
   // a drum kit view whose kit is gone (type changed to sampler or synth) falls back to INST
   if (KIT_VIEWS.includes(home(ui.screen)) && hiddenViews(app).includes(home(ui.screen)) && padKitId(app) === null) { app.go('inst'); needsDraw = true; }
   // performance: every track left the rotation, so playback ends with the bar
