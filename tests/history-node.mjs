@@ -13,6 +13,7 @@ import { chOf } from '../js/state/fxdefs.js';
 import { Recorder } from '../js/tape/recorder.js';
 import { cut, songOf, planPhrase, planChain, planHere, applyPlan, stateAt, movedKnobs, usesOf } from '../js/tape/moment.js';
 import { valueAt } from '../js/sequencer/locks.js';
+import { lineOf } from '../js/tape/line.js';
 import { pack, unpack } from '../js/tape/store.js';
 
 const ok = (text) => console.log(text + ' passed');
@@ -277,7 +278,11 @@ for (const mode of ['EVOLVE', 'FREE JAM']) {
   a.run(240, (t, at) => { for (let c = 0; c < 6; c++) p.fx[c].slots[0].params[type(c)][0] = Math.round(128 + 100 * Math.sin(t * (1 + c / 5))); most = Math.max(most, a.rec.tape.bars.length); });
   const { tape } = a.rec, points = tape.moves.reduce((n, m) => n + m.pts.length / 2, 0);
   assert.ok(most <= 130 && tape.texts.last.size < 60, `bars ${most}, texts ${tape.texts.last.size}`);
-  assert.ok(points < 240 * 6 * 26, `six knobs that never stand still: ${points} corners`);
+  assert.ok(points < 200 * 6 * 26, `six knobs that never stand still: ${points} corners`);
+  // a moment of a touch that goes on for minutes holds its own part of it, and the same line
+  const piece = cut(tape, tape.bars[40].no, tape.bars[43].no), all = tape.moves.find((m) => m.tr === 2), mine = piece.moves.find((m) => m.tr === 2), at = tape.bars[40].no * 16;
+  assert.ok(mine.pts.length < all.pts.length / 8, `${mine.pts.length} of ${all.pts.length}`);
+  for (let q = at; q < at + 64; q += .37) near(lineOf([mine]).at(q), lineOf([all]).at(q), 1.6, 'the line of the part');
   const t0 = performance.now(), made = songOf(cut(tape, tape.bars[0].no, tape.bars.at(-2).no));
   assert.ok(made.song || made.fits > 60, made.error);
   const late = songOf({ ...cut(tape, tape.bars[0].no, tape.bars.at(-2).no) }, { tracks: [0, 1] });

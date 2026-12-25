@@ -16,17 +16,25 @@ import { trackOf, chOf } from '../state/fxdefs.js';
 import { PAGE, pagesOf } from '../state/phrases.js';
 import { curveValues } from '../sequencer/locks.js';
 import { phraseOf, DONE } from '../ensemble/take.js';
-import { slim } from './tape.js';
-import { Line, lineOf, linesOf, shaped, pointsOf, putPoints, cornerAt } from './line.js';
+import { slim, cornerAt } from './tape.js';
+import { Line, lineOf, linesOf, shaped, pointsOf, putPoints } from './line.js';
 
 const clone = (x) => JSON.parse(JSON.stringify(x));
 export const MAX_BARS = 1024; // 64 song rows of 16 bars
 
+/** A touch as far as a piece from a to b needs it: of one that goes on for minutes only that part (with the corner before and after it). */
+function part(m, a, b) {
+  const { pts } = m, i = Math.max(0, cornerAt(pts, a) - 2), j = Math.min(pts.length, cornerAt(pts, b) + 2);
+  if (m.thin && j - i > pts.length / 2) return m;
+  const x = { ...m, pts: pts.slice(i, j), done: 0 };
+  if (i) x.from = pts[i + 1];
+  return slim(x);
+}
 /** Bars from..to of the tape with everything that belongs to them. */
 export function cut(tape, from, to, more = {}) {
   const a = from * 16, b = (to + 1) * 16, within = (x) => x.at >= a - .5 && x.at < b - .5;
   return { kind: 'live', no: 0, name: '', song: '', focus: null, from, to, bars: tape.bars.filter((x) => x.no >= from && x.no <= to).map((x) => (x === tape.cur ? { ...x, len: x.last + 1, tracks: x.tracks.map((t) => t && { ...t, steps: [...t.steps] }) } : x)),
-    moves: tape.moves.filter((m) => m.end >= a && m.start < b).map((m) => (m.thin ? m : slim({ ...m, pts: [...m.pts] }))), events: tape.events.filter((x) => x.at >= a && x.at < b), notes: tape.notes.filter(within), ...more };
+    moves: tape.moves.filter((m) => m.end >= a && m.start < b).map((m) => part(m, a, b)), events: tape.events.filter((x) => x.at >= a && x.at < b), notes: tape.notes.filter(within), ...more };
 }
 /** A shorter piece of a moment. */
 export const trimmed = (m, from, to) => ({ ...cut({ bars: m.bars, moves: m.moves, events: m.events, notes: m.notes }, from, to), kind: m.kind, no: m.no, name: m.name, song: m.song, focus: m.focus });

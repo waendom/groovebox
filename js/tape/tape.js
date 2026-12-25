@@ -191,6 +191,12 @@ export class Tape {
     let k = 0;
     while (k < this.moves.length && this.moves[k].end < at) k++;
     if (k) this.moves.splice(0, k);
+    // of a touch that has gone on for longer than the tape only the part on it stays
+    for (const m of this.moves) {
+      if (m.start >= at || m.pts.length < 4096) continue;
+      const i = cornerAt(m.pts, at) - 2;
+      if (i > 2048) { m.from = m.pts[i + 1]; m.pts.splice(0, i); m.done = Math.max(0, (m.done ?? 0) - i); }
+    }
     for (const list of [this.notes, this.events]) { k = 0; while (k < list.length && list[k].at < at) k++; if (k) list.splice(0, k); }
     // texts nobody uses any more: those of songs with many changes would pile up otherwise
     if (this.texts.last.size > 600) { this.texts.last.clear(); this.texts.touched.clear(); }
@@ -227,4 +233,11 @@ export function thin(pts, tol) {
   const out = [];
   for (let i = 0; i < n; i++) if (keep[i]) out.push(pts[2 * i], pts[2 * i + 1]);
   return out;
+}
+
+/** Where in the list the first corner after x stands (its length: there is none). */
+export function cornerAt(pts, x) {
+  let lo = 0, hi = pts.length / 2;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (pts[2 * m] > x) hi = m; else lo = m + 1; }
+  return 2 * lo;
 }

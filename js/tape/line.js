@@ -1,6 +1,6 @@
 // A knob's way over time, and the points of a curve that play it again. A line is a list of corners [at, value, at, value ...],
 // at in steps of the tape (tape.js), straight in between; before the first corner it stands at `from`.
-import { thin } from './tape.js';
+import { thin, cornerAt } from './tape.js';
 import { MAX_INSIDE, MAX_LOCKS, instOn, ofTrack } from '../state/steps.js';
 import { curveValues, TICKS_IN } from '../sequencer/locks.js';
 
@@ -111,12 +111,6 @@ export function pointsOf(line, a, n, { base = null, max = 255 } = {}) {
     if (s.length > 2 || s[1] !== x.value) x.sub = s;
   }
   return out;
-}
-/** Where in the list the first corner after x stands (its length: there is none). */
-export function cornerAt(pts, x) {
-  let lo = 0, hi = pts.length / 2;
-  while (lo < hi) { const m = (lo + hi) >> 1; if (pts[2 * m] > x) hi = m; else lo = m + 1; }
-  return 2 * lo;
 }
 const nextCorner = (pts, x) => { const i = cornerAt(pts, x + 1e-9); return i < pts.length ? [pts[i], pts[i + 1]] : null; };
 
