@@ -70,7 +70,8 @@ def grain_checks(browser, base, add=None):
     r = js("""async () => { const { bandSong } = await import('/js/ensemble/setup.js'), p = G.migrateProject(bandSong('HAZE')), bar = 240 / p.bpm * 48000, tr = (n) => p.tracks.findIndex((t) => t.name === n);
       const lead = await G.renderAudio(p, { stem: tr('LEAD'), samples: groovebox.engine.samples }), tex = await G.renderAudio(p, { stem: tr('TEXTURE'), samples: groovebox.engine.samples });
       return { src: p.instruments[p.band.home[tr('TEXTURE')]].p.src - 1 === tr('LEAD'), bars: [0, 1, 2, 3].map((b) => [G.rms(lead.channels[0], b * bar, (b + 1) * bar), G.rms(tex.channels[0], b * bar, (b + 1) * bar)]) }; }""")
-    check('HAZE: die TEXTURE hört auf die Spur der Stimme und macht nach deren erster Phrase eine Fläche, während die Stimme schweigt', r['src'] and r['bars'][0][1] < 1e-4 and r['bars'][1][0] < 1e-4 and r['bars'][1][1] > .01, r)
+    still = [b for b in r['bars'] if b[0] < 1e-4]
+    check('HAZE: die TEXTURE hört auf die Spur der Stimme und macht nach deren erster Phrase eine Fläche, während die Stimme schweigt', r['src'] and r['bars'][0][0] > .01 and r['bars'][0][1] < 1e-4 and still and all(b[1] > .01 for b in still), r)
 
     # the page: type, source, sample
     js("() => { window.a = groovebox; window.u = a.ui; a.setTrack(4); a.go('inst'); }")
