@@ -260,9 +260,9 @@ export class Band {
       const song = pl.mode.mode === 'song' && !this.here.live, from = song ? pl.blockStart(row) : 0;
       let to = from;
       if (song) while (pl.rowHasChains(to + 1)) to++;
-      this.map = song ? readSong(p, from, to, (tr) => this.audible(p, tr)) : {};
-      if (!song) this.map = null;
+      this.map = song ? readSong(p, from, to, (tr) => this.audible(p, tr)) : null; // (a chain or phrase alone has no parts of its own)
     }
+    this.now = this.bar * 16;
     const st = this.story = storyAt({ form, mode: band.mode, map: this.map, J, hand });
     const { list, on } = chart(this, pl);
     this.on = on;

@@ -64,7 +64,8 @@ const tune = ['BASS', 'KEYS', 'GUITAR', 'PAD', 'STRINGS', 'ARP', 'LEAD', 'WINDS'
   const hits = rises(curve('density', (r) => r.heard.reduce((a, x) => a + 1 + (x.st.notes?.length ?? 0), 0)), 1.12, 'DENSITY events');
   const hats = rises(curve('density', (r, id) => drum(r, id, 'h') + drum(r, id, 'o')), 1.03, 'DENSITY hats'), kick = curve('density', (r, id) => drum(r, id, 'k'));
   assert.ok(kick[0] > kick[1] * .7, `the kick stays: ${kick}`);
-  assert.equal(drum(run('TECHNO', { density: 0 }), 'TECHNO', 'k'), 64, 'four on the floor stays four on the floor');
+  const four = (r) => new Set(r.heard.filter((x) => x.at < 15 * 16 && x.at % 4 === 0 && parts.TECHNO[x.inst] && [x.n, ...(x.st.notes ?? []).map((y) => y.n)].some((n) => parts.TECHNO[x.inst].k.includes(n - 60))).map((x) => x.at)).size;
+  assert.equal(four(run('TECHNO', { density: 0 })), 60, 'four on the floor stays four on the floor (but where it is taken away before a new round)');
   ok(`DENSITY: notes ${hits}, hats ${hats}, kick ${kick.join(' ')}`);
 
   // against the three notes of the chord the song has there
@@ -123,10 +124,10 @@ const tune = ['BASS', 'KEYS', 'GUITAR', 'PAD', 'STRINGS', 'ARP', 'LEAD', 'WINDS'
   assert.ok(way.every((x, i) => i === 0 || x >= way[i - 1]) && Math.abs(way[3] - .5) < 1e-9 && way[7] === 1, `two bars to get there: ${way}`);
   // moved while it plays: heard from the next beat on, and slowly with GLIDE
   const loud = (r, from, to) => mean(r.heard.filter((x) => x.at >= from * 16 && x.at < to * 16).map((x) => x.v));
-  const move = (glide) => { const p = set('TECHNO', { energy: 20, glide }); return play(p, 12, { before: (pl) => { if (pl.stepIndex === 64) p.band.jam.energy = 100; } }); };
-  const now = move(0), slow = move(8);
-  assert.ok(loud(now, 4, 5) > loud(now, 3, 4) * 1.2, 'at once');
-  assert.ok(loud(slow, 4, 5) < loud(now, 4, 5) * .92 && loud(slow, 11, 12) > loud(slow, 4, 5) * 1.1, 'over eight bars');
+  const move = (glide, to = 100) => { const p = set('TECHNO', { energy: 20, glide }); return play(p, 12, { before: (pl) => { if (pl.stepIndex === 64) p.band.jam.energy = to; } }); };
+  const now = move(0), slow = move(8), stay = move(0, 20);
+  assert.ok(loud(now, 4, 5) > loud(stay, 4, 5) * 1.2, 'at once');
+  assert.ok(loud(slow, 4, 5) < loud(now, 4, 5) * .92 && loud(slow, 11, 12) > loud(stay, 11, 12) * 1.15, 'over eight bars');
   // a row with its own sliders
   const p = set('TECHNO', { rows: { 1: { ...defaultJam(), density: 0, energy: 0 } } }); delete p.band.jam.rows[1].rows; delete p.band.jam.rows[1].glide;
   const same = set('TECHNO', {});

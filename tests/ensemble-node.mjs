@@ -414,7 +414,7 @@ const { drums, bass, keys, melody, horn } = PARTS;
   applyBand(p, plan);
   assert.equal(p.bpm, 97); assert.equal(JSON.stringify([p.phrases[0], p.phrases[1]]), was);
   assert.equal(p.band.chords[0].list[0].r, 9, 'the chords move into the song\'s key');
-  const r = play(migrateProject(p), 4);
+  const r = play(migrateProject(p), 8); // (they come in one after the other)
   for (const x of roster(p)) assert.ok(x.role === 'WINDS' || notes(r, x.inst).length, `${x.role} plays`);
   // no free track: some stay out, nothing breaks
   const f = migrateProject(emptyProject()); f.chains = { 0: chain(0) }; f.song[0] = Array(8).fill(0);

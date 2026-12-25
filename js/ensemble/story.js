@@ -145,7 +145,7 @@ export function storyAt({ form, mode, map, J = null, hand = null }) {
 }
 
 /* ---------- who stands where ---------- */
-const COLOURS = ['PAD', 'STRINGS', 'ARP', 'PERC', 'GUITAR', 'TEXTURE', 'WINDS', 'KEYS'];
+const COLOURS = ['PAD', 'STRINGS', 'ARP', 'PERC', 'GUITAR', 'WINDS', 'KEYS']; // (a TEXTURE waits for the others anyway)
 const CHORDS = ['KEYS', 'GUITAR', 'PAD', 'STRINGS'];
 /**
  * Who leads in a section: the user's own melody first, else the soloist where the theme is and somebody else where
