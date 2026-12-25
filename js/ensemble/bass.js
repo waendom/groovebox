@@ -157,6 +157,7 @@ function under(c) {
     S.gives = give > (S.gives ? .2 : .4);
     if (B.land && step0 === 0 && at.includes(0)) c.tell('LANDS ON THE ONE');
     if (B.push !== null) c.tell('EARLY INTO THE CHORD');
+    if (filling && step0 <= f.from) c.tell('LEADS INTO THE NEXT');
   }
   return out;
 }

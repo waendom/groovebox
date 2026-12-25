@@ -70,7 +70,7 @@ export const plr = rowsPage({
 });
 
 const KNOB_ROWS = [
-  ['human', 'HUMAN', '0: EXACTLY IN TIME. HIGH: LOOSE TIMING'], ['skill', 'SKILL', 'HOW DIFFICULT: RUNS, GHOST NOTES'], ['energy', 'ENERGY', 'HOW MUCH AND HOW LOUD IT PLAYS'],
+  ['human', 'HUMAN', '0: EXACTLY IN TIME. HIGH: LOOSE TIMING'], ['skill', 'SKILL', 'RUNS, GHOST NOTES, AND HOW WELL IT LISTENS'], ['energy', 'ENERGY', 'HOW MUCH AND HOW LOUD IT PLAYS'],
   ['expr', 'EXPRESSION', 'HOW MUCH LOUDNESS AND LENGTH VARY'], ['vari', 'VARIATION', 'HOW OFTEN IT PLAYS A BAR DIFFERENTLY'],
 ];
 export const plrknobs = rowsPage({

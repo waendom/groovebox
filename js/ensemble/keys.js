@@ -132,6 +132,7 @@ function hits(c, name = 'keys') {
   const r = figure(c, name, base, rel, { bonus: hold ? (m) => -hold * (1 - .6 * L.need) * count4(fig.mask & ~m) - more * count4(m & ~fig.mask) : null });
   if (B) {
     if (!fig && !loose) keep(c, name, { mask: r.mask, notes: [] });
+    if (f && f.by === c.m.inst && step0 <= f.from && step0 + 4 > f.from) c.tell('LEADS INTO THE NEXT');
     if (B.fill >= step0 && B.fill < step0 + 4) c.tell('WAITS FOR THE FILL');
     else if (turn && step0 + 3 < B.fill && step0 <= turn.from && step0 + 4 > turn.from) c.tell(TOLD[turn.kind]);
     else if (L.call && r.mask) c.tell('ANSWERS WITH CHORDS');
