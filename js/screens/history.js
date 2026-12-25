@@ -21,11 +21,13 @@ export const HISTORY_PAGES = ['hist', 'hopt', 'htracks', 'hev', 'takes', 'perf']
 const two = (n) => String(n).padStart(2, '0');
 /** A place on the tape as it is shown: bar (from 1) and step. */
 export const place = (at) => `${String(Math.floor(at / 16) % 999 + 1).padStart(3, '0')}:${two(Math.floor(at + 1e-6) % 16)}`;
+/** The same as the page says it: a kept moment counts from its own first bar. */
+const here = (app, at) => place(at - (state(app).take ? pieceOf(app).bars[0].no * 16 : 0));
 const idOf = (k) => `${k.tr}|${k.key}|${k.inst ?? ''}`;
 const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 'S'}`;
 
 /* ---------- what is chosen ---------- */
-const fresh = () => ({ take: null, src: { type: 'all' }, kind: 'ALL', from: 0, to: 0, as: null, hear: 'SOLO', what: 'ALL', shape: 'ORIGINAL', band: null, how: 'REPLACE', put: null, off: new Set(), free: new Set(), hold: null, seen: null });
+const fresh = () => ({ take: null, src: { type: 'all' }, kind: 'ALL', from: 0, to: 0, as: null, hear: 'SOLO', what: 'ALL', shape: 'ORIGINAL', band: null, how: null, put: null, off: new Set(), free: new Set(), hold: null, seen: null });
 const state = (app) => (app.ui.hist ??= fresh());
 /** The tape or the kept moment that is looked at: { bars, moves, events, notes }. */
 const pieceOf = (app) => state(app).take?.moment ?? app.recorder.tape;
@@ -121,6 +123,10 @@ function step(app, d) {
     let i = v.passes.findIndex((x) => x.from === s.from);
     i = i < 0 ? v.passes.length - 1 : Math.max(0, Math.min(v.passes.length - 1, i + d));
     s.from = v.passes[i].from; s.to = v.passes[i].to;
+  } else if (s.kind === 'MOVE' && v.knob && d < 0 && v.passes.filter((x) => x.from >= s.from && x.to <= s.to).length > 1) {
+    // a move over several passes: first pass by pass, the last one to begin with
+    const x = v.passes.findLast((q) => q.to <= s.to);
+    s.kind = 'PASS'; s.from = x.from; s.to = x.to;
   } else if (s.kind === 'MOVE' && v.knob) {
     const l = v.knob.moves, i = Math.max(0, Math.min(l.length - 1, moveNo(s, l) + d)), m = l[i];
     s.from = Math.max(v.piece.bars[0].no, Math.floor(m.start / 16)); s.to = Math.floor((m.end - 1e-6) / 16); s.move = m.id;
@@ -141,9 +147,9 @@ function edge(app, which, d) {
 
 /** What a page is about when REC is held on it. */
 function contextOf(app) {
-  const { ui, project: p } = app, here = home(ui.screen), tr = ui.track, knobs = knobsIn(app), all = { type: 'all' }, track = { type: 'track' };
+  const { ui, project: p } = app, page = home(ui.screen), tr = ui.track, knobs = knobsIn(app), all = { type: 'all' }, track = { type: 'track' };
   const last = (f) => { const k = knobs.find(f); return k ? { type: 'knob', tr: k.tr, key: k.key, inst: k.inst } : null; };
-  switch (here) {
+  switch (page) {
     case 'macros': return last((k) => k.tr === tr && k.key === `mac.${ui.macros?.k ?? 0}`) ?? last((k) => k.tr === tr && k.key.startsWith('mac.')) ?? last((k) => k.tr === tr) ?? track;
     case 'fx': {
       const s = Math.floor((ui.fx.row ?? 0) / 2), type = p.fx[chOf(tr)]?.slots[s]?.type;
@@ -159,7 +165,7 @@ function contextOf(app) {
 }
 export function openHistory(app) {
   const { ui, recorder } = app;
-  if (HISTORY_PAGES.includes(ui.screen)) { app.go(HISTORY_PAGES.includes(PARENT[ui.screen]) ? 'hist' : PARENT[ui.screen]); return; }
+  if (['hist', 'hopt', 'htracks', 'hev'].includes(ui.screen)) { app.go(PARENT.hist); return; }
   if (!recorder.on) { app.msg('HISTORY IS OFF: PROJECT > RECORDING'); return; }
   const s = Object.assign(state(app), { take: null });
   if (!recorder.tape.bars.length) { app.msg('NOTHING PLAYED YET. PRESS PLAY FIRST'); return; }
@@ -179,6 +185,7 @@ function enter(app, from) {
 export async function openTake(app, t, from = 'takes') {
   app.msg('OPENING...');
   try { await app.recorder.open(t); } catch (e) { console.warn(e); app.msg('THIS MOMENT CANNOT BE READ'); return; }
+  for (const x of app.recorder.takes) x.open = x === t; // (what is looked at stays in memory)
   const s = Object.assign(state(app), { take: t, off: new Set(), free: new Set() }), f = t.moment.focus;
   const k = f && knobsIn(app).find((x) => idOf(x) === idOf(f));
   aim(app, k && t.kind === 'moment' ? { type: 'knob', tr: k.tr, key: k.key, inst: k.inst } : { type: 'all' });
@@ -215,15 +222,14 @@ function useNow(app) {
   const v = look(app), one = v.passes.some((x) => x.from === s.from && x.to === s.to);
   return one || s.from === s.to ? 'NEW PHRASE' : s.to - s.from >= 128 ? 'NEW SONG' : 'NEW CHAIN';
 }
-const decides = (p) => !!p.band?.on || Object.values(p.machines ?? {}).some((x) => x?.mode) || !!p.turing?.some((t) => t?.mode);
 /** FREEZE, KEEP or HYBRID: a knob leaves the musicians to play on, a take of the notes keeps what they played. */
-const bandNow = (app) => state(app).band ?? (state(app).src.type === 'knob' ? 'KEEP' : 'FREEZE');
+const bandNow = (app) => state(app).band ?? (state(app).src.type === 'knob' || state(app).what === 'MOVES' ? 'KEEP' : 'FREEZE');
 const liveIn = (app) => { const s = state(app), b = bandNow(app); return b === 'KEEP' ? () => true : b === 'HYBRID' ? (tr) => s.free.has(tr) : () => false; };
 /** How moment.js is to read the selection for a phrase or a chain. */
 function phraseOpts(app) {
-  const s = state(app), k = s.src, one = k.type === 'knob';
-  if (one || s.what === 'MOVES') return { live: () => bandNow(app) !== 'FREEZE' || !decides(songNow(app)), hands: false, shape: s.shape, only: one ? (x) => idOf(x) === idOf(k) : null };
-  return { live: liveIn(app), moves: s.what !== 'NOTES', shape: s.shape };
+  const s = state(app), k = s.src, one = k.type === 'knob', keep = s.how !== 'REPLACE'; // (a curve that was there counts where no hand was on the knob: as it was heard)
+  if (one || s.what === 'MOVES') return { live: liveIn(app), hands: false, shape: s.shape, keep, only: one ? (x) => idOf(x) === idOf(k) : null };
+  return { live: liveIn(app), moves: s.what !== 'NOTES', shape: s.shape, keep };
 }
 const songOpts = (app, more = {}) => { const s = state(app); return { live: liveIn(app), shape: s.shape, moves: s.what !== 'NOTES', tracks: s.off.size ? songNow(app).tracks.map((_, i) => i).filter((i) => !s.off.has(i)) : null, ...more }; };
 const foreign = (app) => { const t = state(app).take; return !!t && t.song !== app.project.name; };
@@ -264,10 +270,11 @@ async function take(app) {
     return;
   }
   if (as === 'THIS PHRASE') {
-    const plan = planHere(p, m, tr, ui.phraseId, { what: s.src.type === 'knob' ? 'MOVES' : s.what, how: s.how, shape: s.shape, only: phraseOpts(app).only });
+    const plan = planHere(p, m, tr, ui.phraseId, { what: s.src.type === 'knob' ? 'MOVES' : s.what, how: s.how ?? 'REPLACE', shape: s.shape, only: phraseOpts(app).only });
     if (plan.error) { app.msg(plan.error); return; }
-    const uses = usesOf(p, ui.phraseId).length, ask = [plan.clash.length && s.how === 'REPLACE' ? `REPLACES ${plan.clash.slice(0, 2).join(', ')}` : '', uses > 1 ? `CHANGES ${uses} PLACES` : ''].filter(Boolean).join(', ');
-    if (ask && !sure(app, c, `HERE${ui.phraseId}`, `${ask}. EDIT AGAIN: YES`.slice(0, 43))) return;
+    if (plan.clash.length && !s.how) { app.go('hopt'); hopt.find(app, 'OLD CURVES'); app.msg(`${plan.clash[0]} IS THERE ALREADY: CHOOSE HERE`.slice(0, 43)); return; }
+    const uses = usesOf(p, ui.phraseId).length, ask = uses > 1 && `USED IN ${uses} PLACES. EDIT AGAIN CHANGES ALL`;
+    if (ask && !sure(app, c, `HERE${ui.phraseId}`, ask)) return;
     app.snapshot();
     applyPlan(p, plan);
     done(app, 'phrase', `PHRASE ${hex(ui.phraseId)} CHANGED${plan.left ? `. NOT IN IT: ${plan.left}` : ''}`);
@@ -295,6 +302,7 @@ async function take(app) {
   // what plays now plays to its bar line; from there on it is the new one
   if (s.put || many) for (const [t, at] of stays) if (at) player.stays[t] = at;
   if (many) { ui.song.row = row; done(app, 'song', `${plural(plans.length, 'TRACK')} IN SONG ROW ${hex(row)}`); return; }
+  ui.phraseWas = ui.phraseId; // (where one is again after an undo)
   ui.track = tr; ui.phraseId = got.pid; ui.phrase.row = 0;
   if (got.cid !== null) { ui.chainId = got.chain ?? got.cid; ui.chain.row = got.chain !== undefined ? spot.row + (s.put === 'NEXT' ? 1 : 0) : 0; }
   if (player.playing && player.mode.mode === 'phrase' && player.mode.track === tr) player.then = got.pid;
@@ -321,14 +329,20 @@ const heardAgain = (app) => { if (app.preview.playing) { app.preview.stop(true);
 /* ---------- pictures ---------- */
 const GX = 28 * CW, GH = 7 * LH;
 const rect = (c, x, y, w, h) => `<rect class="${c}" x="${x}" y="${y}" width="${w}" height="${h}"/>`;
-/** Bar lines and the place the preview is at. */
-function frame(app, n, foot) {
+/** A picture is drawn once and kept until something in it is another one; what moves in it (the preview's place) comes on top. */
+let drawn = { key: null, piece: null, out: '' };
+const once = (piece, key, make) => { if (drawn.piece !== piece || drawn.key !== key) drawn = { piece, key, out: make() }; return drawn.out; };
+/** Bar lines. */
+function frame(n, foot) {
   let out = '';
   const w = GX / n, every = [1, 2, 4, 8, 16, 32, 64, 128].find((k) => w * k >= 10);
   for (let b = 0; b <= n; b += every) out += rect('px-d', Math.min(GX - 2, Math.round(b * w / 2) * 2), foot, 2, b % (4 * every) ? 4 : 6);
-  const at = app.preview.at;
-  if (at && at.bar < n) out += rect('px', Math.round((at.bar + at.step / 16) * w / 2) * 2, 0, 2, foot);
   return out;
+}
+/** Where the preview is. */
+function playhead(app, n, width, height) {
+  const at = app.preview.at;
+  return at && at.bar < n ? rect('px', Math.round((at.bar + at.step / 16) * width / n / 2) * 2, 0, 2, height) : '';
 }
 function knobPicture(app, v) {
   const s = state(app), { def, moves } = v.knob, a = s.from * 16, b = (s.to + 1) * 16, foot = GH - 10, top = 4;
@@ -344,7 +358,7 @@ function knobPicture(app, v) {
     out += rect('px-a', x, lo, 2, Math.max(2, hi - lo + 2));
     last = h;
   }
-  return out + frame(app, s.to - s.from + 1, foot + 4);
+  return out + frame(s.to - s.from + 1, foot + 4);
 }
 const heardNotes = (r) => (!r?.fired || r.fired.skip || r.fired.n === undefined || r.fired.n === NOTE_OFF || r.st.n === null || r.st.n === NOTE_OFF ? [] : [[r.fired.n, r.fired.vel], ...(r.st.notes ?? []).map((x) => [x.n + r.transpose, x.v / 127])]);
 function notePicture(app, v) {
@@ -355,24 +369,25 @@ function notePicture(app, v) {
   const lo = Math.min(...all.map((x) => x[1])), hi = Math.max(...all.map((x) => x[1]), lo + 7), h = Math.max(2, Math.floor((foot - 4) / (hi - lo + 1) / 2) * 2);
   let out = '';
   for (const [at, n, vel, gen] of all) out += rect(gen ? 'px-a' : vel < .4 ? 'px-d' : 'px', Math.round(at * w / 2) * 2, Math.round((foot - h - (n - lo) / (hi - lo + 1) * (foot - 4)) / 2) * 2, Math.max(2, Math.floor(w / 2) * 2 - (w > 4 ? 2 : 0)), Math.max(2, h - (h > 4 ? 2 : 0)));
-  return out + frame(app, bars.length, foot + 4);
+  return out + frame(bars.length, foot + 4);
 }
 function trackPicture(app, g, y0, lines, from, to, bars, off) {
   const p = songNow(app), list = bars.filter((b) => b.no >= from && b.no <= to), shown = bankTracks(p, app.ui.track), n = list.length;
   if (!n) return;
-  const W = 26 * CW, H = lines * LH, h = Math.floor((H - 8) / shown.length / 2) * 2, w = W / (n * 16);
-  let out = '';
-  shown.forEach((tr, i) => {
-    const y = i * h, hits = new Map();
-    list.forEach((b, k) => { const t = b.tracks[tr]; t?.steps.forEach((r, q) => { if (!t.loud) return; const l = heardNotes(r); if (!l.length) return; const x = Math.floor((k * 16 + q) * w / 2) * 2, was = hits.get(x); if (!was || was[0] < l[0][1]) hits.set(x, [l[0][1], r.gen]); }); });
-    for (let x = 0; x < W; x += 8) out += rect('px-e', x, y + h - 4, 2, 2);
-    for (const [x, [vel, gen]] of hits) { const q = Math.max(2, Math.round(vel * (h - 4) / 2) * 2); out += rect(off?.has(tr) ? 'px-e' : gen ? 'px-a' : 'px', x, y + h - 2 - q, 2, q); }
+  const W = 26 * CW, H = lines * LH, h = Math.floor((H - 8) / shown.length / 2) * 2, w = W / (n * 16), last = list.at(-1);
+  const pic = once(bars, ['ALL', from, to, n, last.last, shown[0], [...off ?? []].join()].join('/'), () => {
+    let out = '';
+    shown.forEach((tr, i) => {
+      const y = i * h, hits = new Map();
+      list.forEach((b, k) => { const t = b.tracks[tr]; t?.steps.forEach((r, q) => { if (!t.loud) return; const l = heardNotes(r); if (!l.length) return; const x = Math.floor((k * 16 + q) * w / 2) * 2, was = hits.get(x); if (!was || was[0] < l[0][1]) hits.set(x, [l[0][1], r.gen]); }); });
+      for (let x = 0; x < W; x += 8) out += rect('px-e', x, y + h - 4, 2, 2);
+      for (const [x, [vel, gen]] of hits) { const q = Math.max(2, Math.round(vel * (h - 4) / 2) * 2); out += rect(off?.has(tr) ? 'px-e' : gen ? 'px-a' : 'px', x, y + h - 2 - q, 2, q); }
+    });
+    const w0 = W / n, every = [1, 2, 4, 8, 16, 32, 64, 128].find((k) => w0 * k >= 10);
+    for (let b = 0; b <= n; b += every) out += rect('px-d', Math.min(W - 2, Math.round(b * w0 / 2) * 2), H - 6, 2, b % (4 * every) ? 4 : 6);
+    return out;
   });
-  const w0 = W / n, every = [1, 2, 4, 8, 16, 32, 64, 128].find((k) => w0 * k >= 10);
-  for (let b = 0; b <= n; b += every) out += rect('px-d', Math.min(W - 2, Math.round(b * w0 / 2) * 2), H - 6, 2, b % (4 * every) ? 4 : 6);
-  const at = app.preview.at;
-  if (at && at.bar < n) out += rect('px', Math.round((at.bar + at.step / 16) * w0 / 2) * 2, 0, 2, H - 6);
-  g.gfx(2, y0, 26, lines, out);
+  g.gfx(2, y0, 26, lines, pic + playhead(app, n, W, H - 6));
   // the numbers stand beside their lines
   g.gfx(0, y0, 1, lines, shown.map((tr, i) => (tr === app.ui.track ? rect('px-a', 2, i * h + h / 2 - 2, 4, 4) : rect(i % 4 ? 'px-e' : 'px-d', 2, i * h + h / 2 - 2, 2, 2))).join(''));
 }
@@ -398,7 +413,7 @@ export const hist = rowsPage({
     keys: [['A ON USE AS', 'KEEP IT (OLD ONE STAYS)'], ['←→', 'EARLIER, LATER'], ['PLAY', 'HEAR IT'], ['A+ARROWS', 'CHANGE THE LINE'], ['SOURCE', 'KNOB, TRACK, ALL TRACKS'], ['RANGE', 'A PASS, A MOVE, BARS'], ['FROM, TO', 'ANY BARS YOU LIKE'], ['OPTIONS', 'SHAPE, NOTES, WHERE TO'], ['REC HELD', 'OPENS AND CLOSES THIS'], ['A+REC', 'KEEP A MOMENT ANY TIME']],
   },
   rows(app) {
-    const s = state(app), v = look(app), has = v.piece.bars.length > 0, a = place(s.from * 16), type = s.src.type;
+    const s = state(app), v = look(app), has = v.piece.bars.length > 0, a = has ? here(app, s.from * 16) : '--', type = s.src.type;
     const srcs = [...v.knobs.map((k) => ({ type: 'knob', tr: k.tr, key: k.key, inst: k.inst })), { type: 'track' }, { type: 'all' }], at = srcs.findIndex((x) => x.type === type && (type !== 'knob' || idOf(x) === idOf(s.src)));
     const src = (d) => { aim(app, srcs[(Math.max(0, at) + d + srcs.length) % srcs.length]); heardAgain(app); };
     const kinds = kindsFor(app), uses = USES[type], as = useNow(app), hears = type === 'all' ? ['MIX', 'BEFORE'] : ['SOLO', 'MIX', 'BEFORE'], hear = hears.includes(s.hear) ? s.hear : hears[0];
@@ -407,8 +422,8 @@ export const hist = rowsPage({
     return [
       { ...q, label: 'SOURCE', value: nameOf(app, v), about, edit: (dir) => src(dir === 'left' || dir === 'down' ? -1 : 1), act: () => src(1), hint: [['A+←→', 'ANOTHER']] },
       { ...choice('RANGE', RANGES[s.kind] ?? 'SO MANY BARS IN A ROW', kinds, s.kind, (k) => { setKind(app, k); heardAgain(app); }, () => rangeName(app, v)), ...q },
-      { ...q, label: 'FROM', value: has ? a : '--', about: 'THE BAR IT BEGINS WITH', edit: (dir) => { edge(app, 'from', { left: -1, right: 1, up: 4, down: -4 }[dir]); heardAgain(app); }, hint: [['A+←→', '±1 BAR'], ['A+↑↓', '±4']] },
-      { ...q, label: 'TO', value: has ? place(s.to * 16 + 15) : '--', about: 'THE BAR IT ENDS WITH', edit: (dir) => { edge(app, 'to', { left: -1, right: 1, up: 4, down: -4 }[dir]); heardAgain(app); }, hint: [['A+←→', '±1 BAR'], ['A+↑↓', '±4']] },
+      { ...q, label: 'FROM', value: a, about: 'THE BAR IT BEGINS WITH', edit: (dir) => { edge(app, 'from', { left: -1, right: 1, up: 4, down: -4 }[dir]); heardAgain(app); }, hint: [['A+←→', '±1 BAR'], ['A+↑↓', '±4']] },
+      { ...q, label: 'TO', value: has ? here(app, s.to * 16 + 15) : '--', about: 'THE BAR IT ENDS WITH', edit: (dir) => { edge(app, 'to', { left: -1, right: 1, up: 4, down: -4 }[dir]); heardAgain(app); }, hint: [['A+←→', '±1 BAR'], ['A+↑↓', '±4']] },
       { ...q, label: 'USE AS', gap: 7, cls: 'a', value: as, about: ABOUT[as], edit: (dir) => { s.as = uses[(uses.indexOf(as) + (dir === 'left' || dir === 'down' ? -1 : 1) + uses.length) % uses.length]; }, act: () => take(app), hint: [['A', 'DO IT'], ['A+←→', 'SOMETHING ELSE']] },
       { ...q, label: 'LISTEN', value: app.preview.playing ? 'PLAYING. EDIT STOPS' : HEAR[hear], cls: app.preview.playing ? 'a' : 'h', about: 'AS IT WAS THEN. NOTHING IS CHANGED', edit: (dir) => { s.hear = hears[(hears.indexOf(hear) + (dir === 'left' || dir === 'down' ? -1 : 1) + hears.length) % hears.length]; heardAgain(app); }, act: () => { s.hear = hear; listen(app); }, hint: [['A', app.preview.playing ? 'STOP' : 'HEAR'], ['A+←→', 'HOW']] },
       { ...q, label: 'OPTIONS', opens: true, value: optionText(app), about: 'WHAT IS TAKEN, AND WHERE IT GOES', act: () => app.go('hopt'), hint: [['A', 'OPEN']] },
@@ -420,8 +435,8 @@ export const hist = rowsPage({
     const s = state(app), v = look(app);
     if (!v.piece.bars.length) { g.put(0, 8, 'NOTHING PLAYED YET', 'd'); return; }
     if (s.src.type === 'all') { trackPicture(app, g, 6, 7, s.from, s.to, v.piece.bars, s.off); return; }
-    const pic = v.knob ? knobPicture(app, v) : notePicture(app, v);
-    if (pic) g.gfx(0, 6, 28, 7, pic); else g.put(0, 9, v.knob ? 'IT DID NOT MOVE HERE' : 'NO NOTES HERE', 'd');
+    const pic = once(v, [s.from, s.to, s.shape, s.src.type].join('/'), () => (v.knob ? knobPicture(app, v) : notePicture(app, v)));
+    if (pic) g.gfx(0, 6, 28, 7, pic + playhead(app, s.to - s.from + 1, GX, GH - 6)); else g.put(0, 9, v.knob ? 'IT DID NOT MOVE HERE' : 'NO NOTES HERE', 'd');
   },
   hint: () => [['←→', 'EARLIER, LATER'], ['PLAY', 'HEAR']],
   input(app, ev) {
@@ -451,7 +466,7 @@ export const hopt = rowsPage({
   id: 'hopt', path: 'HISTORY/OPTIONS', parent: 'hist', width: 12, flush: true,
   help: {
     about: 'HOW THE PIECE IS TAKEN. THE HISTORY ITSELF NEVER CHANGES, SO YOU CAN TAKE IT AGAIN IN ANOTHER WAY.',
-    keys: [['SHAPE', 'HOW MOVES ARE DRAWN'], ['TAKE', 'NOTES, MOVES OR BOTH'], ['PLAYERS', 'FREEZE WHAT THEY PLAYED'], ['PUT IN', 'STRAIGHT INTO THE CHAIN'], ['OLD CURVES', 'FOR THIS PHRASE ONLY'], ['TRACKS', 'LEAVE SOME OUT'], ['A+ARROWS', 'CHANGE'], ['B', 'BACK TO HISTORY']],
+    keys: [['SHAPE', 'HOW MOVES ARE DRAWN'], ['TAKE', 'NOTES, MOVES OR BOTH'], ['PLAYERS', 'FREEZE WHAT THEY PLAYED'], ['PUT IN', 'STRAIGHT INTO THE CHAIN'], ['OLD CURVES', 'REPLACE OR MERGE'], ['TRACKS', 'LEAVE SOME OUT'], ['A+ARROWS', 'CHANGE'], ['B', 'BACK TO HISTORY']],
   },
   rows(app) {
     const s = state(app), q = { quiet: true }, knob = s.src.type === 'knob', p = songNow(app), b = bandNow(app), n = p.tracks.length - s.off.size;
@@ -460,7 +475,7 @@ export const hopt = rowsPage({
       !knob && { ...choice('TAKE', 'WHAT GOES INTO THE NEW ONE', ['ALL', 'MOVES', 'NOTES'], s.what, (v) => { s.what = v; }, (v) => ({ ALL: 'NOTES AND MOVES', MOVES: 'MOVES ONLY', NOTES: 'NOTES ONLY' })[v]), ...q },
       { ...choice('PLAYERS', BANDS[b], ['FREEZE', 'KEEP', 'HYBRID'], b, (v) => { s.band = v; }, (v) => ({ FREEZE: 'FREEZE', KEEP: 'KEEP PLAYING', HYBRID: 'BY TRACK' })[v]), ...q },
       { ...choice('PUT IN', 'WHERE THE NEW PHRASE GOES', [null, 'SPOT', 'NEXT'], s.put, (v) => { s.put = v; }, (v) => PUTS[v] ?? 'NOWHERE YET'), ...q, info: () => [[{ SPOT: 'ONLY WHERE IT PLAYED, OTHERS STAY', NEXT: 'BEHIND IT, FROM THE NEXT ROUND' }[s.put] ?? 'PLACE IT YOURSELF, IT IS IN THE PHRASES', 'd']] },
-      { ...choice('OLD CURVES', s.how === 'MERGE' ? 'STAY WHERE YOU DID NOT TOUCH THE KNOB' : 'THE NEW MOVE TAKES THEIR PLACE', ['REPLACE', 'MERGE'], s.how, (v) => { s.how = v; }, (v) => (v === 'MERGE' ? 'KEEP THE REST' : 'REPLACE')), ...q },
+      { ...choice(s.what === 'NOTES' && !knob ? 'OLD NOTES' : 'OLD CURVES', { REPLACE: 'WHAT WAS THERE GOES', MERGE: 'STAY WHEREVER YOU DID NOTHING' }[s.how] ?? 'NEW ONES AS HEARD; THIS PHRASE ASKS YOU', [null, 'REPLACE', 'MERGE'], s.how, (v) => { s.how = v; }, (v) => ({ REPLACE: 'REPLACE', MERGE: 'MERGE' })[v] ?? 'AS HEARD'), ...q },
       { ...q, label: 'TRACKS', opens: true, value: s.off.size ? `${n} OF ${p.tracks.length}` : 'ALL', about: 'WHICH TRACKS COME ALONG', act: () => app.go('htracks'), hint: [['A', 'OPEN']] },
     ];
   },
@@ -487,8 +502,10 @@ function eventList(app) {
   const s = state(app), v = look(app), key = `${kept.key}`;
   if (listed.key === key && listed.piece === v.piece) return listed.list;
   if (!v.piece.bars.length) return [];
-  listed = { key, piece: v.piece, list: eventsOf(chosen(app), songNow(app), { tr: s.src.type === 'all' ? null : v.tr, knob: v.knob }) };
-  return listed.list;
+  const list = eventsOf(chosen(app), songNow(app), { tr: s.src.type === 'all' ? null : v.tr, knob: v.knob });
+  // (too long for a line: where it ended counts more than where it began)
+  listed = { key, piece: v.piece, list, lines: list.map((e) => ({ left: `${here(app, e.at)} ${e.name}`, right: [...e.name].length + [...e.value].length > 20 && e.value.includes('>') ? e.value.slice(e.value.indexOf('>')) : e.value, cls: e.src === 'HAND' ? 'h' : e.src === 'GEN' ? 'a' : 'd', about: e.about })) };
+  return list;
 }
 export const hev = listPage({
   id: 'hev', path: 'HISTORY/EVENTS', parent: 'hist', empty: 'NOTHING HAPPENED IN THIS PIECE',
@@ -496,8 +513,7 @@ export const hev = listPage({
     about: 'EVERYTHING IN THE CHOSEN PIECE, IN ORDER. BRIGHT: YOU DID IT. DARK: A MACRO, A CURVE OR THE SONG DID.',
     keys: [['↑↓', 'ONE BY ONE'], ['B+↑↓', '16 LINES'], ['A', 'LOOK AT THIS KNOB'], ['PLAY', 'HEAR THE PIECE'], ['B', 'BACK TO HISTORY']],
   },
-  // (too long for a line: where it ended counts more than where it began)
-  lines: (app) => eventList(app).map((e) => ({ left: `${place(e.at)} ${e.name}`, right: [...e.name].length + [...e.value].length > 20 && e.value.includes('>') ? e.value.slice(e.value.indexOf('>')) : e.value, cls: e.src === 'HAND' ? 'h' : e.src === 'GEN' ? 'a' : 'd', about: e.about })),
+  lines: (app) => (eventList(app).length ? listed.lines : []),
   act(app, i) {
     const e = eventList(app)[i];
     if (!e?.move || !knobOf(songNow(app), e.move)) { app.msg(e?.move ? 'THIS CHANGE HAS NO CURVE' : 'NOTHING TO SHOW ABOUT THIS'); return; }
@@ -546,18 +562,18 @@ export const perf = rowsPage({
     const { recorder: r, player } = app, t = current(app), s = state(app), q = { quiet: true }, on = !!r.perf, len = on ? (r.tape.now?.no ?? r.perf.from) - r.perf.from + 1 : 0;
     if (t && s.take !== t && !on) { Object.assign(s, { take: t }); aim(app, { type: 'all' }); }
     const mine = t && !on;
-    const needs = (f) => () => { if (on) { app.msg('STOP THE RECORDING FIRST'); return; } if (!t) { app.msg('RECORD A PERFORMANCE FIRST'); return; } f(); };
+    const needs = (f) => () => { if (on) { app.msg('STOP THE RECORDING FIRST'); return; } if (!t) { app.msg('RECORD A PERFORMANCE FIRST'); return; } s.src = { type: 'all' }; f(); };
     const none = mine ? 'h' : 'd';
     return [
-      { ...q, label: 'RECORD', cls: on ? 'r' : 'a', value: on ? `● BAR ${two(len)}. EDIT STOPS` : t ? 'ANOTHER ONE' : 'READY', about: on ? 'GO TO ANY PAGE AND PLAY. IT RUNS ON' : 'EVERYTHING YOU DO, UNTIL YOU STOP IT', act: () => {
+      { ...q, label: 'RECORD', cls: on ? 'r' : 'a', value: on ? `● BAR ${two(len)}` : t ? 'ANOTHER ONE' : 'READY', about: on ? 'GO TO ANY PAGE AND PLAY. IT RUNS ON' : 'EVERYTHING YOU DO, UNTIL YOU STOP IT', act: () => {
         if (!on) { r.startPerformance(); app.msg(player.playing ? 'RECORDING FROM THIS BAR ON' : 'READY. IT BEGINS WITH PLAY'); return; }
         const got = r.stopPerformance();
         app.msg(got ? `PERFORMANCE ${two(got.no)}: ${plural(got.bars, 'BAR')}` : 'NOTHING WAS PLAYED');
         if (got) { Object.assign(s, { take: got, off: new Set(), free: new Set() }); aim(app, { type: 'all' }); }
       }, hint: [['A', on ? 'STOP' : 'START']] },
       { ...q, label: 'LISTEN', gap: 8, cls: app.preview.playing ? 'a' : none, value: app.preview.playing ? 'PLAYING. EDIT STOPS' : mine ? `${plural(s.to - s.from + 1, 'BAR')}, ${clock(s.to - s.from + 1, app.project.bpm)}` : '--', about: 'WITH THE SOUNDS IT HAD', act: needs(() => { s.hear = 'MIX'; listen(app); }), hint: [['A', 'HEAR']] },
-      { ...q, label: 'START', cls: none, value: mine ? place(s.from * 16) : '--', about: 'TRIM: THE FIRST BAR', edit: (dir) => { if (mine) edge(app, 'from', { left: -1, right: 1, up: 4, down: -4 }[dir]); }, hint: [['A+←→', '±1 BAR'], ['A+↑↓', '±4']] },
-      { ...q, label: 'END', cls: none, value: mine ? place(s.to * 16 + 15) : '--', about: 'TRIM: THE LAST BAR', edit: (dir) => { if (mine) edge(app, 'to', { left: -1, right: 1, up: 4, down: -4 }[dir]); }, hint: [['A+←→', '±1 BAR'], ['A+↑↓', '±4']] },
+      { ...q, label: 'START', cls: none, value: mine ? here(app, s.from * 16) : '--', about: 'TRIM: THE FIRST BAR', edit: (dir) => { if (mine) edge(app, 'from', { left: -1, right: 1, up: 4, down: -4 }[dir]); }, hint: [['A+←→', '±1 BAR'], ['A+↑↓', '±4']] },
+      { ...q, label: 'END', cls: none, value: mine ? here(app, s.to * 16 + 15) : '--', about: 'TRIM: THE LAST BAR', edit: (dir) => { if (mine) edge(app, 'to', { left: -1, right: 1, up: 4, down: -4 }[dir]); }, hint: [['A+←→', '±1 BAR'], ['A+↑↓', '±4']] },
       { ...q, label: 'ARRANGE', cls: mine ? 'a' : 'd', value: 'AS A NEW SONG', about: 'IN THE ORDER YOU PLAYED IT', act: needs(() => { s.as = 'NEW SONG'; take(app); }), hint: [['A', 'DO IT']] },
       { ...q, label: 'EXPORT', cls: none, value: 'WAV FILE', about: 'THE SOUND OF IT AS A FILE', act: needs(() => { s.as = 'WAV FILE'; take(app); }), hint: [['A', 'RENDER']] },
       { ...q, label: 'SAVE', cls: none, value: !mine ? '--' : t.loose ? 'NOT SAVED YET' : 'SAVED', about: 'ON THIS DEVICE, IN MOMENTS', act: needs(() => { if (t.loose) { r.savePerformance(t); app.msg(`PERFORMANCE ${two(t.no)} SAVED`); } else app.msg('IT IS SAVED ALREADY'); }), hint: [['A', 'SAVE']] },

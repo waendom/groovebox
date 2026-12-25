@@ -57,7 +57,15 @@ export function chapterOf(app) {
   const type = id === 'inst' ? at(`inst:${p.instruments[ui.instId]?.type}`) : -1;
   return Math.max(0, type >= 0 ? type : at(id) >= 0 ? at(id) : at(home(id)));
 }
-const helpOf = (app, screen) => (screen.helpFor ? screen.helpFor(app) : screen.help) ?? { about: '', keys: [] };
+/** What JAM HISTORY opens with on a page (screens/history.js contextOf), as a line of its help. */
+const HELD = { macros: 'YOUR LAST MACRO MOVES', macro: 'YOUR LAST MACRO MOVES', fx: 'YOUR LAST KNOB MOVES', inst: 'YOUR LAST KNOB MOVES', voice: 'YOUR LAST KNOB MOVES', pads: 'YOUR LAST HITS AND MOVES', mixer: 'YOUR LAST FADER MOVES',
+  phrase: 'WHAT THIS TRACK PLAYED', chain: 'WHAT THIS TRACK PLAYED', step: 'WHAT THIS TRACK PLAYED', curves: 'YOUR LAST KNOB MOVES', turing: 'WHAT IT REALLY PLAYED', rhythm: 'WHAT IT REALLY PLAYED', lanes: 'WHAT THEY REALLY PLAYED',
+  band: 'WHAT ALL OF THEM PLAYED', jam: 'WHAT ALL OF THEM PLAYED', song: 'ALL YOU DID AND HEARD' };
+function helpOf(app, screen) {
+  const help = (screen.helpFor ? screen.helpFor(app) : screen.help) ?? { about: '', keys: [] }, held = HELD[app.ui.screen];
+  if (!held || help.keys.length < 4 || help.keys.length > 21) return help;
+  return { ...help, keys: [...help.keys.slice(0, 4), ['REC HELD', held], ...help.keys.slice(4)] };
+}
 
 export function renderMenu(app, screen, screenId) {
   const g = new Grid();

@@ -151,6 +151,28 @@ def history_checks(browser, base, add=None):
           want['macros'] == 'mac.0' and want['fx'].startswith('fx.0.') and want['fx'].endswith('.1') and want['mixer'] == 'mix.vol' and want['inst'] == 'cutoff'
           and all(want[x] == 'track' for x in ['phrase', 'chain', 'turing', 'rhythm']) and all(want[x] == 'all' for x in ['jam', 'band', 'song', 'project']) and not errors, [want, errors])
 
+    # ---------- this phrase, this spot ----------
+    here = js("""async () => { const wait = (f) => new Promise((r) => { const g = () => (f() ? r() : setTimeout(g, 8)); g(); }), out = {}, p = a.project;
+      a.player.stop(); a.go('phrase'); a.setTrack(3); a.player.start({ mode: 'song', row: 2 }); await wait(() => a.player.stepIndex > 18);
+      const x = p.instruments[2], f = x.modules?.find((m) => m.type === 'filter')?.p ?? x.p; for (let i = 0; i < 8; i++) { f.cutoff = 60 + i * 20; a.changed(); await new Promise((r) => setTimeout(r, 30)); }
+      await wait(() => a.player.stepIndex > 34);
+      // a curve is there already: it asks, and goes to the choice
+      u.instId = 2; a.go('inst'); a.openHistory(); const pid = a.recorder.tape.bars.find((b) => b.no === u.hist.from).tracks[3].p; u.phraseId = pid;
+      const had = JSON.stringify(p.phrases[pid]); p.phrases[pid][1].locks = [{ key: 'cutoff', mode: 'HOLD', value: 9 }, { key: 'reso', mode: 'HOLD', value: 33 }]; const with_ = JSON.stringify(p.phrases[pid]);
+      u.hist.as = 'THIS PHRASE'; a.pick('USE AS'); a.press(); out.asks = [u.screen, JSON.stringify(p.phrases[pid]) === with_, u.msg.text];
+      a.press(); a.screenInput({ type: 'b' }); a.pick('USE AS'); const uses = Object.values(p.chains).flat().filter((r) => r.p === pid).length; a.press(); if (uses > 1) a.press();
+      out.wrote = [u.screen, p.phrases[pid].some((s) => s.locks?.some((q) => q.key === 'reso')), p.phrases[pid][1].locks?.some((q) => q.key === 'cutoff' && q.value === 9) ?? false, p.phrases[pid].flatMap((s) => s.locks ?? []).filter((q) => q.key === 'cutoff').length > 1];
+      a.undo(); out.undone = JSON.stringify(p.phrases[pid]) === with_; p.phrases[pid] = JSON.parse(had);
+      // into the song, there and nowhere else; what plays goes on to its bar line
+      a.go('inst'); a.openHistory(); const bar = a.recorder.tape.bars.find((b) => b.no === u.hist.from), t = bar.tracks[3], before = JSON.stringify([p.song, p.chains, p.phrases]);
+      u.hist.put = 'SPOT'; u.hist.as = 'NEW PHRASE'; a.pick('USE AS'); const cell = [bar.row, 3], cid = t.cid, all = p.song.flat().filter((c) => c === cid).length; a.press();
+      const now = p.song[cell[0]][3], chain = p.chains[now]; out.spot = [chain[t.crow].p === u.phraseId, all > 1 ? now !== cid && JSON.stringify(p.chains[cid]) === JSON.stringify(JSON.parse(before)[1][cid]) : now === cid, chain.filter((r, i) => r.p !== JSON.parse(before)[1][cid][i].p).length];
+      a.undo(); out.back = JSON.stringify([p.song, p.chains, p.phrases]) === before && u.phraseId !== null && !!p.phrases[u.phraseId]; a.player.stop(); return out; }""")
+    check('THIS PHRASE fragt bei einer vorhandenen Kurve nach REPLACE oder MERGE und lässt andere Regler; PUT IN ändert nur diese Stelle; Undo bringt alles zurück',
+          here['asks'][0] == 'hopt' and here['asks'][1] and here['wrote'] == ['phrase', True, False, True] and here['undone'] and here['spot'][0] and here['spot'][1] and here['spot'][2] == 1 and here['back'] and not errors, [here, errors])
+    js("() => { a.player.start({ mode: 'song', row: 0 }); }")
+    bars(1)
+
     # ---------- LISTEN beside the song ----------
     js("() => { a.go('phrase'); a.openHistory(); a.pick('LISTEN'); window.sum = () => JSON.stringify([a.project.phrases, a.project.chains, a.project.song, a.project.tracks, a.project.band]); window.old = [sum(), a.undoCount(), a.player.stepIndex]; }")
     page.keyboard.press('Space')

@@ -17,7 +17,7 @@ export function pack(m) {
   const { bars, moves, events, notes, ...head } = m;
   return JSON.stringify({ v: 1, ...head,
     bars: bars.map(({ tracks, state: s, ...b }) => ({ ...b, s: state(s), t: tracks.map((t) => { if (!t) return 0; const { ph, mo, steps: l, ...x } = t; return { ...x, ph: no(ph), mo: no(mo), st: l.map(step) }; }) })),
-    moves: moves.map(({ wall, hold, over, thin, ...x }) => x), events, notes: notes.map(({ t, ...x }) => x), texts });
+    moves: moves.map(({ wall, hold, over, thin, done, ...x }) => ({ ...x, thin: true })), events, notes: notes.map(({ t, ...x }) => x), texts });
 }
 export function unpack(text) {
   const { v, texts, bars, ...m } = JSON.parse(text);

@@ -129,7 +129,7 @@ export class Watch {
     const lead = this.mac && ctx.wall - this.mac.at < 120 ? this.mac.list : [];
     for (const x of found) {
       if (x.tr === undefined) x.tr = ctx.trackOf(x.inst);
-      const m = !x.key.startsWith('mac.') && lead.find((l) => l.t.some((t) => t.key === x.key && (t.i ?? null) === (x.inst ?? null)));
+      const m = !x.key.startsWith('mac.') && lead.find((l) => (x.inst != null || l.tr === x.tr) && l.t.some((t) => t.key === x.key && (t.i ?? null) === (x.inst ?? null))); // (an effect knob is one of its own track)
       const name = x.key.slice(x.key.lastIndexOf('.') + 1);
       this.keys.add(keyOf(x)).add('morphs'); // (a macro at 0% or 100% goes along with its knobs)
       const who = { tr: x.tr ?? null, key: x.key, inst: x.inst ?? null, src: m ? 'MACRO' : 'HAND', ...(m ? { of: m.key } : {}) };

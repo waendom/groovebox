@@ -76,7 +76,7 @@ export function shaped(line, shape, a, b) {
 export function pointsOf(line, a, n, { base = null, max = 255 } = {}) {
   const out = Array(n).fill(null), whole = (v) => Math.max(0, Math.min(max, Math.round(v))), { pts } = line;
   const inside = Array.from({ length: n }, () => []); // corners by step
-  for (let i = 0; i < pts.length; i += 2) { const s = Math.floor(pts[i] + 1e-9) - a; if (s >= 0 && s < n) inside[s].push(pts[i] - a - s, pts[i + 1]); }
+  for (let i = cornerAt(pts, a - 1e-9); i < pts.length && pts[i] < a + n; i += 2) { const s = Math.floor(pts[i] + 1e-9) - a; if (s >= 0 && s < n) inside[s].push(pts[i] - a - s, pts[i + 1]); }
   let still = true; // the line lies on base so far
   for (let s = 0; s < n; s++) {
     const here = inside[s], v = whole(line.at(a + s));
@@ -112,7 +112,13 @@ export function pointsOf(line, a, n, { base = null, max = 255 } = {}) {
   }
   return out;
 }
-function nextCorner(pts, x) { for (let i = 0; i < pts.length; i += 2) if (pts[i] > x + 1e-9) return [pts[i], pts[i + 1]]; return null; }
+/** Where in the list the first corner after x stands (its length: there is none). */
+export function cornerAt(pts, x) {
+  let lo = 0, hi = pts.length / 2;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (pts[2 * m] > x) hi = m; else lo = m + 1; }
+  return 2 * lo;
+}
+const nextCorner = (pts, x) => { const i = cornerAt(pts, x + 1e-9); return i < pts.length ? [pts[i], pts[i + 1]] : null; };
 
 /** The curves a phrase has over n steps from `from` on, as lines: Map scoped key -> { key, inst, from, n (steps), line (from 0) }. */
 export function linesOf(ph, from = 0, n = ph.length) {

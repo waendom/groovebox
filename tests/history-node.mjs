@@ -244,6 +244,47 @@ for (const mode of ['EVOLVE', 'FREE JAM']) {
   ok('One place: the others keep phrase and chain; HERE changes only the knob that was moved');
 }
 
+/* ---------- who moved what ---------- */
+{
+  const p = plain(), a = app(p), knob = cutoff(p.instruments[2]), type = p.fx[0].slots[0].type;
+  editMorph(p, 0, 0).t = [{ key: `fx.0.${type}.0`, i: null, a: 10, b: 200 }];
+  a.pl.start({ mode: 'song', row: 0 });
+  a.run(3, (t, at) => {
+    const v = Math.round(100 + 90 * Math.sin(at / 5)), m = p.morphs[0][0];
+    m.v = v; p.fx[0].slots[0].params[type][0] = Math.round(between(m.t[0], v)); // the macro, with its knob
+    p.fx[1].slots[0].params[type][0] = v; // the same knob of another track, by hand
+    knob.reso = v >> 1;
+    if (at > 20) p.tracks[1].mute = true;
+  });
+  const by = Object.fromEntries(a.rec.tape.moves.map((x) => [`${x.tr} ${x.key}`, x.src]));
+  assert.deepEqual(by, { '0 mac.0': 'HAND', [`0 fx.0.${type}.0`]: 'MACRO', [`1 fx.0.${type}.0`]: 'HAND', '0 reso': 'HAND' });
+  assert.equal(a.rec.tape.moves.length, 4, 'one touch each, however long');
+  assert.deepEqual(a.rec.tape.events.map((x) => [x.tr, x.key, x.to]), [[1, 'mix.mute', true]]);
+  assert.deepEqual(movedKnobs(cut(a.rec.tape, 0, 2), p).map((k) => `${k.tr} ${k.key}`).sort(), ['0 mac.0', '0 reso', `1 fx.0.${type}.0`]);
+  // an undo or a command is no hand
+  a.rec.forget(); knob.reso = 3; p.fx[1].slots[0].params[type][0] = 9; a.rec.changed(); a.rec.frame(a.wall);
+  assert.equal(a.rec.tape.moves.length, 4);
+  ok('Who: a macro with its knob, the same knob on another track by hand, a mute, an undo');
+}
+
+/* ---------- a session of half an hour ---------- */
+{
+  const p = migrateProject(bandSong('FUNK')); p.band.mode = 'EVOLVE'; p.band.jam = defaultJam();
+  const a = app(p, { settings: { length: 128 } }), type = (c) => p.fx[c].slots[0].type;
+  a.heard.push = () => 0; a.autos.push = () => 0;
+  a.pl.start({ mode: 'song', row: 0 });
+  let most = 0;
+  a.run(240, (t, at) => { for (let c = 0; c < 6; c++) p.fx[c].slots[0].params[type(c)][0] = Math.round(128 + 100 * Math.sin(t * (1 + c / 5))); most = Math.max(most, a.rec.tape.bars.length); });
+  const { tape } = a.rec, points = tape.moves.reduce((n, m) => n + m.pts.length / 2, 0);
+  assert.ok(most <= 130 && tape.texts.last.size < 60, `bars ${most}, texts ${tape.texts.last.size}`);
+  assert.ok(points < 240 * 6 * 26, `six knobs that never stand still: ${points} corners`);
+  const t0 = performance.now(), made = songOf(cut(tape, tape.bars[0].no, tape.bars.at(-2).no));
+  assert.ok(made.song || made.fits > 60, made.error);
+  const late = songOf({ ...cut(tape, tape.bars[0].no, tape.bars.at(-2).no) }, { tracks: [0, 1] });
+  assert.ok(late.song && performance.now() - t0 < 8000);
+  ok(`Long: 240 bars, ${most} kept, ${points} corners of six knobs, a song of ${made.fits ?? made.bars} of them`);
+}
+
 /* ---------- the tape itself ---------- */
 {
   const p = plain(), a = app(p, { settings: { length: 16 } });

@@ -16,8 +16,8 @@ import { trackOf, chOf } from '../state/fxdefs.js';
 import { PAGE, pagesOf } from '../state/phrases.js';
 import { curveValues } from '../sequencer/locks.js';
 import { phraseOf, DONE } from '../ensemble/take.js';
-import { thin, fine } from './tape.js';
-import { Line, lineOf, linesOf, shaped, pointsOf, putPoints } from './line.js';
+import { slim } from './tape.js';
+import { Line, lineOf, linesOf, shaped, pointsOf, putPoints, cornerAt } from './line.js';
 
 const clone = (x) => JSON.parse(JSON.stringify(x));
 export const MAX_BARS = 1024; // 64 song rows of 16 bars
@@ -26,7 +26,7 @@ export const MAX_BARS = 1024; // 64 song rows of 16 bars
 export function cut(tape, from, to, more = {}) {
   const a = from * 16, b = (to + 1) * 16, within = (x) => x.at >= a - .5 && x.at < b - .5;
   return { kind: 'live', no: 0, name: '', song: '', focus: null, from, to, bars: tape.bars.filter((x) => x.no >= from && x.no <= to).map((x) => (x === tape.cur ? { ...x, len: x.last + 1, tracks: x.tracks.map((t) => t && { ...t, steps: [...t.steps] }) } : x)),
-    moves: tape.moves.filter((m) => m.end >= a && m.start < b).map((m) => (m.thin ? m : { ...m, pts: thin(m.pts, fine(m)) })), events: tape.events.filter((x) => x.at >= a && x.at < b), notes: tape.notes.filter(within), ...more };
+    moves: tape.moves.filter((m) => m.end >= a && m.start < b).map((m) => (m.thin ? m : slim({ ...m, pts: [...m.pts] }))), events: tape.events.filter((x) => x.at >= a && x.at < b), notes: tape.notes.filter(within), ...more };
 }
 /** A shorter piece of a moment. */
 export const trimmed = (m, from, to) => ({ ...cut({ bars: m.bars, moves: m.moves, events: m.events, notes: m.notes }, from, to), kind: m.kind, no: m.no, name: m.name, song: m.song, focus: m.focus });
@@ -99,7 +99,10 @@ export function prepare(m, { notes = 'HEARD', live = () => false, moves = true, 
   const byTrack = new Map();
   for (const k of knobs) { if (!byTrack.has(k.tr)) byTrack.set(k.tr, []); byTrack.get(k.tr).push(k); }
   const x = { m, then, a, b, notes, live, hands, byTrack, knobs, keep, base: null, left: { points: 0, notes: 0, fx: 0 }, extra: new Map(), decides: decides(then) };
-  if (levels) x.levels = levelLines(m, then);
+  if (levels) {
+    x.levels = levelLines(moves && (!only || then.tracks.some((_, tr) => only({ tr, key: 'mix.vol', inst: null }))) ? m : { ...m, moves: [] }, then);
+    for (const [tr, l] of byTrack) byTrack.set(tr, l.filter((k) => k.key !== 'mix.vol')); // (the faders are in there)
+  }
   return x;
 }
 
@@ -163,7 +166,7 @@ function handCurve(x, ph, k, at) {
   const line = new Line(k.line.at(at), []);
   for (let s = 0; s < 16; s++) {
     const q = curveValues(ph, s, k.inst).get(id);
-    if (touched[s] || !q) { line.pts.push(at + s, k.line.at(at + s)); for (let i = 0; i < k.line.pts.length; i += 2) if (k.line.pts[i] > at + s && k.line.pts[i] < at + s + 1) line.pts.push(k.line.pts[i], k.line.pts[i + 1]); line.pts.push(at + s + 1 - 1e-6, k.line.at(at + s + 1 - 1e-6)); }
+    if (touched[s] || !q) { line.pts.push(at + s, k.line.at(at + s)); for (let i = cornerAt(k.line.pts, at + s); i < k.line.pts.length && k.line.pts[i] < at + s + 1; i += 2) line.pts.push(k.line.pts[i], k.line.pts[i + 1]); line.pts.push(at + s + 1 - 1e-6, k.line.at(at + s + 1 - 1e-6)); }
     else for (const [f, v] of [[0, q.value], ...(q.sub ?? [[1, q.value + q.delta]])]) line.pts.push(at + s + Math.min(f, 1 - 1e-6), v);
   }
   return putPoints(ph, 0, k.key, k.inst, pointsOf(line, at, 16, { max }));
@@ -199,8 +202,8 @@ function levelLines(m, then) {
  * The whole moment as a song that plays it again in the order it was heard. opts: notes 'HEARD'; live(tr): that track goes on
  * being played by its musicians; tracks: only these; title. Returns { song, bars, left (what found no place), said: [text] } or { error, fits }.
  */
-export function songOf(m, opts = {}, take = null) {
-  const bars = take ? m.bars.slice(0, take) : m.bars;
+export function songOf(m, opts = {}) {
+  const { bars } = m;
   if (!bars.length || !bars[0].state) return { error: 'NOTHING WAS PLAYED THERE' };
   const x = prepare(m, { ...opts, levels: true });
   const p = x.then, said = new Set();
@@ -238,10 +241,9 @@ export function songOf(m, opts = {}, take = null) {
   p.groups?.forEach((g) => { g.mute = false; });
   const made = arrange(p, bars, lanes, said);
   if (made.error) {
-    if (take) return made;
-    let lo = 1, hi = bars.length - 1; // how much of it does fit?
-    while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (songOf(m, opts, mid).error) hi = mid - 1; else lo = mid; }
-    return { ...made, fits: songOf(m, opts, lo).error ? 0 : lo };
+    let lo = 0, hi = Math.min(MAX_BARS, bars.length - 1); // how much of it does fit?
+    while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (arrange(p, bars.slice(0, mid), lanes, said, true).error) hi = mid - 1; else lo = mid; }
+    return { ...made, fits: lo };
   }
   if (p.band?.on) bandRows(p, bars, made.rows);
   p.name = (opts.title ?? `${m.song || 'JAM'}`).slice(0, 12).trimEnd();
@@ -405,8 +407,13 @@ function cuts(bars, most) {
   }
   return Array.from({ length: Math.ceil(n / 16) }, (_, i) => i * 16);
 }
-/** Phrases, chains and rows from lanes[track][bar]. Writes into p; { rows: [{ at, bars }] } or { error }. */
-function arrange(p, bars, lanes, said) {
+/** What a run of bars is made of, to find the same one again: written once for each cell. */
+const nameOf = (list) => {
+  const t = list.find(Boolean)?.t ?? 0;
+  return list.map((c) => (c ? `${c.key ??= (c.frozen ? 'F' : 'L') + JSON.stringify(c.ph) + (c.mo ?? '')}@${c.t - t}` : '-')).join('|');
+};
+/** Phrases, chains and rows from lanes[track][bar]. Writes into p, unless only asked (dry); { rows: [{ at, bars }] } or { error }. */
+function arrange(p, bars, lanes, said, dry = false) {
   if (bars.length > MAX_BARS) return { error: `A SONG HAS ROOM FOR ${MAX_BARS} BARS` };
   const starts = cuts(bars, 64);
   for (const size of [1, 2, 4, 8]) {
@@ -419,17 +426,21 @@ function arrange(p, bars, lanes, said) {
         if (!lane.slice(at, at + len).some(Boolean)) return null;
         const out = [];
         for (let b = 0; b < len; b += size) {
-          const one = joined(lane.slice(at + b, at + Math.min(len, b + size)));
-          const text = (one.frozen ? 'F' : 'L') + JSON.stringify(one.ph) + (one.mo ?? '');
-          if (one.lanes) old = true;
-          if (!phrases.has(text)) { const id = free(phrases, one.empty ? null : one.from); phrases.set(text, { id, ph: one.ph, mo: one.mo }); if (one.frozen) frozen[id] = 1; }
-          out.push({ p: phrases.get(text).id, t: one.t, n: Math.min(size, len - b) });
+          const cells = lane.slice(at + b, at + Math.min(len, b + size)), text = nameOf(cells);
+          if (!phrases.has(text)) {
+            const one = joined(cells), id = free(phrases, one.empty ? null : one.from);
+            if (full) return null;
+            if (one.lanes) old = true;
+            phrases.set(text, { id, ph: one.ph, mo: one.mo });
+            if (one.frozen) frozen[id] = 1;
+          }
+          out.push({ p: phrases.get(text).id, t: cells.find(Boolean)?.t ?? 0, n: Math.min(size, len - b) });
         }
         return out;
       });
       // a chain that repeats itself is written once; one track at least takes the whole row
       const short = lists.map((l) => (l ? round(l) : null)), longest = Math.max(0, ...short.map((l) => (l ? sum(l) : 0)));
-      if (!longest) { const text = 'L' + JSON.stringify(emptyPhrase()); if (!phrases.has(text)) phrases.set(text, { id: free(phrases, null), ph: emptyPhrase() }); short[0] = Array.from({ length: len }, () => ({ p: phrases.get(text).id, t: 0, n: 1 })); }
+      if (!longest) { const text = '-'; if (!phrases.has(text)) phrases.set(text, { id: free(phrases, null), ph: emptyPhrase() }); short[0] = Array.from({ length: len }, () => ({ p: phrases.get(text).id, t: 0, n: 1 })); }
       else if (longest < len) { const k = short.findIndex((l) => l && sum(l) === longest); short[k] = lists[k]; }
       short.forEach((l, tr) => {
         if (!l) return;
@@ -441,6 +452,7 @@ function arrange(p, bars, lanes, said) {
       rows.push({ at, bars: len });
     }
     if (full) continue;
+    if (dry) return { rows, size };
     p.phrases = Object.fromEntries([...phrases.values()].map((q) => [q.id, q.ph]));
     p.motion = Object.fromEntries([...phrases.values()].filter((q) => q.mo).map((q) => [q.id, JSON.parse(q.mo)]));
     if (old) said.add('OLD KNOB LANES');

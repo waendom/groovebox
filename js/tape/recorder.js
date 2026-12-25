@@ -59,7 +59,7 @@ export class Recorder {
     if (!tape.on) { this.dirty = false; return; }
     if (this.dirty && !player.playing) tape.changed();
     if (!player.playing) {
-      if (tape.playing) { tape.playing = false; tape.release(wall); tape.settle(env.project()); this.finish(); for (const t of this.due) this.store(t); this.due.clear(); }
+      if (tape.playing) { tape.playing = false; tape.release(wall); tape.settle(env.project(), wall); this.finish(); for (const t of this.due) this.store(t); this.due.clear(); }
       this.dirty = false;
       this.watch.forget();
       return;
@@ -86,7 +86,7 @@ export class Recorder {
       if (this.waiting.some((w) => now > w.to)) this.finish();
       if (this.perf && now - this.perf.from >= MAX_BARS) { this.stopPerformance(); env.say(`PERFORMANCE FULL AT ${MAX_BARS} BARS: IT IS KEPT`); }
     }
-    tape.settle(env.project());
+    tape.settle(env.project(), wall);
   }
 
   noteOn(tr, inst, n, v, long) {
@@ -145,9 +145,11 @@ export class Recorder {
     if (t.bars > 64 && this.env.player.playing) { this.due.add(t); return; }
     this.env.later(() => {
       if (!this.takes.includes(t)) return;
-      t.storing = saveTake(t, this.env.engine.samples).then((id) => { t.id = id; t.failed = false; this.env.redraw(); }, () => { t.failed = true; this.env.say('MOMENT STAYS ONLY UNTIL YOU CLOSE THE APP'); });
+      t.storing = saveTake(t, this.env.engine.samples).then((id) => { t.id = id; t.failed = false; this.rest(); this.env.redraw(); }, () => { t.failed = true; this.env.say('MOMENT STAYS ONLY UNTIL YOU CLOSE THE APP'); });
     });
   }
+  /** Moments that are stored need not stay in memory: the four newest do. */
+  rest() { this.takes.filter((t) => t.kind === 'moment' && t.id !== null && t.moment && !t.open).slice(4).forEach((t) => { t.moment = null; }); }
   /** The takes stored on this device join the list (once). */
   list() {
     if (this.listed || !this.env.keep) return this.takes;

@@ -135,7 +135,7 @@ export class Tape {
     // it stood still before it went on: the value holds until just before
     if (pts.length && at - pts.at(-2) > gap) pts.push(round(Math.max(pts.at(-2), at - Math.min(gap, 4 * TICK))), pts.at(-1));
     if (pts.length && at - pts.at(-2) < 1e-6) pts[pts.length - 1] = to; else pts.push(at, to);
-    if (pts.length > 4096) m.pts = thin(pts, fine(m)); // (one endless touch)
+    if (pts.length - (m.done ?? 0) > 2048) slim(m); // (one endless touch)
     m.end = at; m.hold = hold; m.wall = wall;
     return m;
   }
@@ -147,7 +147,7 @@ export class Tape {
   tidy(wall = performance.now()) {
     for (let i = this.moves.length - 1, n = 0; i >= 0 && n < 48; i--, n++) {
       const m = this.moves[i];
-      if (!m.thin && !m.hold && wall - m.wall > AFTER) { m.pts = thin(m.pts, fine(m)); m.thin = m.over = true; }
+      if (!m.thin && !m.hold && wall - m.wall > AFTER) { slim(m); m.thin = m.over = true; }
     }
   }
   /** A switch. */
@@ -156,7 +156,7 @@ export class Tape {
 
   /* ---------- what stays ---------- */
   /** The song as it is now, for the bars that have none yet. Called between drawings, never while a step is planned. */
-  settle(p) {
+  settle(p, wall = performance.now()) {
     if (!this.on) return;
     for (let i = this.bars.length - 1; i >= 0; i--) {
       const b = this.bars[i];
@@ -165,7 +165,7 @@ export class Tape {
       for (const t of b.tracks) if (t && t.ph === null) { t.ph = this.texts.of(`p${t.p}`, p.phrases[t.p] ?? null); t.mo = p.motion?.[t.p] ? this.texts.of(`o${t.p}`, p.motion[t.p]) : null; miss = true; }
       if (!miss && i < this.bars.length - 2) break;
     }
-    this.tidy();
+    this.tidy(wall);
   }
   stateOf(p) {
     const T = this.texts, was = this.lastState;
@@ -199,7 +199,15 @@ export class Tape {
 /** ms without a turn after which the next one is another touch (keys repeat every 65 ms, a knob is turned in several pulls). */
 export const AFTER = 700;
 
-export const fine = (m) => Math.max(.4, (m.max ?? 255) / 340);
+const fine = (m) => Math.max(.4, (m.max ?? 255) / 340);
+/** Points of a touch that say nothing go; what was looked through once (up to done) is not again. */
+export function slim(m) {
+  const from = Math.max(0, (m.done ?? 0) - 2), tail = thin(m.pts.slice(from), fine(m));
+  m.pts.length = from;
+  for (const v of tail) m.pts.push(v);
+  m.done = m.pts.length;
+  return m;
+}
 
 /** A line of points [at, value, ...] without those that lie on the way between others, as far as tol. Turns and jumps stay. */
 export function thin(pts, tol) {

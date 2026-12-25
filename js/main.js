@@ -280,6 +280,8 @@ function restoreProject(json) {
   for (const k of Object.keys(project)) delete project[k];
   Object.assign(project, data);
   recorder.forget(); // (no hand turned these knobs)
+  // a phrase that is not there any more (one taken from HISTORY): back to the one before
+  if (ui.phraseWas != null && !project.phrases[ui.phraseId] && project.phrases[ui.phraseWas]) { if (player.playing && player.mode.mode === 'phrase' && player.mode.phraseId === ui.phraseId) player.mode.phraseId = ui.phraseWas; ui.phraseId = ui.phraseWas; }
   engine.restored(changed);
   lastSnap = 0;
   needsDraw = true;
@@ -691,7 +693,7 @@ const app = {
     recTake = false;
     lastRec = null;
     redrawDeck();
-    if (!ui.rec) app.msg('REC OFF');
+    if (!ui.rec) app.msg('REC OFF. HOLD REC: WHAT YOU PLAYED');
     else app.msg(player.playing ? `RECORDS T${ui.track + 1}. REC×2: FROM THE NEXT BAR` : `RECORDS T${ui.track + 1}: PLAY STARTS, REC×2 COUNT-IN`);
   },
   /** REH key: rehearsal on or off. The keys and pads still sound; nothing goes into a phrase. */
