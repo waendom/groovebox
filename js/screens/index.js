@@ -21,9 +21,10 @@ import { jam } from './jam.js';
 import { groups, freeze } from './groups.js';
 import { bcast } from './cast.js';
 
+import { hist, hopt, htracks, hev, takes, perf } from './history.js';
 import { table } from './table.js';
 import { env } from './envelope.js';
 import { cuts } from './cuts.js';
 import { smpedit } from './smpedit.js';
 import { groove } from './groove.js';
-export const SCREENS = { prec, transfer, system, learn, demos, rhythm, rsteps, lanes, plr, plrknobs, plrkit, plrprof, band, jam, groups, freeze, bcast, blinks, bchords, bform, bcond, btake, step, curves, macros, macro, macropre, cuts, smpedit, groove, env, pads, song, chain, phrase, fxhelp, inst, cables, module, voice, presets, samples, mods, fx, fxlist, mixer, project, projects, export: exporter, phtools, turing, skip, table };
+export const SCREENS = { hist, hopt, htracks, hev, takes, perf, prec, transfer, system, learn, demos, rhythm, rsteps, lanes, plr, plrknobs, plrkit, plrprof, band, jam, groups, freeze, bcast, blinks, bchords, bform, bcond, btake, step, curves, macros, macro, macropre, cuts, smpedit, groove, env, pads, song, chain, phrase, fxhelp, inst, cables, module, voice, presets, samples, mods, fx, fxlist, mixer, project, projects, export: exporter, phtools, turing, skip, table };

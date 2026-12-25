@@ -44,6 +44,8 @@ export class Recorder {
   changed() { this.tape.changed(); if (!this.dirty) this.dirty = true; this.at = this.env.engine.now; }
   /** Values that came back or were set by the song itself (undo, a recorded turn, a command): no hand did that. */
   forget() { this.tape.changed(); this.watch.forget(); }
+  /** A command moved an effect. */
+  fxSet(c) { this.watch.acceptFx(this.env.project(), c); }
   /** A TPO command set the tempo. */
   tempoSet() { this.watch.accept('song', 'bpm', this.env.project().bpm); }
   /** Another song: nothing of the last one stays but what was saved. */

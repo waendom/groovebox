@@ -60,12 +60,13 @@ export function rowsPage(def) {
   return {
     help: def.help,
     enter: def.enter,
+    rowsOf: list,
     cursor: cur,
     mergeEdits: true,
     edits: (app, ev) => willEdit(cur(app), ev) && !pick(app)[2]?.quiet && !(ev.type === 'aUp' && pick(app)[2]?.opens),
     render(app) {
       const [c, l, row] = pick(app), g = new Grid();
-      title(g, def.path, def.sub?.(app));
+      title(g, typeof def.path === 'function' ? def.path(app) : def.path, def.sub?.(app));
       who(g, app, { inst: def.inst ? def.inst(app) ?? false : null, extra: def.extra?.(app) ?? null });
       let y = 2;
       l.forEach((r, i) => {

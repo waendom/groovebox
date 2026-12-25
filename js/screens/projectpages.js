@@ -12,6 +12,9 @@ import { longTides } from '../state/tides.js';
 import { MODES } from '../state/buffer.js';
 import { strength } from '../state/steps.js';
 import { rowsPage, number, choice, door, sure } from './rows.js';
+import { LENGTHS } from '../tape/tape.js';
+import { BEFORE, AFTER_BARS } from '../tape/recorder.js';
+import { PARENT } from './map.js';
 
 const LINE = 43; // cells of the info line
 /** Texts of these pages leave room for the status beside them. */
@@ -38,19 +41,27 @@ export function statusLine(app, about = '') {
 }
 const page = (def) => rowsPage({ width: 12, flush: true, info: (app, row) => statusLine(app, row?.about), ...def });
 
-/* ---------- RECORDING ---------- */
+/* ---------- RECORDING: how notes are written (the song's), and JAM HISTORY (this device's, js/tape/) ---------- */
 export const recordingName = (p) => (strength(p.rec) ? `QUANTIZE ${strength(p.rec)}%` : 'FREE TIMING');
 export const prec = page({
   id: 'prec', path: 'PROJECT/RECORDING', parent: 'project',
   help: {
-    about: 'CLICK AND TIMING FOR THE NOTES YOU RECORD.',
-    keys: [['CLICK', 'OFF, WITH REC, OR ALWAYS'], ['COUNT-IN', 'PRESS REC TWICE TO USE IT'], ['QUANTIZE', '0% AS PLAYED, 100% EXACT'], ['A+ARROWS', 'CHANGE'], ['B', 'BACK TO PROJECT']],
+    about: 'HOW NOTES ARE RECORDED, AND HOW MUCH IS REMEMBERED WHEN REC IS OFF.',
+    keys: [['CLICK', 'OFF, WITH REC, OR ALWAYS'], ['COUNT-IN', 'PRESS REC TWICE TO USE IT'], ['QUANTIZE', '0% AS PLAYED, 100% EXACT'], ['HISTORY', 'HOLD REC TO OPEN IT'], ['MARK', 'A+REC KEEPS A MOMENT'], ['PERFORMANCE', 'RECORD A WHOLE SESSION'], ['A+ARROWS', 'CHANGE'], ['B', 'BACK TO PROJECT']],
   },
-  rows: ({ project: { rec } }) => [
+  rows: (app) => { const { project: { rec }, recorder: r } = app, s = r.settings, own = { quiet: true }, off = { ...own, cls: s.on ? 'h' : 'd' }, n = r.list().length, live = r.perf ? 'RECORDING' : r.takes.some((t) => t.loose) ? 'NOT SAVED YET' : 'READY'; return [
     choice('CLICK', 'ONLY WITH REC, OR ALWAYS', [0, 1, 2], rec.click, (v) => { rec.click = v; }, (v) => ['OFF', 'REC', 'ON'][v]),
     choice('COUNT-IN', 'PRESS REC TWICE TO USE IT', [0, 1, 2], rec.countIn, (v) => { rec.countIn = v; }, (v) => ['OFF', '1 BAR', '2 BARS'][v] ?? 'OFF'),
     number('QUANTIZE', '100%: EXACTLY IN TIME', { get: () => strength(rec), set: (v) => { rec.strength = v; }, fmt: (v) => (v ? `${v}%` : 'FREE TIMING') }),
-  ],
+    // the history belongs to this device: no undo, nothing in the song
+    { ...choice('HISTORY', 'REMEMBERS WITHOUT REC', [true, false], s.on, (v) => { r.set('on', v); app.msg(v ? 'HISTORY ON: HOLD REC TO SEE IT' : 'HISTORY OFF'); }, (v) => (v ? 'ON' : 'OFF')), ...own, gap: 1 },
+    { ...choice('LENGTH', 'HOW FAR BACK IT GOES', LENGTHS, s.length, (v) => r.set('length', v), (v) => `${v} BARS`), ...off },
+    { ...choice('MOTION', 'KNOBS AND MACROS TOO', [true, false], s.motion, (v) => r.set('motion', v), (v) => (v ? 'ON' : 'OFF')), ...off },
+    { ...choice('MARK BEFORE', 'EDIT+REC KEEPS SO MUCH', BEFORE, s.before, (v) => r.set('before', v), (v) => `${v} BAR${v > 1 ? 'S' : ''}`), ...off },
+    { ...choice('MARK AFTER', 'AND SO MUCH MORE', AFTER_BARS, s.after, (v) => r.set('after', v), (v) => (v ? `${v} BAR${v > 1 ? 'S' : ''}` : 'NOTHING')), ...off },
+    { ...door(app, 'PERFORMANCE', 'RECORD A WHOLE SESSION', 'perf', live), gap: 1, cls: r.perf ? 'r' : 'h' },
+    { ...door(app, 'MOMENTS', 'WHAT YOU KEPT', 'takes', n ? `${n} KEPT` : 'NONE YET'), act: () => { PARENT.takes = 'prec'; app.go('takes'); } },
+  ]; },
 });
 
 /* ---------- TRANSFER ---------- */

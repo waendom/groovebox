@@ -85,6 +85,9 @@
 [data-rec] { cursor: pointer; }
 [data-rec].is-down .k-fill { fill: var(--alert); }
 [data-rec].is-down text { fill: var(--bg); }
+/* held: it has not decided yet (let go it records, held on it opens JAM HISTORY) */
+[data-rec].is-held .k-fill { fill: var(--fg); }
+[data-rec].is-held text { fill: var(--bg); }
 [data-skin="vfd"] .deck text.k-inv, [data-skin="crt"] .deck text.k-inv { fill: var(--fg); }
 
 /* ---------- landscape on tablets and computers (html.wide, set by main.js) ----------

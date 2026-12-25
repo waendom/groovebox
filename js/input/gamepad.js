@@ -38,10 +38,11 @@ function read(pad, previous) {
   return mask;
 }
 
-export function gamepadInput(input, { status, gesture }) {
+export function gamepadInput(input, { status, gesture, minus = () => {}, plus = () => {} }) {
   if (typeof navigator.getGamepads !== 'function') return () => {};
   let index = -1, previous = 0, blocked = false, blurred = false;
   let scanAt = 0, unsupported = false;
+  const middle = [false, false]; // the small buttons in the middle (minus, plus), which are no keys of the deck
 
   function change(i, down, silent = false) {
     const key = keys[i];
@@ -101,6 +102,7 @@ export function gamepadInput(input, { status, gesture }) {
     }
     const mask = read(pad, previous);
     if (blocked) { blocked = mask !== 0; return; }
+    [minus, plus].forEach((act, i) => { const down = !!pad.buttons[8 + i]?.pressed; if (down && !middle[i]) { gesture(); act(); } middle[i] = down; });
     if (mask !== previous) {
       // Modifiers before directions and PLAY. Release in reverse order.
       // Switching from left stick to right with the same direction must

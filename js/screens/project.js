@@ -34,8 +34,10 @@ function openName(app) {
 export function closeName(app) {
   const p = nameTarget(app);
   if (!app.ui.nameKb) return;
-  p.name = p.name.trim() || 'UNTITLED';
+  const { draft, back } = app.ui.nameKb;
+  p.name = p.name.trim() || (back ? '' : 'UNTITLED');
   app.ui.nameKb = null;
+  if (draft && back) back(); // (a name for something that is no song: back to its page)
 }
 /** Type one character (or SPACE, DEL, OK) at the cursor. */
 export function nameType(app, key) {
@@ -43,7 +45,8 @@ export function nameType(app, key) {
   if (!n) return;
   let s = p.name;
   if (key === 'OK' && n.draft) {
-    if (!p.name.trim()) { app.msg('ENTER A VERSION NAME'); return; }
+    if (!p.name.trim() && !n.back) { app.msg('ENTER A VERSION NAME'); return; }
+    n.back = null;
     closeName(app);
     n.done(p.name);
     return;
@@ -107,7 +110,7 @@ function nameMove(app, dir) {
 }
 function renderName(g, app) {
   const p = nameTarget(app), n = app.ui.nameKb;
-  g.put(0, 1, n.draft ? 'VERSION' : 'NAME', n.focus === 0 ? 'h' : 'd');
+  g.put(0, 1, n.path ? 'NAME' : n.draft ? 'VERSION' : 'NAME', n.focus === 0 ? 'h' : 'd');
   const s = p.name.padEnd(NAME_MAX).slice(0, NAME_MAX);
   [...s].forEach((ch, k) => g.put(9 + k, 1, ch === ' ' ? '·' : ch, k === n.pos && n.focus === 0 ? 'i c' : k === n.pos ? 'a' : ch === ' ' ? 'd' : 'h'));
   if (n.pos >= NAME_MAX && n.focus === 0) g.put(9 + NAME_MAX, 1, '▏', 'a');
@@ -165,7 +168,7 @@ export const project = {
     if (ui.versions && !ui.nameKb) return renderVersions(new Grid(), app);
     if (!ui.nameKb) return page.render(app);
     const g = new Grid();
-    title(g, ui.nameKb.draft ? 'PROJECT/VERSIONS/NAME' : 'PROJECT/NAME');
+    title(g, ui.nameKb.path ?? (ui.nameKb.draft ? 'PROJECT/VERSIONS/NAME' : 'PROJECT/NAME'));
     who(g, app);
     g.oy = 1;
     renderName(g, app);

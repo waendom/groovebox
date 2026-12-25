@@ -12,6 +12,9 @@ import { SKINS } from './screens/projectpages.js';
 import { renderMenu, menuInput, menuTap, menuState, helpState } from './screens/menu.js';
 import { createDemo, emptyProject, emptyChain, emptyPhrase } from './state/demo.js';
 import { randomDemo } from './state/demos.js';
+import { Recorder } from './tape/recorder.js';
+import { Preview } from './tape/preview.js';
+import { openHistory, historyOpen } from './screens/history.js';
 import { TakePlayer } from './sequencer/takeplay.js';
 import { takeSong } from './ensemble/take.js';
 import { migrateProject } from './state/migrate.js';
@@ -91,6 +94,15 @@ const player = new Player(project, engine);
 const audition = new Audition(engine); // NOTE page: one step heard on its own (app.hearStep)
 const taken = new TakePlayer(engine); // TAKE page: bars that were kept, heard while the song is stopped
 let hearTimer = 0, hearNext = 0;
+/* JAM HISTORY: everything that is played and moved stays on a tape for a while (js/tape/). It only watches. */
+const recorder = new Recorder({
+  player, engine, project: () => project, song: () => project.name, track: () => ui.track, dragging: () => dragging,
+  say: (text) => app.msg(text), redraw: () => { needsDraw = true; }, keep: !storage.readonly,
+  // storing waits for a quiet moment, so it never meets the clock of a song that plays
+  later: (fn) => (window.requestIdleCallback ? requestIdleCallback(fn, { timeout: 8000 }) : setTimeout(fn, 400)),
+});
+player.onTempo = () => recorder.tempoSet();
+const preview = new Preview(engine, player, { stopped: () => { needsDraw = true; } }); // HISTORY: a moment heard on its own
 /** Pages that tell with edits() which events change the song (NOTE, CURVES). */
 const screenEdits = () => !!SCREENS[ui.screen].edits;
 
@@ -267,6 +279,7 @@ function restoreProject(json) {
   for (const id of Object.keys(old)) if (!data.instruments?.[id]) changed.push(Number(id));
   for (const k of Object.keys(project)) delete project[k];
   Object.assign(project, data);
+  recorder.forget(); // (no hand turned these knobs)
   engine.restored(changed);
   lastSnap = 0;
   needsDraw = true;
@@ -278,7 +291,7 @@ const app = {
     ui.kbdBase = pianoBase(inst, clamp(Math.floor(auditionKey(inst) / 12) * 12, 12, 108));
     redrawDeck();
   },
-  project, ui, engine, player,
+  project, ui, engine, player, recorder, preview,
   saveSpeechEdit() { needsDraw = true; scheduleAutosave(); },
   dirty() { needsDraw = true; },
   go(id) { ui.screen = id; ui.sel = null; ui.place = null; needsDraw = true; },
@@ -378,6 +391,30 @@ const app = {
    * or false (the chosen channels together, through the master) }. It renders offline from a copy of the
    * project; live playback stops first.
    */
+  /** A song made from a moment (HISTORY) as sound: into the sample list, or into a file. */
+  async renderMoment(song, name, as) {
+    if (ui.rendering) { app.msg('STILL RENDERING, ONE MOMENT'); return null; }
+    const { renderAudio } = await import('./audio/render.js');
+    ui.rendering = true;
+    needsDraw = true;
+    try {
+      const r = await renderAudio(song, { loops: 1, end: 'ring', samples: engine.samples, sampleRate: 48000, onProgress: (x) => app.msg(`RENDERING ${name}: ${Math.round(x * 100)}%`) });
+      if (r.error) { app.msg(r.error); return null; }
+      if (as === 'wav') {
+        const { encodeWav } = await import('./state/wav.js'), wav = encodeWav(r.channels, r.sampleRate, { bits: 24 });
+        saveBlob(new Blob([wav], { type: 'audio/wav' }), `${fileNameFor({ ...song, name }).replace(/\.groovebox\.json$/, '')}-${Math.round(song.bpm)}bpm.wav`);
+        app.msg(`SAVED A WAV, ${(wav.byteLength / 1048576).toFixed(1)} MB`);
+        return true;
+      }
+      const s = await engine.samples.add(name, r.channels, r.sampleRate, 60, MOST_SECONDS);
+      app.msg(s.truncated ? `SAMPLE ${s.id}, CUT AFTER ${MOST_SECONDS} SECONDS` : `SAMPLE ${s.id} "${name}"`);
+      storage.persist();
+      return s.id;
+    } catch (e) {
+      app.msg(`NOT RENDERED: ${String(e.message || e).toUpperCase().slice(0, 26)}`);
+      return null;
+    } finally { ui.rendering = false; needsDraw = true; }
+  },
   async exportAudio(o) {
     if (ui.rendering) { app.msg('STILL RENDERING, ONE MOMENT'); return; }
     const { renderAudio, renderPlan, heardTracks } = await import('./audio/render.js');
@@ -490,6 +527,7 @@ const app = {
   },
   /** Play a pad; vel defaults to the last volume (64 = normal, above = accent). */
   hitPad(kitId, i, vel = null, fromPads = false, live = fromPads) {
+    if (fromPads) recordUp();
     engine.unlock();
     const v = vel ?? ui.last.vol / 0x7f;
     const t = engine.now + 0.003;
@@ -641,6 +679,13 @@ const app = {
     const live = cues.map((c) => (c ? { cid: c.cid, row: c.row, crow: 0 } : { stop: true }));
     startPlayback({ mode: 'song', row: first.row, live }, `PERFORM: ${cues.filter(Boolean).length} TRACK(S) PLAY`);
   },
+  /** MARK: the last bars, this one and the next stay (EDIT+REC, M, minus on a gamepad). Nothing stops, no page opens. */
+  mark() { app.msg(recorder.mark()); needsDraw = true; },
+  changed() { scheduleAutosave(); },
+  /** The keyboard of PROJECT for the name of something else. done(name) with OK, back() with OPTION. */
+  nameSomething(name, path, done, back) { ui.versions = null; ui.nameKb = { focus: 2, kr: 1, kc: 0, pos: Math.min(name.length, 12), draft: { name }, path, done, back }; app.go('project'); },
+  /** JAM HISTORY at what this page is about (REC held, plus on a gamepad). */
+  openHistory() { ui.menu.open = false; openHistory(app); needsDraw = true; },
   toggleRec() {
     ui.rec = !ui.rec;
     recTake = false;
@@ -656,8 +701,7 @@ const app = {
     app.msg(ui.rehearse ? 'REHEARSAL: KEYS PLAY BUT WRITE NOTHING' : 'REHEARSAL OFF: KEYS WRITE AGAIN');
   },
   /** REC key: a tap arms or disarms; a quick second tap records after a count-in. */
-  recTap() {
-    const now = performance.now();
+  recTap(now = performance.now()) {
     const second = ui.rec && now - lastRecTap < 400;
     lastRecTap = now;
     if (!second) { app.toggleRec(); return; }
@@ -873,9 +917,9 @@ const app = {
 window.groovebox = app; // handy in the browser console
 
 engine.samples.onChange = () => { needsDraw = true; };
-engine.onFxChange = () => { needsDraw = true; scheduleAutosave(); };
+engine.onFxChange = (c) => { needsDraw = true; scheduleAutosave(); recorder.fxSet(c); };
 player.recording = () => ui.rec;
-player.onStart = () => { clearTimeout(hearTimer); audition.clear(); taken.stop(); };
+player.onStart = () => { clearTimeout(hearTimer); audition.clear(); taken.stop(); preview.stop(); };
 if (params.has('bandlog')) player.band.debug = true;
 player.clickOn = () => project.rec.click === 2 || (project.rec.click === 1 && ui.rec);
 
@@ -915,6 +959,7 @@ function logNote(instId, n, vol, kind) {
   // the band hears what is played by hand
   if (!ui.rehearse) x.heard = player.band.live(player, instId, n, vol / 127, engine.heard);
   noteLog.push(x);
+  x.tape = recorder.noteOn(ui.track, instId, n, vol, kind !== 'kit');
   while (noteLog.length && now - noteLog[0].wall > SKIP_SECONDS * 1000) noteLog.shift();
   return x;
 }
@@ -992,7 +1037,7 @@ function asOwn(fn) {
 /** The hand is off the knob: a recorded turn gives the knob back its own value (what is heard follows the curve). */
 function letGo() {
   if (!touch || onKnob()) return;
-  if (touch.last) for (const [o, k, v] of touch.back ?? []) o[k] = v;
+  if (touch.last) for (const [o, k, v] of touch.back ?? []) { o[k] = v; recorder.watch.acceptOf(o, k, v); }
   touch = null;
 }
 /** A knob moved by hand to v: remember it, and write it while recording. */
@@ -1152,6 +1197,7 @@ let savedText = restored ? JSON.stringify(project) : null, differs = null; // wh
 /** Changes that the autosave has not written yet (it waits a moment). Moving about is no change. */
 app.unsaved = () => { if (!saveTimer) return false; differs ??= JSON.stringify(project) !== savedText; return differs; };
 function scheduleSession() {
+  recorder.changed();
   if (tourHold || storage.readonly) return;
   differs = null;
   clearTimeout(saveTimer);
@@ -1205,7 +1251,9 @@ function useProject(fresh) {
   for (const k of Object.keys(project)) delete project[k];
   Object.assign(project, fresh);
   taken.stop();
-  player.band.forget(); // the bars kept for TAKE belong to the song that is gone
+  preview.stop();
+  recorder.newSong(); // the tape belongs to the song that is gone
+  player.band.forget();
   engine.reload();
   preloadSamples();
   app.applySkin();
@@ -1308,6 +1356,8 @@ function frame(now) {
   frameId = requestAnimationFrame(frame);
   pollGamepad(now);
   letGo();
+  recorder.frame(now);
+  historyOpen(app);
   watchBuffer(now);
   // a drum kit view whose kit is gone (type changed to sampler or synth) falls back to INST
   if (KIT_VIEWS.includes(home(ui.screen)) && hiddenViews(app).includes(home(ui.screen)) && padKitId(app) === null) { app.go('inst'); needsDraw = true; }
@@ -1463,6 +1513,11 @@ function onInput(ev) {
   // the tour lets only the inputs of its current task through (and none between tasks)
   if (inputGate && !inputGate(ev)) { needsDraw = true; return; }
   if (ui.menu.open) { menuInput(app, ev); needsDraw = true; return; }
+  if (ev.type === 'a' || ev.type === 'aDouble') {
+    // REC first, then EDIT: the same MARK
+    if (recDown) { cancelRec(); input.use('a'); app.mark(); return; }
+    editBefore = { top: undoStack.at(-1) ?? null, screen: ui.screen };
+  } else if (ev.type === 'aUp') editBefore = null;
   if (ev.type === 'nav') {
     // performance mode is the F left of SONG: SELECT+LEFT on SONG goes there, SELECT+RIGHT back
     if (ui.screen === 'song' && ev.dir === 'left') { if (!ui.perf) app.togglePerf(); else app.msg('PERFORM. SHIFT+→ BACK TO SONG'); return; }
@@ -1595,6 +1650,7 @@ window.addEventListener('keydown', (e) => {
   if (e.repeat) return;
   if (e.code === 'KeyQ') { e.preventDefault(); app.toggleRehearsal(); return; }
   if (e.code === 'KeyR') { e.preventDefault(); recordKey(); return; }
+  if (e.code === 'KeyM') { e.preventDefault(); app.mark(); return; }
   if (e.code === 'KeyC' || e.code === 'KeyV') {
     e.preventDefault();
     ui.kbdBase = pianoBase(keyboardInstrument(), clamp(ui.kbdBase + (e.code === 'KeyV' ? 12 : -12), 12, 108));
@@ -1603,6 +1659,7 @@ window.addEventListener('keydown', (e) => {
   }
 });
 window.addEventListener('keyup', (e) => {
+  if (e.code === 'KeyR') recordUp('key');
   const n = kbdHeld.get(e.code);
   if (n === undefined) return;
   kbdHeld.delete(e.code);
@@ -1680,10 +1737,33 @@ projectInput.addEventListener('change', async () => {
 });
 document.addEventListener('pointerup', () => { if (pendingProjectFile) { pendingProjectFile = false; projectInput.click(); } }, true);
 
-function recordKey() {
+/* REC. Pressed it shows at once that it is down; what it does it does when it is let go, because held for REC_HOLD ms it opens
+   JAM HISTORY instead, and then neither records nor counts in. Playing a key or a pad while it is down decides it at once: REC. */
+const REC_HOLD = 450;
+let recDown = null; // { at (when it was pressed), by (finger or key), timer }
+function recordKey(by = 'key') {
   if (input.held.has('select')) { input.use('select'); app.skipBack(); return; }
   if (input.held.has('b')) { input.use('b'); app.captureNotes(); return; }
-  app.recTap();
+  if (input.held.has('a')) { input.use('a'); takeEditBack(); app.mark(); return; }
+  cancelRec();
+  recDown = { at: performance.now(), by, timer: setTimeout(() => { cancelRec(); app.openHistory(); }, REC_HOLD) };
+  recLight(true);
+}
+const recLight = (on) => deckEl.querySelector('[data-rec]')?.classList.toggle('is-held', on);
+function cancelRec() { if (recDown) { clearTimeout(recDown.timer); recDown = null; recLight(false); } }
+function recordUp(by = null) {
+  if (!recDown || (by !== null && recDown.by !== by)) return;
+  const { at } = recDown;
+  cancelRec();
+  app.recTap(at);
+}
+/** EDIT+REC is one key press for MARK: what EDIT alone had done to the page before REC came is taken back. */
+let editBefore = null; // { top (undo), screen } when EDIT was pressed
+function takeEditBack() {
+  if (!editBefore) return;
+  if (ui.screen !== editBefore.screen) app.go(editBefore.screen);
+  if ((undoStack.at(-1) ?? null) !== editBefore.top) app.undo({ quiet: true });
+  editBefore = null;
 }
 
 function shiftPiano(delta) {
@@ -1706,6 +1786,7 @@ function pianoInstrument() {
   return first ?? ui.last.inst;
 }
 function pianoDown(n) {
+  recordUp(); // (REC still under a finger: it counts from this note on)
   engine.unlock();
   const rehearse = ui.rehearse; // rehearsal: the keys sound, but neither step entry nor recording writes
   // in the sample and preset lists the piano plays the sound under the cursor, at the key's note
@@ -1749,6 +1830,7 @@ function pianoUp(n) {
   if (!pianoHeld.length) player.liveRelease(engine.now + 0.005, v.releaseTime?.() ?? 0.5);
   player.band.liveEnd(log?.heard, engine.heard);
   if (log) log.len = clamp(Math.round((performance.now() - log.wall) / 1000 / (log.pos?.dur ?? engine.stepDur()) * 16), 1, 1024);
+  recorder.noteOff(log?.tape);
   recordRelease(rec);
 }
 deckEl.addEventListener('pointerdown', (e) => {
@@ -1760,7 +1842,7 @@ deckEl.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   engine.unlock();
   if (reh) { app.toggleRehearsal(); return; }
-  if (rec) { recordKey(); return; }
+  if (rec) { recordKey(e.pointerId); return; }
   if (oct) { shiftPiano(oct.dataset.oct === 'up' ? 6 : -6); return; }
   const n = +key.dataset.note;
   pianoRelease(e); // this pointer's old note, if its release was never heard
@@ -1778,9 +1860,9 @@ function pianoRelease(e) {
   setNoteDown(deckEl, n, false);
   pianoUp(n);
 }
-window.addEventListener('pointerup', pianoRelease, true);
-window.addEventListener('pointercancel', pianoRelease, true);
-const pianoAllUp = () => { for (const id of [...pianoFingers.keys()]) pianoRelease({ pointerId: id }); };
+window.addEventListener('pointerup', (e) => { recordUp(e.pointerId); pianoRelease(e); }, true);
+window.addEventListener('pointercancel', (e) => { if (recDown?.by === e.pointerId) cancelRec(); pianoRelease(e); }, true);
+const pianoAllUp = () => { cancelRec(); for (const id of [...pianoFingers.keys()]) pianoRelease({ pointerId: id }); };
 document.addEventListener('visibilitychange', () => { if (document.hidden) { pianoAllUp(); flushPending(); } });
 window.addEventListener('blur', pianoAllUp);
 
@@ -1796,6 +1878,8 @@ const pollGamepad = gamepadInput(input, {
     else app.msg(engine.running ? 'GAMEPAD ON   L EDIT   R SHIFT STICK' : 'GAMEPAD ON   TAP SCREEN FOR AUDIO');
   },
   gesture() { if (!engine.running) engine.unlock(); },
+  // the two small buttons in the middle: minus keeps the moment, plus opens the history
+  minus() { app.mark(); }, plus() { app.openHistory(); },
 });
 
 /* ---------- undo and redo gestures: two (undo) or three (redo) fingers, tapped twice quickly ---------- */

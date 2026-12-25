@@ -89,7 +89,7 @@ export class Player {
     this.tape = new Tape(); // what was played, bar by bar (tape/tape.js)
     this.band = new Band(); // the musicians (ensemble/band.js), silent unless the song has a band
     this.band.tape = this.tape;
-    this.stays = Array(TRACKS).fill(null); // a chain that plays on until the next bar though its cell holds another one by now
+    this.stays = Array(TRACKS).fill(null); // what phraseAt says until the next bar, though the chain or its cell holds another phrase by now (HISTORY: PUT IN)
     this.fired = null; // what trigger() played last: { n, vel } or { skip } when chance left it out
     // per track: null = follows the song, { cid, row, crow } = loops its own chain, { stop: true } = silent
     this.live = Array(TRACKS).fill(null);
@@ -444,6 +444,7 @@ export class Player {
     const m = this.mode;
     const { row, crow } = this.pos;
     if (m.mode === 'phrase') return tr === m.track ? { p: m.phraseId, t: 0, page: crow } : null;
+    if (this.stays[tr]) return this.stays[tr];
     const L = m.mode === 'song' ? this.live[tr] : null;
     if (L) {
       // performance: this track loops a chain of its own, or is silent
@@ -451,7 +452,7 @@ export class Player {
       const chain = this.p.chains[L.cid], here = chainAt(this.p, chain, L.crow), cr = here && chain[here.row];
       return cr && cr.p !== null ? { p: cr.p, t: cr.t, cid: L.cid, crow: here.row, page: here.page, live: true } : null;
     }
-    const cid = m.mode === 'chain' ? (tr === m.track ? m.chainId : null) : this.stays[tr] ?? this.p.song[row][tr];
+    const cid = m.mode === 'chain' ? (tr === m.track ? m.chainId : null) : this.p.song[row][tr];
     if (cid === null || cid === undefined) return null;
     // a chain shorter than the longest one in its song row starts over instead of falling silent
     const chain = this.p.chains[cid], here = chainAt(this.p, chain, crow), cr = here && chain[here.row];

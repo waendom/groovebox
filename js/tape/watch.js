@@ -3,7 +3,7 @@
 // and none can be forgotten. What it finds goes on the tape: a number as a move (tape.move), everything else as a switch.
 //   HAND   turned by hand             MACRO   a knob that went along with a macro (of: 'mac.0')
 //   what a curve, a musician or a modulator does is not in the song's own knobs and is never seen here
-import { chOf, MASTER_CH, INPUT_CH, GROUP_CH } from '../state/fxdefs.js';
+import { trackOf, slotValues } from '../state/fxdefs.js';
 
 /** Names that are no knobs: what the machines write by themselves, names, wiring and data. */
 const SKIP = new Set(['reg', 'name', 'tag', 'id', 'uid', 'sample', 'cutsFor', 'text', 'note', 'trimDb', 'color', 'home', 'x', 'y', 'v0', 'base', 'macros']);
@@ -20,6 +20,7 @@ class Shadow {
   }
   /** tell(name, was, now) for every value that is another one. */
   look(obj, tell) {
+    this.obj = obj;
     const { keys, vals } = this;
     let n = 0;
     for (let i = 0; i < keys.length; i++) { const now = obj[keys[i]]; if (now !== vals[i] && (plain(now) || now === undefined)) { tell(keys[i], vals[i], now); vals[i] = now; n++; } }
@@ -35,6 +36,10 @@ export class Watch {
   constructor() { this.shadows = new Map(); this.quiet = true; }
   /** Another song, an undo, a take: what is different now was not turned by a hand. */
   forget() { this.quiet = true; }
+  /** What an effect channel stands at was set by the song itself. */
+  acceptFx(p, c) { p.fx[c]?.slots.forEach((slot, s) => { this.shadows.get(`x${c}.${s}`)?.take({ type: slot.type, on: slot.on }); this.shadows.get(`x${c}.${s}.p`)?.take(slotValues(slot)); }); }
+  /** A value of this object was put back. */
+  acceptOf(obj, key, value) { for (const s of this.shadows.values()) if (s.obj === obj) { const i = s.keys.indexOf(String(key)); if (i >= 0) s.vals[i] = value; } }
   /** One value was set by the song itself. */
   accept(id, key, value) { const s = this.shadows.get(id), i = s ? s.keys.indexOf(key) : -1; if (i >= 0) s.vals[i] = value; }
 
@@ -61,7 +66,7 @@ export class Watch {
     see('song', this.root, (k, a, b) => add(null, null, `song.${k}`, a, b));
     // effects: a track's belong to it, the others to nobody
     p.fx.forEach((c, ch) => {
-      const tr = trackOf(p, ch);
+      const own = trackOf(ch), tr = own !== null && own < p.tracks.length ? own : null;
       c.slots.forEach((slot, s) => {
         const pre = tr !== null ? `fx.${s}` : `cfx.${ch}.${s}`, was = next.get(`x${ch}.${s}`)?.vals[0];
         see(`x${ch}.${s}`, { type: slot.type, on: slot.on }, (k, a, b) => add(tr, null, `${pre}.${k}`, a, b));
@@ -110,10 +115,4 @@ export class Watch {
     }
     return found.length;
   }
-}
-/** The track of an effect channel, null for groups, master and the input. */
-function trackOf(p, ch) {
-  if (ch === MASTER_CH || ch === INPUT_CH) return null;
-  for (let t = 0; t < p.tracks.length; t++) if (chOf(t) === ch) return t;
-  return null;
 }

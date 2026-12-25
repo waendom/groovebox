@@ -622,7 +622,7 @@ export class Engine {
       const v = Math.min(255, a);
       this.setFxValue(c, i, 0, Math.min(v, this.maxOf(def.type, 0)), time);
     }
-    this.onFxChange();
+    this.onFxChange(c);
   }
   maxOf(type, k) { return FX_DEFS[type]?.ctrl[k].max ?? 255; }
 
@@ -747,7 +747,7 @@ export class Engine {
     const k = +key[1];
     if (this.motionHold?.(tr, i, k)) return;
     this.setFxValue(c, i, k, Math.min(v, this.maxOf(this.p.fx[c].slots[i].type, k)), time);
-    this.onFxChange();
+    this.onFxChange(c);
   }
 
   /* ---------- live input ---------- */
