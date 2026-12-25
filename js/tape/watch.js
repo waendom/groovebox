@@ -25,109 +25,123 @@ function keyOf({ key, inst, tr }) {
     default: return `i${inst}`;
   }
 }
+const GRP = [0, 1, 2, 3].map((i) => `grp.${i}.`), FX = [0, 1, 2, 3].map((i) => `fx.${i}.`), MAC = [0, 1, 2, 3].map((i) => `mac.${i}`), LFO = Array.from({ length: 8 }, (_, i) => `lfo.${i}.`), PAD = Array.from({ length: 16 }, (_, i) => `pad.${i}.`);
 const plain = (v) => typeof v === 'number' || typeof v === 'string' || typeof v === 'boolean' || v === null;
 
 /** A copy of the plain values of an object, to compare with. */
 class Shadow {
   constructor(obj) { this.keys = []; this.vals = []; this.take(obj); }
   take(obj) {
-    this.obj = obj;
     this.keys.length = this.vals.length = 0;
-    for (const k in obj) if (!SKIP.has(k) && plain(obj[k])) { this.keys.push(k); this.vals.push(obj[k]); }
-  }
-  /** tell(name, was, now) for every value that is another one. */
-  look(obj, tell) {
-    this.obj = obj;
-    const { keys, vals } = this;
-    let n = 0;
-    for (let i = 0; i < keys.length; i++) { const now = obj[keys[i]]; if (now !== vals[i] && (plain(now) || now === undefined)) { tell(keys[i], vals[i], now); vals[i] = now; n++; } }
-    // (a value that was not there before: a default that became one of its own)
-    let c = 0;
-    for (const k in obj) if (!SKIP.has(k) && plain(obj[k])) c++;
-    if (c !== keys.length) { for (const k in obj) if (!SKIP.has(k) && plain(obj[k]) && !keys.includes(k)) { tell(k, undefined, obj[k]); n++; } this.take(obj); }
-    return n;
+    this.size = 0;
+    for (const k in obj) { this.size++; if (!SKIP.has(k) && plain(obj[k])) { this.keys.push(k); this.vals.push(obj[k]); } }
   }
 }
 
+// names of the knobs of an instrument, as curves know them (state/steps.js targets)
+const BARE = new Set(['vol', 'cutoff', 'pan', 'reso']), PM = new Set(['grain', 'acoustic', 'choir']);
+const bare = (k) => (BARE.has(k) ? k : `par.${k}`), pm = (k) => (BARE.has(k) ? k : `pm.${k}`);
+const filter = (k, pre) => (k === 'cutoff' || k === 'reso' ? k : pre + k), output = (k, pre) => (k === 'vol' || k === 'pan' ? k : pre + k);
+
 export class Watch {
-  constructor() { this.shadows = new Map(); this.quiet = true; this.keys = new Set(); } // keys: the parts of the song (tape.js stateOf) in which the last look found something
+  constructor() {
+    this.shadows = new WeakMap(); // object -> Shadow: an object that was not there before is another sound or effect, not a turned knob
+    this.sounds = new Map();      // instrument -> what it is
+    this.quiet = true;
+    this.keys = new Set();        // the parts of the song (tape.js stateOf) in which the last look found something
+    this.found = [];
+    this.root = {};               // the plain values of the song itself
+  }
   /** Another song, an undo, a take: what is different now was not turned by a hand. */
   forget() { this.quiet = true; }
   /** What an effect channel stands at was set by the song itself. */
-  acceptFx(p, c) { p.fx[c]?.slots.forEach((slot, s) => { this.shadows.get(`x${c}.${s}`)?.take({ type: slot.type, on: slot.on }); this.shadows.get(`x${c}.${s}.p`)?.take(slotValues(slot)); }); }
-  /** A value of this object was put back. */
-  acceptOf(obj, key, value) { for (const s of this.shadows.values()) if (s.obj === obj) { const i = s.keys.indexOf(String(key)); if (i >= 0) s.vals[i] = value; } }
-  /** One value was set by the song itself. */
-  accept(id, key, value) { const s = this.shadows.get(id), i = s ? s.keys.indexOf(key) : -1; if (i >= 0) s.vals[i] = value; }
+  acceptFx(p, c) { p.fx[c]?.slots.forEach((slot) => { this.shadows.get(slot)?.take(slot); const x = slotValues(slot); this.shadows.get(x)?.take(x); }); }
+  /** A value of this object was put back, or set by the song itself. */
+  acceptOf(obj, key, value) { const s = this.shadows.get(obj), i = s ? s.keys.indexOf(String(key)) : -1; if (i >= 0) s.vals[i] = value; }
+  accept(key, value) { this.acceptOf(this.root, key, value); }
+
+  /** Every value of obj that is another one than at the last look: key = pre + its name, or name(its name, pre). */
+  see(obj, tr, inst, pre, name = null) {
+    if (!obj) return;
+    const s = this.shadows.get(obj);
+    if (!s) { this.shadows.set(obj, new Shadow(obj)); return; }
+    if (this.quiet) { s.take(obj); return; }
+    const { keys, vals, size } = s;
+    for (let i = 0; i < keys.length; i++) {
+      const now = obj[keys[i]];
+      if (now === vals[i] || !(plain(now) || now === undefined)) continue;
+      this.found.push({ tr, inst, key: name ? name(keys[i], pre) : pre + keys[i], from: vals[i], to: now });
+      vals[i] = now;
+    }
+    // (a value that was not there before: a default that became one of its own)
+    let n = 0;
+    for (const k in obj) n++; // eslint-disable-line no-unused-vars
+    if (n === size) return;
+    for (const k in obj) if (!SKIP.has(k) && plain(obj[k]) && !keys.includes(k)) this.found.push({ tr, inst, key: name ? name(k, pre) : pre + k, from: undefined, to: obj[k] });
+    s.take(obj);
+  }
 
   /**
-   * Compare with the last look. ctx: { track (the user's), inst, at(tr) (where on the tape that is), move(who, from, to), event(x) }.
+   * Compare with the last look. ctx: { wall, trackOf(inst), move(who, from, to), event(x) }. Returns how much was another.
    */
   look(p, ctx) {
-    const quiet = this.quiet, next = this.shadows, found = [];
-    this.quiet = false;
-    const see = (id, obj, tell) => {
-      if (!obj) return;
-      const s = next.get(id);
-      if (!s) { next.set(id, new Shadow(obj)); return; }
-      if (quiet) { s.take(obj); return; }
-      s.look(obj, tell);
-    };
-    const add = (tr, inst, key, from, to) => found.push({ tr, inst, key, from, to });
+    const { found, root } = this;
+    found.length = 0;
     // the mixer: tracks, groups, master, tempo and swing
-    p.tracks.forEach((t, tr) => see(`t${tr}`, t, (k, a, b) => add(tr, null, `mix.${k}`, a, b)));
-    p.groups?.forEach((g, i) => see(`g${i}`, g, (k, a, b) => add(null, null, `grp.${i}.${k}`, a, b)));
-    see('master', p.master, (k, a, b) => add(null, null, `mst.${k}`, a, b));
-    this.root ??= {};
-    Object.assign(this.root, { bpm: p.bpm, swing: p.swing, root: p.key?.root, scale: p.key?.scale });
-    see('song', this.root, (k, a, b) => add(null, null, `song.${k}`, a, b));
+    p.tracks.forEach((t, tr) => this.see(t, tr, null, 'mix.'));
+    p.groups?.forEach((g, i) => this.see(g, null, null, GRP[i]));
+    this.see(p.master, null, null, 'mst.');
+    root.bpm = p.bpm; root.swing = p.swing; root.root = p.key?.root; root.scale = p.key?.scale;
+    this.see(root, null, null, 'song.');
     // effects: a track's belong to it, the others to nobody
-    p.fx.forEach((c, ch) => {
-      const own = trackOf(ch), tr = own !== null && own < p.tracks.length ? own : null;
-      c.slots.forEach((slot, s) => {
-        const pre = tr !== null ? `fx.${s}` : `cfx.${ch}.${s}`, was = next.get(`x${ch}.${s}`)?.vals[0];
-        see(`x${ch}.${s}`, { type: slot.type, on: slot.on }, (k, a, b) => add(tr, null, `${pre}.${k}`, a, b));
-        if (was !== undefined && was !== slot.type) next.delete(`x${ch}.${s}.p`); // (another effect: its knobs were not turned)
-        see(`x${ch}.${s}.p`, slot.params[slot.type], (k, a, b) => add(tr, null, `${pre}.${slot.type}.${k}`, a, b));
-      });
-    });
-    p.morphs?.forEach((l, tr) => l?.forEach((m, k) => { if (m) see(`m${tr}.${k}`, m, (key, a, b) => { if (key === 'v') add(tr, null, `mac.${k}`, a, b); }); }));
+    for (let ch = 0; ch < p.fx.length; ch++) {
+      const own = trackOf(ch), tr = own !== null && own < p.tracks.length ? own : null, { slots } = p.fx[ch];
+      for (let s = 0; s < slots.length; s++) { const slot = slots[s], pre = tr !== null ? FX[s] : `cfx.${ch}.${s}.`; this.see(slot, tr, null, pre); const x = slot.params[slot.type]; if (x) this.see(x, tr, null, `${pre}${slot.type}.`); }
+    }
+    p.morphs?.forEach((l, tr) => l?.forEach((m, k) => this.see(m, tr, null, MAC[k], (n, pre) => (n === 'v' ? pre : null))));
     // sounds
     for (const id in p.instruments) {
-      const x = p.instruments[id], i = Number(id), say = (key) => (k, a, b) => add(undefined, i, key(k), a, b);
+      const x = p.instruments[id], i = Number(id);
       if (!x) continue;
-      const sound = `i${id}`, was = next.get(sound)?.vals[0];
-      see(sound, { type: `${x.type} ${x.name}` }, (k, a, b) => add(undefined, i, 'sound', a, b));
-      if (was !== undefined && was !== `${x.type} ${x.name}`) { for (const k of [...next.keys()]) if (k.startsWith(`${sound}.`)) next.delete(k); } // (another preset is one switch)
-      see(`${sound}.p`, x.p, say((k) => (['vol', 'cutoff', 'pan', 'reso'].includes(k) ? k : ['grain', 'acoustic', 'choir'].includes(x.type) ? `pm.${k}` : `par.${k}`)));
-      x.modules?.forEach((m) => see(`${sound}.m${m.id}`, m.p, say((k) => ((m.type === 'filter' && ['cutoff', 'reso'].includes(k)) || (m.type === 'output' && ['vol', 'pan'].includes(k)) ? k : `mod.${m.id}.${k}`))));
-      x.mods?.forEach((m, n) => { if (!m) return; see(`${sound}.l${n}`, m, say((k) => `lfo.${n}.${k}`)); see(`${sound}.l${n}.p`, m.p, say((k) => `lfo.${n}.${k}`)); });
-      x.pads?.forEach((d, n) => { if (d) see(`${sound}.d${n}`, d.p, say((k) => `pad.${n}.${k}`)); });
+      const what = `${x.type} ${x.name}`, was = this.sounds.get(id);
+      if (was !== what) {
+        // another preset is one switch, not all its knobs
+        this.sounds.set(id, what);
+        for (const o of [x.p, ...(x.modules ?? []).map((m) => m.p), ...(x.mods ?? []).flatMap((m) => [m, m?.p]), ...(x.pads ?? []).map((d) => d?.p)]) if (o) this.shadows.get(o)?.take(o);
+        if (was !== undefined && !this.quiet) found.push({ tr: undefined, inst: i, key: 'sound', from: was, to: what });
+      }
+      this.see(x.p, undefined, i, '', PM.has(x.type) ? pm : bare);
+      x.modules?.forEach((m) => this.see(m.p, undefined, i, `mod.${m.id}.`, m.type === 'filter' ? filter : m.type === 'output' ? output : null));
+      x.mods?.forEach((m, n) => { if (m) { this.see(m, undefined, i, LFO[n]); this.see(m.p, undefined, i, LFO[n]); } });
+      x.pads?.forEach((d, n) => { if (d) this.see(d.p, undefined, i, PAD[n]); });
     }
     // the band and the machines
     const b = p.band;
     if (b) {
-      see('b', b, (k, a, c) => add(null, null, `band.${k}`, a, c));
-      see('bj', b.jam, (k, a, c) => add(null, null, `jam.${k}`, a, c));
-      see('bc', b.cond, (k, a, c) => add(null, null, `cond.${k}`, a, c));
-      for (const id in b.players) see(`bp${id}`, b.players[id], (k, a, c) => add(undefined, Number(id), `plr.${k}`, a, c));
-      b.links?.forEach?.((l, n) => { if (l && typeof l === 'object') see(`bl${n}`, l, (k, a, c) => add(null, null, `link.${n}.${k}`, a, c)); });
-      for (const r in b.form ?? {}) see(`bf${r}`, b.form[r], (k, a, c) => add(null, null, `form.${r}.${k}`, a, c));
+      this.see(b, null, null, 'band.');
+      this.see(b.jam, null, null, 'jam.');
+      this.see(b.cond, null, null, 'cond.');
+      for (const id in b.players) this.see(b.players[id], undefined, Number(id), 'plr.');
+      b.links?.forEach?.((l, n) => { if (l && typeof l === 'object') this.see(l, null, null, `link.${n}.`); });
+      for (const r in b.form ?? {}) this.see(b.form[r], null, null, `form.${r}.`);
     }
     for (const id in p.machines ?? {}) {
       const m = p.machines[id];
-      see(`k${id}`, m, (k, a, c) => add(undefined, Number(id), `mch.${k}`, a, c));
-      m?.lanes?.forEach((l, n) => { if (l && typeof l === 'object') see(`k${id}.${n}`, l, (k, a, c) => add(undefined, Number(id), `lane.${n}.${k}`, a, c)); });
+      this.see(m, undefined, Number(id), 'mch.');
+      m?.lanes?.forEach((l, n) => { if (l && typeof l === 'object') this.see(l, undefined, Number(id), `lane.${n}.`); });
     }
-    p.turing?.forEach((t, tr) => { if (t) see(`u${tr}`, t, (k, a, c) => add(tr, null, `trg.${k}`, a, c)); });
+    p.turing?.forEach((t, tr) => this.see(t, tr, null, 'trg.'));
+    const quiet = this.quiet;
+    this.quiet = false;
     this.keys.clear();
     if (quiet || !found.length) return 0;
 
     // a macro's knobs went along with it
-    const macs = found.filter((x) => x.key.startsWith('mac.'));
+    const macs = found.filter((x) => x.key?.startsWith('mac.'));
     if (macs.length) this.mac = { at: ctx.wall, list: macs.map((x) => ({ tr: x.tr, key: x.key, t: p.morphs[x.tr][Number(x.key.slice(4))].t })) };
     const lead = this.mac && ctx.wall - this.mac.at < 120 ? this.mac.list : [];
     for (const x of found) {
+      if (x.key === null) continue;
       if (x.tr === undefined) x.tr = ctx.trackOf(x.inst);
       const m = !x.key.startsWith('mac.') && lead.find((l) => (x.inst != null || l.tr === x.tr) && l.t.some((t) => t.key === x.key && (t.i ?? null) === (x.inst ?? null))); // (an effect knob is one of its own track)
       const name = x.key.slice(x.key.lastIndexOf('.') + 1);

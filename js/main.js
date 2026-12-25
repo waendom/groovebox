@@ -1047,7 +1047,7 @@ function grab(c, key, inst, v, { back = null, ...more } = {}) {
   letGo();
   const same = touch?.c === c && touch.key === key && (touch.inst ?? null) === (inst ?? null) ? touch : null;
   if (!same && touch) { touch.until = 0; letGo(); }
-  touch = { c, key, inst, last: same?.last ?? null, back: same?.back ?? back, ...more, v, until: dragging ? Infinity : performance.now() + 450 };
+  touch = { c, key, inst, screen: ui.screen, last: same?.last ?? null, back: same?.back ?? back, ...more, v, until: dragging ? Infinity : performance.now() + 450 };
   return motionRecording() && curveWrite();
 }
 /** Where a knob of targets() is stored: [object, property]. */
@@ -1519,6 +1519,8 @@ function onInput(ev) {
     // REC first, then EDIT: the same MARK
     if (recDown) { cancelRec(); input.use('a'); app.mark(); return; }
     editBefore = { top: undoStack.at(-1) ?? null, screen: ui.screen };
+    // a knob let go on another page a moment ago is done: nothing of it is written behind the step back that is kept now
+    if (touch && !dragging && touch.screen !== ui.screen) { touch.until = 0; letGo(); }
   } else if (ev.type === 'aUp') editBefore = null;
   if (ev.type === 'nav') {
     // performance mode is the F left of SONG: SELECT+LEFT on SONG goes there, SELECT+RIGHT back
@@ -1985,7 +1987,7 @@ screenEl.addEventListener('pointerdown', (e) => {
     app.snapshot({ type: 'edit' });
     enc.focus?.();
     dragging = true;
-    touch = enc.touch && enc.touch.c !== null && enc.touch.c !== undefined ? { ...enc.touch, until: Infinity } : null;
+    touch = enc.touch && enc.touch.c !== null && enc.touch.c !== undefined ? { ...enc.touch, screen: ui.screen, until: Infinity } : null;
     drag = { id: e.pointerId, enc, x: e.clientX, y: e.clientY, start: enc.get() };
     if (enc.absolute) { drag.rect = z.getBoundingClientRect(); turn(e); }
   } else if (d.vkey !== undefined) {

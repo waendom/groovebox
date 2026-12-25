@@ -508,7 +508,7 @@ function eventList(app) {
   return list;
 }
 export const hev = listPage({
-  id: 'hev', path: 'HISTORY/EVENTS', parent: 'hist', empty: 'NOTHING HAPPENED IN THIS PIECE',
+  id: 'hev', path: 'HISTORY/EVENTS', parent: 'hist', empty: 'NOTHING HAPPENED HERE',
   help: {
     about: 'EVERYTHING IN THE CHOSEN PIECE, IN ORDER. BRIGHT: YOU DID IT. DARK: A MACRO, A CURVE OR THE SONG DID.',
     keys: [['↑↓', 'ONE BY ONE'], ['B+↑↓', '16 LINES'], ['A', 'LOOK AT THIS KNOB'], ['PLAY', 'HEAR THE PIECE'], ['B', 'BACK TO HISTORY']],

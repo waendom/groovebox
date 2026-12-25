@@ -50,7 +50,7 @@ export class Recorder {
   /** A command moved an effect. */
   fxSet(c) { this.watch.acceptFx(this.env.project(), c); }
   /** A TPO command set the tempo. */
-  tempoSet() { this.watch.accept('song', 'bpm', this.env.project().bpm); }
+  tempoSet() { this.watch.accept('bpm', this.env.project().bpm); }
   /** Another song: nothing of the last one stays but what was saved. */
   newSong() { this.finish(true); if (this.perf) this.stopPerformance(); this.tape.clear(); this.watch.forget(); }
 
@@ -84,7 +84,7 @@ export class Recorder {
     if (now !== this.bar) {
       this.bar = now;
       if (this.waiting.some((w) => now > w.to)) this.finish();
-      if (this.perf && now - this.perf.from >= MAX_BARS) { this.stopPerformance(); env.say(`PERFORMANCE FULL AT ${MAX_BARS} BARS: IT IS KEPT`); }
+      if (this.perf && now - this.perf.from >= MAX_BARS) { this.stopPerformance(now - 1); env.say(`PERFORMANCE FULL AT ${MAX_BARS} BARS: IT IS KEPT`); }
     }
     tape.settle(env.project(), wall);
   }
@@ -175,11 +175,11 @@ export class Recorder {
     this.apply();
   }
   /** Ends the recording: the performance is the newest take, or null when nothing was played. */
-  stopPerformance() {
+  stopPerformance(to = Infinity) {
     const { tape, env, perf } = this;
     if (!perf) return null;
     tape.settle(env.project());
-    const m = cut(tape, perf.from, tape.now?.no ?? perf.from, { kind: 'performance', no: 1 + Math.max(0, ...this.takes.filter((t) => t.kind === 'performance').map((t) => t.no)), song: perf.song, name: '' });
+    const m = cut(tape, perf.from, Math.min(to, tape.now?.no ?? perf.from), { kind: 'performance', no: 1 + Math.max(0, ...this.takes.filter((t) => t.kind === 'performance').map((t) => t.no)), song: perf.song, name: '' });
     tape.held.delete(perf.hold);
     this.perf = null;
     this.apply_();
