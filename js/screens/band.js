@@ -38,7 +38,7 @@ export const band = rowsPage({
       ['A ON VARIATION', 'SAME PLAYERS, NEW NOTES'], ['A ON NEW SONG', 'SAVES YOURS FIRST'], ['B+LEFT/RIGHT', 'PREV/NEXT TRACK'], ['SHIFT+LEFT', 'JAM: SLIDERS FOR THE BAND']],
   },
   rows(app) {
-    const { project: p, ui } = app, b = p.band, c = (ui.band ??= {}).band ??= { row: 0 };
+    const { project: p, ui } = app, b = p.band, c = (ui.band ??= {}).band ??= { row: 0 }, deep = (b?.play ?? 2) > 1; // (a song without a band: as a new one begins)
     c.style ??= b?.style ?? STYLES[0].id;
     const style = styleOf(c.style);
     const n = b ? Object.keys(b.players).length : 0;
@@ -54,7 +54,7 @@ export const band = rowsPage({
     })];
     rows.push(choice('PLAYERS', n ? `${n} INSTRUMENT${n === 1 ? '' : 'S'} WITH A PLAYER` : 'NO PLAYERS YET. CHOOSE A BAND SET', [0, 1], b?.on ?? 0, (v) => { bandOf(p).on = v; }, (v) => (v ? 'PLAY' : 'OFF'), { cls: b?.on ? 'a' : 'd', gap: 1 }));
     rows.push(listening(app));
-    rows.push(choice('EVERY PASS', { REPEAT: b?.play > 1 ? 'THE SAME EVERY PASS. EVOLVE BUILDS FURTHER' : 'PLAYS THE SAME NOTES IN EVERY PASS', EVOLVE: b?.play > 1 ? 'GOES ON FROM PASS TO PASS, OVER 64 BARS' : 'CHANGES A LITTLE FROM PASS TO PASS', 'FREE JAM': 'ALWAYS NEW. TAKE KEEPS WHAT YOU LIKE' }[b?.mode ?? 'EVOLVE'], PLAY_MODES, b?.mode ?? 'EVOLVE', (v) => { bandOf(p).mode = v; }));
+    rows.push(choice('EVERY PASS', { REPEAT: deep ? 'THE SAME EVERY PASS. EVOLVE BUILDS FURTHER' : 'PLAYS THE SAME NOTES IN EVERY PASS', EVOLVE: deep ? 'GOES ON FROM PASS TO PASS, OVER 64 BARS' : 'CHANGES A LITTLE FROM PASS TO PASS', 'FREE JAM': 'ALWAYS NEW. TAKE KEEPS WHAT YOU LIKE' }[b?.mode ?? 'EVOLVE'], PLAY_MODES, b?.mode ?? 'EVOLVE', (v) => { bandOf(p).mode = v; }));
     rows.push({ label: 'VARIATION', value: `NO. ${b?.seed ?? p.seed ?? 1}`, about: 'THE SAME PLAYERS, OTHER NOTES', act: () => { const x = bandOf(p); x.seed = (x.seed % 9999) + 1; }, edit: (dir) => { const x = bandOf(p); x.seed = clamp(x.seed + { left: -1, right: 1, up: 10, down: -10 }[dir], 1, 9999); }, hint: [['A', 'NEXT'], ['A+←→', '±1']] });
     const row = ui.song.row, chords = chordRow(p, row), links = b?.links.length ?? 0;
     const mine = b?.players[instHere(app)];
@@ -63,9 +63,9 @@ export const band = rowsPage({
     rows.push({ ...door(app, 'CONNECTIONS', 'WHICH PLAYER REACTS TO WHICH', 'blinks', links ? String(links) : 'NONE'), cls: links ? 'h' : 'd' });
     rows.push({ ...door(app, 'HARMONY', 'CHORDS FOR EACH SONG ROW', 'bchords', chords === null ? 'YOUR KEY' : `ROW ${hex(chords)}`), cls: chords === null ? 'd' : 'h' });
     rows.push({ ...door(app, 'FORM', 'BREAKS, FILLS, SOLOS FOR EACH SONG ROW', 'bform', b?.form[row] ? `ROW ${hex(row)} SET` : 'FREE'), cls: b?.form[row] ? 'h' : 'd' });
-    rows.push({ ...door(app, 'CONDUCTOR', b?.play > 1 ? 'TAKES THE PLAN OVER FROM THE BAND' : 'PLANS BREAKS, FILLS AND SOLOS FOR YOU', 'bcond', b?.cond.on ? 'ON' : 'OFF'), cls: b?.cond.on ? 'a' : 'd' });
+    rows.push({ ...door(app, 'CONDUCTOR', deep ? 'TAKES THE PLAN OVER FROM THE BAND' : 'PLANS BREAKS, FILLS AND SOLOS FOR YOU', 'bcond', b?.cond.on ? 'ON' : 'OFF'), cls: b?.cond.on ? 'a' : 'd' });
     const st = app.player.playing && b?.on ? app.player.band.story : null;
-    rows.push({ ...door(app, 'STORY', 'WHAT THE BAND HAS IN MIND, AND WHY', 'bstory', st ? `BAR ${st.at * 4 + st.inSect + 1} OF ${st.L * 4}` : b?.play > 1 ? 'THE PLAN' : 'ONLY WITH DEEP'), cls: st ? 'a' : b?.play > 1 && n ? 'h' : 'd' });
+    rows.push({ ...door(app, 'STORY', 'WHAT THE BAND HAS IN MIND, AND WHY', 'bstory', st ? `BAR ${st.at * 4 + st.inSect + 1} OF ${st.L * 4}` : !deep ? 'ONLY WITH DEEP' : n ? 'THE PLAN' : 'NO PLAYERS'), cls: st ? 'a' : deep && n ? 'h' : 'd' });
     const heard = heardBars(app.player.band).length;
     rows.push({ ...door(app, 'TAKE', 'WRITES THE LAST BARS INTO PHRASES', 'btake', heard ? `${heard} BAR${heard > 1 ? 'S' : ''} HEARD` : 'NOTHING YET'), gap: 1, cls: heard ? 'h' : 'd' });
     rows.push({ label: 'NEW SONG', value: `WITH ${c.style}`, about: 'SAVES YOUR SONG, THEN STARTS A NEW ONE', hint: [['A ×2', 'OPEN']],

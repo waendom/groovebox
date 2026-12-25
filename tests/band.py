@@ -76,6 +76,12 @@ def band_checks(browser, base, add=None):
     held(SHIFT, 'ArrowRight')
     held(SHIFT, 'ArrowDown')
     three = screen()
+    # a song without a band says the same thing in every row
+    page.wait_for_function("() => document.querySelector('#screen').innerText.includes('LISTENING')", timeout=3000)
+    bare = [' '.join(l.split()) for l in text().split('\n')]
+    said = {k: next((l for l in bare if l.startswith(k)), '') for k in ['LISTENING', 'STORY', 'CAST']}
+    check('BAND ohne Band: LISTENING DEEP, und STORY sagt NO PLAYERS wie CAST statt ONLY WITH DEEP',
+          'DEEP' in said['LISTENING'] and 'NO PLAYERS' in said['STORY'] and 'NO PLAYERS' in said['CAST'] and js("() => a.project.band === undefined || a.project.band === null"), said)
     ok = row('BAND SET')
     held(EDIT, 'ArrowRight')
     style = js("() => u.band.band?.style ?? null")
