@@ -50,11 +50,11 @@ const late = (app, st) => Math.round(Math.abs(st.micro ?? 0) / 96 * 60000 / app.
 
 export const step = {
   help: {
-    about: 'ONE STEP IN DEPTH: ITS NOTES, WHEN THEY START, HOW LONG THEY RING, AND CHORDS TO PICK.',
-    keys: [['A', 'HEAR THE STEP / ADD AT +'], ['A+ARROWS', 'CHANGE THE VALUE'], ['DOWN, LEFT/RIGHT', 'PICTURE: OTHER STEP'], ['SHIFT+UP', 'CURVES: KNOBS THAT MOVE'],
-      ['SHIFT+DOWN', 'BACK TO THE PHRASE'], ['A+B', 'REMOVE OR RESET'], ['PLAY', 'LOOP THE PHRASE'],
-      ['LENGTH', 'STEPS + SIXTEENTHS'], ['BURST (DRUMS)', 'A ROLL INSIDE THE STEP'], ['AUTO', 'UNTIL NEXT NOTE OR OFF'], ['START', 'EARLY (-) OR LATE (+)'],
-      ['CHORDS', 'WRITES REAL NOTES'], ['CHD IN FX', 'BUILT WHILE PLAYING']],
+    about: 'ALL ABOUT ONE STEP: ITS NOTES, HOW LONG THEY RING, WHEN THEY START, AND CHORDS TO CHOOSE FROM.',
+    keys: [['A', 'PLAY THE STEP / ADD (ON +)'], ['A+ARROWS', 'CHANGE THE VALUE'], ['LEFT/RIGHT ON PICTURE', 'OTHER STEP'], ['SHIFT+UP', 'CURVES OF THIS PHRASE'],
+      ['SHIFT+DOWN', 'BACK TO THE PHRASE'], ['A+B', 'DELETE A NOTE / RESET'], ['PLAY', 'LOOP THE PHRASE'],
+      ['LENGTH', 'IN STEPS AND 1/16 STEPS'], ['BURST (DRUMS)', 'A ROLL WITHIN THE STEP'], ['AUTO', 'RINGS UNTIL THE NEXT NOTE'], ['START', 'EARLIER (-) OR LATER (+)'],
+      ['CHORDS', 'YOU CAN EDIT EVERY NOTE'], ['CHD IN FX', 'CHORD FROM ONE NOTE']],
   },
   enter(app) { app.ui.detail = { area: 'list', row: 0, col: 0, top: 0 }; },
   /** Does this event change the step (undo)? A tap of EDIT only at + and on a chord; elsewhere it plays the step. */
@@ -224,8 +224,8 @@ function rollOf(S, step, lines, playing) {
 /** The line that says what the field under the cursor is, and what EDIT does with it. */
 function about(app, { c, ph, st, notes, kit, now, root, list }) {
   const { project: p, ui } = app;
-  if (c.area === 'roll') return { tip: notes.length ? `STEP ${stepName(ph, ui.phrase.row)}: ${notes.length === 1 ? 'ONE NOTE' : `${notes.length} NOTES`}. ←→ GOES TO OTHERS` : `NO NOTE ON STEP ${stepName(ph, ui.phrase.row)}`, keys: [['←→', 'STEP'], ['A', 'HEAR']] };
-  if (c.area === 'key') return { tip: p.key?.scale ? 'KEY OF THE SONG. FITTING CHORDS COME FIRST' : 'NO KEY YET. PICK A SCALE FOR SUGGESTIONS', keys: [['A+←→', 'ROOT'], ['A+↑↓', 'SCALE']] };
+  if (c.area === 'roll') return { tip: notes.length ? `STEP ${stepName(ph, ui.phrase.row)}: ${notes.length === 1 ? 'ONE NOTE' : `${notes.length} NOTES`}. ←→: OTHER STEPS` : `NO NOTE ON STEP ${stepName(ph, ui.phrase.row)}`, keys: [['←→', 'STEP'], ['A', 'HEAR']] };
+  if (c.area === 'key') return { tip: p.key?.scale ? 'SONG KEY. CHORDS THAT FIT COME FIRST' : 'CHOOSE A SCALE TO SEE CHORDS THAT FIT', keys: [['A+←→', 'ROOT'], ['A+↑↓', 'SCALE']] };
   if (c.area === 'chords') {
     const { name, fits } = list[c.pick], inv = now?.name === name ? now.inv : 0;
     const spelled = voicing(name, root, inv).map(noteName).join(' ');
@@ -233,16 +233,16 @@ function about(app, { c, ph, st, notes, kit, now, root, list }) {
       keys: [['A', now?.name === name ? 'HEAR' : 'USE'], ['A+←→', 'INVERT'], ['A+↑↓', 'OCTAVE']] };
   }
   const x = notes[c.row], n = ringSteps(ph, ui.phrase.row);
-  if (!x) return { tip: 'EDIT ADDS A NOTE THAT PLAYS WITH THE STEP', keys: [['A', 'ADD NOTE']] };
+  if (!x) return { tip: 'EDIT ADDS A NOTE TO THIS STEP', keys: [['A', 'ADD NOTE']] };
   if (c.col === 1) return { tip: `VOLUME OF THIS NOTE ONLY: ${Math.round((x.v ?? 127) / 127 * 100)}%`, keys: [['A+←→', '±1'], ['A+↑↓', '±10'], ['A+B', 'FULL']] };
-  if (c.col === 2 && kit) return { tip: x.rep ? `HIT ${x.rep} TIMES IN THIS STEP, GETTING ${x.up ? 'LOUDER' : 'SOFTER'}` : 'ONE HIT. A BURST ROLLS INSIDE THE STEP', keys: [['A+←→', 'HITS'], ['A+↑↓', 'SOFTER, LOUDER'], ['A+B', 'ONE']] };
+  if (c.col === 2 && kit) return { tip: x.rep ? `HIT ${x.rep} TIMES IN THIS STEP, GETTING ${x.up ? 'LOUDER' : 'SOFTER'}` : 'ONE HIT. MORE THAN ONE MAKES A ROLL', keys: [['A+←→', 'HITS'], ['A+↑↓', 'SOFTER, LOUDER'], ['A+B', 'ONE']] };
   if (c.col === 2) {
-    return { tip: x.len ? `RINGS ${gate(x.len)} STEP${x.len === 16 ? '' : 'S'}, THEN LETS GO` : `AUTO: RINGS ${n} STEP${n === 1 ? '' : 'S'}, ${n < ph.length ? `UP TO STEP ${stepName(ph, (ui.phrase.row + n) % ph.length)}` : 'ONCE ROUND'}`,
+    return { tip: x.len ? `RINGS FOR ${gate(x.len)} STEP${x.len === 16 ? '' : 'S'}` : `AUTO: RINGS ${n} STEP${n === 1 ? '' : 'S'}, ${n < ph.length ? `UP TO STEP ${stepName(ph, (ui.phrase.row + n) % ph.length)}` : 'ONCE ROUND'}`,
       keys: [['A+←→', '1/16'], ['A+↑↓', '1 STEP'], ['A+B', x === st ? 'AUTO' : 'RESET']] };
   }
-  if (c.col === 3) return { tip: st.micro ? `THE STEP PLAYS ${late(app, st)} MS ${st.micro > 0 ? 'AFTER' : 'BEFORE'} THE CLICK` : 'THE STEP PLAYS RIGHT ON THE CLICK', keys: [['A+←→', 'EARLY, LATE'], ['A+B', 'ON GRID']] };
+  if (c.col === 3) return { tip: st.micro ? `THE STEP PLAYS ${late(app, st)} MS ${st.micro > 0 ? 'LATE' : 'EARLY'}` : 'THE STEP PLAYS EXACTLY ON THE BEAT', keys: [['A+←→', 'EARLY, LATE'], ['A+B', 'ON GRID']] };
   const chd = st.fx.some((f) => f?.c === 'CHD');
-  return { tip: chd ? 'CHD IN FX ADDS ITS OWN NOTES TO THESE' : notes.length > 1 && now ? `THE STEP PLAYS ${chordName(now)}` : notes.length > 1 ? `THE STEP PLAYS ${notes.length} NOTES` : kit ? 'ONE PAD. + ADDS MORE HITS' : 'ONE NOTE. PICK A CHORD BELOW OR ADD NOTES',
+  return { tip: chd ? 'THE CHD COMMAND ADDS MORE NOTES' : notes.length > 1 && now ? `THE STEP PLAYS ${chordName(now)}` : notes.length > 1 ? `THE STEP PLAYS ${notes.length} NOTES` : kit ? 'ONE DRUM. + ADDS ANOTHER' : 'ONE NOTE. CHOOSE A CHORD OR ADD NOTES',
     keys: [['A+←→', kit ? 'PAD' : 'SEMI'], ['A+↑↓', kit ? '±12' : 'OCT'], ['A+B', 'DEL']] };
 }
 

@@ -106,7 +106,7 @@ export function lead(c) {
       const v = clamp01(lerp(P.vel, call.v, .5 * L.callAmt));
       S.queue = notes.map((x) => ({ ...x, v: v * (1 + x.acc), why: 'ANSWER' }));
       S.free = notes.at(-1).at + Math.max(2, notes.at(-1).len) + P.breath;
-      c.say(`TAKES UP ${notes.length} NOTES OF THE CALL`, L.callBy);
+      c.say(`ANSWERS WITH ${notes.length} OF ITS NOTES`, L.callBy);
       if (what.on.length >= 3) S.heard = what;
     }
   }
@@ -115,7 +115,7 @@ export function lead(c) {
   if (step0 === 0) {
     let op = S.plan.plan[c.inSect];
     if (c.cue.entry && op === '-' && leads) op = 'S';
-    if (op !== '-' && L.act > .3 && L.room) { c.say('LETS THE OTHERS SPEAK', L.actBy); op = '-'; }
+    if (op !== '-' && L.act > .3 && L.room) { c.say('LEAVES ROOM FOR OTHERS', L.actBy); op = '-'; }
     if (op !== '-' && !S.queue.length) {
       const base = S.plan.letter === 'B' && S.heard && c.answers ? S.heard : idea(S.plan.letter);
       let what = base, shift = 0, from = c.now + (base.start ?? 0);

@@ -40,10 +40,9 @@ const SHORT = (label) => ABBR[label] ?? label.slice(0, 3);
 
 export const pads = {
   help: {
-    about: 'PLAY THE KIT, ROLL, RECORD, AND PLAY THE TRACK EFFECTS BELOW, LIKE ON A SAMPLER.',
-    keys: [['TAP / A', 'PLAY PAD'], ['A+B (HOLD)', 'ROLL THE PAD'], ['B + TAP (HOLD)', 'ROLL THE TAPPED PAD'],
-      ['DOWN', 'ROLL, REC, THEN THE FX'], ['B+LEFT/RIGHT', 'TRACK (FX AND REC)'], ['DRAG KNOBS', 'TURN THE TRACK FX'],
-      ['SHIFT+DOWN', 'DRUM SYNTH OF THE PAD'], ['SHIFT+UP', 'INSTRUMENT']],
+    about: 'PLAY THE DRUM KIT WITH YOUR FINGERS. BELOW ARE THE EFFECTS OF THE TRACK, TO TURN WHILE IT PLAYS.',
+    keys: [['TAP / A', 'PLAY A PAD'], ['B + TAP (HOLD)', 'ROLL'], ['DRAG KNOBS', 'TURN THE EFFECTS'], ['DOWN', 'ROLL SPEED, REC, EFFECTS'],
+      ['A+B (HOLD)', 'ROLL THE CHOSEN PAD'], ['B+LEFT/RIGHT', 'OTHER TRACK'], ['SHIFT+DOWN', 'SOUND OF THE PAD (PAGE D)'], ['SHIFT+UP', 'INSTRUMENT']],
   },
   render(app) {
     const { ui, project: p } = app;
@@ -109,7 +108,7 @@ export const pads = {
       else { const cd = def.ctrl[c.fx % 4 - 1]; info(g, app, [[`${def.name} `, 'd'], [`${cd.label} `, ''], [String(cd.fmt(slotValues(slot)[c.fx % 4 - 1])), 'h']]); }
       hints(g, c.fx % 4 === 0 ? [['A', 'ON/OFF'], ['A+↑↓', 'LIST'], ['←→', 'NEXT'], ['↑', 'ROLL']] : [['A+←→', 'TURN'], ['A+↑↓', 'x16'], ['B+←→', 'TRACK']]);
     } else {
-      info(g, app, c.zone === 'bar' ? [[c.item === 4 ? `REC WRITES HITS INTO TRACK ${ui.track + 1} WHILE PLAYING` : 'ROLL RATE FOR EDIT+OPT AND OPT+TAP', 'd']]
+      info(g, app, c.zone === 'bar' ? [[c.item === 4 ? `REC + PLAY WRITES YOUR HITS INTO TRACK ${ui.track + 1}` : 'ROLL SPEED. HOLD OPT AND TAP A PAD TO ROLL', 'd']]
         : [[`PAD ${c.i + 1} ${pad.name}`, 'h'], [`  ${drumTitle(pad.model)}${pad.route ? '  DRY' : ''}`, 'd']]);
       hints(g, c.zone === 'bar' ? [['A', 'SELECT'], ['←→', 'ITEM'], ['↓', 'FX']] : [['TAP', 'PLAY'], ['A+B', 'ROLL'], ['SHIFT+↓', 'SYNTH']]);
     }
@@ -135,7 +134,7 @@ export const pads = {
         }
         return true;
       case 'opt':
-        if (ev.dir === 'left' || ev.dir === 'right') { app.setTrack(clamp(ui.track + (ev.dir === 'left' ? -1 : 1), 0, p.tracks.length - 1)); app.msg(`TRACK ${ui.track + 1}: PADS PLAY THROUGH ITS FX, REC WRITES HERE`); }
+        if (ev.dir === 'left' || ev.dir === 'right') { app.setTrack(clamp(ui.track + (ev.dir === 'left' ? -1 : 1), 0, p.tracks.length - 1)); app.msg(`TRACK ${ui.track + 1}: ITS EFFECTS, REC WRITES HERE`); }
         return true;
       case 'a':
         if (c.zone === 'pads') app.hitPad(padKitId(app), c.i, null, true);

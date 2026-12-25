@@ -19,9 +19,9 @@ const secs = (x) => `${x.toFixed(3)}S`;
 
 export const cuts = {
   help: {
-    about: 'YOUR OWN SLICES OF THE SAMPLE (SLICES FREE). SLICE 1 IS ON C-4.',
-    keys: [['A ON FIND HITS', 'SLICES AT THE HITS AGAIN'], ['LEFT/RIGHT', 'WHICH SLICE'], ['A', 'PLAY THE SLICE'],
-      ['A+LEFT/RIGHT', 'MOVE ITS START A LITTLE'], ['A+UP/DOWN', 'MOVE IT A LOT'], ['A A', 'ADD A SLICE IN ITS MIDDLE'], ['A+B', 'DELETE IT'], ['B', 'BACK']],
+    about: 'THE SAMPLE CUT INTO SLICES. EACH KEY FROM C-4 UP PLAYS ONE OF THEM.',
+    keys: [['LEFT/RIGHT', 'OTHER SLICE'], ['A', 'PLAY THE SLICE'], ['A+LEFT/RIGHT', 'MOVE ITS START'], ['A+UP/DOWN', 'IN BIG STEPS'],
+      ['A A', 'CUT THE SLICE IN TWO'], ['A+B', 'DELETE THE SLICE'], ['A ON FIND HITS', 'NEW SLICES, ONE PER HIT'], ['B', 'BACK']],
   },
   render(app) {
     const { ui, engine } = app;
@@ -32,7 +32,7 @@ export const cuts = {
     title(g, 'INST/SLICES', sampleLabel(app, obj.sample).slice(0, 16));
     who(g, app, { inst: ui.instId });
     const lib = engine.samples, e = lib.info(obj.sample), list = cutsOf(obj, lib);
-    g.put(0, 2, 'FIND HITS', c.row === 0 ? 'h b' : 'd').put(12, 2, 'EDIT STARTS OVER', c.row === 0 ? 'i c' : 'd');
+    g.put(0, 2, 'FIND HITS', c.row === 0 ? 'h b' : 'd').put(12, 2, 'EDIT CUTS AGAIN', c.row === 0 ? 'i c' : 'd');
     if (!list || !e?.peaks) {
       g.put(0, 6, e?.failed ? 'SAMPLE NOT FOUND HERE' : 'LOADING THE SAMPLE…', 'd');
       rightPanel(g, app, 'cuts');
@@ -49,7 +49,7 @@ export const cuts = {
     g.put(0, 14, 'LENGTH', 'd').put(9, 14, secs((z - a) * dur), 'h');
     g.zone(0, 4, 28, 6, 'Next slice', 'data-cutnext="1"');
     rightPanel(g, app, 'cuts');
-    info(g, app, [[c.row === 0 ? 'FINDS UP TO 16 HITS, FIRST SLICE AT THE START' : 'EDIT PLAYS, EDIT+OPT DELETES, OPT: BACK', 'd']]);
+    info(g, app, [[c.row === 0 ? 'CUTS AT UP TO 16 HITS, REPLACES YOUR SLICES' : 'EDIT PLAYS, EDIT+OPT DELETES, OPT: BACK', 'd']]);
     hints(g, c.row === 0 ? [['A', 'FIND HITS'], ['↓', 'SLICES']] : [['←→', 'SLICE'], ['A+←→', 'MOVE'], ['A A', 'ADD']]);
     return g;
   },
@@ -90,7 +90,7 @@ export const cuts = {
       }
       case 'del':
         if (c.row !== 1) return true;
-        if (list.length <= 1) { app.msg('ONE SLICE STAYS'); return true; }
+        if (list.length <= 1) { app.msg('THE LAST SLICE CANNOT BE DELETED'); return true; }
         list.splice(c.sel, 1);
         if (c.sel === 0) list[0] = 0; // the next slice takes over from the start
         c.sel = Math.max(0, c.sel - 1);

@@ -15,13 +15,13 @@ import { TYPE_NAMES } from './instrument.js';
 
 const CELL = [[0, 2], [15, 2], [0, 11], [15, 11]]; // x, y of the four modulators
 const ABOUT = {
-  off: 'NOT IN USE. EDIT+←→ PICKS A TYPE',
-  ahd: 'ATTACK, HOLD, DECAY ON EVERY NOTE',
-  adsr: 'RELEASE STARTS ON A NOTE OFF',
-  drum: 'SHARP PEAK, A BODY, THEN DECAY',
-  lfo: 'REPEATING SHAPE IN TIME WITH THE SONG',
-  trig: 'FIRED BY ANOTHER TRACK. MINUS = DUCKING',
-  track: 'FOLLOWS THE NOTE OR ITS VOLUME',
+  off: 'NOT IN USE. EDIT+←→ CHOOSES A TYPE',
+  ahd: 'EVERY NOTE: RISES, HOLDS, THEN FADES',
+  adsr: 'LIKE AHD, BUT HOLDS UNTIL THE NOTE ENDS',
+  drum: 'A SHARP PEAK, THEN A SHORT FADE',
+  lfo: 'A WAVE THAT REPEATS IN TIME WITH THE SONG',
+  trig: 'STARTED BY THE NOTES OF ANOTHER TRACK',
+  track: 'FOLLOWS THE PITCH OR VOLUME OF THE NOTE',
 };
 function destinations(inst) {
   if (inst?.type === 'grain') return MOD_DESTS.concat(['pos', 'size', 'dens', 'spray']);
@@ -31,9 +31,9 @@ function destinations(inst) {
 }
 const DEST_ABOUT = {
   ...Object.fromEntries(ARTICULATORS.map(([k,,,tip])=>[k,tip])),
-  body: 'BODY OR RESONATOR TUBES', pressure: 'BOW, BREATH OR TREMOLO',
-  volume: '+ SHAPES THE LEVEL, - DUCKS IT', pitch: '100% = 2 OCTAVES', cutoff: '100% = 5 OCTAVES',
-  reso: 'MORE OR LESS RESONANCE', pan: 'LEFT / RIGHT', modamt: 'SCALES THE NEXT MODULATOR',
+  body: 'RESONANCE OF THE BODY', pressure: 'BOW, BREATH OR TREMOLO',
+  volume: '+ FOLLOWS THE SHAPE, - TURNS DOWN', pitch: '100% = 2 OCTAVES', cutoff: '100% = 5 OCTAVES',
+  reso: 'MORE OR LESS RESONANCE', pan: 'LEFT / RIGHT', modamt: 'STRENGTH OF THE NEXT MODULATOR',
 };
 
 const rowsOf = (m) => 3 + MOD_TYPES[m.type].params.length;
@@ -57,10 +57,9 @@ function rowText(m, r) {
 
 export const mods = {
   help: {
-    about: 'FOUR MODULATORS: ENVELOPES, LFOS, TRIGGERS FROM OTHER TRACKS.',
-    keys: [['ARROWS', 'MOVE (FOUR BLOCKS)'], ['A+LEFT/RIGHT', 'CHANGE (TYPE, DEST, VALUE)'], ['A+UP/DOWN', 'CHANGE x16'],
-      ['A+B ON TYPE', 'SWITCH THE MODULATOR OFF'], ['SHIFT+B / SHIFT+A', 'COPY/PASTE MOD'], ['B+LEFT/RIGHT', 'PREV/NEXT INSTRUMENT'],
-      ['TRIG ENV + VOLUME', 'MINUS AMOUNT = SIDECHAIN'], ['SHIFT+DOWN', 'INSTRUMENT']],
+    about: 'FOUR MODULATORS THAT MOVE KNOBS OF THIS SOUND BY THEMSELVES: VIBRATO, FILTER SWEEPS, PUMPING.',
+    keys: [['A+LEFT/RIGHT', 'CHANGE TYPE, TARGET, VALUE'], ['A+UP/DOWN', 'IN BIG STEPS'], ['A+B ON TYPE', 'TURN THE MODULATOR OFF'],
+      ['TRIG ENV, VOLUME, -', 'SIDECHAIN PUMPING'], ['SHIFT+B / SHIFT+A', 'COPY / PASTE'], ['B+LEFT/RIGHT', 'PREV/NEXT INSTRUMENT'], ['SHIFT+DOWN', 'INSTRUMENT']],
   },
   render(app) {
     const { ui } = app;
@@ -95,7 +94,7 @@ export const mods = {
     const m = list[c.slot];
     if (c.row === 0) info(g, app, [[`${c.slot + 1} `, 'a'], [ABOUT[m.type], 'd']]);
     else if (c.row === 1) info(g, app, [[`${MOD_DEST_NAMES[m.dest]}: `, 'h'], [DEST_ABOUT[m.dest], 'd']]);
-    else if (c.row === 2) info(g, app, [['AMOUNT ', 'd'], [amtFmt(m.amt), 'h'], ['  MINUS TURNS IT AROUND', 'd']]);
+    else if (c.row === 2) info(g, app, [['AMOUNT ', 'd'], [amtFmt(m.amt), 'h'], ['  MINUS: THE OTHER WAY', 'd']]);
     else {
       const d = MOD_TYPES[m.type].params[c.row - 3];
       info(g, app, [[`${MOD_TYPES[m.type].name} `, 'd'], [`${d.label} `, ''], [String(d.fmt(m.p[d.k])), 'h']]);

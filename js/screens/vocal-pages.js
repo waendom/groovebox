@@ -78,7 +78,7 @@ export function renderChoir(g, app, o) {
   });
   vowels(g, o.p.vowel, c.row === 4);
   if(c.row>=3){
-    info(g,app,[[c.row===3?'VOICE '+Math.round(100*(255-n)/255)+'% F / '+Math.round(100*n/255)+'% M':'VOWEL '+VOWELS[o.p.vowel]+'  CHANGE WHILE HOLDING A KEY','h']]);
+    info(g,app,[[c.row===3?'VOICE '+Math.round(100*(255-n)/255)+'% WOMEN, '+Math.round(100*n/255)+'% MEN':'VOWEL '+VOWELS[o.p.vowel]+'  CAN CHANGE WHILE IT SOUNDS','h']]);
     hints(g,[['A+←→',c.row===3?'MIX':'VOWEL'],['A','HEAR'],['A+B','RESET']]);
   }
 }
@@ -95,7 +95,7 @@ export function editingSpeech(app) {
 function submit(app, o, line, tone = o.tone, hear = false) {
   const { engine, ui } = app, id = ui.instId;
   const text = line.replace(/\s+/g, ' ').trim();
-  if (!text) { app.msg('ENTER ENGLISH TEXT'); return; }
+  if (!text) { app.msg('TYPE AN ENGLISH TEXT'); return; }
   const ticket = { text, tone };
   submissions.set(o, ticket);
   const current = () => app.project.instruments[id] === o && submissions.get(o) === ticket;
@@ -116,7 +116,7 @@ function submit(app, o, line, tone = o.tone, hear = false) {
     submissions.delete(o);
     if (ui.instId !== id || ui.screen !== 'inst') return;
     if (clip.unknown.length) app.msg('SPELLED OUT ' + clip.unknown[0].toUpperCase().slice(0,19));
-    else if (!hear) app.msg('TEXT READY / C-4 ORIGINAL SPEED');
+    else if (!hear) app.msg('TEXT READY. C-4 PLAYS AT NORMAL SPEED');
     if (hear && engine.speechVersion === version) engine.audition(o, 'vocoder', 60);
   }).catch(e => {
     if (!current()) return;
@@ -209,7 +209,7 @@ export function renderSpeechPage(g,app,o) {
   g.zone(BOX.x, BOX.y, BOX.w, BOX.h, 'Edit English text', 'data-vkey="text"');
   actions.forEach((label, i) => pad(g, BOX.x + i * 12, 11, label, label, c.row === 4 && i === c.col));
   if (c.row >= 3) {
-    info(g,app,[[editingSpeech(app) ? 'DONE SAVES / ESC CANCELS' : 'C-4 ORIGINAL / C-5 2X / C-3 HALF SPEED','h']]);
+    info(g,app,[[editingSpeech(app) ? 'DONE SAVES / ESC CANCELS' : 'C-4: NORMAL SPEED. C-5: DOUBLE, C-3: HALF','h']]);
     hints(g,[['A',active?'TEXT':actions[c.col||0]],['B','ENV'],active?['A+←→','TONE']:['SHIFT+←','PHRASE']]);
   }
 }

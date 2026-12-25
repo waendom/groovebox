@@ -35,8 +35,8 @@ function timingSvg(ticks, w, h) {
 
 export const groove = {
   help: {
-    about: 'GROOVES: TICKS PER STEP (6 = STRAIGHT). EACH TRACK PICKS ONE. 00 = STRAIGHT WITH SWING.',
-    keys: [['UP/DOWN', 'CHOOSE A ROW'], ['LEFT/RIGHT', 'STEP OR TRACK'], ['A+ARROWS', 'CHANGE'], ['A+B', 'BACK TO 6 / TO 00'], ['PLAY', 'PLAY THE SONG']],
+    about: 'A GROOVE MAKES SOME STEPS LONGER AND OTHERS SHORTER (6 TICKS: STRAIGHT). GIVE IT TO A TRACK BELOW.',
+    keys: [['A+ARROWS', 'CHANGE'], ['LEFT/RIGHT', 'OTHER STEP OR TRACK'], ['A+B', 'STRAIGHT AGAIN'], ['PLAY', 'PLAY THE SONG']],
   },
   render(app) {
     const { project: p, ui } = app;
@@ -52,7 +52,7 @@ export const groove = {
     who(g, app);
     const sel = (r) => c.row === r;
     g.put(0, 2, 'GROOVE', sel(0) ? 'h b' : 'd').put(9, 2, hex(c.g), sel(0) ? 'i c' : 'h');
-    g.put(0, 3, 'LENGTH', sel(1) ? 'h b' : 'd').put(9, 3, hex(len), sel(1) ? 'i c' : 'h').put(12, 3, `STEP${len > 1 ? 'S' : ''}, THEN AGAIN`, 'd');
+    g.put(0, 3, 'LENGTH', sel(1) ? 'h b' : 'd').put(9, 3, hex(len), sel(1) ? 'i c' : 'h').put(12, 3, `STEP${len > 1 ? 'S' : ''}, REPEATING`, 'd');
     g.put(0, 5, 'TICKS', sel(2) ? 'h b' : 'd');
     for (let k = 0; k < 16; k++) {
       const x = (k % 8) * 3 + 6, y = 5 + Math.floor(k / 8);
@@ -66,16 +66,16 @@ export const groove = {
       g.put(x + (t < 9 ? 1 : 0), 12, String(t + 1), sel(3) && c.col === t ? 'h b' : 'd').put(x, 13, hex(v), sel(3) && c.col === t ? 'i c' : v ? 'a' : 'd');
       g.zone(x, 12, 2, 2, `Groove of track ${t + 1}`, `data-groovetrack="${t}"`);
     }
-    g.put(0, 15, '00 = STRAIGHT, WITH SWING', 'd');
+    g.put(0, 15, '00: NO GROOVE, ONLY SWING', 'd');
     rightPanel(g, app, 'groove');
-    if (c.row === 0) info(g, app, [['EDIT+←→ PICKS THE GROOVE TO EDIT (01-0F)', 'd']]);
+    if (c.row === 0) info(g, app, [['WHICH GROOVE YOU ARE EDITING (01 TO 0F)', 'd']]);
     else if (c.row === 1) info(g, app, [['AFTER ', 'd'], [`${len} STEP${len > 1 ? 'S' : ''}`, 'h'], [' THE GROOVE STARTS AGAIN', 'd']]);
     else if (c.row === 2) {
       const v = c.col < len ? gr.t[c.col] : null;
-      info(g, app, v === null ? [[`STEP ${hex(c.col)}: OUTSIDE THE LENGTH`, 'd']] : [[`STEP ${hex(c.col)}: `, 'd'], [`${v} TICK${v > 1 ? 'S' : ''}`, 'h'], [v === 6 ? ' (STRAIGHT)' : v > 6 ? ' (LONGER)' : ' (SHORTER)', 'd']]);
+      info(g, app, v === null ? [[`STEP ${hex(c.col)} IS NOT USED (SEE LENGTH)`, 'd']] : [[`STEP ${hex(c.col)}: `, 'd'], [`${v} TICK${v > 1 ? 'S' : ''}`, 'h'], [v === 6 ? ' (STRAIGHT)' : v > 6 ? ' (LONGER)' : ' (SHORTER)', 'd']]);
     } else {
       const v = p.tracks[c.col]?.groove ?? 0;
-      info(g, app, [[`T${c.col + 1} `, 'h'], [v ? `PLAYS GROOVE ${hex(v)}, SWING IS OFF` : 'STRAIGHT, SWINGS WITH SWING AND SW', 'd']]);
+      info(g, app, [[`T${c.col + 1} `, 'h'], [v ? `PLAYS GROOVE ${hex(v)} INSTEAD OF SWING` : 'NO GROOVE, ONLY SWING (PROJECT, MIXER)', 'd']]);
     }
     hints(g, c.row === 2 || c.row === 3 ? [['←→', c.row === 2 ? 'STEP' : 'TRACK'], ['A+←→', '±1'], ['A+B', c.row === 2 ? '6' : '00']] : [['↑↓', ROW_NAMES[c.row === 0 ? 1 : 2]], ['A+←→', 'CHANGE']]);
     return g;

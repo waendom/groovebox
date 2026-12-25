@@ -662,7 +662,7 @@ The band: `node tests/ensemble-node.mjs`, `node tests/learn-node.mjs`, `python3 
 
 ### Acoustic playing help and reference check
 
-Choose ? → THIS PAGE on INST or on a plucked string or reed row in PHRASE. MORE shows the remaining shortcuts. See MANUAL → COMMANDS for the strum and damping values and MANUAL → INSTRUMENTS for the playing controls. Run `node tests/acoustic-help-node.mjs` to check the rendered help.
+Choose ? → THIS PAGE on INST or on a plucked string or reed row in PHRASE. MORE shows the remaining shortcuts. See MANUAL → COMMANDS for the strum and damping values and MANUAL → ACOUSTIC and VOICES for the playing controls. Run `node tests/acoustic-help-node.mjs` to check the rendered help.
 
 KALIMBA and GONG use synthetic inharmonic modes. The former models a tine and wooden box. The latter uses split modes and an attack-dependent pitch glide. Neither is included in the recording comparison.
 

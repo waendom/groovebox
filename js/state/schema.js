@@ -144,24 +144,24 @@ export const drumRing = (model, b) => (conv.drumDecay(b) / 1000) * (RING[model -
 const place = (a, z) => (b) => (b < 26 ? a : b > 229 ? z : pct(b));
 // what the knobs of a simulated drum are called, how they read, and what they do (info line). In the middle HARD, SHELL and
 // the model's own knob leave a drum as it was measured
-const SKINS = { spot: ['SPOT', place('MIDDLE', 'RIM'), 'WHERE IT IS HIT'], tone: ['HARD', pct, 'SOFT FELT TO HARD WOOD'], decay: ['RING', null, 'HOW LONG THE SKIN SWINGS'], body: ['SHELL', place('DEEP', 'FLAT'), 'DEEP OR FLAT DRUM'], tune: ['TUNE', null, 'HOW TIGHT THE SKIN IS'] };
-const STICK = ['HARD', pct, 'SOFT MALLET TO HARD STICK'], ROOM = ['ROOM', pct, 'THE ROOM AROUND IT'], BEND = ['BEND', pct, 'HARD HITS STRETCH IT'], TICK = ['STICK', pct, 'THE STICK ITSELF'];
+const SKINS = { spot: ['SPOT', place('MIDDLE', 'RIM'), 'WHERE IT IS HIT'], tone: ['HARD', pct, 'SOFT TO HARD BEATER'], decay: ['RING', null, 'HOW LONG THE DRUM RINGS'], body: ['SHELL', place('DEEP', 'FLAT'), 'DEPTH OF THE SHELL'], tune: ['TUNE', null, 'HOW TIGHT THE SKIN IS'] };
+const STICK = ['HARD', pct, 'SOFT MALLET TO HARD STICK'], ROOM = ['ROOM', pct, 'HOW MUCH ROOM YOU HEAR'], BEND = ['BEND', pct, 'HARD HITS START HIGHER IN PITCH'], TICK = ['STICK', pct, 'CLICK OF THE STICK'];
 const REAL = [
-  { ...SKINS, noise: ['CLICK', pct, 'THE BEATER ON THE SKIN'] },
-  { ...SKINS, noise: ['WIRES', (b) => (b < 3 ? 'OFF' : pct(b)), 'THE SNARE UNDER IT, TIGHTER'] },
-  { ...SKINS, noise: ['STICK', pct, 'THE STICK ON THE SKIN'] },
-  { tune: ['SIZE', null, 'LOW: BIG AND THICK PLATES'], spot: ['SPOT', place('BELL', 'EDGE'), 'WHERE IT IS HIT'], tone: STICK, decay: ['RING', null, 'HOW LONG IT RINGS OPEN'], body: ['LOOSE', pct, 'HALF OPEN: THEY RATTLE'], noise: ['OPEN', pct, 'HOW FAR THE PEDAL IS UP'] },
-  { tune: ['SIZE', null, 'LOW: BIG AND THICK'], spot: ['SPOT', place('BELL', 'EDGE'), 'WHERE IT IS HIT'], tone: STICK, decay: ['RING', null, 'HOW LONG IT RINGS'], body: ['RIVETS', pct, 'THEY SIZZLE ALONG'], noise: ['WASH', pct, 'HOW MUCH THE PLATE HISSES'] },
-  { tune: ['TUNE', null, 'BIG HANDS TO SMALL HANDS'], spot: ['SPOT', pct, 'PALMS OR FINGERS'], tone: ['HARD', pct, 'SOFT TO SHARP'], decay: ['RING', null, 'HOW LONG IT LASTS'], body: ['APART', pct, 'TOGETHER, OR SCATTERED'], noise: ['HANDS', (b) => String(1 + Math.round((b / 255) * 9)), 'HOW MANY PEOPLE CLAP'] },
-  { ...SKINS, tone: ['HARD', pct, 'FLAT HAND TO FINGERTIPS'], noise: ['SLAP', pct, 'THE HAND ITSELF'] },
-  { tune: ['TUNE', null, 'ITS LOWEST TONE'], spot: ['SPOT', pct, 'WHERE IT IS HIT'], tone: STICK, decay: ['RING', null, 'HOW LONG IT RINGS'], noise: TICK },
-  { tune: ['TUNE', null, 'ITS LOWEST TONE'], spot: ['SPOT', pct, 'WHERE IT IS HIT'], tone: STICK, decay: ['RING', null, 'HOW LONG IT RINGS'], noise: TICK },
-  { tune: ['TUNE', null, 'BIG TO SMALL SHELL'], spot: ['BACK', (b) => (b < 8 ? 'OFF' : pct(b)), 'AGAIN ON THE WAY BACK'], tone: ['HARD', pct, 'SOFT TO HARD BEANS'], decay: ['RING', null, 'HOW LONG THE SHAKE LASTS'], noise: ['BEANS', pct, 'FEW TO MANY'] },
+  { ...SKINS, noise: ['CLICK', pct, 'CLICK OF THE BEATER'] },
+  { ...SKINS, noise: ['WIRES', (b) => (b < 3 ? 'OFF' : pct(b)), 'SNARE WIRES: LOOSE TO TIGHT'] },
+  { ...SKINS, noise: ['STICK', pct, 'CLICK OF THE STICK'] },
+  { tune: ['SIZE', null, 'LOW: BIG, THICK CYMBALS'], spot: ['SPOT', place('BELL', 'EDGE'), 'WHERE IT IS HIT'], tone: STICK, decay: ['RING', null, 'HOW LONG THE OPEN HAT RINGS'], body: ['LOOSE', pct, 'RATTLE WHEN HALF OPEN'], noise: ['OPEN', pct, 'CLOSED TO OPEN HAT'] },
+  { tune: ['SIZE', null, 'LOW: BIG, THICK CYMBAL'], spot: ['SPOT', place('BELL', 'EDGE'), 'WHERE IT IS HIT'], tone: STICK, decay: ['RING', null, 'HOW LONG IT RINGS'], body: ['RIVETS', pct, 'ADDS SIZZLE'], noise: ['WASH', pct, 'HOW MUCH IT HISSES'] },
+  { tune: ['TUNE', null, 'BIG HANDS TO SMALL HANDS'], spot: ['SPOT', pct, 'PALMS TO FINGERS'], tone: ['HARD', pct, 'SOFT TO SHARP'], decay: ['RING', null, 'HOW LONG IT RINGS'], body: ['APART', pct, 'CLAPS TOGETHER OR SPREAD OUT'], noise: ['HANDS', (b) => String(1 + Math.round((b / 255) * 9)), 'HOW MANY PEOPLE CLAP'] },
+  { ...SKINS, tone: ['HARD', pct, 'FLAT HAND TO FINGERTIPS'], noise: ['SLAP', pct, 'SOUND OF THE HAND'] },
+  { tune: ['TUNE', null, 'PITCH'], spot: ['SPOT', pct, 'WHERE IT IS HIT'], tone: STICK, decay: ['RING', null, 'HOW LONG IT RINGS'], noise: TICK },
+  { tune: ['TUNE', null, 'PITCH'], spot: ['SPOT', pct, 'WHERE IT IS HIT'], tone: STICK, decay: ['RING', null, 'HOW LONG IT RINGS'], noise: TICK },
+  { tune: ['TUNE', null, 'BIG TO SMALL SHELL'], spot: ['BACK', (b) => (b < 8 ? 'OFF' : pct(b)), 'SECOND HIT ON THE WAY BACK'], tone: ['HARD', pct, 'SOFT TO HARD BEANS'], decay: ['RING', null, 'HOW LONG THE SHAKE LASTS'], noise: ['BEANS', pct, 'FEW TO MANY BEANS'] },
 ].map((x) => ({ ...x, room: ROOM, pitch: BEND }));
 /** The definition of a pad's knob as it is on this model: { k, label, def, fmt, max, about }. */
 export function drumParam(model, key) {
   const d = DRUM_PARAMS.find((x) => x.k === key), r = REAL[model - DRUM_REAL]?.[key];
-  if (key === 'make' && isRealDrum(model)) { const names = makeNames(model - DRUM_REAL); return { ...d, max: names.length - 1, fmt: (b) => names[Math.round(b)] ?? names[0], about: 'REAL ONES, THEN MACHINES' }; }
+  if (key === 'make' && isRealDrum(model)) { const names = makeNames(model - DRUM_REAL); return { ...d, max: names.length - 1, fmt: (b) => names[Math.round(b)] ?? names[0], about: 'REAL DRUMS, THEN MACHINES' }; }
   if (!r) return d;
   return { ...d, label: r[0], fmt: r[1] ?? (key === 'decay' ? (b) => ms(drumRing(model, b) * 1000) : d.fmt), about: r[2] };
 }
@@ -370,17 +370,17 @@ export function acousticParams(model) {
   });
 }
 export const ACOUSTIC_ABOUT = [
-  'TEST MODAL RESONATOR', 'NYLON STRING / WAVEGUIDE', 'STEEL STRING / WAVEGUIDE',
-  'HAMMER AND INHARMONIC STRINGS', 'MALLET AND RESONANT WOOD BAR',
-  'BOW / STICK-SLIP STRING', 'SINGLE REED / CLOSED AIR COLUMN', 'LIP VALVE / BORE AND BELL',
-  'METAL BARS / TUBES AND MOTOR', 'BOW / CELLO BRIDGE AND BODY', 'AIR JET / OPEN TUBE',
-  'SUSTAINED GERMAN VOWELS / SOLO VOICE',
-  'PLUCKED METAL TINES ON A HOLLOW BOX',
-  'TUNED GONG WITH A SWELLING METAL RING',
-  'PIZZICATO DOUBLE BASS', 'TUNED STEEL FIELDS / SHELL RESONANCE',
-  'PLUCKED STRINGS AND SOUNDBOARD', 'SINGLE REED / CONICAL BORE',
-  'FREE REEDS AND MOUTH RESONANCE', 'FELT HAMMER / STEEL BAR AND BOX',
-  'CURVED BRIDGE AND SYMPATHETIC STRINGS', 'DOUBLE REED / WARM WOODEN BORE',
+  'TEST MODAL RESONATOR', 'CLASSICAL GUITAR', 'WESTERN GUITAR',
+  'GRAND PIANO', 'WOODEN BARS, SOFT MALLET',
+  'BOWED VIOLIN', 'CLARINET', 'TRUMPET',
+  'VIBRAPHONE WITH MOTOR TREMOLO', 'BOWED CELLO', 'FLUTE',
+  'SOLO VOICE',
+  'THUMB PIANO WITH A WOODEN BOX',
+  'GONG THAT SWELLS AND RINGS LONG',
+  'DOUBLE BASS, PLUCKED', 'STEEL HANDPAN, PLAYED BY HAND',
+  'CONCERT HARP', 'SAXOPHONE',
+  'HARMONICA', 'CELESTA: SMALL BELLS WITH KEYS',
+  'SITAR WITH RINGING OPEN STRINGS', 'ARMENIAN DUDUK, SOFT AND WARM',
 ];
 
 /** Base cutoff and resonance of the FM SYNTH and the drum kit bus (18 kHz at FF: the old open filter). */

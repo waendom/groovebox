@@ -71,11 +71,11 @@ function knobChoice(app, c, ph, notes) {
 /** Whose knob it is, and why it might do nothing. */
 function knobOwner(app, d) {
   const { project: p, ui } = app, [kind, i, type] = d.key.split('.');
-  if (d.gone) return { name: 'GONE', off: 'THIS SOUND HAS NO SUCH KNOB NOW. ERASE IT' };
-  if (kind === 'mac') return { name: `TRACK ${ui.track + 1}`, tip: `A MACRO. PAGE K SAYS WHICH KNOBS IT MOVES` };
+  if (d.gone) return { name: 'GONE', off: 'THE SOUND NO LONGER HAS THIS KNOB' };
+  if (kind === 'mac') return { name: `TRACK ${ui.track + 1}`, tip: `A MACRO: PAGE K LISTS ITS KNOBS` };
   if (kind === 'fx') {
     const slot = p.fx[ui.track].slots[i], ab = SLOT[i];
-    return { name: `TRACK ${ui.track + 1}`, tip: i < OWN ? `A KNOB OF EFFECT ${ab} ON TRACK ${ui.track + 1}` : `EFFECT ${ab} BELONGS TO THE MACROS (PAGE K)`, off: slot.on ? null : `EFFECT ${ab} IS OFF. SWITCH IT ON ON PAGE E` };
+    return { name: `TRACK ${ui.track + 1}`, tip: i < OWN ? `A KNOB OF EFFECT ${ab} ON TRACK ${ui.track + 1}` : `EFFECT ${ab} CAME WITH A MACRO (PAGE K)`, off: slot.on ? null : `EFFECT ${ab} IS OFF. TURN IT ON (PAGE E)` };
   }
   const name = `${hex(d.inst)} ${p.instruments[d.inst]?.name ?? ''}`;
   return { name, tip: kind === 'pad' ? `A KNOB OF PAD ${Number(i) + 1} OF KIT ${name}` : `A KNOB OF INSTRUMENT ${name}` };
@@ -83,9 +83,9 @@ function knobOwner(app, d) {
 
 export const curves = {
   help: {
-    about: 'HOW KNOBS MOVE OVER THE STEPS OF THE PHRASE. A FINGER DRAWS THE CURVE.',
-    keys: [['FINGER', 'DRAWS THE CURVE'], ['A+UP/DOWN', 'MOVES THE POINT OF A STEP'], ['LEFT/RIGHT', 'STEP (ON TOP: KNOB)'], ['A ON RESET', 'KNOB BACK TO NORMAL'],
-      ['A ON ALL', 'ALL KNOBS BACK TO NORMAL'], ['A+B', 'ERASE THE POINT'], ['A', 'HEAR THE STEP'], ['B', 'HEAR IT WITHOUT CURVES'], ['PLAY', 'LOOP THE PHRASE'],
+    about: 'A CURVE MOVES A KNOB WHILE THE PHRASE PLAYS. DRAW IT WITH A FINGER OR SET POINTS WITH THE KEYS.',
+    keys: [['FINGER', 'DRAWS THE CURVE'], ['A+UP/DOWN', 'SET OR MOVE THE POINT'], ['A+B', 'ERASE THE POINT'], ['A ON RESET', 'ERASE THE WHOLE CURVE'],
+      ['A ON ALL', 'ERASE ALL CURVES HERE'], ['LEFT/RIGHT', 'OTHER STEP'], ['A', 'PLAY THE STEP'], ['B', 'PLAY IT WITHOUT CURVES'], ['PLAY', 'LOOP THE PHRASE'],
       ['ONLY HERE', 'THIS STEP, THEN NORMAL'], ['STAYS', 'UNTIL THE NEXT POINT'], ['GLIDES', 'TO THE NEXT POINT'], ['SHIFT+DOWN', 'BACK TO THE NOTES']],
   },
   /** Opens on the knob shown last; where that one does not move but others do, on one of those. */
@@ -148,7 +148,7 @@ export const curves = {
     const { project: p, ui } = app, { knob, moving } = state(app), list = all ? moving : moving.filter((d) => d === knob);
     Object.assign(ui.curves, { row: RESET, col: all ? 1 : 0 });
     for (const d of list) dropCurve(p, ui.phraseId, d.key, d.inst);
-    app.msg(!list.length ? 'NO CURVE HERE. IT IS NORMAL ALREADY' : list.length > 1 ? `${list.length} KNOBS ARE NORMAL AGAIN` : `${list[0].label} IS NORMAL AGAIN`);
+    app.msg(!list.length ? 'THERE IS NO CURVE TO ERASE' : list.length > 1 ? `${list.length} CURVES ERASED` : `CURVE OF ${list[0].label} ERASED`);
     if (list.length) this.hear(app);
   },
   /** A finger on the graph: a point on that step of the page, at v (0 to 1) of the knob's way. */
@@ -211,7 +211,7 @@ function shapePic(i, on) {
 function renderCurves(app, g, S) {
   const { project: p, ui, player } = app;
   const { c, ph, knob: d, knobs, moving } = S;
-  if (!d) return { tip: 'NO SOUND ON THIS TRACK YET. CHOOSE ONE ON I', keys: [] };
+  if (!d) return { tip: 'NO INSTRUMENT ON THIS TRACK YET', keys: [] };
   const row = ui.phrase.row, pid = ui.phraseId, at = stepName(ph, row), top = pageOf(row), show = (v) => String(d.fmt?.(Math.round(v)) ?? hex(Math.round(v))).trim();
   const lane = curveOf(p, pid, d.key, d.inst), here = lane[row], point = pointAt(ph, row, d.key, d.inst), owner = knobOwner(app, d);
   const own = (s) => d.inst === null || instOn(ph, s, d.inst) === d.inst;
@@ -240,14 +240,14 @@ function renderCurves(app, g, S) {
   [[6, ' THIS KNOB ', moving.includes(d)], [18, ` ALL (${moving.length}) `, moving.length > 0]].forEach(([x, text, on], i) => g
     .put(x, RESET_Y, text, c.row === RESET && c.col === i ? 'i c' : on ? 'a' : 'd').zone(x, RESET_Y, text.length, 1, `Reset ${i ? 'all knobs' : 'this knob'}`, `data-curve-reset="${i}"`));
   if (moving.length) {
-    g.put(0, 16, 'MOVING IN THIS PHRASE', 'd');
+    g.put(0, 16, 'CURVES IN THIS PHRASE', 'd');
     // up to four; with more the last place counts the rest and goes on to them
     const some = moving.length > 4 ? moving.slice(0, 3) : moving;
     some.forEach((m, i) => g.put(14 * (i % 2), 17 + (i >> 1), m.label.slice(0, 13), m === d ? 'a' : 'h').zone(14 * (i % 2), 17 + (i >> 1), 14, 1, m.label, `data-curve-pick="${i}"`));
     if (moving.length > 4) g.put(14, 18, `+ ${moving.length - 3} MORE`, 'd').zone(14, 18, 14, 1, 'Next knob that moves', 'data-curve-pick="next"');
   } else ['DRAW HERE WITH A FINGER, OR', 'REC + PLAY AND TURN A KNOB'].forEach((l, i) => g.put(0, 17 + i, l, 'd'));
 
-  if (c.row === RESET) return { tip: c.col ? 'EVERY KNOB THAT MOVES HERE IS NORMAL AGAIN' : `${d.label} IS NORMAL AGAIN, ITS CURVE GOES`, keys: [['A', 'RESET'], ['←→', 'THIS, ALL']] };
+  if (c.row === RESET) return { tip: c.col ? 'ERASES ALL CURVES OF THIS PHRASE' : `ERASES THE CURVE OF ${d.label}`, keys: [['A', 'RESET'], ['←→', 'THIS, ALL']] };
   if (owner.off) return { tip: owner.off, warn: true, keys: d.gone ? [['A+B', 'ERASE'], ['A+←→', 'KNOB']] : [['A+←→', c.row === KNOB ? 'KNOB' : '±1']] };
   if (c.row === KNOB) {
     return { tip: owner.tip.slice(0, 41), keys: [['A+←→', 'KNOB'], ['A+↑↓', 'GROUP'], ...(moving.length > 1 ? [['←→', 'MOVING']] : []), ...(moving.includes(d) ? [['A+B', 'RESET']] : [])] };
@@ -259,12 +259,12 @@ function renderCurves(app, g, S) {
   let next = null;
   for (let k = 1; k < ph.length && next === null; k++) if (pointAt(ph, (row + k) % ph.length, d.key, d.inst)) next = stepName(ph, (row + k) % ph.length);
   const about = [
-    !hit && point ? `NO ${name} ON STEP ${at}. USE STAYS OR ITS STEP` : 'ON THIS STEP, THEN NORMAL AGAIN',
-    pad === null ? 'STAYS THERE UNTIL THE NEXT POINT' : `EVERY ${name} FROM HERE TO THE NEXT POINT`,
-    next === null ? 'SET A SECOND POINT TO GLIDE TO' : pad === null ? `GLIDES TO THE POINT ON STEP ${next}` : `EVERY ${name} A BIT NEARER TO STEP ${next}`,
+    !hit && point ? `NO ${name} ON STEP ${at}. TRY STAYS` : 'ONLY THIS STEP, THEN BACK TO NORMAL',
+    pad === null ? 'KEEPS THIS VALUE UNTIL THE NEXT POINT' : `EVERY ${name} FROM HERE TO THE NEXT POINT`,
+    next === null ? 'NEEDS A SECOND POINT TO GLIDE TO' : pad === null ? `MOVES EVENLY TO THE POINT ON STEP ${next}` : `EACH ${name} GETS CLOSER TO STEP ${next}`,
   ][mode].slice(0, 41);
   if (c.row === SHAPE) return { tip: about, keys: [['A+←→', point ? 'SHAPE' : 'SHAPE OF NEW POINTS'], ...(moving.includes(d) ? [['A+↑↓', 'ALL POINTS']] : []), ['←→', 'STEP']] };
-  return { tip: point || old ? about : here ? 'MOVED BY A POINT BEFORE THIS STEP' : `STEP ${at} IS NORMAL. EDIT+↑↓ MOVES IT`,
+  return { tip: point || old ? about : here ? 'STILL MOVED BY AN EARLIER POINT' : `NO POINT ON STEP ${at}. EDIT+↑↓ SETS ONE`,
     keys: [['A+↑↓', 'MOVE'], ['A+←→', '±1'], ...(point || old ? [['A+B', 'ERASE']] : []), ['B', 'WITHOUT']] };
 }
 
@@ -272,7 +272,7 @@ function putPoint(app, c, ph, d, value) {
   const { ui } = app, row = ui.phrase.row;
   const had = pointAt(ph, row, d.key, d.inst);
   if (setPoint(ph, row, d.key, d.inst, clamp(value, 0, d.max), had ? null : c.shape ?? 'LOCK')) return true;
-  app.msg(d.inst !== null && instOn(ph, row, d.inst) !== d.inst ? `STEP ${stepName(ph, row)} PLAYS ANOTHER INSTRUMENT` : 'THIS STEP HOLDS 16 POINTS. ERASE ONE');
+  app.msg(d.inst !== null && instOn(ph, row, d.inst) !== d.inst ? `STEP ${stepName(ph, row)} PLAYS ANOTHER INSTRUMENT` : '16 CURVES PER STEP ARE THE MAXIMUM');
   return false;
 }
 /** The shape of the point here, or of all points of the knob; new points get it as well. */
@@ -292,7 +292,7 @@ function editCurves(app, S, { tap, reset, d: by, dc }) {
   const { c, ph, knob: d, knobs } = S, pid = ui.phraseId;
   if (!d || tap) return undefined;
   if (c.row === KNOB) {
-    if (reset) { app.msg(dropCurve(p, pid, d.key, d.inst) ? `${d.label} IS NORMAL AGAIN` : 'NO CURVE TO ERASE'); return undefined; }
+    if (reset) { app.msg(dropCurve(p, pid, d.key, d.inst) ? `CURVE OF ${d.label} ERASED` : 'NO CURVE TO ERASE'); return undefined; }
     let to = wrap(knobs.indexOf(d) + Math.sign(by), knobs.length);
     if (!dc) { // up and down: the first knob of the next group
       const groups = [...new Set(knobs.map((k) => k.group))];

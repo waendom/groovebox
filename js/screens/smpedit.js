@@ -9,10 +9,10 @@ import { clamp } from '../state/notes.js';
 
 const ROWS = ['START', 'END', 'FADE IN', 'FADE OUT', 'NORMALIZE', 'REVERSE', 'SAVE'];
 const ABOUT = [
-  'EDIT+←→ 10 MS, EDIT+↑↓ 5 % OF THE SAMPLE', 'EDIT+←→ 10 MS, EDIT+↑↓ 5 % OF THE SAMPLE',
-  'EDIT+←→ 5 MS, EDIT+↑↓ 50 MS', 'EDIT+←→ 5 MS, EDIT+↑↓ 50 MS',
-  'LOUDEST PEAK UP TO -0.4 DBFS', 'THE PART PLAYS BACKWARDS',
-  'KEEPS THE RESULT AS A NEW SAMPLE',
+  'CUTS OFF WHAT COMES BEFORE. EDIT+↑↓: FASTER', 'CUTS OFF WHAT COMES AFTER. EDIT+↑↓: FASTER',
+  'STARTS SOFTLY, WITHOUT A CLICK', 'ENDS SOFTLY, WITHOUT A CLICK',
+  'MAKES IT AS LOUD AS POSSIBLE, UNDISTORTED', 'PLAYS IT BACKWARDS',
+  'THE ORIGINAL STAYS AS IT IS',
 ];
 /** Peak after NORMALIZE: the level an imported file gets as well. */
 export const NORM_PEAK = 0.95;
@@ -75,9 +75,9 @@ export function openSampleEdit(app, id) {
 
 export const smpedit = {
   help: {
-    about: 'EDIT A SAMPLE: START, END, FADES, NORMALIZE, REVERSE. SAVE MAKES A NEW ONE.',
-    keys: [['UP/DOWN', 'CHOOSE'], ['A+LEFT/RIGHT', 'FINE'], ['A+UP/DOWN', 'COARSE'], ['A ON NORMALIZE/REVERSE', 'ON OR OFF'],
-      ['PLAY / PIANO', 'LISTEN (AT THE NOTE)'], ['A ON SAVE', 'KEEP AS A NEW SAMPLE'], ['B', 'BACK TO THE LIST']],
+    about: 'TRIM A SAMPLE, FADE IT, MAKE IT LOUDER OR TURN IT AROUND. SAVE KEEPS THE RESULT AS A NEW SAMPLE.',
+    keys: [['A+LEFT/RIGHT', 'CHANGE'], ['A+UP/DOWN', 'IN BIG STEPS'], ['PLAY / PIANO', 'LISTEN'], ['A ON SAVE', 'SAVE AS A NEW SAMPLE'],
+      ['A ON NORMALIZE/REVERSE', 'ON OR OFF'], ['B', 'BACK TO THE LIST']],
   },
   render(app) {
     const { ui, engine } = app;

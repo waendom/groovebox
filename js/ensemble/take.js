@@ -81,14 +81,14 @@ export function planTake(p, bars, tracks, at = {}) {
       // which row and which page of its phrase a bar is
       const place = (x) => (g.live ? { row: x.t.crow, page: x.t.page ?? 0 } : src ? chainAt(p, list, x.w.crow) ?? { row: 0, page: 0 } : { row: 0, page: x.t.page ?? 0 });
       const same = g.list.length > 1 && new Set(g.list.map((x) => { const { row, page } = place(x); return row * 8 + page; })).size < g.list.length;
-      if (same && bars > 1) return { error: 'THE SAME ROW TWICE: TAKE ONE BAR' };
+      if (same && bars > 1) return { error: 'BOTH BARS ARE THE SAME ROW. TAKE ONE' };
       // the bars of a phrase of several pages go into one copy of it, the page they were played on
       const long = new Map();
       if (!same) for (const x of [...g.list]) {
         const { row, page } = place(x), was = p.phrases[list[row]?.p];
         if (pagesOf(was) < 2) continue;
         const made = phraseOf(x.t, long.get(row)?.t.t ?? null);
-        if (!made) { full = 'A NOTE DOES NOT FIT INTO A STEP'; continue; }
+        if (!made) { full = 'A STEP CANNOT HOLD ALL THESE NOTES'; continue; }
         if (!long.has(row)) long.set(row, { w: x.w, t: { p: x.t.p, t: made.t }, row, ph: Array.from({ length: pagesOf(was) * PAGE }, (_, i) => clone(was[i % was.length])) });
         long.get(row).ph.splice(page * PAGE, PAGE, ...made.ph);
         g.list.splice(g.list.indexOf(x), 1);
@@ -96,7 +96,7 @@ export function planTake(p, bars, tracks, at = {}) {
       g.list.push(...long.values());
       g.list.forEach((x, i) => {
         const made = x.ph ? { ph: x.ph, t: x.t.t } : phraseOf(x.t);
-        if (!made) { full = 'A NOTE DOES NOT FIT INTO A STEP'; return; }
+        if (!made) { full = 'A STEP CANNOT HOLD ALL THESE NOTES'; return; }
         const text = JSON.stringify(made.ph);
         let hit = phrases.find((y) => y.text === text);
         if (!hit) {
@@ -118,7 +118,7 @@ export function planTake(p, bars, tracks, at = {}) {
       done.push({ tr, chain: cid, phrases: list.map((r) => r.p) });
     }
   }
-  if (full) return { error: full, need, copy: full !== 'A NOTE DOES NOT FIT INTO A STEP' && roomFor(p, need, needC) };
+  if (full) return { error: full, need, copy: full !== 'A STEP CANNOT HOLD ALL THESE NOTES' && roomFor(p, need, needC) };
   if (!phrases.length) return { error: 'NOTHING WAS PLAYED THERE' };
   return { phrases, chains, cells, fixed: phrases.map((x) => x.id), tracks: done };
 }

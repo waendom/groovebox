@@ -227,9 +227,9 @@ export function selLines(app, spec) {
   const P = placing(app, spec);
   if (P?.error || P?.copies) return { info: [[P.error ?? 'DUPLICATE ' + P.message, 'h']],
     hints: P.error ? [['ARROWS', 'MOVE'], ['B', 'CANCEL']] : [['A', 'PLACE'], ['ARROWS', 'MOVE'], ['B', 'CANCEL']] };
-  if (P?.canCopy) return { info: [['EDIT LINKS. SHIFT+EDIT DUPLICATES.', 'h']],
+  if (P?.canCopy) return { info: [['EDIT: SAME NUMBER. SHIFT+EDIT: NEW COPY', 'h']],
     hints: [['A', 'LINK'], ['SHIFT+A', 'DUPLICATE'], ['B', 'CANCEL']] };
-  if (P) return { info: [[`${P.from ? 'MOVE' : 'PASTE'} ${P.cells.length}x${P.kinds.length}: `, 'h'], ['RED CELLS GET OVERWRITTEN', '']], hints: [['A', 'PLACE'], ['ARROWS', 'MOVE'], ['B', 'CANCEL']] };
+  if (P) return { info: [[`${P.from ? 'MOVE' : 'PASTE'} ${P.cells.length}x${P.kinds.length}: `, 'h'], ['RED CELLS WILL BE OVERWRITTEN', '']], hints: [['A', 'PLACE'], ['ARROWS', 'MOVE'], ['B', 'CANCEL']] };
   const R = selectionOf(app, spec);
   if (R) return { info: [[`${R.r1 - R.r0 + 1} ROWS x ${R.f1 - R.f0 + 1} COLUMNS SELECTED`, 'h']], hints: [['B', 'COPY'], ['A+B', 'CUT'], ['B+ARROWS', 'MOVE']] };
   return null;
@@ -271,7 +271,7 @@ export function gridEdit(app, ev, spec) {
   }
   if (ev.type === 'selToggle') {
     if (ui.sel?.view === spec.view) { ui.sel = null; app.msg('SELECTION OFF'); }
-    else { ui.sel = { view: spec.view, r: cur.r, f: spec.field(cur.c) }; app.msg('SELECTING: THE ARROWS GROW IT'); }
+    else { ui.sel = { view: spec.view, r: cur.r, f: spec.field(cur.c) }; app.msg('SELECTING: ARROWS MAKE IT LARGER'); }
     return true;
   }
   if (ev.type === 'paste') {
@@ -283,7 +283,7 @@ export function gridEdit(app, ev, spec) {
     ui.place = { view: spec.view, cells: cl.cells, kinds: cl.kinds, r: Math.max(0, Math.min(spec.rows - cl.cells.length, cur.r)), f, from: null, cut: cl.cut };
     planPaste(app.project, spec, ui.place);
     spec.goto(ui.place.r, spec.colOf(f));
-    app.msg(ui.place.error ?? (ui.place.copies ? ui.place.message + '. EDIT PLACES IT' : 'RED SHOWS WHERE IT GOES. EDIT PLACES IT'));
+    app.msg(ui.place.error ?? (ui.place.copies ? ui.place.message + '. EDIT PLACES IT' : 'IT GOES TO THE RED CELLS. EDIT PLACES IT'));
     return true;
   }
   if (ui.sel?.view !== spec.view) return false;
@@ -300,7 +300,7 @@ export function gridEdit(app, ev, spec) {
     ui.sel = null;
     ui.place = { view: spec.view, cells: cellsOf(spec, R), kinds: kindsOf(spec, R), r: R.r0, f: R.f0, from: R };
     shiftPlace(spec, ui.place, ev.dir);
-    app.msg('MOVE: ARROWS, EDIT PLACES, OPT CANCELS');
+    app.msg('ARROWS MOVE IT, EDIT PLACES, OPT CANCELS');
     return true;
   }
   if (ev.type === 'clone' || ev.type === 'deepClone') { ui.sel = null; return false; }

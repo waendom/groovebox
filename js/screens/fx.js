@@ -88,10 +88,10 @@ function macrosOn(app, c, s) {
 /* ================= FX ================= */
 export const fx = {
   help: {
-    about: 'TWO EFFECTS PER TRACK (A, B), ON THE MASTER AND THE INPUT. MACROS BRING THEIR OWN AS C AND D.',
-    keys: [['A ON A/B', 'EFFECT ON/OFF'], ['A+LEFT/RIGHT', 'NEXT EFFECT / TURN KNOB'], ['A+UP/DOWN', 'EFFECT LIST / KNOB x16'],
-      ['B+LEFT/RIGHT', 'TRACK, MASTER, INPUT'], ['DRAG KNOB', 'TURN IT BY TOUCH'], ['REC + PLAY', 'KNOB MOVES ARE RECORDED'],
-      ['A+B ON KNOB', 'ERASE ITS CURVE (~)'], ['SHIFT+B / SHIFT+A', 'COPY / PASTE SLOT']],
+    about: 'TWO EFFECTS FOR THIS TRACK. THE SOUND RUNS THROUGH A, THEN THROUGH B. C AND D COME WITH MACROS.',
+    keys: [['A ON A/B', 'EFFECT ON/OFF'], ['A+LEFT/RIGHT', 'NEXT EFFECT / TURN KNOB'], ['A+UP/DOWN', 'EFFECT LIST / BIG STEPS'],
+      ['B+LEFT/RIGHT', 'TRACK, MASTER, INPUT'], ['DRAG KNOB', 'TURN WITH A FINGER'], ['REC + PLAY', 'RECORDS KNOBS YOU TURN'],
+      ['A+B ON KNOB', 'ERASE ITS CURVE (~)'], ['SHIFT+B / SHIFT+A', 'COPY / PASTE EFFECT']],
   },
   enter(app, from) {
     if (from === 'fxlist' || from === 'fx') return;
@@ -148,21 +148,21 @@ export const fx = {
       g.put(0, 16, 'INPUT', 'd').put(7, 16, open ? ' OPEN ' : ' CLOSED', sel(0) ? 'i c' : open ? 'h' : 'd').put(15, 16, p.input.monitor ? ' MONITOR ON ' : ' MONITOR OFF', sel(1) ? 'i c' : p.input.monitor ? 'h' : 'd');
       g.zone(7, 16, 7, 1, 'Open the audio input', 'data-fxinput="0"');
       g.zone(15, 16, 12, 1, 'Monitor the input', 'data-fxinput="1"');
-      g.put(0, 17, 'MIC OR LINE IN, THRU A AND B', 'd').put(0, 18, 'SAMPLE IT: INST > SAMPLES', 'd');
-    } else if (c !== MASTER_CH) g.put(0, 17, `TRACKS ${membersOf(p, c - GROUP_CH).map((t) => t + 1).join(' ') || 'NONE YET'}`, 'd').put(0, 18, 'WHO IS IN IT: MIXER, GROUPS', 'd');
-    else g.put(0, 17, 'AFTER ALL TRACKS, BEFORE THE', 'd').put(0, 18, 'MIXER COMPRESSOR AND REVERB', 'd');
+      g.put(0, 17, 'MIC OR LINE IN, WITH A AND B', 'd').put(0, 18, 'RECORD IT: INST > SAMPLES', 'd');
+    } else if (c !== MASTER_CH) g.put(0, 17, `TRACKS ${membersOf(p, c - GROUP_CH).map((t) => t + 1).join(' ') || 'NONE YET'}`, 'd').put(0, 18, 'CHOOSE TRACKS: MIXER, GROUPS', 'd');
+    else g.put(0, 17, 'FOR THE WHOLE MIX, BEFORE THE', 'd').put(0, 18, 'COMPRESSOR AND REVERB', 'd');
     rightPanel(g, app, 'fx');
     const s = Math.min(n - 1, cur.row >> 1);
     const slot = p.fx[c].slots[s];
     const def = FX_DEFS[slot.type];
     if (cur.row === last) {
-      info(g, app, [[c === INPUT_CH ? (cur.col ? 'HEAR THE INPUT. USE HEADPHONES' : 'ASKS FOR THE MICROPHONE / LINE IN') : (cur.col ? 'ERASE THE EFFECTS\' CURVES IN THE PHRASE' : 'RECORD KNOB MOVES WHILE REC AND PLAYING'), 'd']]);
+      info(g, app, [[c === INPUT_CH ? (cur.col ? 'HEAR THE INPUT. HEADPHONES STOP FEEDBACK' : 'TURNS THE MICROPHONE OR LINE IN ON') : (cur.col ? 'ERASES THE CURVES OF THESE EFFECTS' : 'ON: REC + PLAY RECORDS KNOBS YOU TURN'), 'd']]);
       hints(g, [['A', cur.col ? (c === INPUT_CH ? 'MONITOR' : 'ERASE') : 'SWITCH'], ['←→', 'CHOOSE'], ['B+←→', 'TRACK']]);
     } else if (cur.row % 2 === 0 && s >= OWN) {
-      info(g, app, [[`${macrosOn(app, c, s)} BROUGHT IT. CLEAR IT ON K`, 'd']]);
+      info(g, app, [[macrosOn(app, c, s) ? `ADDED BY ${macrosOn(app, c, s)}. REMOVE IT ON PAGE K` : 'NO MACRO USES THIS EFFECT', 'd']]);
       hints(g, [['A', slot.on ? 'OFF' : 'ON'], ['B+←→', 'TRACK'], ['SHIFT+→', 'CHAIN']]);
     } else if (cur.row % 2 === 0) {
-      info(g, app, [[slot.type === 'sidechain' ? `DUCKS WHEN T${slotValues(slot)[0] + 1} PLAYS A NOTE` : def.about, 'd']]);
+      info(g, app, [[slot.type === 'sidechain' ? `QUIETER WHENEVER T${slotValues(slot)[0] + 1} PLAYS A NOTE` : def.about, 'd']]);
       hints(g, [['A', slot.on ? 'OFF' : 'ON'], ['A+←→', 'FX'], ['B+←→', 'TRACK'], ['A+↑↓', 'LIST']]);
     } else {
       const cd = def.ctrl[cur.col];
@@ -204,7 +204,7 @@ export const fx = {
         return false;
       case 'edit':
         engine.unlock();
-        if (head && s >= OWN) { app.msg('C AND D BELONG TO THE MACROS (PAGE K)'); return true; }
+        if (head && s >= OWN) { app.msg('C AND D CAME WITH A MACRO (PAGE K)'); return true; }
         if (head) {
           if (ev.dir === 'up' || ev.dir === 'down') { openFxList(app, s); return true; }
           setType(app, c, s, FX_ORDER[wrap(FX_ORDER.indexOf(slot.type) + (ev.dir === 'left' ? -1 : 1), FX_ORDER.length)]);
@@ -226,7 +226,7 @@ export const fx = {
         if (head) {
           slot.params[slot.type] = fxDefaults(slot.type);
           fxDefaults(slot.type).forEach((v, i) => engine.setFxValue(c, s, i, v));
-          app.msg(`${FX_DEFS[slot.type].name}: CONTROLS RESET`);
+          app.msg(`${FX_DEFS[slot.type].name}: KNOBS RESET`);
         }
         return true;
       case 'selToggle':
@@ -235,7 +235,7 @@ export const fx = {
         return true;
       case 'paste':
         if (!ui.clipFx) { app.msg('NOTHING TO PASTE'); return true; }
-        if (s >= OWN) { app.msg('C AND D BELONG TO THE MACROS (PAGE K)'); return true; }
+        if (s >= OWN) { app.msg('C AND D CAME WITH A MACRO (PAGE K)'); return true; }
         p.fx[c].slots[s] = clone(ui.clipFx);
         if (engine.ch) engine.applySlot(c, s);
         app.msg('FX PASTED');
@@ -266,8 +266,8 @@ export function bottomAction(app, c, col) {
 /* ================= FX LIST ================= */
 export const fxlist = {
   help: {
-    about: 'EVERY EFFECT, GROUPED BY KIND. THE ONE YOU PICK GOES INTO THE SLOT.',
-    keys: [['UP/DOWN', 'CHOOSE'], ['B+UP/DOWN', 'NEXT GROUP'], ['A', 'USE THIS EFFECT'], ['B', 'BACK WITHOUT CHANGE']],
+    about: 'ALL EFFECTS, SORTED BY KIND. THE BOTTOM LINE SAYS WHAT EACH ONE DOES.',
+    keys: [['A', 'USE THIS EFFECT'], ['B+UP/DOWN', 'NEXT KIND'], ['B', 'BACK WITHOUT CHANGE']],
   },
   render(app) {
     const { project: p, ui } = app;
@@ -329,9 +329,9 @@ export function pickFx(app, r) {
 /* ================= MIXER ================= */
 export const mixer = {
   help: {
-    about: 'TRACK LEVELS, MUTE, SOLO AND FX STATE. MASTER: COMPRESSOR, REVERB, LEVEL.',
-    keys: [['UP/DOWN', 'CHOOSE'], ['A+LEFT/RIGHT', 'FINE'], ['A+UP/DOWN', 'COARSE'], ['A', 'MUTE TRACK'], ['A ON GROUPS', 'TRACKS THAT GO TOGETHER'], ['A ON FREEZE', 'A TRACK FROM SAMPLES'], ['G, FZ', 'ITS GROUP / IT IS FROZEN'],
-      ['B+SHIFT', 'MUTE (ANY VIEW)'], ['B+PLAY', 'SOLO (ANY VIEW)'], ['B+SHIFT+PLAY', 'CLEAR MUTES/SOLOS'], ['SHIFT+DOWN', 'TRACK FX']],
+    about: 'HOW LOUD EACH TRACK IS. BELOW THE TRACKS: COMPRESSOR, REVERB AND LEVEL OF THE WHOLE MIX.',
+    keys: [['A+LEFT/RIGHT', 'LOUDER / SOFTER'], ['A+UP/DOWN', 'IN BIG STEPS'], ['A', 'MUTE THE TRACK'], ['B+PLAY', 'SOLO (ON ANY PAGE)'], ['B+SHIFT', 'MUTE (ON ANY PAGE)'], ['B+SHIFT+PLAY', 'CLEAR MUTES AND SOLOS'],
+      ['RIGHT', 'SWING OF THE TRACK'], ['A ON GROUPS', 'SEVERAL TRACKS, ONE LEVEL'], ['A ON FREEZE', 'TURN TRACKS INTO SAMPLES'], ['G, FZ', 'IN A GROUP / FROZEN'], ['SHIFT+DOWN', 'EFFECTS']],
   },
   /** The cursor stands on the track it comes with. */
   enter(app, from) { if (from !== 'groups' && from !== 'freeze' && app.ui.mixer.row < app.project.tracks.length) app.ui.mixer.row = app.ui.track; },
@@ -370,10 +370,10 @@ export const mixer = {
     paramRows(g, 12, MASTER_PARAMS, p.master, row - n - 1);
     rightPanel(g, app, 'mixer');
     const tsw = onTrack ? p.tracks[row].swing ?? null : null;
-    if (onTrack && col === 1 && p.tracks[row].groove) info(g, app, [[`T${row + 1} PLAYS GROOVE ${p.tracks[row].groove.toString(16).toUpperCase().padStart(2, '0')}: `, 'h'], ['SWING OFF (PAGE G)', 'd']]);
-    else if (onTrack && col === 1) info(g, app, tsw === null ? [[`T${row + 1} SWING ${p.swing}%: `, 'h'], ['FOLLOWS PROJECT SWING', 'd']] : [[`T${row + 1} SWING ${tsw}%: `, 'h'], ['OWN, A+B = PROJECT', 'd']]);
+    if (onTrack && col === 1 && p.tracks[row].groove) info(g, app, [[`T${row + 1} USES GROOVE ${p.tracks[row].groove.toString(16).toUpperCase().padStart(2, '0')} `, 'h'], ['(PAGE G), NOT SWING', 'd']]);
+    else if (onTrack && col === 1) info(g, app, tsw === null ? [[`T${row + 1} SWING ${p.swing}%: `, 'h'], ['AS SET ON PROJECT', 'd']] : [[`T${row + 1} SWING ${tsw}%: `, 'h'], ['ONLY FOR THIS TRACK', 'd']]);
     else if (onTrack) { const t = p.tracks[row]; info(g, app, [[`TRACK ${row + 1} ${t.name}`, 'h'], [`  ${conv.db(t.vol)}`, '']]); }
-    else if (doors) info(g, app, [[open ? 'TRACKS THAT PLAY FROM SAMPLES, TO SAVE POWER' : 'TRACKS THAT SHARE A LEVEL AND EFFECTS', 'd']]);
+    else if (doors) info(g, app, [[open ? 'PLAYS TRACKS AS SAMPLES, TO SAVE POWER' : 'ONE LEVEL AND EFFECTS FOR SEVERAL TRACKS', 'd']]);
     else { const d = MASTER_PARAMS[row - n - 1]; info(g, app, [[d.label, 'd'], [` ${d.fmt(p.master[d.k])}`, 'h']]); }
     hints(g, onTrack && col === 1 ? [['A+←→', '±1'], ['A+↑↓', '±5'], ['A+B', 'PROJECT']] : onTrack ? [['A+←→', 'VOLUME'], ['A', 'MUTE'], ['→', 'SWING']] : doors ? [['A', 'OPEN'], ['←→', 'CHOOSE']] : [...PARAM_HINTS, ['SHIFT+↓', 'FX']]);
     return g;

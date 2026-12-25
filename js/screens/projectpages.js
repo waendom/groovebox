@@ -43,13 +43,13 @@ export const recordingName = (p) => (strength(p.rec) ? `QUANTIZE ${strength(p.re
 export const prec = page({
   id: 'prec', path: 'PROJECT/RECORDING', parent: 'project',
   help: {
-    about: 'HOW NOTES THAT YOU PLAY GET INTO THE SONG.',
-    keys: [['CLICK', 'OFF, WITH REC, OR ALWAYS'], ['COUNT-IN', 'REC TWICE STARTS WITH IT'], ['QUANTIZE', '0% AS PLAYED, 100% GRID'], ['A+ARROWS', 'CHANGE'], ['B', 'BACK TO PROJECT']],
+    about: 'CLICK AND TIMING FOR THE NOTES YOU RECORD.',
+    keys: [['CLICK', 'OFF, WITH REC, OR ALWAYS'], ['COUNT-IN', 'PRESS REC TWICE TO USE IT'], ['QUANTIZE', '0% AS PLAYED, 100% EXACT'], ['A+ARROWS', 'CHANGE'], ['B', 'BACK TO PROJECT']],
   },
   rows: ({ project: { rec } }) => [
-    choice('CLICK', 'WHILE REC IS ON, OR ALWAYS', [0, 1, 2], rec.click, (v) => { rec.click = v; }, (v) => ['OFF', 'REC', 'ON'][v]),
-    choice('COUNT-IN', 'REC×2 STARTS WITH IT', [0, 1, 2], rec.countIn, (v) => { rec.countIn = v; }, (v) => ['OFF', '1 BAR', '2 BARS'][v] ?? 'OFF'),
-    number('QUANTIZE', '100% IS ON THE GRID', { get: () => strength(rec), set: (v) => { rec.strength = v; }, fmt: (v) => (v ? `${v}%` : 'FREE TIMING') }),
+    choice('CLICK', 'ONLY WITH REC, OR ALWAYS', [0, 1, 2], rec.click, (v) => { rec.click = v; }, (v) => ['OFF', 'REC', 'ON'][v]),
+    choice('COUNT-IN', 'PRESS REC TWICE TO USE IT', [0, 1, 2], rec.countIn, (v) => { rec.countIn = v; }, (v) => ['OFF', '1 BAR', '2 BARS'][v] ?? 'OFF'),
+    number('QUANTIZE', '100%: EXACTLY IN TIME', { get: () => strength(rec), set: (v) => { rec.strength = v; }, fmt: (v) => (v ? `${v}%` : 'FREE TIMING') }),
   ],
 });
 
@@ -59,14 +59,14 @@ const wav = (app, as) => { Object.assign(app.ui.export, { as, row: 0 }); app.go(
 export const transfer = page({
   id: 'transfer', path: 'PROJECT/TRANSFER', parent: 'project',
   help: {
-    about: 'WHAT LEAVES THE GROOVEBOX, AND WHAT COMES IN.',
-    keys: [['IMPORT', 'A SONG FILE, INTO YOUR LIST'], ['EXPORT PROJECT', 'THE SONG AND ITS SAMPLES'], ['EXPORT WAV MIX', 'LOOPS, BIT DEPTH, RATE, END'], ['EXPORT WAV STEMS', 'A WAV FOR EVERY TRACK'], ['B', 'BACK TO PROJECT']],
+    about: 'SAVE YOUR SONG AS A FILE OR AS AUDIO, OR BRING IN A SONG FILE FROM ANOTHER DEVICE.',
+    keys: [['EXPORT WAV MIX', 'THE WHOLE SONG AS AUDIO'], ['EXPORT WAV STEMS', 'EVERY TRACK AS AUDIO'], ['EXPORT PROJECT', 'A FILE TO GO ON WORKING'], ['IMPORT PROJECT', 'ADDS A FILE TO LOAD'], ['B', 'BACK TO PROJECT']],
   },
   rows: (app) => [
-    { label: 'IMPORT', about: 'A SONG FILE, TO YOUR LIST', value: 'PROJECT', quiet: true, act: () => app.requestProjectFile(), hint: [['A', 'CHOOSE A FILE']] },
-    { label: 'EXPORT', about: 'THE SONG AND ITS SAMPLES', value: 'PROJECT', quiet: true, act: () => app.exportProject(), hint: [['A', 'SAVE THE FILE']] },
-    { label: 'EXPORT', about: 'THE WHOLE SONG AS HEARD', value: 'WAV MIX', opens: true, act: () => wav(app, 1), hint: [['A', 'OPEN']] },
-    { label: 'EXPORT', about: 'A WAV FOR EVERY TRACK', value: 'WAV STEMS', opens: true, act: () => wav(app, 2), hint: [['A', 'OPEN']] },
+    { label: 'IMPORT', about: 'ADDS A SONG FILE TO LOAD', value: 'PROJECT', quiet: true, act: () => app.requestProjectFile(), hint: [['A', 'CHOOSE A FILE']] },
+    { label: 'EXPORT', about: 'THE SONG WITH ITS SAMPLES', value: 'PROJECT', quiet: true, act: () => app.exportProject(), hint: [['A', 'SAVE THE FILE']] },
+    { label: 'EXPORT', about: 'THE WHOLE SONG AS AUDIO', value: 'WAV MIX', opens: true, act: () => wav(app, 1), hint: [['A', 'OPEN']] },
+    { label: 'EXPORT', about: 'EVERY TRACK AS AUDIO', value: 'WAV STEMS', opens: true, act: () => wav(app, 2), hint: [['A', 'OPEN']] },
   ],
 });
 
@@ -80,20 +80,20 @@ const storageName = () => {
 export const system = page({
   id: 'system', path: 'PROJECT/SYSTEM', parent: 'project',
   help: {
-    about: 'SETTINGS OF THIS DEVICE. THEY STAY WHEN YOU OPEN ANOTHER SONG.',
-    keys: [['DISPLAY', 'LCD, VFD OR AMBER CRT'], ['VIBRATE', 'A SHORT BUZZ ON EACH KEY'], ['STORAGE', 'KEPT: THE BROWSER KEEPS IT'], ['A ON STORAGE', 'ASK THE BROWSER TO KEEP IT'], ['BUFFER', 'LONG: SAFER. SHORT: QUICKER'], ['A ON AUDIO', 'RESTART IT WHEN IT CRACKLES'], ['A ON SELF TEST', 'SOUND, LOAD, STRESS TEST'], ['B', 'BACK TO PROJECT']],
+    about: 'SETTINGS FOR THIS DEVICE. THEY ARE THE SAME FOR EVERY SONG.',
+    keys: [['A ON STORAGE', 'ASK THE BROWSER TO KEEP IT'], ['A ON AUDIO', 'IF THE SOUND IS BROKEN'], ['BUFFER', 'LONG IF THE SOUND DROPS OUT'], ['A ON SELF TEST', 'CHECKS SOUND AND SPEED'], ['DISPLAY', 'COLOURS OF THE SCREEN'], ['VIBRATE', 'A SHORT BUZZ ON EACH KEY'], ['B', 'BACK TO PROJECT']],
   },
   rows: (app) => [
-    choice('DISPLAY', 'THIS DEVICE, EVERY SONG', SKINS, app.skin(), (v) => app.setSkin(v), (v) => v.toUpperCase(), { quiet: true }),
+    choice('DISPLAY', 'COLOURS OF THE SCREEN', SKINS, app.skin(), (v) => app.setSkin(v), (v) => v.toUpperCase(), { quiet: true }),
     app.vibrateSupported()
-      ? choice('VIBRATE', 'ON EACH KEY, THIS DEVICE', [false, true], app.vibrateOn(), (v) => { app.setVibrate(v); if (v) navigator.vibrate(30); }, (v) => (v ? 'ON' : 'OFF'), { quiet: true })
-      : { label: 'VIBRATE', about: 'ONLY ANDROID CAN DO THAT', value: 'NOT ON THIS ONE', cls: 'd', quiet: true, act: () => app.msg('THIS BROWSER CANNOT VIBRATE') },
-    { label: 'STORAGE', gap: 1, about: storage.info.persisted ? 'THE BROWSER KEEPS IT' : 'EDIT ASKS TO KEEP IT', value: storageName(), cls: storage.info.persisted === false ? 'a' : 'h', quiet: true, hint: [['A', 'ASK TO KEEP']],
+      ? choice('VIBRATE', 'A SHORT BUZZ ON EACH KEY', [false, true], app.vibrateOn(), (v) => { app.setVibrate(v); if (v) navigator.vibrate(30); }, (v) => (v ? 'ON' : 'OFF'), { quiet: true })
+      : { label: 'VIBRATE', about: 'WORKS ON ANDROID ONLY', value: 'NOT AVAILABLE', cls: 'd', quiet: true, act: () => app.msg('THIS BROWSER CANNOT VIBRATE') },
+    { label: 'STORAGE', gap: 1, about: storage.info.persisted ? 'NOT CLEARED AUTOMATICALLY' : 'ASK THE BROWSER TO KEEP IT', value: storageName(), cls: storage.info.persisted === false ? 'a' : 'h', quiet: true, hint: [['A', 'ASK']],
       act: () => storage.persist(true).then(async (kept) => { await storage.refreshInfo(); app.msg(kept ? 'THE BROWSER KEEPS THIS DATA' : 'NOT GRANTED: EXPORT YOUR SONGS TO BE SAFE'); }) },
-    choice('BUFFER', app.buffer.mode === 'auto' ? 'GROWS IF A SONG DROPS OUT' : app.buffer.mode === 'long' ? 'SAFE SOUND, SLOWER KEYS' : 'QUICK KEYS, MAY CRACKLE', MODES, app.buffer.mode, (v) => { app.buffer.setMode(v); app.msg('FROM THE NEXT PLAY ON'); }, (v) => `${v.toUpperCase()}${app.bufferMs() ? `, ${app.bufferMs()} MS NOW` : ''}`, { quiet: true }),
-    { label: 'AUDIO', about: 'WHEN THE SOUND CRACKLES', value: 'RESTART ENGINE', quiet: true, act: () => app.audioReset(), hint: [['A', 'RESTART']] },
+    choice('BUFFER', app.buffer.mode === 'auto' ? 'GROWS WHEN SOUND DROPS OUT' : app.buffer.mode === 'long' ? 'STEADY. KEYS REACT LATER' : 'KEYS REACT FAST. MAY CLICK', MODES, app.buffer.mode, (v) => { app.buffer.setMode(v); app.msg('CHANGES WITH THE NEXT PLAY'); }, (v) => `${v.toUpperCase()}${app.bufferMs() ? `, ${app.bufferMs()} MS NOW` : ''}`, { quiet: true }),
+    { label: 'AUDIO', about: 'IF THE SOUND IS BROKEN', value: 'RESTART ENGINE', quiet: true, act: () => app.audioReset(), hint: [['A', 'RESTART']] },
     // a fresh address each time: GitHub Pages lets browsers keep files 10 minutes, the test page must be the current one
-    { label: 'SELF TEST', about: 'SOUND, LOAD, STRESS TEST', value: 'RUN', opens: true, hint: [['A', 'OPEN']], act: () => { app.player.stop(); location.href = new URL(`tests/index.html?v=${Date.now()}`, location.href).href; } },
+    { label: 'SELF TEST', about: 'CHECKS SOUND AND SPEED', value: 'RUN', opens: true, hint: [['A', 'OPEN']], act: () => { app.player.stop(); location.href = new URL(`tests/index.html?v=${Date.now()}`, location.href).href; } },
   ],
 });
 
@@ -103,11 +103,11 @@ export const system = page({
  * drums, and one of long phrases and grains on two banks. Not among DEMOS: the tour and START never pick them.
  */
 const SHOWN = [
-  { name: 'FIRST CALL', make: () => firstCall(), what: 'BAND', about: 'MUSICIANS WHO LISTEN' },
-  { name: 'MOVING PARTS', make: () => movingParts(), what: 'LANES', about: 'RHYTHMS THAT DEVELOP' },
-  { name: 'LONG TIDES', make: () => longTides(), what: 'LONG PHRASES', about: 'WITH GRAINS AND TWO BANKS' },
+  { name: 'FIRST CALL', make: () => firstCall(), what: 'BAND', about: 'MUSICIANS PLAYING TOGETHER' },
+  { name: 'MOVING PARTS', make: () => movingParts(), what: 'LANES', about: 'RHYTHMS THAT KEEP CHANGING' },
+  { name: 'LONG TIDES', make: () => longTides(), what: 'LONG PHRASES', about: '16 TRACKS, GRAIN SOUNDS' },
 ];
-const WHAT = { 'DUSTY CRATES': ['BOOM BAP, 89', 'CHOPS, LO-FI, DUCKED BASS'], 'VELVET HOUR': ['FUNK, 108', 'ORGAN, ARPEGGIO, TURING'], 'ROLLING SOUL': ['JUNGLE, 172', 'A SLICED BREAK, REESE BASS'], 'NIGHT BUS': ['HOUSE, 118', 'ACID BASS, CHORDS, MARIMBA'] };
+const WHAT = { 'DUSTY CRATES': ['BOOM BAP, 89', 'CHOPPED SAMPLES, LO-FI'], 'VELVET HOUR': ['FUNK, 108', 'ORGAN, ARPEGGIO, TURING'], 'ROLLING SOUL': ['JUNGLE, 172', 'A SLICED BREAK, REESE BASS'], 'NIGHT BUS': ['HOUSE, 118', 'ACID BASS, CHORDS, MARIMBA'] };
 async function openDemo(app, which) {
   if (!await app.loadProject(which)) return;
   app.msg(`OPENED "${app.project.name}"`);
@@ -115,26 +115,26 @@ async function openDemo(app, which) {
 }
 /** first: it asks once more, because one press would replace the song. */
 const demoRow = (app, c, d, first, gap = 0) => ({ label: d.name, about: d.about, value: d.what, cls: first ? 'a' : 'h', gap, quiet: true, hint: [['A', first ? 'OPEN (×2)' : 'OPEN IT']],
-  act: () => { if (!first || sure(app, c, d.name, 'EDIT AGAIN: IT REPLACES YOUR SONG')) openDemo(app, d.make()); } });
+  act: () => { if (!first || sure(app, c, d.name, 'EDIT AGAIN REPLACES YOUR SONG')) openDemo(app, d.make()); } });
 export const learn = page({
   id: 'learn', path: 'PROJECT/LEARN', parent: 'project', width: 14,
   help: {
-    about: 'WHERE TO START, AND WHAT THE NEWER PARTS CAN DO.',
-    keys: [['TOUR', '2 MINUTES, YOUR SONG STAYS'], ['MANUAL', 'EVERYTHING, BY TOPIC'], ['DEMOS', 'ALL SONGS THAT COME WITH IT'], ['A A ON SONG', 'OPEN IT INSTEAD OF YOURS'], ['B', 'BACK TO PROJECT']],
+    about: 'NEW HERE? START WITH THE TOUR. THE SONGS BELOW SHOW WHAT THE GROOVEBOX CAN DO.',
+    keys: [['TOUR', '2 MINUTES, YOUR SONG STAYS'], ['MANUAL', 'EVERYTHING, BY TOPIC'], ['DEMOS', 'FINISHED SONGS TO EXPLORE'], ['A A ON SONG', 'OPENS IT, REPLACING YOURS'], ['B', 'BACK TO PROJECT']],
   },
   rows: (app) => {
     const c = learn.cursor(app);
     return [
-      { label: 'TOUR', about: 'YOUR SONG COMES BACK', value: 'GET STARTED', opens: true, act: () => app.startTour(true), hint: [['A', 'START']] },
-      { label: 'MANUAL', about: 'ALSO BEHIND THE ? KEY', value: 'ALL TOPICS', opens: true, act: () => app.openManual(), hint: [['A', 'OPEN']] },
-      { ...door(app, 'DEMOS', 'SONGS TO TAKE APART', 'demos', 'ALL SONGS'), gap: 1 },
+      { label: 'TOUR', about: '2 MINUTES, YOUR SONG STAYS', value: 'GET STARTED', opens: true, act: () => app.startTour(true), hint: [['A', 'START']] },
+      { label: 'MANUAL', about: 'ALSO UNDER THE ? KEY', value: 'ALL TOPICS', opens: true, act: () => app.openManual(), hint: [['A', 'OPEN']] },
+      { ...door(app, 'DEMOS', 'FINISHED SONGS TO EXPLORE', 'demos', 'ALL SONGS'), gap: 1 },
       ...SHOWN.map((d) => demoRow(app, c, d, true)),
     ];
   },
 });
 export const demos = page({
   id: 'demos', path: 'PROJECT/LEARN/DEMOS', parent: 'learn', width: 14,
-  help: { about: 'THE SONGS THAT COME WITH THE APP. OPENING ONE REPLACES THE CURRENT SONG: SAVE IT FIRST.', keys: [['A', 'OPEN'], ['RANDOM', 'ONE OF THE FOUR BELOW IT'], ['B', 'BACK TO LEARN']] },
+  help: { about: 'FINISHED SONGS TO EXPLORE. OPENING ONE REPLACES YOUR SONG, SO SAVE YOURS FIRST.', keys: [['A', 'OPEN'], ['RANDOM', 'OPENS ONE OF FOUR'], ['B', 'BACK TO LEARN']] },
   rows: (app) => [
     { label: 'RANDOM', about: 'REPLACES THE CURRENT SONG', value: 'ONE OF FOUR', quiet: true, act: () => openDemo(app, 'demo'), hint: [['A', 'OPEN ONE']] },
     ...DEMOS.map((d, i) => demoRow(app, null, { ...d, what: WHAT[d.name]?.[0], about: WHAT[d.name]?.[1] }, false, i ? 0 : 1)),
@@ -148,8 +148,8 @@ export const FACTORY = [...DEMOS, ...SHOWN];
 const VIS = 16;
 export const projects = {
   help: {
-    about: 'YOUR SAVED SONGS, THE NEWEST FIRST. OPENING ONE REPLACES THE CURRENT SONG.',
-    keys: [['UP/DOWN', 'CHOOSE'], ['A', 'OPEN'], ['A+B TWICE', 'DELETE'], ['DEMO SONGS', 'THE ONES THAT COME WITH IT'], ['B', 'BACK TO PROJECT']],
+    about: 'YOUR SAVED SONGS, NEWEST FIRST. OPENING ONE REPLACES THE CURRENT SONG, SO SAVE THAT FIRST.',
+    keys: [['A', 'OPEN'], ['A+B TWICE', 'DELETE'], ['DEMO SONGS', 'FINISHED SONGS TO EXPLORE'], ['B', 'BACK TO PROJECT']],
   },
   render(app) {
     const list = [...storage.projects(), null], s = app.ui.projects, g = new Grid(); // (null: the door to DEMOS)
@@ -160,11 +160,11 @@ export const projects = {
     list.slice(s.top, s.top + VIS).forEach((x, k) => {
       const i = s.top + k, y = 2 + k, on = i === s.row;
       if (x) g.put(0, y, x.name.slice(0, 16), on ? 'i c' : 'h').put(18, y, new Date(x.saved).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }), 'd');
-      else g.put(0, y, list.length > 1 ? 'DEMO SONGS' : 'NONE SAVED YET. DEMO SONGS', on ? 'h b' : 'd').put(list.length > 1 ? 11 : 27, y, '▸', on ? 'i c' : 'a');
+      else g.put(0, y, list.length > 1 ? 'DEMO SONGS' : 'NOTHING SAVED. DEMO SONGS', on ? 'h b' : 'd').put(list.length > 1 ? 11 : 27, y, '▸', on ? 'i c' : 'a');
       g.zone(0, y, 28, 1, x?.name ?? 'Demo songs', `data-tap="${i}"`);
     });
     rightPanel(g, app, 'projects');
-    info(g, app, statusLine(app, list[s.row] ? 'REPLACES THE CURRENT SONG' : 'SONGS TO TAKE APART'));
+    info(g, app, statusLine(app, list[s.row] ? 'REPLACES THE CURRENT SONG' : 'FINISHED SONGS TO EXPLORE'));
     hints(g, list[s.row] ? [['A', 'OPEN'], ['A+B ×2', 'DELETE']] : [['A', 'OPEN']]);
     return g;
   },

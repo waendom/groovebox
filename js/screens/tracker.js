@@ -30,8 +30,8 @@ const isPlayingChain = (app, track, chainId) => {
  * track out of the rotation (it plays its chain to the end). See main.js playKey.
  */
 const PERF_HELP = {
-  about: 'PERFORM: PLAY STARTS ONLY THE CHAIN UNDER THE CURSOR. EACH TRACK LOOPS ITS OWN CHAIN.',
-  keys: [['PLAY', 'PLAY THIS CHAIN (NEXT BAR)'], ['SHIFT+PLAY', 'OUT AFTER ITS CHAIN / BACK IN'],
+  about: 'EVERY TRACK LOOPS ITS OWN CHAIN. START AND STOP THEM ONE BY ONE WHILE THE MUSIC PLAYS.',
+  keys: [['PLAY', 'START THIS CHAIN'], ['SHIFT+PLAY', 'STOP THIS TRACK / KEEP IT'],
     ['LEFT+PLAY', 'PLAY THE WHOLE ROW'], ['SHIFT+RIGHT', 'END PERFORM (BACK TO SONG)'],
     ['A / A+ARROWS', 'EDIT LIKE IN SONG'], ['B+PLAY / B+SHIFT', 'SOLO / MUTE TRACK']],
 };
@@ -72,11 +72,11 @@ const phraseSpec = (app, ph) => ({
 export const song = {
   helpFor: (app) => (app.ui.perf ? PERF_HELP : song.help),
   help: {
-    about: 'ARRANGEMENT: ONE CHAIN PER TRACK AND ROW. AN EMPTY ROW LOOPS BACK. 16 TRACKS: PROJECT, TRACKS.',
-    keys: [['A', 'INSERT LAST CHAIN'], ['A A', 'NEW UNUSED CHAIN'], ['A+ARROWS', 'CHANGE CHAIN NUMBER'],
-      ['A+B', 'DELETE'], ['B+UP/DOWN', 'JUMP 16 ROWS'], ['B+LEFT/RIGHT', 'SOLO TRACKS TO ONE SIDE'],
-      ['PLAY / LEFT+PLAY', 'PLAY / QUEUE ROW'], ['SHIFT+B', 'SELECT (GREEN), B COPY'], ['B+ARROWS', 'MOVE THE SELECTION'], ['SHIFT+A', 'PASTE, AGAIN FOR COPY'], ['SAME CHAIN', 'PASTE TO DUPLICATE'],
-      ['SHIFT+B, THEN A', 'CLONE (EDIT×2: DEEP)'], ['SHIFT+LEFT', 'PERFORM MODE (F)'], ['TAP CELL', 'CURSOR THERE']],
+    about: 'YOUR ARRANGEMENT. EACH COLUMN IS A TRACK, EACH CELL HOLDS A CHAIN. AN EMPTY ROW ENDS A SECTION, WHICH THEN LOOPS.',
+    keys: [['A', 'ENTER YOUR LAST CHAIN'], ['A A', 'MAKE A NEW CHAIN'], ['A+ARROWS', 'CHOOSE ANOTHER CHAIN'],
+      ['A+B', 'DELETE'], ['B+UP/DOWN', 'JUMP 16 ROWS'], ['B+LEFT/RIGHT', 'SOLO ALL TRACKS ON ONE SIDE'],
+      ['SHIFT+RIGHT', 'OPEN THE CHAIN'], ['PLAY / LEFT+PLAY', 'PLAY / PLAY THIS ROW NEXT'], ['SHIFT+B', 'SELECT, THEN B COPIES'], ['B+ARROWS', 'MOVE WHAT IS SELECTED'], ['SHIFT+A', 'PASTE. TWICE: SEPARATE COPY'], ['SAME CHAIN', 'PASTE ON IT TO DUPLICATE'],
+      ['SHIFT+B, THEN A', 'DUPLICATE THE CHAIN'], ['SHIFT+B, A A', 'ITS PHRASES AS WELL'], ['SHIFT+LEFT', 'PERFORM: PLAY PARTS LIVE'], ['TAP CELL', 'MOVE THE CURSOR THERE']],
   },
   render(app) { const spec = songSpec(app); return withPlacing(app, spec, () => song.draw(app, spec)); },
   draw(app, spec) {
@@ -140,7 +140,7 @@ export const song = {
     }
     if (lines) { info(g, app, lines.info); hints(g, lines.hints); return g; }
     const n = v === null ? 0 : chainLength(p.chains[v]);
-    info(g, app, v === null ? [['EMPTY.', 'd'], [' EDIT INSERTS ', ''], [hex(ui.last.chain), 'h'], [', EDIT×2 NEW', '']]
+    info(g, app, v === null ? [['EMPTY.', 'd'], [' EDIT INSERTS ', ''], [hex(ui.last.chain), 'h'], [', EDIT×2 A NEW ONE', '']]
       : [[`CHAIN ${hex(v)}`, 'h'], [`: ${n} PHRASE${n === 1 ? '' : 'S'}, STARTS AT `, 'd'], [rowTime(p, c.row), '']]);
     hints(g, pasteHint(app, 'song', v === null ? [['A', 'INSERT'], ['A A', 'NEW'], ['B+PLAY', 'SOLO']] : [['A+←→', 'CHAIN'], ['A+B', 'DEL'], ['SHIFT+→', 'OPEN'], ['A+↑↓', '±16']]));
     return g;
@@ -170,7 +170,7 @@ export const song = {
         return true;
       case 'aDouble': {
         const id = newChain(p);
-        if (id === null) { app.msg('NO FREE CHAINS'); return true; }
+        if (id === null) { app.msg('ALL CHAINS ARE IN USE'); return true; }
         p.song[c.row][c.col] = id; ui.last.chain = id;
         app.msg(`NEW CHAIN ${hex(id)}`);
         return true;
@@ -190,9 +190,9 @@ export const song = {
       case 'deepClone': {
         if (cell === null) return true;
         const id = cloneChain(p, cell, ev.type === 'deepClone');
-        if (id === null) { app.msg('NO FREE CHAINS'); return true; }
+        if (id === null) { app.msg('ALL CHAINS ARE IN USE'); return true; }
         p.song[c.row][c.col] = id; ui.last.chain = id;
-        app.msg(`${ev.type === 'deepClone' ? 'DEEP ' : ''}CLONED TO CHAIN ${hex(id)}`);
+        app.msg(`DUPLICATED AS CHAIN ${hex(id)}${ev.type === 'deepClone' ? ', PHRASES TOO' : ''}`);
         return true;
       }
       default: return false;
@@ -225,10 +225,10 @@ function songRowsOfTrack(p, track) {
 
 export const chain = {
   help: {
-    about: 'A CHAIN LISTS PHRASES PLAYED ONE AFTER ANOTHER, EACH WITH A TRANSPOSE.',
-    keys: [['A', 'INSERT LAST PHRASE'], ['A A', 'NEW UNUSED PHRASE'], ['A+ARROWS', 'CHANGE PHRASE / TRANSPOSE'],
+    about: 'A LIST OF PHRASES, PLAYED FROM TOP TO BOTTOM. TSP SHIFTS THE PITCH OF A PHRASE.',
+    keys: [['A', 'ENTER YOUR LAST PHRASE'], ['A A', 'MAKE A NEW PHRASE'], ['A+ARROWS', 'CHANGE PHRASE OR PITCH'],
       ['A+B', 'DELETE'], ['B+UP/DOWN', 'PREV/NEXT CHAIN IN SONG'], ['B+LEFT/RIGHT', 'PREV/NEXT TRACK'],
-      ['PLAY', 'LOOP THIS CHAIN'], ['SHIFT+B', 'SELECT (GREEN), B COPY'], ['B+ARROWS', 'MOVE THE SELECTION'], ['SHIFT+A', 'PASTE, AGAIN FOR COPY'], ['SAME PHRASE', 'PASTE TO DUPLICATE'], ['SHIFT+B, THEN A', 'CLONE PHRASE']],
+      ['SHIFT+RIGHT', 'OPEN THE PHRASE'], ['PLAY', 'LOOP THIS CHAIN'], ['SHIFT+B', 'SELECT, THEN B COPIES'], ['B+ARROWS', 'MOVE WHAT IS SELECTED'], ['SHIFT+A', 'PASTE. TWICE: SEPARATE COPY'], ['SAME PHRASE', 'PASTE ON IT TO DUPLICATE'], ['SHIFT+B, THEN A', 'DUPLICATE THE PHRASE']],
   },
   render(app) {
     const id = app.ui.chainId;
@@ -267,7 +267,7 @@ export const chain = {
     const row = ch?.[c.row];
     if (lines) { info(g, app, lines.info); hints(g, lines.hints); return g; }
     info(g, app, !row ? [['', '']] : c.col === 1 ? [['TRANSPOSE ', 'd'], [`${row.t >= 0 ? '+' : ''}${row.t} SEMITONES`, '']]
-      : row.p === null ? [['EMPTY.', 'd'], [' EDIT INSERTS ', ''], [hex(ui.last.phrase), 'h'], [', EDIT×2 NEW', '']]
+      : row.p === null ? [['EMPTY.', 'd'], [' EDIT INSERTS ', ''], [hex(ui.last.phrase), 'h'], [', EDIT×2 A NEW ONE', '']]
         : [[`PHRASE ${hex(row.p)}`, 'h'], [`: ${p.phrases[row.p]?.filter((s) => s.n !== null).length ?? 0} NOTES${(p.phrases[row.p]?.length ?? 16) !== 16 ? `, ${lengthName(p.phrases[row.p])}` : ''}`, '']]);
     hints(g, pasteHint(app, 'chain', c.col === 1 ? [['A+←→', '±1'], ['A+↑↓', 'OCTAVE'], ['A+B', 'RESET']] : row?.p == null ? [['A', 'INSERT'], ['A A', 'NEW'], ['A+B', 'DEL']] : [['A', 'INSERT'], ['A+B', 'DEL'], ['SHIFT+→', 'OPEN'], ['A+←→', '±1'], ['A+↑↓', '±16']]));
     return g;
@@ -313,7 +313,7 @@ export const chain = {
       case 'aDouble': {
         if (c.col !== 0) return true;
         const id = newPhrase(p);
-        if (id === null) { app.msg('NO FREE PHRASES'); return true; }
+        if (id === null) { app.msg('ALL PHRASES ARE IN USE'); return true; }
         row.p = id; ui.last.phrase = id;
         app.msg(`NEW PHRASE ${hex(id)}`);
         return true;
@@ -332,9 +332,9 @@ export const chain = {
       case 'clone': case 'deepClone': {
         if (c.col !== 0 || row.p === null) return true;
         const id = clonePhrase(p, row.p);
-        if (id === null) { app.msg('NO FREE PHRASES'); return true; }
+        if (id === null) { app.msg('ALL PHRASES ARE IN USE'); return true; }
         row.p = id; ui.last.phrase = id;
-        app.msg(`CLONED TO PHRASE ${hex(id)}`);
+        app.msg(`DUPLICATED AS PHRASE ${hex(id)}`);
         return true;
       }
       default: return false;
@@ -394,11 +394,11 @@ const homeInst = ({ project: p, ui }) => { const i = p.band?.home?.[ui.track]; r
 
 export const phrase = {
   help: {
-    about: 'THE STEPS OF ONE TRACK: NOTE, VOLUME, INSTRUMENT, 3 FX COMMANDS. 16 STEPS, OR UP TO 128 IN PAGES: B (TAP), LENGTH.',
-    keys: [['A', 'INSERT LAST VALUE'], ['A A', 'NEW INSTRUMENT (I COLUMN)'], ['A+LEFT/RIGHT', 'NOTE ±1, VALUE ±1'],
-      ['A+UP/DOWN', 'OCTAVE, VALUE ±10, FX LIST'], ['A+B', 'DELETE (ON EMPTY NOTE: OFF)'], ['B+UP/DOWN', 'PREV/NEXT PAGE OR PHRASE'],
-      ['B+LEFT/RIGHT', 'PREV/NEXT TRACK'], ['PIANO / PLAY', 'WRITE NOTE / LOOP PHRASE'], ['SHIFT+UP', 'ON A NOTE: CHORDS, CURVES'], ['B (TAP)', 'LENGTH, TOOLS, DUPLICATE'],
-      ['SHIFT+B', 'SELECT (GREEN), B COPY'], ['B+ARROWS', 'MOVE THE SELECTION'], ['SHIFT+A', 'PASTE, AGAIN FOR COPY'], ['SAME INST', 'PASTE TO DUPLICATE']],
+    about: 'WRITE NOTES HERE, STEP BY STEP. COLUMNS: NOTE, VOLUME, INSTRUMENT AND THREE COMMANDS (FX).',
+    keys: [['A', 'ENTER THE LAST VALUE'], ['A+LEFT/RIGHT', 'CHANGE A LITTLE'],
+      ['A+UP/DOWN', 'OCTAVE, ±10, LIST OF FX'], ['A+B', 'DELETE / OFF ON EMPTY NOTE'], ['B+UP/DOWN', 'PREV/NEXT PAGE OR PHRASE'],
+      ['B+LEFT/RIGHT', 'PREV/NEXT TRACK'], ['PIANO / PLAY', 'WRITE A NOTE / LOOP'], ['SHIFT+RIGHT', 'OPEN THE INSTRUMENT'], ['A A', 'NEW INSTRUMENT (IN COL. I)'], ['SHIFT+UP', 'NOTE PAGE: CHORDS, LENGTH'], ['B (TAP)', 'PHRASE LENGTH AND TOOLS'],
+      ['SHIFT+B', 'SELECT, THEN B COPIES'], ['B+ARROWS', 'MOVE WHAT IS SELECTED'], ['SHIFT+A', 'PASTE. TWICE: SEPARATE COPY'], ['SAME INST', 'PASTE ON IT TO DUPLICATE']],
   },
   helpFor(app) {
     const {ui, project} = app;
@@ -406,13 +406,13 @@ export const phrase = {
     const obj = steps && project.instruments[instAt(app, steps, ui.phrase.row)];
     if (obj?.type !== 'acoustic') return phrase.help;
     if (expressiveReed(obj.p.model)) return {
-      about: 'BRH CHANGES BREATH PRESSURE. PUT BRH40 ON THE NOTE AND BRHCF TWO ROWS LATER FOR A SWELL.',
+      about: 'THIS TRACK PLAYS A WIND INSTRUMENT. BRH40 ON A NOTE AND BRHCF TWO STEPS LATER MAKE IT SWELL.',
       keys: [['BRH00 / BRHFF', 'NO AIR / FULL PRESSURE'], ['GLD18', 'SLIDE INTO THE NEXT NOTE'],
         ['PUP / PDN', 'BEND UP / DOWN'], ['VIB', 'ADD VIBRATO'], ...phrase.help.keys],
     };
     if (!pluckedStrings(obj.p.model)) return phrase.help;
     return {
-      about: 'PLUCKED STRINGS. ENTER CHD50 AND STR03 IN TWO FX COLUMNS ON ONE NOTE. DMP ALSO WORKS ON EMPTY STEPS.',
+      about: 'THIS TRACK PLAYS STRINGS. STRUM A CHORD: CHD50 AND STR03 IN TWO FX COLUMNS OF ONE NOTE.',
       keys: [['A+UP/DOWN', 'FX LIST ON COMMAND'], ['STR03 / STR83', 'STRUM DOWN / UP'], ['DMP00 / DMPFF', 'OPEN / DAMPED'],
         ['PUP / PDN', 'BEND UP / DOWN'], ['GLD18', 'SLIDE ON THE NEXT NOTE'], ['PIT / FIN', 'SEMITONES / CENTS'], ...phrase.help.keys],
     };
@@ -476,7 +476,7 @@ export const phrase = {
       const inst = p.instruments[instAt(app, ph, c.row)];
       const n = st.n;
       const ghost = added?.[c.row], who = p.band?.players?.[instAt(app, ph, c.row)]?.role ?? 'TURING';
-      let txt = n === null && ghost ? `${who} PLAYED ${noteName(ghost.n)}. TAKE KEEPS IT` : n === null ? `${pages > 1 ? stepName(ph, c.row) + ' ' : ''}EMPTY. EDIT INSERTS ${noteName(limitKey(inst, ui.last.note))}` : n === NOTE_OFF ? 'NOTE OFF' : noteName(n);
+      let txt = n === null && ghost ? `${who} PLAYS ${noteName(ghost.n)} HERE. TAKE WRITES IT` : n === null ? `${pages > 1 ? stepName(ph, c.row) + ' ' : ''}EMPTY. EDIT INSERTS ${noteName(limitKey(inst, ui.last.note))}` : n === NOTE_OFF ? 'NOTE OFF' : noteName(n);
       if (n !== null && n !== NOTE_OFF && inst?.type === 'kit') txt += `  PAD ${n - 59} ${inst.pads[n - 60]?.name ?? '-'}`;
       if (n !== null && n !== NOTE_OFF && inst?.type === 'sampler' && sliceCountOf(inst)) txt += n - 60 >= 0 && n - 60 < sliceCountOf(inst) ? `  SLICE ${n - 59}` : '  NO SLICE HERE';
       if (inst?.type === 'vocoder' && n != null && n >= 0) {
@@ -499,8 +499,8 @@ export const phrase = {
     } else {
       const fx = st.fx[d.f];
       info(g, app, fx ? [[fx.c + hex(fx.a), 'a'], [` ${COMMANDS[fx.c]?.help(fx.a) ?? 'UNKNOWN COMMAND'}`, '']] : st.n === null
-        ? [['FX ON RINGING NOTE. ', 'd'], ['EDIT+UP FOR LIST', 'h']]
-        : [['EMPTY. EDIT INSERTS ', 'd'], [ui.last.fx.c + hex(ui.last.fx.a), 'h']]);
+        ? [['CHANGES THE RINGING NOTE. ', 'd'], ['EDIT+↑: LIST', 'h']]
+        : [['EMPTY. EDIT ENTERS ', 'd'], [ui.last.fx.c + hex(ui.last.fx.a), 'h']]);
       ph0(d.part === 'c' ? [['A', 'INSERT'], ['A+↑↓', 'LIST'], ['A+←→', 'NEXT']] : [['A+←→', '±1'], ['A+↑↓', '±10'], ['A+B', 'DEL']]);
     }
     return g;
@@ -556,11 +556,11 @@ export const phrase = {
       case 'aDouble':
         if (d.k === 'i') {
           const id = newInstrumentId(p);
-          if (id === null) { app.msg('NO FREE INSTRUMENTS'); return true; }
+          if (id === null) { app.msg('ALL INSTRUMENTS ARE IN USE'); return true; }
           p.instruments[id] = synthPreset('INIT');
           st.i = id; ui.last.inst = id;
           ui.inst.row = 0; ui.inst.top = 0;
-          app.msg(`NEW INST ${hex(id)}. SHIFT+→, THEN EDIT+←→: TYPE`);
+          app.msg(`NEW INSTRUMENT ${hex(id)}. SHIFT+→ OPENS IT`);
         }
         return true;
       case 'edit':
@@ -600,9 +600,9 @@ export const phrase = {
       case 'deepClone':
         if (d.k === 'i' && st.i !== null && p.instruments[st.i]) {
           const id = cloneInstrument(p, st.i);
-          if (id === null) { app.msg('NO FREE INSTRUMENTS'); return true; }
+          if (id === null) { app.msg('ALL INSTRUMENTS ARE IN USE'); return true; }
           st.i = id; ui.last.inst = id;
-          app.msg(`CLONED TO INSTRUMENT ${hex(id)}`);
+          app.msg(`DUPLICATED AS INSTRUMENT ${hex(id)}`);
         }
         return true;
       default: return false;
@@ -664,8 +664,8 @@ function targetFx(app, h, make = false) {
 }
 export const fxhelp = {
   help: {
-    about: 'ALL FX COMMANDS BY GROUP. PICK ONE FOR THE PHRASE STEP OR TABLE ROW.',
-    keys: [['UP/DOWN', 'CHOOSE'], ['A', 'OPEN GROUP / USE COMMAND'], ['LEFT/RIGHT', 'CLOSE / OPEN GROUP'], ['B', 'BACK WITHOUT CHANGE']],
+    about: 'ALL COMMANDS, SORTED BY WHAT THEY CHANGE. THE BOTTOM LINE EXPLAINS THE ONE YOU ARE ON.',
+    keys: [['A', 'OPEN A GROUP / USE COMMAND'], ['LEFT/RIGHT', 'CLOSE / OPEN GROUP'], ['B', 'BACK WITHOUT CHANGE']],
   },
   render(app) {
     const h = app.ui.fxhelp;
@@ -693,7 +693,7 @@ export const fxhelp = {
     rightPanel(g, app, 'fxhelp');
     const it = items[i];
     if (it.group) {
-      info(g, app, [[`${it.count} COMMANDS. `, 'd'], [h.open === it.group.id ? 'A CLOSES THE GROUP' : 'A OPENS THE GROUP', '']]);
+      info(g, app, [[`${it.count} COMMANDS. `, 'd'], [h.open === it.group.id ? 'EDIT CLOSES THE GROUP' : 'EDIT OPENS THE GROUP', '']]);
       hints(g, [['↑↓', 'CHOOSE'], ['A', h.open === it.group.id ? 'CLOSE' : 'OPEN']]);
     } else {
       info(g, app, [[`${it.code}${hex(cur)} `, 'a'], [COMMANDS[it.code].help(cur).slice(0, 35), 'd']]);

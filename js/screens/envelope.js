@@ -47,22 +47,22 @@ export function envelopesOf(app, obj) {
     obj.modules.filter((m) => m.type === 'env').forEach((m) => {
       const outs = obj.cables.filter((x) => x && x.from.startsWith(`${m.id}.`)).map((x) => portLabel(obj, x.to));
       list.push({
-        name: m.name, sub: outs.length ? `→ ${outs.join(', ')}` : 'NOT PATCHED', defs: MODULES.env.params, values: m.p,
-        shape: (v) => adsr(T(v.a), T(v.d), v.s / 255, T(v.r)), changed: (e) => e.paramChanged(id, m.id), about: 'AN ENV MODULE OF THE PATCH',
+        name: m.name, sub: outs.length ? `→ ${outs.join(', ')}` : 'NOT CONNECTED', defs: MODULES.env.params, values: m.p,
+        shape: (v) => adsr(T(v.a), T(v.d), v.s / 255, T(v.r)), changed: (e) => e.paramChanged(id, m.id), about: 'AN ENVELOPE MODULE OF THIS SYNTH',
       });
     });
   } else if (['sampler', 'vocoder', 'grain'].includes(obj.type)) amp(obj.p, ['a', 'd', 's', 'r'], 'FADES EACH NOTE IN AND OUT');
   else if (obj.type === 'fm') {
-    amp(obj.p, ['a', 'd', 's', 'r'], 'LEVEL OF THE CARRIERS');
+    amp(obj.p, ['a', 'd', 's', 'r'], 'FADES EACH NOTE IN AND OUT');
     list.push({
-      name: 'MOD ENV', sub: 'DEPTH OF THE MODULATORS', defs: pick(FM_PARAMS, ['mdec', 'msus']), values: obj.p,
-      shape: (v) => adsr(0.5, T(v.mdec) * 2, v.msus / 255, T(obj.p.r)), changed: (e) => e.paramChanged(id), about: 'BRIGHT AT THE START, THEN SETTLES',
+      name: 'MOD ENV', sub: 'BRIGHTNESS OF EACH NOTE', defs: pick(FM_PARAMS, ['mdec', 'msus']), values: obj.p,
+      shape: (v) => adsr(0.5, T(v.mdec) * 2, v.msus / 255, T(obj.p.r)), changed: (e) => e.paramChanged(id), about: 'STARTS BRIGHT, THEN GETS SOFTER',
     });
   } else if (obj.type === 'macry') {
     list.push({
-      name: 'LPG DECAY', sub: 'LOW PASS GATE', defs: pick(MACRY_PARAMS, ['decay']), values: obj.p,
+      name: 'LPG DECAY', sub: 'VOLUME AND BRIGHTNESS', defs: pick(MACRY_PARAMS, ['decay']), values: obj.p,
       shape: (v) => (v.decay >= 255 ? { total: 1000, release: null, level: () => 1 } : ahd(1, 0, T(v.decay) * 2, 3)), changed: (e) => e.paramChanged(id),
-      about: 'FF = HOLD WHILE THE KEY IS DOWN',
+      about: 'FF: SOUNDS AS LONG AS THE NOTE IS HELD',
     });
   } else if ((obj.type === 'acoustic' || obj.type === 'choir') && obj.p.model) {
     const defs = acousticParams(obj.p.model);
@@ -78,7 +78,7 @@ export function envelopesOf(app, obj) {
         if (!damped || (v.pedal && [3,8,19].includes(v.model))) return {total: d, release: null, level: held};
         return {total: off + r, release: off, level: ms => ms < off ? held(ms) : held(off) * Math.exp(-6.9 * (ms - off) / r)};
       },
-      changed: e => e.paramChanged(id), about: 'TIMES VARY WITH REGISTER AND BODY',
+      changed: e => e.paramChanged(id), about: 'ROUGH PICTURE: IT VARIES WITH THE NOTE',
     });
   } else if (obj.type === 'kit') {
     // one pad at a time, as on drum machines: amp attack / hold / decay, the filter and the pitch envelope; beside
@@ -87,35 +87,35 @@ export function envelopesOf(app, obj) {
     const real = isRealDrum(padOf()?.model), D = (keys) => (real ? keys.map((k) => drumParam(padOf().model, k)) : pick(DRUM_PARAMS, keys));
     if (real) list.push({
       name: 'AMP', sub: 'ATTACK, HOLD, RING, DRIVE', defs: D(['attack', 'hold', 'decay', 'drive', 'accent', 'pan']), pad: true, values: null,
-      shape: (v) => ahd(v.attack ? T(v.attack) : 1, v.hold ? T(v.hold) : 0, ringOf(padOf().model, v) * 1000, 6.9), about: 'SHAPES THE WHOLE HIT OF THIS PAD',
+      shape: (v) => ahd(v.attack ? T(v.attack) : 1, v.hold ? T(v.hold) : 0, ringOf(padOf().model, v) * 1000, 6.9), about: 'VOLUME OF THE HIT OVER TIME',
     });
     else list.push({
       name: 'AMP', sub: 'ATTACK, HOLD, DECAY', defs: D(['attack', 'hold', 'decay', 'accent', 'pan']), pad: true, values: null,
-      shape: (v) => ahd(v.attack ? T(v.attack) : 1, v.hold ? T(v.hold) : 0, conv.drumDecay(v.decay), 9.2), about: 'SHAPES THE WHOLE HIT OF THIS PAD',
+      shape: (v) => ahd(v.attack ? T(v.attack) : 1, v.hold ? T(v.hold) : 0, conv.drumDecay(v.decay), 9.2), about: 'VOLUME OF THE HIT OVER TIME',
     });
     list.push({
-      name: 'FILTER', sub: 'ENVMOD OPENS, FDECAY CLOSES', defs: D(['envmod', 'fdecay', 'cutoff', 'reso']), pad: true, values: null,
+      name: 'FILTER', sub: 'OPENS THE FILTER ON EACH HIT', defs: D(['envmod', 'fdecay', 'cutoff', 'reso']), pad: true, values: null,
       shape: (v) => { const d = conv.drumDecay(v.fdecay ?? 110), m = (v.envmod ?? 0) / 255; return { total: d * 1.6 + 10, release: null, level: (ms) => (m ? m * Math.exp((-3 * ms) / d) : 0) }; },
-      about: 'CUTOFF JUMPS UP, THEN FALLS BACK',
+      about: 'EACH HIT STARTS BRIGHT, THEN GETS DARKER',
     });
     if (real && drumHas(padOf().model, 'pitch')) list.push({
-      name: 'BEND', sub: 'HARD HITS STRETCH THE SKIN', defs: D(['pitch', 'tune', 'body']), pad: true, values: null,
+      name: 'BEND', sub: 'HARD HITS START HIGHER', defs: D(['pitch', 'tune', 'body']), pad: true, values: null,
       shape: (v) => { const d = ringOf(padOf().model, v) * 500; return { total: d, release: null, level: (ms) => (v.pitch / 255) ** 2 * Math.exp((-6 * ms) / d) }; },
-      about: 'PITCH FALLS WHILE THE SKIN CALMS DOWN',
+      about: 'THE HARDER THE HIT, THE MORE PITCH FALLS',
     });
     else if (real && drumHas(padOf().model, 'body')) {
       const d = drumParam(padOf().model, 'body');
-      list.push({ name: d.label, sub: d.about, defs: D(['body']), pad: true, values: null, shape: (v) => { const t = ringOf(padOf().model, v) * 1000; return { total: t, release: null, level: (ms) => Math.exp((-6.9 * ms) / t) * (1 - 0.35 * (v.body / 255) * (0.5 + 0.5 * Math.sin(ms / t * 60))) }; }, about: `${d.label === 'APART' ? '50%' : '0%'}: AS IT WAS MEASURED` });
+      list.push({ name: d.label, sub: d.about, defs: D(['body']), pad: true, values: null, shape: (v) => { const t = ringOf(padOf().model, v) * 1000; return { total: t, release: null, level: (ms) => Math.exp((-6.9 * ms) / t) * (1 - 0.35 * (v.body / 255) * (0.5 + 0.5 * Math.sin(ms / t * 60))) }; }, about: `${d.label === 'APART' ? '50%' : '0%'}: LIKE THE REAL DRUM` });
     } else if (!real) list.push({
-      name: 'PITCH', sub: 'DROP IN SEMITONES', defs: D(['pitch', 'ptime', 'wave']), pad: true, values: null,
+      name: 'PITCH', sub: 'HOW FAR THE PITCH FALLS', defs: D(['pitch', 'ptime', 'wave']), pad: true, values: null,
       shape: (v) => { const pt = 1 + v.ptime * 0.8, s = v.pitch / 255; return { total: Math.max(50, pt * 1.5), release: null, level: (ms) => (ms < pt ? s * (1 - ms / pt) : 0) }; },
-      about: 'STARTS HIGHER, SLIDES DOWN IN P.TIME',
+      about: 'STARTS HIGHER, THEN FALLS TO TUNE',
     });
     // the sound's own life: the line its SPOT (or TONE) takes over the next four bars
     list.push({
-      name: 'WANDER', sub: 'THE SOUND MOVES BY ITSELF', defs: D(['wander']), pad: true, values: null,
+      name: 'WANDER', sub: 'EVERY HIT A BIT DIFFERENT', defs: D(['wander']), pad: true, values: null,
       shape: (v) => { const a = (v.wander ?? 0) / 255; return { total: 8000, release: null, level: (ms) => 0.5 + 0.5 * a ** 1.3 * slow(ms / 125, 23, 1, obj.pads.indexOf(padOf()), 'spot') }; },
-      about: 'LOW: LIKE A HAND. HIGH: LIKE ANOTHER DRUM',
+      about: 'LOW: LIKE A DRUMMER. HIGH: CHANGES A LOT',
     });
     for (const e of list) { Object.defineProperty(e, 'values', { get: () => padOf().p }); }
   }
@@ -135,8 +135,8 @@ export function envelopesOf(app, obj) {
 
 export const env = {
   help: {
-    about: 'ENVELOPES OF THIS INSTRUMENT, DRAWN. DRUMS: PER PAD, WITH HOLD, DRIVE, BEND AND WANDER.',
-    keys: [['LEFT/RIGHT ON TOP', 'WHICH ENVELOPE'], ['LEFT/RIGHT ON PAD', 'WHICH PAD'], ['A+ARROWS', 'CHANGE VALUE'], ['A', 'PLAY'], ['OPT', 'BACK TO INST']],
+    about: 'HOW THIS SOUND STARTS, HOLDS AND FADES, SHOWN AS A CURVE. A DRUM KIT HAS CURVES FOR EVERY PAD.',
+    keys: [['A+ARROWS', 'CHANGE A VALUE'], ['LEFT/RIGHT ON TOP', 'OTHER ENVELOPE'], ['LEFT/RIGHT ON PAD', 'OTHER PAD'], ['A', 'PLAY A NOTE'], ['OPT', 'BACK TO INST']],
   },
   render(app) {
     const { ui } = app;
@@ -151,7 +151,8 @@ export const env = {
     g.oy = 1;
     if (!list.length) {
       g.put(0, 2, 'NO ENVELOPE HERE YET.', 'h');
-      g.put(0, 4, obj.type === 'synth' ? 'ADD ENV TO THE PATCH,' : '', 'd').put(0, 5, 'OR AN AHD OR ADSR ON PAGE M.', 'd');
+      if (obj.type === 'synth') g.put(0, 4, 'ADD AN ENV MODULE ON PAGE I,', 'd').put(0, 5, 'OR AHD OR ADSR ON PAGE M.', 'd');
+      else g.put(0, 4, 'ADD AHD OR ADSR ON PAGE M.', 'd');
       rightPanel(g, app, 'env');
       hints(g, []);
       return g;

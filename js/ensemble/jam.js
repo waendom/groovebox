@@ -8,14 +8,14 @@ import { mod12 } from './harmony.js';
 import { roll, bell } from './random.js';
 
 export const JAM = [
-  { key: 'energy', k: 'e', name: 'ENERGY', about: 'LOUDER, FILTERS OPEN, FILLS GROW', low: 'SOFTER, FILTERS CLOSE' },
-  { key: 'density', k: 'd', name: 'DENSITY', about: 'MORE HITS AND NOTES, HATS FIRST', low: 'FEWER HITS, THE KICK STAYS' },
-  { key: 'tension', k: 't', name: 'TENSION', about: 'RICHER CHORDS THAT PULL ONWARD', low: 'PLAIN CHORDS AT REST' },
-  { key: 'space', k: 's', name: 'SPACE', about: 'PAUSES THEY AGREE ON, SHORT NOTES', low: 'NO RESTS, LONG NOTES' },
-  { key: 'complex', k: 'x', name: 'COMPLEXITY', about: 'OFFBEATS, WIDE LINES, GHOST NOTES', low: 'STRAIGHT AND SIMPLE' },
-  { key: 'human', k: 'h', name: 'HUMAN', about: 'THE BAND BREATHES IN TIME TOGETHER', low: 'TIGHT LIKE A MACHINE' },
-  { key: 'surprise', k: 'u', name: 'SURPRISE', about: 'OTHER IDEAS, HOLES, NEW LEADERS', low: 'THE SAME IDEAS STAY' },
-  { key: 'cohere', k: 'o', name: 'COHESION', about: 'THEY GO BY EACH OTHER MORE', low: 'EACH ONE FOR ITSELF' },
+  { key: 'energy', k: 'e', name: 'ENERGY', about: 'LOUDER, BRIGHTER, BIGGER FILLS', low: 'SOFTER AND DARKER' },
+  { key: 'density', k: 'd', name: 'DENSITY', about: 'MORE NOTES, FIRST ON THE HATS', low: 'FEWER NOTES, THE KICK STAYS' },
+  { key: 'tension', k: 't', name: 'TENSION', about: 'RICHER, MORE TENSE CHORDS', low: 'SIMPLE CHORDS' },
+  { key: 'space', k: 's', name: 'SPACE', about: 'MORE RESTS, SHORTER NOTES', low: 'FEWER RESTS, LONGER NOTES' },
+  { key: 'complex', k: 'x', name: 'COMPLEXITY', about: 'OFFBEATS, WIDE LEAPS, GHOST NOTES', low: 'STRAIGHT AND SIMPLE' },
+  { key: 'human', k: 'h', name: 'HUMAN', about: 'LOOSER TIMING, BUT TOGETHER', low: 'EXACTLY IN TIME, LIKE A MACHINE' },
+  { key: 'surprise', k: 'u', name: 'SURPRISE', about: 'UNEXPECTED IDEAS, PAUSES AND SOLOS', low: 'KEEPS TO THE SAME IDEAS' },
+  { key: 'cohere', k: 'o', name: 'COHESION', about: 'PLAYERS REACT MORE TO EACH OTHER', low: 'PLAYERS REACT LESS TO EACH OTHER' },
 ];
 export const GLIDES = [0, 1, 2, 4, 8, 16]; // bars
 export const STOPS = [0, 1, 2, 4, -1];     // bars of a BREAK: up to the next bar line, so many bars, until asked again

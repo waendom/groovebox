@@ -51,10 +51,10 @@ function playingRow(app, instId) {
 
 export const table = {
   help: {
-    about: 'THE TABLE OF THE INSTRUMENT: TRANSPOSE, VOLUME AND 3 COMMANDS PER ROW, RUN AT TABLE TIC.',
-    keys: [['A', 'INSERT LAST VALUE'], ['A+←→ ON N', 'TRANSPOSE ±1, A+↑↓ ±12'], ['A+↑↓ ON COMMAND', 'COMMANDS LIST'], ['A+B', 'DELETE'],
-      ['B+←→', 'PREV/NEXT INSTRUMENT'], ['TABLE 01', 'SPEED, ON THE INST TOP ROW'], ['PLAY', 'LOOP THE PHRASE'],
-      ['SHIFT+B', 'SELECT (GREEN), B COPY'], ['B+ARROWS', 'MOVE THE SELECTION'], ['SHIFT+A', 'PASTE: RED, A PLACES IT']],
+    about: 'A SHORT LIST THAT RUNS WITH EVERY NOTE OF THIS INSTRUMENT: PITCH, VOLUME AND THREE COMMANDS PER ROW.',
+    keys: [['A', 'ENTER THE LAST VALUE'], ['A+←→ ON N', 'PITCH ±1 (UP/DOWN: OCTAVE)'], ['A+↑↓ ON COMMAND', 'LIST OF COMMANDS'], ['A+B', 'DELETE'],
+      ['B+←→', 'PREV/NEXT INSTRUMENT'], ['TABLE 01', 'SPEED: TOP LINE OF PAGE I'], ['PLAY', 'LOOP THE PHRASE'],
+      ['SHIFT+B', 'SELECT, THEN B COPIES'], ['B+ARROWS', 'MOVE WHAT IS SELECTED'], ['SHIFT+A', 'PASTE']],
   },
   render(app) {
     const inst = app.project.instruments[app.ui.instId];
@@ -106,15 +106,15 @@ export const table = {
     const d = COLS[c.col];
     if (d.k === 'n') {
       const kit = inst.type === 'kit';
-      info(g, app, r.n ? [[kit ? 'HITS OF THIS ROW ' : 'TRANSPOSE ', 'd'], [`${sg(r.n)} SEMITONES`, 'h'], [kit ? ' (RET)' : ' IN THIS ROW', 'd']] : [[kit ? 'HITS IN THIS ROW AT THEIR PITCH' : 'NO TRANSPOSE IN THIS ROW', 'd']]);
+      info(g, app, r.n ? [[kit ? 'RET HITS HERE: ' : 'PITCH ', 'd'], [`${sg(r.n)} SEMITONES`, 'h'], [kit ? '' : ' IN THIS ROW', 'd']] : [['NO PITCH CHANGE IN THIS ROW', 'd']]);
       hint([['A+←→', '±1'], ['A+↑↓', '±12'], ['A+B', '00']]);
     } else if (d.k === 'v') {
-      info(g, app, r.v === null ? [['VOLUME: AS THE NOTE', 'd']] : [['VOLUME ', 'd'], [`${hex(r.v)} = ${Math.round((Math.min(r.v, 0x7f) / 127) * 100)}% OF THE ${inst.type === 'kit' ? 'KIT' : 'NOTE'}`, 'h']]);
+      info(g, app, r.v === null ? [['VOLUME OF THE NOTE, UNCHANGED', 'd']] : [['VOLUME ', 'd'], [`${hex(r.v)} = ${Math.round((Math.min(r.v, 0x7f) / 127) * 100)}% OF THE ${inst.type === 'kit' ? 'KIT' : 'NOTE'}`, 'h']]);
       hint([['A', 'INSERT'], ['A+←→', '±1'], ['A+B', 'DEL']]);
     } else {
       const fx = r.fx[d.f];
-      if (fx && PHRASE_ONLY.has(fx.c)) info(g, app, [[fx.c + hex(fx.a), 'd'], [' ACTS ONLY IN PHRASES', 'd']]);
-      else info(g, app, fx ? [[fx.c + hex(fx.a), 'a'], [` ${COMMANDS[fx.c]?.help(fx.a) ?? 'UNKNOWN COMMAND'}`, '']] : [['EMPTY. EDIT INSERTS ', 'd'], [ui.last.fx.c + hex(ui.last.fx.a), 'h']]);
+      if (fx && PHRASE_ONLY.has(fx.c)) info(g, app, [[fx.c + hex(fx.a), 'd'], [' WORKS ONLY IN PHRASES', 'd']]);
+      else info(g, app, fx ? [[fx.c + hex(fx.a), 'a'], [` ${COMMANDS[fx.c]?.help(fx.a) ?? 'UNKNOWN COMMAND'}`, '']] : [['EMPTY. EDIT ENTERS ', 'd'], [ui.last.fx.c + hex(ui.last.fx.a), 'h']]);
       hint(d.part === 'c' ? [['A', 'INSERT'], ['A+↑↓', 'LIST'], ['A+←→', 'NEXT']] : [['A+←→', '±1'], ['A+↑↓', '±10'], ['A+B', 'DEL']]);
     }
     return g;

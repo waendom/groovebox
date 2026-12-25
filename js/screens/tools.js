@@ -14,10 +14,10 @@ export { euclid };
 
 /** The tools from top to bottom: [name, line on the page, what it does]. */
 const TOOLS = [
-  ['LENGTH', 2, 'EDIT: TWICE AS LONG, WITH ITS NOTES'],
-  ['EUCLID', 4, 'HITS SPREAD EVENLY OVER THE STEPS (EDIT)'], ['ROTATE', 5, 'EDIT+←→ MOVES ALL STEPS BY ONE'], ['REVERSE', 6, 'PLAYS THE PHRASE BACKWARDS (EDIT)'],
-  ['HUMANIZE', 8, 'VARIES THE VOLUMES OF THE NOTES (EDIT)'], ['FIT TO KEY', 9, 'MOVES EVERY NOTE INTO THE SONG KEY (EDIT)'], ['TO GRID', 10, 'PULLS EARLY AND LATE NOTES TO THE GRID'],
-  ['DUPLICATE', 12, 'OPEN A COPY IN THE NEXT EMPTY CHAIN ROW.'],
+  ['LENGTH', 2, 'EDIT DOUBLES IT AND REPEATS THE NOTES'],
+  ['EUCLID', 4, 'SPREADS A NUMBER OF HITS EVENLY'], ['ROTATE', 5, 'MOVES ALL STEPS UP OR DOWN BY ONE'], ['REVERSE', 6, 'TURNS THE PHRASE BACK TO FRONT'],
+  ['HUMANIZE', 8, 'MAKES THE VOLUMES A LITTLE UNEVEN'], ['FIT TO KEY', 9, 'MOVES EVERY NOTE INTO THE KEY OF THE SONG'], ['TO GRID', 10, 'MOVES EARLY AND LATE NOTES TO THE GRID'],
+  ['DUPLICATE', 12, 'A SEPARATE COPY IN THE NEXT CHAIN ROW'],
 ];
 export const TOOL_ROW = Object.fromEntries(TOOLS.map(([name], i) => [name, i]));
 const toolAt = (t) => TOOLS[t.row][0];
@@ -32,7 +32,7 @@ export function applyTool(app, name) {
   const ph = p.phrases[ui.phraseId];
   const t = ui.tools;
   if (!ph) return 'NO PHRASE';
-  if (name === 'LENGTH') return doublePhrase(ph) ? `TWICE AS LONG WITH ITS NOTES: ${lengthName(ph)}` : `${lengthName(ph)}. THE MOST IS ${MAX_STEPS}`;
+  if (name === 'LENGTH') return doublePhrase(ph) ? `DOUBLED: NOW ${lengthName(ph)}` : `${lengthName(ph)}. THE MOST IS ${MAX_STEPS}`;
   if (name === 'DUPLICATE') return duplicatePhrase(app);
   if (name === 'EUCLID') {
     const pat = pattern(t, ph);
@@ -59,10 +59,10 @@ export function applyTool(app, name) {
   if (name === 'TO GRID') {
     const off = ph.filter((st) => st.micro);
     for (const st of off) st.micro = tighten(st.micro, t.grid ?? 100);
-    return off.length ? `${off.length} STEP${off.length > 1 ? 'S' : ''} MOVED ${t.grid ?? 100}% TO THE GRID` : 'EVERY NOTE IS ON THE GRID ALREADY';
+    return off.length ? `${off.length} STEP${off.length > 1 ? 'S' : ''} MOVED ${t.grid ?? 100}% TO THE GRID` : 'ALL NOTES ARE ALREADY ON THE GRID';
   }
   if (name === 'FIT TO KEY') {
-    if (!p.key?.scale) return 'SET A KEY IN PROJECT FIRST';
+    if (!p.key?.scale) return 'CHOOSE A KEY ON PROJECT FIRST';
     let n = 0;
     ph.forEach((st) => {
       if (!isNote(st)) return;
@@ -90,8 +90,8 @@ function changeLength(app, d) {
 
 export const phtools = {
   help: {
-    about: 'HOW LONG THE PHRASE IS, 1 TO 128 STEPS, AND TOOLS FOR ALL OF IT. EACH ONE IS A SINGLE UNDO STEP.',
-    keys: [['UP/DOWN', 'CHOOSE A TOOL'], ['LENGTH 32, 48..', 'A BAR FOR EACH 16 STEPS'], ['LENGTH 12, 20..', 'RUNS ON OVER THE BARS'], ['A ON LENGTH', 'TWICE, WITH ITS NOTES'], ['A', 'APPLY'], ['A+LEFT/RIGHT', 'VALUE (ROTATE: MOVE)'], ['A+UP/DOWN', 'EUCLID: TURN'], ['DUPLICATE', 'NEW PHRASE IN NEXT FREE ROW'], ['B', 'BACK TO THE PHRASE']],
+    about: 'LENGTH OF THE PHRASE, AND TOOLS THAT CHANGE ALL ITS NOTES AT ONCE. ONE UNDO TAKES A TOOL BACK.',
+    keys: [['A+LEFT/RIGHT', 'CHANGE ITS VALUE'], ['A', 'APPLY THE TOOL'], ['A ON LENGTH', 'DOUBLE IT, NOTES INCLUDED'], ['LENGTH 32, 48..', '2 BARS, 3 BARS ...'], ['LENGTH 12, 20..', 'SHIFTS AGAINST THE BAR'], ['A+UP/DOWN', 'EUCLID: SHIFT THE HITS'], ['DUPLICATE', 'COPY INTO THE CHAIN'], ['B', 'BACK TO THE PHRASE']],
   },
   edits: (app, ev) => willEdit(app.ui.tools, ev),
   enter(app) { app.ui.tools = { row: 0, hits: 5, rot: 0, amount: 4, ...app.ui.tools, spare: [], spareOf: null }; },
@@ -119,7 +119,7 @@ export const phtools = {
     });
     if (on === 'EUCLID') { const pat = pattern(t, ph), y = y0 + show.length; g.put(0, y, 'NEW', 'd').put(22, y, noteName(ui.last.note), 'h'); for (let i = 0; i < euclidOf(ph); i++) g.put(5 + i, y, pat(i) ? '■' : '·', pat(i) ? 'h' : 'd'); }
     rightPanel(g, app, 'phrase');
-    info(g, app, [[on === 'LENGTH' && runsOn(ph) ? `BEGINS AGAIN AFTER ${lengthName(ph)}, NOT THE BAR` : TOOLS[t.row][2], 'd']]);
+    info(g, app, [[on === 'LENGTH' && runsOn(ph) ? `REPEATS AFTER ${lengthName(ph)}, NOT WITH THE BAR` : TOOLS[t.row][2], 'd']]);
     hints(g, on === 'LENGTH' ? [['A+←→', '±1'], ['A+↑↓', '±16'], ['A', 'DOUBLE']] : on === 'DUPLICATE' ? [['A','DUPLICATE']] : on === 'ROTATE' ? [['A+←→', 'ROTATE']] : on === 'EUCLID' ? [['A', 'APPLY'], ['A+←→', 'HITS'], ['A+↑↓', 'TURN']]
       : on === 'HUMANIZE' || on === 'TO GRID' ? [['A', 'APPLY'], ['A+←→', 'AMOUNT']] : [['A', 'APPLY']]);
     return g;

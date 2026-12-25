@@ -42,7 +42,7 @@ export function drums(c) {
   const f = c.cue.fill;
   let fill = f && f.by === c.m.inst ? f : null;
   const hush = clamp01(L.act * 1.15);
-  if (fill && hush > .5 && !c.cue.stop) { if (step0 + 3 >= fill.from) c.say('FILL HELD BACK', L.actBy); fill = null; }
+  if (fill && hush > .5 && !c.cue.stop) { if (step0 + 3 >= fill.from) c.say('NO FILL, LEAVES ROOM', L.actBy); fill = null; }
   const filling = (k) => fill && step0 + k >= fill.from;
 
   for (const part of ['k', 's', 'g', 'p', 'h', 'o', 'r', 'c']) {

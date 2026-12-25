@@ -25,8 +25,8 @@ const bankOf = (app) => bankTracks(app.project, app.ui.track);
 export const groups = rowsPage({
   id: 'groups', path: 'MIXER/GROUPS', parent: 'mixer', width: 11,
   help: {
-    about: 'UP TO FOUR GROUPS OF TRACKS, EACH WITH A LEVEL, A MUTE AND TWO EFFECTS (PAGE E, CHANNELS A TO D).',
-    keys: [['GROUP: A+←→', 'ITS LEVEL'], ['GROUP: A', 'MUTE ALL ITS TRACKS'], ['GROUP: A+B', 'SOLO ALL ITS TRACKS'], ['TRACK: A+←→', 'WHICH GROUP IT IS IN'], ['BY ROLE', 'DRUMS, BASS, CHORDS, TUNE'], ['B', 'BACK TO MIXER']],
+    about: 'TRACKS IN A GROUP GET LOUDER, SOFTER OR MUTED TOGETHER AND SHARE TWO EFFECTS (PAGE E).',
+    keys: [['TRACK: A+←→', 'CHOOSE ITS GROUP'], ['A ON BY ROLE', 'SORT ALL TRACKS FOR ME'], ['GROUP: A+←→', 'LEVEL OF THE GROUP'], ['GROUP: A', 'MUTE THE GROUP'], ['GROUP: A+B', 'SOLO THE GROUP'], ['B', 'BACK TO MIXER']],
   },
   inst: () => null,
   rows(app) {
@@ -46,7 +46,7 @@ export const groups = rowsPage({
       const at = p.tracks[t].group ?? -1;
       const put = (g) => { setGroup(p, t, g < 0 ? null : g); engine.updateTracks(); engine.applyAllFx?.(); };
       rows.push({
-        label: `${t + 1} ${p.tracks[t].name.slice(0, 6)}`, value: at < 0 ? '-- MASTER' : `${groupName(at)} ${list[at].name.replace(/^GROUP [A-D]$/, '')}`, cls: at < 0 ? 'd' : 'a', gap: i ? 0 : 1, about: 'THE GROUP IT GOES THROUGH',
+        label: `${t + 1} ${p.tracks[t].name.slice(0, 6)}`, value: at < 0 ? '-- MASTER' : `${groupName(at)} ${list[at].name.replace(/^GROUP [A-D]$/, '')}`, cls: at < 0 ? 'd' : 'a', gap: i ? 0 : 1, about: 'WHICH GROUP THIS TRACK IS IN',
         edit: (dir) => put(clamp(at + (dir === 'left' || dir === 'down' ? -1 : 1), -1, GROUPS - 1)), act: () => put(at === GROUPS - 1 ? -1 : at + 1), del: () => put(-1), hint: [['A+←→', 'GROUP'], ['A+B', 'NONE']],
       });
     });
@@ -59,8 +59,8 @@ const secs = (p, plan) => plan.parts.reduce((a, x) => a + x.bars, 0) * 240 / p.b
 export const freeze = rowsPage({
   id: 'freeze', path: 'MIXER/FREEZE', parent: 'mixer', width: 11,
   help: {
-    about: 'A FROZEN TRACK PLAYS FROM SAMPLES: SOUND, EFFECTS AND MUSICIAN REST. A FROZEN GROUP NEEDS ONE TRACK.',
-    keys: [['A ON TRACK', 'FREEZE / BRING BACK'], ['A ON GROUP', 'ALL INTO ONE TRACK'], ['VOLUME, NEW FX', 'STILL WORK ON TOP'], ['TEMPO', 'FROZEN SOUND KEEPS ITS OWN'], ['SAMPLES', 'NAMED FRZ, YOURS TO USE'], ['B', 'BACK TO MIXER']],
+    about: 'TURNS A TRACK INTO SAMPLES, EFFECTS INCLUDED. THE DEVICE HAS LESS TO DO. YOU CAN UNFREEZE IT ANY TIME.',
+    keys: [['A ON TRACK', 'FREEZE / UNFREEZE'], ['A ON GROUP', 'ALL INTO ONE TRACK'], ['TEMPO', 'UNFREEZE, THEN CHANGE IT'], ['VOLUME, EFFECTS', 'YOU CAN STILL CHANGE THEM'], ['SAMPLES', 'NAMED FRZ IN THE LIST'], ['B', 'BACK TO MIXER']],
   },
   rows(app) {
     const { project: p, ui } = app, rows = [];
@@ -71,13 +71,13 @@ export const freeze = rowsPage({
     for (let g = 0; g < GROUPS; g++) {
       const mine = membersOf(p, g).filter((t) => frozenIn(p, t) === null), x = p.groups?.[g];
       if (mine.length < 2) continue;
-      rows.push({ label: `${groupName(g)} ${x.name.replace(/^GROUP [A-D]$/, 'GROUP')}`, value: `T${mine.map((t) => t + 1).join(' ')}`, about: `INTO TRACK ${mine[0] + 1}. THE OTHERS BECOME FREE`, act: () => { again(); app.freeze(mine, x.name); }, hint: [['A', 'FREEZE THEM']] });
+      rows.push({ label: `${groupName(g)} ${x.name.replace(/^GROUP [A-D]$/, 'GROUP')}`, value: `T${mine.map((t) => t + 1).join(' ')}`, about: `ALL INTO TRACK ${mine[0] + 1}, THE OTHERS GET EMPTY`, act: () => { again(); app.freeze(mine, x.name); }, hint: [['A', 'FREEZE THEM']] });
     }
     bankOf(app).forEach((t, i) => {
       const k = frozenIn(p, t), f = k === null ? null : p.frozen[k], on = k === t, parts = f ? null : what(t, [t]);
       rows.push({
         label: `${t + 1} ${p.tracks[t].name.slice(0, 6)}`, gap: i || !rows.length ? 0 : 1, value: on ? `FROZEN, ${f.secs} S` : f ? `IN TRACK ${k + 1}` : parts ? 'LIVE' : 'EMPTY', cls: on ? 'a' : f || !parts ? 'd' : 'h',
-        about: on ? (f.bpm === p.bpm ? 'BRINGS BACK WHAT WAS THERE' : `MADE AT ${f.bpm} BPM. BRING IT BACK, FREEZE AGAIN`) : f ? 'ITS GROUP WAS FROZEN INTO THAT TRACK' : parts ? `TO RENDER: ${parts}` : 'NOTHING ON THIS TRACK',
+        about: on ? (f.bpm === p.bpm ? 'BRINGS THE NOTES AND THE SOUND BACK' : `FROZEN AT ${f.bpm} BPM. UNFREEZE, FREEZE AGAIN`) : f ? 'FROZEN TOGETHER WITH ITS GROUP' : parts ? `FREEZES ${parts}` : 'NOTHING ON THIS TRACK',
         act: () => { again(); if (on) app.unfreeze(t); else if (f) app.setTrack(k); else app.freeze([t]); }, hint: [['A', on ? 'UNFREEZE' : f ? 'GO THERE' : 'FREEZE']],
       });
     });

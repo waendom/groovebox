@@ -79,18 +79,18 @@ function acousticPanel(model) {
     : model === 8 ? ['hard','decay','damp','body','pressure','attack']
     : defs.filter(d => d.max === 255 && !['reso','glide','pan'].includes(d.k)).slice(0, 6).map(d => d.k);
   const tips = {
-    hard: 'TONE OF THE EXCITATION', position: 'CONTACT POINT ON THE INSTRUMENT',
-    pressure: model === 8 ? 'DEPTH OF THE MOTOR PULSE' : 'HOW HARD YOU DRIVE THE NOTE',
+    hard: 'SOFT TO HARD ATTACK', position: 'WHERE IT IS PLAYED',
+    pressure: model === 8 ? 'DEPTH OF THE TREMOLO' : 'HOW HARD IT IS PLAYED',
     body: 'RESONANCE AND COLOUR', damp: 'HOW LONG A RELEASED NOTE RINGS',
     attack: model === 8 ? 'SPEED OF THE MOTOR' : 'HOW THE NOTE SWELLS IN',
     air: model === 5 || model === 9 ? 'PITCH MOVEMENT ON LONG NOTES' : 'BREATH NOISE',
-    decay: 'HOW LONG A HELD NOTE RINGS', cutoff: 'LOW PASS FILTER', vol: 'OUTPUT LEVEL',
+    decay: 'HOW LONG A HELD NOTE RINGS', cutoff: 'LOWER: DARKER', vol: 'VOLUME',
   };
-  if ([17,18,21].includes(model)) tips.position = 'SHIFT MOUTH RESONANCE';
-  if (model === 20) Object.assign(tips, {pressure:'BRIDGE BUZZ', body:'SYMPATHETIC RING'});
+  if ([17,18,21].includes(model)) tips.position = 'SHAPE OF THE MOUTH';
+  if (model === 20) Object.assign(tips, {pressure:'BRIDGE BUZZ', body:'RING OF THE OPEN STRINGS'});
   if (model === VOCAL_MODEL) Object.assign(tips, {
-    vowel: 'LONG GERMAN A E I O U', pressure: 'AIR SUPPORT AND VOCAL EFFORT',
-    direct: 'RECORDED PULSES / MAX FOR DIRECT', lips: 'SPREAD OR ROUND THE LIPS',
+    vowel: 'LONG GERMAN A E I O U', pressure: 'SOFT TO LOUD SINGING',
+    direct: 'MAX: THE RECORDED VOICE AS IT IS', lips: 'WIDE TO ROUND LIPS',
     air: 'VIBRATO ON HELD NOTES', position: 'AIR IN THE VOICE',
   });
   const panel = keys.map(key => {
@@ -105,16 +105,16 @@ const vocalPanels = {
     val('VOICE','FEMALE / MIXED / MALE','p.balance',0,255),
     val('VOWEL','A E I O U','p.vowel',0,4),
     val('VIBRATO','PITCH MOVEMENT','p.air',0,255),
-    val('EXPR','PHRASING AND EMPHASIS','p.expression',0,255),
-    val('VOLUME','OUTPUT LEVEL','p.vol',0,255),
+    val('EXPR','HOW MUCH A LINE RISES AND FALLS','p.expression',0,255),
+    val('VOLUME','VOLUME','p.vol',0,255),
     val('PAN','STEREO POSITION','p.pan',0,255),
   ],
   vocoder: [
     val('TUNE','PITCH AND READING SPEED','p.tune',0,48),
-    val('CUTOFF','LOW PASS FILTER','p.cutoff',0,255),
+    val('CUTOFF','LOWER: DARKER','p.cutoff',0,255),
     val('RESO','FILTER RESONANCE','p.reso',0,255),
     val('DRIVE','SATURATION','p.drive',0,255),
-    val('VOLUME','OUTPUT LEVEL','p.vol',0,255),
+    val('VOLUME','VOLUME','p.vol',0,255),
     val('PAN','STEREO POSITION','p.pan',0,255),
   ],
 };

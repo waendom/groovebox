@@ -128,30 +128,30 @@ const page = rowsPage({
   cursor: (app) => app.ui.project,
   info: (app, row) => statusLine(app, row?.about),
   help: {
-    about: 'THE CURRENT SONG. IT IS AUTOSAVED IN THIS BROWSER; THE INFO LINE SAYS WHEN, AND WHEN SOMETHING IS WRONG.',
-    keys: [['UP/DOWN', 'CHOOSE'], ['A+ARROWS', 'CHANGE A VALUE'], ['A ON ▸', 'OPEN, B GOES BACK'], ['A ON NAME', 'NAME: RANDOM, KEYBOARD'], ['A A ON NEW', 'AN EMPTY SONG'], ['A ON SAVE', 'INTO YOUR LIST (LOAD)'],
-      ['TRANSFER', 'FILES AND WAV'], ['SYSTEM', 'DISPLAY, STORAGE, SELF TEST'], ['LEARN', 'TOUR, MANUAL, DEMO SONGS'], ['SHIFT+DOWN', 'SONG']],
+    about: 'SETTINGS OF THE CURRENT SONG. IT SAVES ITSELF IN THIS BROWSER; THE LINE AT THE BOTTOM SHOWS WHEN.',
+    keys: [['A+ARROWS', 'CHANGE A VALUE'], ['A ON ▸', 'OPEN (B GOES BACK)'], ['A ON SAVE', 'PUT THE SONG INTO LOAD'], ['A A ON NEW', 'START AN EMPTY SONG'], ['A ON NAME', 'TYPE A NAME'],
+      ['TRANSFER', 'AUDIO (WAV), SONG FILES'], ['SYSTEM', 'SETTINGS FOR THIS DEVICE'], ['LEARN', 'TOUR, MANUAL, DEMO SONGS'], ['SHIFT+DOWN', 'SONG']],
   },
   rows(app) {
     const { project: p, ui } = app, c = ui.project;
     return [
-      { label: 'NAME', about: 'EDIT OPENS A KEYBOARD', value: p.name || 'UNTITLED', act: () => openName(app), hint: [['A', 'NAME, RANDOM, KEYBOARD']] },
+      { label: 'NAME', about: 'EDIT OPENS A KEYBOARD', value: p.name || 'UNTITLED', act: () => openName(app), hint: [['A', 'CHANGE THE NAME']] },
       number('TEMPO', '60 TO 240 BPM', { get: () => p.bpm, set: (v) => { p.bpm = v; app.engine.retime(); }, lo: 60, hi: 240, fmt: (v) => `${v.toFixed(1)} BPM` }),
       { label: 'KEY', about: 'ROOT AND SCALE OF THE SONG', value: keyName(p.key), hint: [['A+←→', 'ROOT'], ['A+↑↓', 'SCALE']], edit: (dir) => {
         if (dir === 'left' || dir === 'right') p.key.root = wrap(p.key.root + (dir === 'left' ? -1 : 1), 12);
         else p.key.scale = wrap(p.key.scale + (dir === 'up' ? 1 : -1), SCALES.length);
       } },
-      number('SWING', 'SHIFTS EVERY SECOND STEP', { get: () => p.swing, set: (v) => { p.swing = v; }, lo: 50, hi: 75, big: 5, fmt: (v) => `${v}%` }),
-      choice('TRACKS', '16 COME IN TWO BANKS', [8, 16], p.tracks.length, (n) => app.setTracks(n), (n) => (n > 8 ? '16 IN TWO BANKS' : '8'), { hint: [['A', p.tracks.length > 8 ? 'BACK TO 8' : 'MAKE IT 16']] }),
+      number('SWING', 'DELAYS EVERY SECOND STEP', { get: () => p.swing, set: (v) => { p.swing = v; }, lo: 50, hi: 75, big: 5, fmt: (v) => `${v}%` }),
+      choice('TRACKS', '16: TWO BANKS OF 8', [8, 16], p.tracks.length, (n) => app.setTracks(n), (n) => (n > 8 ? '16 IN TWO BANKS' : '8'), { hint: [['A', p.tracks.length > 8 ? 'BACK TO 8' : 'MAKE IT 16']] }),
       { ...door(app, 'RECORDING', 'CLICK, COUNT-IN, QUANTIZE', 'prec', recordingName(p)), gap: 1 },
-      choice('LAUNCH', 'WHEN A CUE IN PERFORM GOES', [0, 1], p.rec.launch ? 1 : 0, (v) => { p.rec.launch = v; }, (v) => (v ? 'CHAIN END' : 'NEXT BAR')),
-      { label: 'NEW', gap: 1, about: 'START FROM NOTHING', value: 'EMPTY SONG', quiet: true, hint: [['A', 'CONFIRM ×2']], act: () => { if (sure(app, c, 'NEW')) { app.loadProject('new'); app.msg('NEW EMPTY PROJECT'); } } },
+      choice('LAUNCH', 'WHEN PERFORM CHANGES PARTS', [0, 1], p.rec.launch ? 1 : 0, (v) => { p.rec.launch = v; }, (v) => (v ? 'CHAIN END' : 'NEXT BAR')),
+      { label: 'NEW', gap: 1, about: 'REPLACES THE CURRENT SONG', value: 'EMPTY SONG', quiet: true, hint: [['A', 'CONFIRM ×2']], act: () => { if (sure(app, c, 'NEW')) { app.loadProject('new'); app.msg('NEW EMPTY PROJECT'); } } },
       { ...door(app, 'LOAD', 'YOUR SAVED SONGS', 'projects', count(storage.projects().length, 'PROJECT', 'PROJECTS')), act: () => { ui.projects = { row: 0 }; app.go('projects'); } },
-      { label: 'SAVE', about: storage.hasProject(p.name) ? 'OVER THE ONE IN YOUR LIST' : 'INTO YOUR LIST (LOAD)', value: 'SAVE NOW', quiet: true, act: () => app.saveCurrent(), hint: [['A', 'SAVE']] },
+      { label: 'SAVE', about: storage.hasProject(p.name) ? 'UPDATES IT IN LOAD' : 'PUTS THE SONG INTO LOAD', value: 'SAVE NOW', quiet: true, act: () => app.saveCurrent(), hint: [['A', 'SAVE']] },
       { label: 'VERSIONS', about: 'EARLIER STATES OF THE SONG', value: count(versionCount(p.name, app.dirty), 'SAVED', 'SAVED'), opens: true, act: () => openVersions(app), hint: [['A', 'OPEN']] },
-      door(app, 'TRANSFER', 'FILES, WAV MIX AND STEMS', 'transfer', 'IMPORT / EXPORT'),
-      { ...door(app, 'SYSTEM', storage.info.persisted === false ? 'STORAGE: ASK TO KEEP IT' : 'DISPLAY, STORAGE, AUDIO', 'system', app.skin().toUpperCase()), gap: 1 },
-      door(app, 'LEARN', 'START HERE, OR SEE MORE', 'learn', 'TOUR / DEMOS'),
+      door(app, 'TRANSFER', 'AUDIO (WAV), SONG FILES', 'transfer', 'IMPORT / EXPORT'),
+      { ...door(app, 'SYSTEM', storage.info.persisted === false ? 'OPEN: KEEP YOUR SONGS SAFE' : 'DISPLAY, STORAGE, AUDIO', 'system', app.skin().toUpperCase()), gap: 1 },
+      door(app, 'LEARN', 'NEW HERE? START WITH THIS', 'learn', 'TOUR / DEMOS'),
     ];
   },
 });

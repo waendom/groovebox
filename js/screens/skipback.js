@@ -9,8 +9,8 @@ import { SKIP_ID } from '../audio/samples.js';
 
 const ROWS = ['START', 'END', 'LISTEN', 'SAVE', 'DELETE'];
 const ABOUT = [
-  'EDIT+←→ FINE, EDIT+↑↓ COARSE', 'EDIT+←→ FINE, EDIT+↑↓ COARSE', 'PLAY OR A PIANO KEY PLAYS THE PART',
-  'KEEPS THE PART AS A SAMPLE OF ITS OWN', 'THROWS THE RECORDING AWAY (EDIT TWICE)',
+  'CUTS OFF WHAT COMES BEFORE. EDIT+↑↓: FASTER', 'CUTS OFF WHAT COMES AFTER. EDIT+↑↓: FASTER', 'PLAY OR THE PIANO PLAYS THIS PART',
+  'SAVES THIS PART TO YOUR SAMPLES', 'DELETES THE RECORDING (EDIT TWICE)',
 ];
 
 /** The trimmed part as new channel data. */
@@ -36,9 +36,8 @@ function waveSvg(peaks, from, to, w, h) {
 
 export const skip = {
   help: {
-    about: 'THE LAST SKIP BACK (SHIFT+REC). THE NEXT ONE OVERWRITES IT.',
-    keys: [['UP/DOWN', 'CHOOSE'], ['A+LEFT/RIGHT', 'TRIM FINE'], ['A+UP/DOWN', 'TRIM COARSE'], ['PLAY / PIANO', 'LISTEN (AT THE NOTE)'],
-      ['A ON SAVE', 'KEEP AS A SAMPLE'], ['A ON DELETE', 'TWICE: THROW AWAY']],
+    about: 'THE LAST 20 SECONDS YOU HEARD, CAUGHT WITH SHIFT+REC. SAVE THE PART YOU LIKE: THE NEXT ONE REPLACES IT.',
+    keys: [['A+LEFT/RIGHT', 'TRIM IT'], ['A+UP/DOWN', 'IN BIG STEPS'], ['PLAY / PIANO', 'LISTEN'], ['A ON SAVE', 'SAVE AS A SAMPLE'], ['A A ON DELETE', 'DELETE THE RECORDING']],
   },
   render(app) {
     const { ui, engine } = app;
@@ -49,7 +48,7 @@ export const skip = {
     const secs = e?.ch ? e.ch[0].length / e.sr : 0;
     title(g, 'SKIP BACK', e?.ch ? `${secs.toFixed(1)} S` : '');
     who(g, app);
-    if (!e) { g.put(0, 3, 'NO RECORDING. SHIFT+REC TAKES', 'd').put(0, 4, 'THE LAST 20 SECONDS.', 'd'); }
+    if (!e) { g.put(0, 3, 'NOTHING HERE. SHIFT+REC KEEPS', 'd').put(0, 4, 'THE LAST 20 SECONDS YOU HEARD', 'd'); }
     else {
       g.gfx(0, 2 + 4 / 17, 29, 5, waveSvg(e.peaks, s.from, s.to, 29 * 8, 5 * 17));
       const t = (f) => `${(f * secs).toFixed(2)} S`;
@@ -59,7 +58,7 @@ export const skip = {
         g.put(0, y, label, cur ? 'h b' : 'd').put(9, y, vals[i], cur ? 'i c' : 'h');
         g.zone(0, y, 28, 1, label, `data-skiprow="${i}"`);
       });
-      if (s.saved) g.put(0, 18, `SAVED AS ${s.saved}: SAMPLE LIST`, 'a');
+      if (s.saved) g.put(0, 18, `SAVED TO SAMPLES AS ${s.saved}`, 'a');
     }
     rightPanel(g, app, 'skip');
     info(g, app, [[ABOUT[s.row], 'd']]);
@@ -93,15 +92,15 @@ export const skip = {
         if (s.row <= 2) { listen(); return true; }
         if (s.row === 3) {
           engine.samples.add('SKIPBACK', trimmed(e, s.from, s.to), e.sr)
-            .then((r) => { s.saved = r.id; app.msg(`SAVED AS SAMPLE ${r.id}: PICK IT IN ANY SAMPLER`); })
+            .then((r) => { s.saved = r.id; app.msg(`SAVED AS SAMPLE ${r.id}: USE IT IN A SAMPLER`); })
             .catch((err) => app.msg(`NOT SAVED: ${String(err.message || err).toUpperCase().slice(0, 24)}`));
           return true;
         }
         if (s.row === 4) {
           if (s.confirm && performance.now() < s.until) {
             s.confirm = false;
-            engine.samples.clearSkip().then(() => { ui.skip = { row: 0, from: 0, to: 1 }; app.msg('SKIP BACK THROWN AWAY'); app.go('inst'); });
-          } else { s.confirm = true; s.until = performance.now() + 2500; app.msg('EDIT AGAIN THROWS THE RECORDING AWAY'); }
+            engine.samples.clearSkip().then(() => { ui.skip = { row: 0, from: 0, to: 1 }; app.msg('RECORDING DELETED'); app.go('inst'); });
+          } else { s.confirm = true; s.until = performance.now() + 2500; app.msg('EDIT AGAIN DELETES THE RECORDING'); }
           return true;
         }
         return true;

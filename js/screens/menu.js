@@ -8,12 +8,12 @@ import { keyText, putArrows } from '../ui/panel.js';
 import { MANUAL } from './manual.js';
 
 export const GLOBAL = [
-  ['SHIFT+ARROW', 'CHANGE VIEW'], ['PLAY', 'PLAY / STOP'], ['SHIFT+PLAY', 'PLAY SONG'],
-  ['B+PLAY', 'SOLO TRACK'], ['B+SHIFT', 'MUTE TRACK'], ['B+SHIFT+PLAY', 'CLEAR MUTES/SOLOS'],
+  ['SHIFT+ARROW', 'GO TO ANOTHER PAGE'], ['PLAY', 'PLAY / STOP'], ['SHIFT+PLAY', 'PLAY SONG'],
+  ['B+PLAY', 'SOLO TRACK'], ['B+SHIFT', 'MUTE TRACK'], ['B+SHIFT+PLAY', 'CLEAR MUTES, SOLOS'],
   ['SHIFT+B', 'SELECT'], ['SHIFT+A', 'PASTE'], ['A+B', 'DELETE'],
-  ['A+B HOLD+ARROW', 'DELETE ALONG THE WAY'], ['REC', 'ARM LIVE RECORDING'], ['REC REC', 'RECORD AFTER COUNT-IN'],
-  ['SHIFT+REC', 'SKIP BACK (LAST 20 S)'], ['B+REC', 'CAPTURE LAST NOTES'],
-  ['REH', 'KEYS SOUND, WRITE NOTHING'],
+  ['A+B HOLD+ARROW', 'DELETE SEVERAL'], ['REC', 'RECORDING ON / OFF'], ['REC REC', 'RECORD WITH A COUNT-IN'],
+  ['SHIFT+REC', 'KEEP THE LAST 20 SECONDS'], ['B+REC', 'WRITE WHAT YOU JUST PLAYED'],
+  ['REH', 'PLAY WITHOUT RECORDING'],
   ['PC: Y X LSHIFT SPACE', 'OPT EDIT SHIFT PLAY'], ['PC: A-Ä, R, Q, C/V', 'PIANO, REC, REH, OCT'],
 ];
 const LABEL = { song: 'SONG', chain: 'CHAIN', phrase: 'PHRASE', inst: 'INST', project: 'PROJECT', mixer: 'MIXER', fx: 'FX', mods: 'MODS', pads: 'PADS', voice: 'DRUMSYN', turing: 'TURING', rhythm: 'RHYTHM', band: 'BAND', jam: 'JAM', skip: 'SKIP', groove: 'GROOVE', step: 'NOTE', curves: 'CURVES', macros: 'MACROS' };
@@ -48,6 +48,13 @@ export function menuState(screenId) {
 /** The help of the view, opened with the ? key; OPT closes it again. */
 export function helpState(screenId) {
   return { ...menuState(screenId), level: 'help', cur: 'help', via: 'help' };
+}
+/** The chapter of the manual that belongs to the page you are on (an instrument page: the one of its type). */
+export function chapterOf(app) {
+  const { ui, project: p } = app, id = ui.perf && ui.screen === 'song' ? 'perform' : ui.screen;
+  const at = (key) => MANUAL.findIndex((c) => c.on.includes(key));
+  const type = id === 'inst' ? at(`inst:${p.instruments[ui.instId]?.type}`) : -1;
+  return Math.max(0, type >= 0 ? type : at(id) >= 0 ? at(id) : at(home(id)));
 }
 const helpOf = (app, screen) => (screen.helpFor ? screen.helpFor(app) : screen.help) ?? { about: '', keys: [] };
 
@@ -183,7 +190,7 @@ export function manualPages(i) {
 function open(app, what) {
   const m = app.ui.menu;
   if (what === 'tabhelp') { m.level = 'help'; return; }
-  if (what === 'tabman') { m.level = 'manual'; m.mcat ??= 0; return; }
+  if (what === 'tabman') { m.level = 'manual'; m.mcat ??= chapterOf(app); return; }
   if (what.startsWith?.('man') && what !== 'manual') { m.mcat = +what.slice(3); m.level = 'manpage'; m.mpage = 0; return; }
   if (what === 'mprev') { m.mpage = Math.max(0, (m.mpage ?? 0) - 1); return; }
   if (what === 'mnext') { m.mpage = Math.min(manualPages(m.mcat).length - 1, (m.mpage ?? 0) + 1); return; }
@@ -223,7 +230,7 @@ export function menuInput(app, ev) {
   }
   if (m.level !== 'map') {
     if (ev.type === 'a' && m.level === 'help') open(app, 'more');
-    if (ev.type === 'move' && ev.dir === 'right' && m.via === 'help' && m.level === 'help') { m.level = 'manual'; m.mcat ??= 0; }
+    if (ev.type === 'move' && ev.dir === 'right' && m.via === 'help' && m.level === 'help') { m.level = 'manual'; m.mcat ??= chapterOf(app); }
     return true;
   }
   if (ev.type === 'move' || ev.type === 'nav') {

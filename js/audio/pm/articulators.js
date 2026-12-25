@@ -1,13 +1,13 @@
 // Shared by the editor and the worklet. Values stored as bytes.
 export const ARTICULATORS = [
-  ['direct', 'DIRECT', 178, 'MIX IN THE ORIGINAL VOICE PULSES'],
-  ['expression', 'EXPR', 186, 'PHRASING, DYNAMIC ARC AND VOCAL COLOUR'],
-  ['jaw', 'JAW', 128, 'CLOSE OR OPEN THE MOUTH'],
-  ['tongueX', 'TONGUE X', 128, 'MOVE THE TONGUE BACK OR FORWARD'],
-  ['tongueY', 'TONGUE Y', 128, 'LOWER OR RAISE THE TONGUE'],
-  ['lips', 'LIPS', 128, 'SPREAD OR ROUND THE LIPS'],
-  ['throat', 'THROAT', 128, 'NARROW OR WIDEN THE THROAT'],
-  ['nasal', 'NASAL', 18, 'OPEN THE PASSAGE TO THE NOSE'],
-  ['closure', 'CLOSURE', 128, 'LOOSE TO FIRM VOCAL FOLD CLOSURE'],
-  ['physics', 'AIRWAY', 148, 'BLEND FROM MEASURED TO MODELED TONE'],
+  ['direct', 'DIRECT', 178, 'MAX: THE RECORDED VOICE AS IT IS'],
+  ['expression', 'EXPR', 186, 'HOW MUCH A LINE RISES AND FALLS'],
+  ['jaw', 'JAW', 128, 'MOUTH: CLOSED TO OPEN'],
+  ['tongueX', 'TONGUE X', 128, 'TONGUE: BACK TO FRONT'],
+  ['tongueY', 'TONGUE Y', 128, 'TONGUE: LOW TO HIGH'],
+  ['lips', 'LIPS', 128, 'LIPS: WIDE TO ROUND'],
+  ['throat', 'THROAT', 128, 'THROAT: NARROW TO WIDE'],
+  ['nasal', 'NASAL', 18, 'HOW MUCH SOUNDS THROUGH THE NOSE'],
+  ['closure', 'CLOSURE', 128, 'VOICE: SOFT TO FIRM'],
+  ['physics', 'AIRWAY', 148, 'RECORDED TO CALCULATED VOICE'],
 ];

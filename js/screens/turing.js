@@ -23,9 +23,9 @@ import { tapped, willEdit } from './rows.js';
 
 const ROWS = ['KNOB', 'LENGTH', 'MODE', 'KEY', 'LOW NOTE', 'RANGE', 'CLOCK', 'PLAYS', 'WRITE'];
 const ABOUT = [
-  null, 'STEPS BEFORE THE LOOP REPEATS', 'OFF, PITCH (PHRASE RHYTHM) OR FREE',
-  'QUANTIZER: EDIT+←→ ROOT, EDIT+↑↓ SCALE', 'LOWEST NOTE. EDIT+↑↓ OCTAVE', 'HOW MANY NOTES OF THE KEY, FROM 2 UP',
-  'ONE NEW VALUE EVERY 1, 2 OR 4 STEPS', 'RECEIVER: EDIT+←→ AN INSTRUMENT OF ITS PHRASE', 'PRINT THE NEXT STEPS INTO THE PHRASE',
+  null, 'LENGTH OF THE LOOP', 'PITCH: RHYTHM OF THE PHRASE. FREE: ITS OWN',
+  'ONLY NOTES OF THIS KEY. EDIT+↑↓: SCALE', 'THE LOWEST NOTE IT PLAYS. EDIT+↑↓: OCTAVE', 'HOW MANY DIFFERENT NOTES IT USES',
+  'A NEW NOTE EVERY 1, 2 OR 4 STEPS', 'WHICH INSTRUMENT OF THE PHRASE IT PLAYS', 'WRITES THE NEXT STEPS INTO THE PHRASE',
 ];
 // landmarks of the knob for EDIT+↑↓: 7, 9, 12, 3 and 5 o'clock
 const MARKS = [-100, -60, 0, 60, 100];
@@ -63,7 +63,7 @@ function nextReceiver(app, tm, s) {
   if (!free.length) { app.msg(pid === null ? 'NO PHRASE ON THIS TRACK' : `NO FREE INSTRUMENT IN PHRASE ${hex(pid)}`); return; }
   const at = free.indexOf(trackInst(app, tr));
   tm.recv = free[at < 0 ? (s > 0 ? 0 : free.length - 1) : (at + s + free.length) % free.length];
-  app.msg(`T${tr + 1} TURING SENDS TO INST ${hex(tm.recv)}`);
+  app.msg(`T${tr + 1} TURING NOW PLAYS INST ${hex(tm.recv)}`);
 }
 
 /** The instruments the page can be about: those of the track's phrase, or the one whose place the track is. */
@@ -128,7 +128,7 @@ export function moveInCopy(app) {
   const { project: p, ui } = app, tr = ui.track, tm = p.turing[tr], inst = trackInst(app, tr);
   if (inst === null || !p.instruments[inst]) return 'NO INSTRUMENT TO COPY';
   // a machine of a track changes every note of its phrase, one of an instrument only that instrument's
-  if (p.song.some((r) => (p.chains[r[tr]] ?? []).some((x) => { const l = phraseInsts(p.phrases[x.p]); return l.includes(inst) && l.length > 1; }))) return 'TWO SOUNDS IN ITS PHRASE: IT STAYS HERE';
+  if (p.song.some((r) => (p.chains[r[tr]] ?? []).some((x) => { const l = phraseInsts(p.phrases[x.p]); return l.includes(inst) && l.length > 1; }))) return 'ITS PHRASE USES TWO SOUNDS: NOT COPIED';
   const chains = new Set(p.song.map((r) => r[tr]).filter((c) => c !== null)), phrases = new Set();
   for (const c of chains) for (const r of p.chains[c] ?? []) if (r.p !== null && phraseInsts(p.phrases[r.p]).includes(inst)) phrases.add(r.p);
   const room = (o, n, from) => Array.from({ length: 256 - from }, (_, i) => i + from).filter((i) => !o[i]).length >= n;
@@ -153,7 +153,7 @@ export function moveInCopy(app) {
     (p.machines ??= {})[copy] = { ...defaultMachine(copy), ...rest, old: 1 };
     p.turing[tr] = defaultTuring(tr);
   }
-  return `COPIED: INST ${hex(copy)} HAS THE MACHINE NOW`;
+  return `COPIED: INST ${hex(copy)} NOW HAS THE MACHINE`;
 }
 
 /** LOCK: to 5 o'clock (the notes just heard repeat); again: back to where the knob was. */
@@ -270,7 +270,7 @@ function setMode(app, mode) {
     const { inst } = machineHere(app);
     // an older machine of another track may still send to this instrument: two would play it
     const other = mode && !tm.mode ? tmConflict(app, tr, inst) : null;
-    if (other !== null) { app.msg(`INST ${hex(inst)} HAS A TURING MACHINE ON T${other + 1}`); return; }
+    if (other !== null) { app.msg(`T${other + 1} ALREADY HAS A MACHINE FOR INST ${hex(inst)}`); return; }
     tm.mode = mode;
     app.msg(`INST ${hex(inst)} TURING ${TM_MODES[mode]}`);
     return;
@@ -278,7 +278,7 @@ function setMode(app, mode) {
   const { tm } = h;
   if (mode && !tm.mode) {
     const other = tmConflict(app, tr);
-    if (other !== null) { app.msg(`INST ${hex(trackInst(app, tr))} HAS A TURING MACHINE ON T${other + 1}`); return; }
+    if (other !== null) { app.msg(`T${other + 1} ALREADY HAS A MACHINE FOR INST ${hex(trackInst(app, tr))}`); return; }
     tm.recv = trackInst(app, tr); // switched on: the instrument it meets now becomes its receiver
   }
   tm.mode = mode;
@@ -289,10 +289,9 @@ export const turing = {
   mergeEdits: true,
   edits: (app, ev) => willEdit(app.ui.turing, ev),
   help: {
-    about: 'TURING MACHINE OF THE INSTRUMENT. TURN THE BIG KNOB; LOCK WHAT YOU LIKE.',
-    keys: [['UP/DOWN', 'CHOOSE'], ['A ON KNOB', 'LOCK THE LAST NOTES / BACK'], ['A+LEFT/RIGHT', 'TURN, CHANGE VALUE'], ['A+UP/DOWN', 'KNOB: NEXT MARK'],
-      ['A ON MODE', 'OFF / PITCH / FREE'], ['A ON WRITE', 'PRINT INTO PHRASE'], ['REC', 'RECORDS IT LIKE A KEYBOARD'],
-      ['SHIFT+LEFT', 'RHYTHM: WHICH STEPS PLAY'], ['B+LEFT/RIGHT', 'PREV/NEXT TRACK'], ['A+B ON KEY', 'BACK TO THE SONG KEY']],
+    about: 'INVENTS A MELODY FOR THIS INSTRUMENT. THE BIG KNOB SETS HOW OFTEN IT CHANGES. LOCK KEEPS WHAT YOU LIKE.',
+    keys: [['A ON MODE', 'OFF / PITCH / FREE'], ['A+LEFT/RIGHT', 'TURN THE KNOB / CHANGE'], ['A ON KNOB', 'LOCK / UNLOCK'], ['A ON WRITE', 'WRITE IT INTO THE PHRASE'],
+      ['SHIFT+LEFT', 'RHYTHM: WHICH STEPS PLAY'], ['A+UP/DOWN', 'IN BIG STEPS'], ['REC', 'RECORDS WHAT IT PLAYS'], ['B+LEFT/RIGHT', 'PREV/NEXT TRACK'], ['A+B ON KEY', 'BACK TO THE SONG KEY']],
   },
   render(app) {
     const { project: p, ui } = app;
@@ -342,10 +341,10 @@ export const turing = {
     const pid = trackPhrase(app, ui.track);
     // the knob: what its place means for the notes
     const says = k <= -97 ? `THE LOOP REPEATS EVERY ${2 * tm.len} STEPS` : locked ? `THE LAST ${tm.len} STEPS REPEAT`
-      : `CHANCE OF SOMETHING NEW EACH STEP: ${Math.max(1, Math.round(flipChance(tm.rnd) * 100))}%`;
-    info(g, app, c.row === 6 && mask ? [['A NEW NOTE EVERY 1, 2, 4 HITS (↑↓ STEPS)', 'd']] : c.row === 7 && !h.old ? [[inst === null ? 'WRITE AN INSTRUMENT OR GIVE IT A PLAYER' : 'THE MACHINE BELONGS TO THIS INSTRUMENT', 'd']] : c.row === 7 && muted && inst !== null ? [[`INST ${hex(inst)} IS NOT IN PHRASE ${pid === null ? '--' : hex(pid)}: SILENT`, 'a']] : [[c.row === 0 ? says : ABOUT[c.row], 'd']]);
+      : `CHANCE OF A CHANGE ON EACH STEP: ${Math.max(1, Math.round(flipChance(tm.rnd) * 100))}%`;
+    info(g, app, c.row === 6 && mask ? [['A NEW NOTE EVERY 1, 2 OR 4 HITS OR STEPS', 'd']] : c.row === 7 && !h.old ? [[inst === null ? 'NO INSTRUMENT IN THIS PHRASE YET' : 'THE MACHINE BELONGS TO THIS INSTRUMENT', 'd']] : c.row === 7 && muted && inst !== null ? [[`INST ${hex(inst)} IS NOT IN PHRASE ${pid === null ? '--' : hex(pid)}: SILENT`, 'a']] : [[c.row === 0 ? says : ABOUT[c.row], 'd']]);
     hints(g, c.row === 0 ? [['A', locked ? 'UNLOCK' : 'LOCK'], ['A+←→', 'TURN'], ['SHIFT+←', 'RHYTHM']]
-      : [...(c.row === 8 ? [['A', 'WRITE']] : c.row === 7 ? [['A+←→', h.old ? 'RECEIVER' : 'INST']] : c.row === 2 ? [['A', 'MODE']] : [['A+←→', 'CHANGE']]), ['SHIFT+←', 'RHYTHM'], ['B+←→', 'TRACK']]);
+      : [...(c.row === 8 ? [['A', 'WRITE']] : c.row === 7 ? [['A+←→', 'INST']] : c.row === 2 ? [['A', 'MODE']] : [['A+←→', 'CHANGE']]), ['SHIFT+←', 'RHYTHM'], ['B+←→', 'TRACK']]);
     return g;
   },
   input(app, ev) {

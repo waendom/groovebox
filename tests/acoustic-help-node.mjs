@@ -44,16 +44,20 @@ project.instruments[1] = defaultOf('vocoder');
 assert.match(check(inst,'inst'),/KEYBOARD/);
 ui.menu = helpState('inst');
 menuTap(app,'tabman');
-for (const title of ['COMMANDS','INSTRUMENTS']) {
+const read = (titles) => titles.map((title) => {
   const index = MANUAL.findIndex(m=>m.title===title);
+  assert.ok(index>=0,title);
   menuTap(app,'man'+index);
-  const pages = manualPages(index);
   let all = '';
-  for (const page of pages) {
+  for (const page of manualPages(index)) {
     assert.ok(page.length<=16 && page.every(line=>line.t.length<=42));
     all += grid(inst,'inst');
     menuTap(app,'mnext');
   }
-  for(const term of ['STR03','DMP','BRH',...(title==='COMMANDS'?['PUP','PDN']:['CHOIR','VOCODER','NINE TYPES','KALIMBA','GONG','UPRIGHT','HANDPAN','HARP','SAX','HARMONICA','CELESTA','SITAR','DUDUK'])]) assert.ok(all.includes(term),term);
-}
+  return all;
+}).join('');
+for (const [titles, terms] of [
+  [['COMMANDS'], ['STR','DMP','BRH','PUP','PDN']],
+  [['INSTRUMENT (I)','ACOUSTIC','VOICES'], ['STR03','DMP','BRH','CHOIR','VOCODER','NINE TYPES','KALIMBA','GONG','UPRIGHT','HANDPAN','HARP','SAX','HARMONICA','CELESTA','SITAR','DUDUK']],
+]) { const all = read(titles); for (const term of terms) assert.ok(all.includes(term),term); }
 console.log('INST, PHRASE, inherited guitar, other track instruments, MORE and MANUAL passed');

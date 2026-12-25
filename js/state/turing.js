@@ -79,18 +79,18 @@ function trackPhrases(p, tr) {
  */
 export function bindable(p, tr) {
   const tm = p.turing?.[tr];
-  if (!tm?.mode) return { why: 'IT IS OFF' };
-  if (tm.mode === 2) return { why: 'FREE PLAYS ITS OWN GATES' };
+  if (!tm?.mode) return { why: 'THE TURING MACHINE IS OFF' };
+  if (tm.mode === 2) return { why: 'IT RUNS FREE, WITH ITS OWN RHYTHM' };
   const list = [...trackPhrases(p, tr)].map((id) => p.phrases[id]).filter((ph) => phraseInst(ph) !== null);
   const all = new Set(list.flatMap((ph) => phraseInsts(ph)));
   const inst = tm.recv ?? (all.size === 1 ? [...all][0] : null);
-  if (inst === null) return { why: all.size ? 'ITS RECEIVER CHANGES' : 'NO INSTRUMENT ON THE TRACK' };
-  if (list.some((ph) => phraseInsts(ph).includes(inst) && phraseInsts(ph).length > 1)) return { inst, why: 'ITS PHRASE HAS TWO INSTRUMENTS' };
-  if (p.machines?.[inst]) return { inst, why: 'THE INSTRUMENT HAS A MACHINE' };
+  if (inst === null) return { why: all.size ? 'IT PLAYS SEVERAL INSTRUMENTS' : 'NO INSTRUMENT ON THIS TRACK YET' };
+  if (list.some((ph) => phraseInsts(ph).includes(inst) && phraseInsts(ph).length > 1)) return { inst, why: 'ITS PHRASE USES TWO INSTRUMENTS' };
+  if (p.machines?.[inst]) return { inst, why: 'THE INSTRUMENT ALREADY HAS A MACHINE' };
   for (let t = 0; t < p.tracks.length; t++) {
     if (t === tr) continue;
-    if (p.turing[t]?.mode && (p.turing[t].recv ?? null) === inst) return { inst, why: `T${t + 1} SENDS TO IT AS WELL` };
-    for (const id of trackPhrases(p, t)) if (phraseInsts(p.phrases[id]).includes(inst)) return { inst, why: `T${t + 1} PLAYS THE INSTRUMENT TOO` };
+    if (p.turing[t]?.mode && (p.turing[t].recv ?? null) === inst) return { inst, why: `TRACK ${t + 1} PLAYS THIS INSTRUMENT TOO` };
+    for (const id of trackPhrases(p, t)) if (phraseInsts(p.phrases[id]).includes(inst)) return { inst, why: `TRACK ${t + 1} PLAYS THIS INSTRUMENT TOO` };
   }
   return { inst, why: null };
 }

@@ -14,21 +14,21 @@ import { wrap, STEP } from './common.js';
 
 const Y0 = 3, KNOBS_Y = 11, STEPS_X = 8, SW = 10; // cells; px per step
 const FROM_ABOUT = {
-  EUCLID: 'HITS SPREAD EVENLY OVER THE CYCLE', PLACES: 'WHERE SUCH A DRUM IS USUALLY HIT', COINS: 'EVERY STEP THROWS A COIN, THEN KEEPS IT', DIVIDE: 'EVERY SO MANY STEPS',
-  LANE: 'FOLLOWS ANOTHER LANE LIKE AN ECHO',
+  EUCLID: 'SPREADS THE HITS EVENLY', PLACES: 'WHERE THIS KIND OF DRUM USUALLY PLAYS', COINS: 'ON RANDOM STEPS, WHICH THEN STAY', DIVIDE: 'ONE HIT EVERY FEW STEPS',
+  LANE: 'ECHOES ANOTHER LANE',
 };
-const LOGIC_ABOUT = { ALWAYS: 'PLAYS WHENEVER IT HAS A HIT', AND: 'ONLY TOGETHER WITH THAT LANE', NOT: 'ONLY WHERE THAT LANE IS SILENT', OR: 'ITS OWN HITS AND THOSE OF THAT LANE', XOR: 'EITHER OF THE TWO, NEVER BOTH' };
+const LOGIC_ABOUT = { ALWAYS: 'NO CONDITION: PLAYS ALL ITS HITS', AND: 'PLAYS ONLY TOGETHER WITH THE OTHER LANE', NOT: 'PLAYS ONLY WHERE THE OTHER LANE IS SILENT', OR: 'PLAYS THE HITS OF BOTH LANES', XOR: 'PLAYS WHERE ONLY ONE OF THE TWO HITS' };
 const every = (n) => (n < 2 ? 'EACH' : `/${n}`);
 const pct = (v) => `${v}%`;
 /** The knobs: label, range and words for a lane. */
 const KNOBS = [
-  { k: 'hits', label: 'HITS', lo: 0, max: (l) => l.cycle, fmt: (v, l) => (l.from === 'DIVIDE' ? (v ? every(v) : 'NONE') : l.from === 'LANE' ? `${Math.max(1, Math.min(4, v))}x` : String(v)), about: (l) => (l.from === 'DIVIDE' ? 'A HIT EVERY SO MANY STEPS' : l.from === 'LANE' ? 'HOW MANY ECHOES' : 'HOW MANY IN A CYCLE') },
-  { k: 'cycle', label: 'CYCLE', lo: 1, max: () => CYCLE, fmt: String, about: () => 'STEPS UNTIL IT COMES ROUND AGAIN' },
-  { k: 'shift', label: 'SHIFT', lo: 0, max: () => CYCLE - 1, fmt: String, about: (l) => (l.from === 'LANE' ? 'SO MANY STEPS AFTER THAT LANE' : 'STARTS SO MANY STEPS LATER') },
-  { k: 'cha', label: 'CHANCE', lo: 0, max: () => 100, fmt: pct, about: () => 'HOW OFTEN A HIT REALLY COMES' },
-  { k: 'burst', label: 'BURST', lo: 0, max: () => 100, fmt: pct, about: () => 'HITS THAT ROLL, 2 TO 4 TIMES' },
-  { k: 'punch', label: 'PUNCH', lo: 0, max: () => 100, fmt: pct, about: () => 'LOUD AND QUIET FARTHER APART' },
-  { k: 'drift', label: 'DRIFT', lo: 0, max: () => 100, fmt: pct, about: () => 'HITS WANDER OFF AND COME HOME' },
+  { k: 'hits', label: 'HITS', lo: 0, max: (l) => l.cycle, fmt: (v, l) => (l.from === 'DIVIDE' ? (v ? every(v) : 'NONE') : l.from === 'LANE' ? `${Math.max(1, Math.min(4, v))}x` : String(v)), about: (l) => (l.from === 'DIVIDE' ? 'STEPS FROM HIT TO HIT' : l.from === 'LANE' ? 'NUMBER OF ECHOES' : 'NUMBER OF HITS IN A CYCLE') },
+  { k: 'cycle', label: 'CYCLE', lo: 1, max: () => CYCLE, fmt: String, about: () => 'LENGTH OF THIS LANE IN STEPS' },
+  { k: 'shift', label: 'SHIFT', lo: 0, max: () => CYCLE - 1, fmt: String, about: (l) => (l.from === 'LANE' ? 'STEPS BEHIND THE OTHER LANE' : 'STARTS LATER, IN STEPS') },
+  { k: 'cha', label: 'CHANCE', lo: 0, max: () => 100, fmt: pct, about: () => 'HOW LIKELY A HIT PLAYS' },
+  { k: 'burst', label: 'BURST', lo: 0, max: () => 100, fmt: pct, about: () => 'HOW MANY HITS BECOME ROLLS' },
+  { k: 'punch', label: 'PUNCH', lo: 0, max: () => 100, fmt: pct, about: () => 'MORE LOUD-QUIET CONTRAST' },
+  { k: 'drift', label: 'DRIFT', lo: 0, max: () => 100, fmt: pct, about: () => 'HITS WANDER AND COME BACK' },
 ];
 const keyAt = (c) => (c.row - 1) * 4 + c.col; // 0..7: the knob under the cursor (7: WANDER of the pad, FORM of a melody)
 const kitOf = (app) => { const inst = instHere(app), x = app.project.instruments[inst]; return x?.type === 'kit' ? x : null; };
@@ -91,9 +91,9 @@ const nameOf = (kit, l) => (kit ? kit.pads[l.pad]?.name ?? '--' : ROLES[l.pad] ?
 
 export const lanes = {
   help: {
-    about: 'EIGHT LANES MAKE ONE RHYTHM THAT KEEPS MOVING. EACH HAS ITS OWN LENGTH AND LISTENS TO ANOTHER IF YOU LIKE.',
-    keys: [['B+LEFT/RIGHT', 'PREV/NEXT LANE'], ['ARROWS', 'CHOOSE A SETTING'], ['A+LEFT/RIGHT', 'CHANGE (FINE)'], ['A+UP/DOWN', 'CHANGE (BIG)'], ['A', 'LANE ON OR OFF'], ['A+B', 'AS IT WAS AT FIRST'],
-      ['ACCENT COLOUR', 'THIS HIT DRIFTED THERE'], ['DRIFT 0', 'THE PATTERN STAYS'], ['HOLD, FORM, NEW', 'ON THE RHYTHM PAGE'], ['TAKE ON RHYTHM', 'KEEP WHAT YOU HEARD'], ['B', 'BACK']],
+    about: 'A RHYTHM OF UP TO EIGHT LANES. EACH PLAYS ONE SOUND IN ITS OWN LENGTH AND CAN DEPEND ON ANOTHER LANE.',
+    keys: [['B+LEFT/RIGHT', 'PREV/NEXT LANE'], ['ARROWS', 'CHOOSE A SETTING'], ['A+LEFT/RIGHT', 'CHANGE (FINE)'], ['A+UP/DOWN', 'CHANGE (BIG)'], ['A', 'LANE ON OR OFF'], ['A+B', 'RESET THE SETTING'],
+      ['ACCENT COLOUR', 'A HIT THAT HAS DRIFTED'], ['DRIFT 0', 'HITS STAY WHERE THEY ARE'], ['HOLD, FORM, NEW', 'ARE ON PAGE R (RHYTHM)'], ['TAKE (ON BAND)', 'WRITES IT INTO PHRASES'], ['B', 'BACK']],
   },
   mergeEdits: true,
   edits: (app, ev) => willEdit(cur(app), ev),
@@ -104,7 +104,7 @@ export const lanes = {
     rightPanel(g, app, 'lanes');
     if (!m) {
       g.put(0, 3, h.old ? 'THIS TRACK HAS AN OLDER' : 'NO INSTRUMENT ON THIS TRACK.', 'h').put(0, 4, h.old ? 'TURING MACHINE. MOVE IT ON' : 'WRITE A NOTE OR CHOOSE A', 'd').put(0, 5, h.old ? 'THE RHYTHM PAGE.' : 'TRACK THAT PLAYS ONE.', 'd');
-      info(g, app, [['LANES BELONG TO AN INSTRUMENT', 'd']]);
+      info(g, app, [['LANES NEED AN INSTRUMENT ON THIS TRACK', 'd']]);
       hints(g, []);
       return g;
     }
@@ -124,7 +124,7 @@ export const lanes = {
     for (let i = 0; i < 8; i++) { const def = this.knob(app, m, i, c.row === Math.floor(i / 4) + 1 && c.col === i % 4); encoder(g, (i % 4) * 7, KNOBS_Y + Math.floor(i / 4) * 4, 7, def); }
     if (c.row === 0) {
       const role = kit ? PART_NAMES[partOfPad(kitParts(kit), l.pad)] : null;
-      info(g, app, [[[kit ? `LANE ${c.lane + 1} PLAYS PAD ${l.pad + 1}, A ${role}` : `LANE ${c.lane + 1}: ${['THE TURING NOTES', 'THE ROOT OF THE CHORD', 'ITS THIRD', 'ITS FIFTH', 'AN OCTAVE HIGHER'][l.pad] ?? ''}`, FROM_ABOUT[l.from], follows ? 'IT ALWAYS COMES AFTER ITS LANE' : LOGIC_ABOUT[l.logic], uses ? `IT LISTENS TO LANE ${l.with + 1}` : 'ONLY FOR A CONDITION OR LANE', l.on ? 'THIS LANE PLAYS' : 'THIS LANE IS SILENT'][c.col], 'd']]);
+      info(g, app, [[[kit ? `LANE ${c.lane + 1} PLAYS PAD ${l.pad + 1} (${role})` : `LANE ${c.lane + 1}: ${['THE TURING NOTES', 'THE ROOT OF THE CHORD', 'ITS THIRD', 'ITS FIFTH', 'AN OCTAVE HIGHER'][l.pad] ?? ''}`, FROM_ABOUT[l.from], follows ? 'NO CONDITION FOR A LANE THAT ECHOES' : LOGIC_ABOUT[l.logic], uses ? `THE OTHER LANE IS LANE ${l.with + 1}` : 'NEEDED ONLY FOR A CONDITION OR AN ECHO', l.on ? 'THIS LANE PLAYS' : 'THIS LANE IS SILENT'][c.col], 'd']]);
     } else {
       const i = keyAt(c), def = this.knob(app, m, i, true);
       info(g, app, [[`${def.label} `, ''], [String(def.fmt(def.get())), 'h'], [`  ${def.about}`.slice(0, 43 - def.label.length - 1 - String(def.fmt(def.get())).length), 'd']]);
@@ -138,13 +138,13 @@ export const lanes = {
     const focus = () => { c.row = Math.floor(i / 4) + 1; c.col = i % 4; };
     if (i === 7 && kit) {
       const pad = kit.pads[l.pad];
-      return { label: 'WANDER', max: 255, fmt: (v) => (v ? `${Math.round((v / 255) * 100)}%` : 'OFF'), active, focus, big: 16, about: 'ITS SOUND CHANGES FROM HIT TO HIT', get: () => pad.p.wander ?? 0, set: (v) => { pad.p.wander = clamp(Math.round(v), 0, 255); } };
+      return { label: 'WANDER', max: 255, fmt: (v) => (v ? `${Math.round((v / 255) * 100)}%` : 'OFF'), active, focus, big: 16, about: 'EVERY HIT SOUNDS DIFFERENT', get: () => pad.p.wander ?? 0, set: (v) => { pad.p.wander = clamp(Math.round(v), 0, 255); } };
     }
-    if (i === 7) return { label: 'FORM', max: 100, fmt: pct, active, focus, big: 10, about: `FULLER AND EMPTIER OVER ${m.span} BARS`, get: () => m.form, set: (v) => { const x = editLanes(app); if (x) x.form = clamp(Math.round(v), 0, 100); } };
+    if (i === 7) return { label: 'FORM', max: 100, fmt: pct, active, focus, big: 10, about: `BUSIER, THEN CALMER (${m.span} BARS)`, get: () => m.form, set: (v) => { const x = editLanes(app); if (x) x.form = clamp(Math.round(v), 0, 100); } };
     const d = KNOBS[i], dead = (l.from === 'LANE' && ['cycle', 'drift'].includes(d.k));
     return {
       label: d.label, max: d.max(l) - d.lo, dim: dead, active, focus, big: d.k === 'hits' || d.k === 'cycle' || d.k === 'shift' ? 4 : 10,
-      fmt: (v) => (dead ? '--' : d.fmt(v + d.lo, l)), about: dead ? 'NOT FOR A LANE THAT FOLLOWS' : d.about(l), get: () => l[d.k] - d.lo,
+      fmt: (v) => (dead ? '--' : d.fmt(v + d.lo, l)), about: dead ? 'NO EFFECT ON A LANE THAT ECHOES' : d.about(l), get: () => l[d.k] - d.lo,
       set: (v) => { const x = editLanes(app); if (!x) return; x.lanes[c.lane][d.k] = clamp(Math.round(v) + d.lo, d.lo, d.max(x.lanes[c.lane])); if (x.held && ['hits', 'cycle'].includes(d.k)) x.held[c.lane] = null; sanitizeLanes(x); },
     };
   },

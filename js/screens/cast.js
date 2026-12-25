@@ -24,8 +24,8 @@ function give(p, t, x, role) {
 export const bcast = rowsPage({
   id: 'bcast', path: 'BAND/CAST', parent: 'band', width: 12,
   help: {
-    about: 'WHO PLAYS WHERE: EVERY TRACK WITH ITS SOUND AND ITS ROLE IN THE BAND.',
-    keys: [['A+LEFT/RIGHT', 'ANOTHER ROLE, OR NOBODY'], ['A+UP/DOWN', 'MOVE THE WHOLE TRACK'], ['A', 'PLAYER: PROFILE, AUTONOMY'], ['A+B', 'NOBODY PLAYS IT'], ['GIVE ROLES', 'WRITTEN PARTS LISTEN TOO'], ['16 TRACKS', 'PROJECT, TRACKS'], ['B', 'BACK TO BAND']],
+    about: 'EVERY TRACK WITH ITS SOUND AND ITS ROLE IN THE BAND.',
+    keys: [['A+LEFT/RIGHT', 'CHANGE THE ROLE'], ['A+UP/DOWN', 'MOVE THE WHOLE TRACK'], ['A', 'OPEN ITS PLAYER'], ['A+B', 'REMOVE ITS PLAYER'], ['GIVE ROLES', 'A ROLE FOR EACH PART'], ['16 TRACKS', 'SWITCH ON IN PROJECT'], ['B', 'BACK TO BAND']],
   },
   sub: (app) => (app.project.tracks.length > 8 ? `BANK ${bankFrom(app.ui.track) ? 'B' : 'A'}` : ''),
   extra: (app) => { const n = app.project.tracks.filter((_, t) => !onTrack(app.project, t, app.ui.song.row)).length; return `${n} FREE`; },
@@ -33,22 +33,22 @@ export const bcast = rowsPage({
     const { project: p, ui } = app, row = ui.song.row, roles = [null, ...ROLES];
     const rows = bankTracks(p, ui.track).map((t) => {
       const x = onTrack(p, t, row), ice = frozenIn(p, t) !== null, name = x ? `${hex(x.inst)} ${p.instruments[x.inst].name ?? ''}`.slice(0, 11) : '';
-      const step = (d) => { if (!x) { app.msg('NOTHING PLAYS ON THIS TRACK YET'); return; } if (ice) { app.msg('FROZEN: BRING IT BACK FIRST (MIXER)'); return; } give(p, t, x, roles[(roles.indexOf(x.role) + d + roles.length) % roles.length]); };
+      const step = (d) => { if (!x) { app.msg('NOTHING PLAYS ON THIS TRACK YET'); return; } if (ice) { app.msg('THIS TRACK IS FROZEN. UNFREEZE IT IN MIXER'); return; } give(p, t, x, roles[(roles.indexOf(x.role) + d + roles.length) % roles.length]); };
       const shift = (d) => { const to = t + d; if (to < 0 || to >= p.tracks.length) return; app.swapTracks(t, to); (ui.band.bcast ??= { row: 0 }).row = to - bankFrom(to); };
       return {
         label: `${t + 1} ${x ? ice ? 'FROZEN' : x.role ?? 'WRITTEN' : 'FREE'}`, value: name, cls: x?.role ? 'h' : 'd',
-        about: !x ? 'ROOM FOR SOMEBODY' : ice ? 'PLAYS FROM SAMPLES (MIXER, FREEZE)' : x.role ? `${p.tracks[t].name}. EDIT: HOW IT PLAYS` : 'PLAYS WHAT IS WRITTEN, LISTENS TO NOBODY',
+        about: !x ? 'AN EMPTY TRACK' : ice ? 'FROZEN: PLAYS FROM SAMPLES (MIXER)' : x.role ? `${p.tracks[t].name}. EDIT OPENS ITS PLAYER` : 'ONLY YOUR NOTES. EDIT+←→ GIVES IT A ROLE',
         edit: (dir) => (dir === 'left' || dir === 'right' ? step(dir === 'left' ? -1 : 1) : shift(dir === 'up' ? -1 : 1)),
         act: () => { app.setTrack(t); if (x && !x.role) give(p, t, x, guessRole(p, x.inst, x.notes)); else if (x) app.goView('plr'); },
         del: () => { if (x?.role) give(p, t, x, null); }, hint: [['A', x?.role ? 'PLAYER' : 'GIVE ROLE'], ['A+←→', 'ROLE'], ['A+↑↓', 'MOVE']],
       };
     });
     rows.push({
-      label: 'GIVE ROLES', value: 'TO ALL PARTS', gap: 1, about: 'EVERY WRITTEN PART GETS THE ROLE THAT FITS IT', hint: [['A', 'GIVE']],
+      label: 'GIVE ROLES', value: 'TO ALL PARTS', gap: 1, about: 'EACH PART GETS A ROLE, YOUR NOTES STAY', hint: [['A', 'GIVE']],
       act: () => {
         let n = 0;
         p.tracks.forEach((_, t) => { const x = onTrack(p, t, row); if (!x || x.role || frozenIn(p, t) !== null) return; give(p, t, x, guessRole(p, x.inst, x.notes)); p.band.players[x.inst].auto = 30; n++; });
-        app.msg(n ? `${n} PART${n > 1 ? 'S' : ''} JOINED AND KEEP YOUR NOTES` : 'EVERYBODY HAS A ROLE ALREADY');
+        app.msg(n ? `${n} PART${n > 1 ? 'S' : ''} NOW HAVE A ROLE` : 'EVERY PART ALREADY HAS A ROLE');
       },
     });
     return rows;

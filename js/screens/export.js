@@ -10,12 +10,12 @@ import { wrap } from './common.js';
 import { renderPlan, tracksInSong, heardTracks, MAX_LOOPS } from '../audio/render.js';
 
 const NAMES = { 1: 'WAV MIX', 2: 'WAV STEMS' };
-const FILES = ['ONE PER CHANNEL', 'ALL IN ONE'];
+const FILES = ['ONE PER TRACK', 'ALL IN ONE'];
 export const BITS = ['auto', 16, 24, 32];
 export const RATES = [48000, 44100];
 export const ENDS = ['ring', 'seamless'];
 const END_NAMES = ['RING OUT', 'SEAMLESS LOOP'];
-const LABELS = { loops: 'LOOPS', tracks: 'CHANNELS', files: 'FILES', expert: 'EXPERT', bits: ' BIT DEPTH', rate: ' SAMPLE RATE', end: ' END', go: 'EXPORT' };
+const LABELS = { loops: 'LOOPS', tracks: 'TRACKS', files: 'FILES', expert: 'EXPERT', bits: ' BIT DEPTH', rate: ' SAMPLE RATE', end: ' END', go: 'EXPORT' };
 const VX = 13; // where the values start: the longest (15) ends two cells before the right panel
 const NOTE_W = 29; // the notes below stay left of the right panel
 
@@ -65,9 +65,9 @@ export function exportOptions(app) {
 
 export const exporter = {
   help: {
-    about: 'THE WHOLE SONG, EVERY BLOCK FROM THE FIRST ROW TO THE LAST, AS ONE WAV OF THE MIX OR ONE FOR EVERY CHANNEL.',
-    keys: [['UP/DOWN', 'CHOOSE'], ['A+LEFT/RIGHT', 'CHANGE'], ['A ON EXPORT', 'START'], ['LEFT/RIGHT', 'CHANNEL (ON CHANNELS)'], ['A ON CHANNELS', 'CHANNEL ON/OFF'],
-      ['A+UP/DOWN', 'ALL / NO CHANNELS'], ['A ON EXPERT', 'OPEN / CLOSE'], ['B', 'BACK TO TRANSFER']],
+    about: 'MAKES AUDIO FILES (WAV) OF THE WHOLE SONG, FROM THE FIRST ROW TO THE LAST.',
+    keys: [['A ON EXPORT', 'START'], ['A+LEFT/RIGHT', 'CHANGE'], ['A ON TRACKS', 'THIS TRACK ON/OFF'], ['A+UP/DOWN', 'ALL TRACKS / NONE'],
+      ['A ON EXPERT', 'BIT DEPTH, RATE, ENDING'], ['B', 'BACK TO TRANSFER']],
   },
   render(app) {
     const { project: p, ui } = app;
@@ -80,7 +80,7 @@ export const exporter = {
     g.oy = 1;
     const plan = renderPlan(p, { loops: 1, end: ENDS[s.end] });
     const blocks = plan.blocks?.length ?? 0;
-    g.put(0, 1, plan.error ? plan.error : `${p.name.slice(0, 12)}: ${mmss(plan.seconds)}, ${blocks} BLOCK${blocks === 1 ? '' : 'S'}`, plan.error ? 'r' : 'd');
+    g.put(0, 1, plan.error ? plan.error : `${p.name.slice(0, 12)}: ${mmss(plan.seconds)}, ${blocks} PART${blocks === 1 ? '' : 'S'}`, plan.error ? 'r' : 'd');
     const used = tracksInSong(p);
     const sel = s.as === 2 ? chosen(app) : [];
     let y = 3;
@@ -116,15 +116,15 @@ export const exporter = {
     // below: what this export makes, and what to watch out for
     const notes = [];
     if (s.as === 1) {
-      notes.push('THE WHOLE MIX THROUGH THE MASTER.');
+      notes.push('THE SONG AS YOU HEAR IT.');
       const heard = heardTracks(p), out = used.filter((t) => !heard.includes(t));
       if (out.length) notes.push(`MUTE/SOLO: ${out.map((t) => t + 1).join(' ')} NOT IN THE MIX.`);
     }
     if (s.as === 2) {
-      notes.push(s.files === 0 ? 'ONE WAV PER CHANNEL, BEFORE THE MASTER: TOGETHER THEY MAKE THE MIX.' : 'THE CHOSEN CHANNELS IN ONE WAV, THROUGH THE MASTER.');
-      if (!sel.length) notes.push('NO CHANNEL HOLDS CHAINS.');
+      notes.push(s.files === 0 ? 'ONE WAV PER TRACK, WITHOUT THE MASTER EFFECTS.' : 'THE CHOSEN TRACKS IN ONE WAV, WITH THE MASTER EFFECTS.');
+      if (!sel.length) notes.push('NO TRACK TO EXPORT.');
     }
-    if (s.end === 1) notes.push('SEAMLESS: CUT AT THE END, THE TAILS AT THE START.');
+    if (s.end === 1) notes.push('SEAMLESS: FOR LOOPING. THE LAST ECHOES SOUND AT THE START.');
     y++;
     for (const n of notes) for (const line of wrapText(n, NOTE_W)) { if (y < 18) g.put(0, y++, line, n.startsWith('MUTE') || n.startsWith('NO ') ? 'r' : 'd'); }
     rightPanel(g, app, 'export');
@@ -165,7 +165,7 @@ export const exporter = {
     };
     const toggle = (t) => {
       chosen(app);
-      if (!used.includes(t)) { app.msg(`CHANNEL ${t + 1} HOLDS NO CHAINS`); return; }
+      if (!used.includes(t)) { app.msg(`TRACK ${t + 1} IS EMPTY`); return; }
       s.tracks[t] = !s.tracks[t];
     };
     const act = (k) => {

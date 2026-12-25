@@ -28,9 +28,9 @@ const voices = (p) => [...new Set([...roster(p).map((x) => x.inst), ...Object.ke
 export const band = rowsPage({
   id: 'band', path: 'BAND',
   help: {
-    about: 'THE MUSICIANS. A BAND SET LOOKS FOR PARTS YOU HAVE AND ADDS THE MISSING ONES. THEN PLAY.',
-    keys: [['A ON BAND SET', 'PUT IT INTO THIS SONG'], ['PLAYER', 'WHO PLAYS THIS TRACK'], ['TAKE', 'KEEP THE BARS YOU HEARD'], ['LISTENING OFF', 'EVERYBODY PLAYS ALONE'], ['REPEAT', 'THE SAME EVERY TIME'], ['EVOLVE', 'CHANGES BIT BY BIT'], ['FREE JAM', 'NEW EVERY TIME'],
-      ['A ON NEW DICE', 'ANOTHER VERSION OF ALL'], ['A ON NEW SONG', 'YOUR SONG IS SAVED'], ['B+LEFT/RIGHT', 'PREV/NEXT TRACK'], ['SHIFT+LEFT', 'JAM: ALL AT ONCE']],
+    about: 'VIRTUAL MUSICIANS FOR YOUR SONG. CHOOSE A BAND SET, PRESS EDIT TO ADD IT, THEN PLAY.',
+    keys: [['A ON BAND SET', 'ADD THIS BAND TO THE SONG'], ['PLAYER', 'THE MUSICIAN OF THIS TRACK'], ['TAKE', 'WRITE DOWN WHAT YOU HEARD'], ['LISTENING OFF', 'PLAYERS IGNORE EACH OTHER'], ['REPEAT', 'EVERY PASS IS THE SAME'], ['EVOLVE', 'EVERY PASS CHANGES A LITTLE'], ['FREE JAM', 'EVERY PASS IS NEW'],
+      ['A ON VARIATION', 'SAME PLAYERS, NEW NOTES'], ['A ON NEW SONG', 'SAVES YOURS FIRST'], ['B+LEFT/RIGHT', 'PREV/NEXT TRACK'], ['SHIFT+LEFT', 'JAM: SLIDERS FOR THE BAND']],
   },
   rows(app) {
     const { project: p, ui } = app, b = p.band, c = (ui.band ??= {}).band ??= { row: 0 };
@@ -44,25 +44,25 @@ export const band = rowsPage({
         applyBand(p, plan);
         app.engine.reload?.();
         const lost = plan.left.length;
-        app.msg(lost ? `NO TRACK FOR ${plan.left.map((x) => x.role).join(' ')}${p.tracks.length > 8 ? '' : ': TRY 16 (PROJECT)'}` : `${plan.use.length} OF YOUR PARTS, ${plan.add.length} NEW. PRESS PLAY`);
-      }, hint: [['A', 'PUT IT IN'], ['A+←→', 'WHICH']],
+        app.msg(lost ? `NO TRACK FOR ${plan.left.map((x) => x.role).join(' ')}${p.tracks.length > 8 ? '' : ': TRY 16 (PROJECT)'}` : `${plan.use.length} OF YOUR PARTS USED, ${plan.add.length} NEW. PLAY`);
+      }, hint: [['A', 'ADD IT'], ['A+←→', 'STYLE']],
     })];
-    rows.push(choice('PLAYERS', n ? `${n} INSTRUMENTS HAVE A PLAYER` : 'NOBODY HAS A ROLE YET', [0, 1], b?.on ?? 0, (v) => { bandOf(p).on = v; }, (v) => (v ? 'PLAY' : 'OFF'), { cls: b?.on ? 'a' : 'd', gap: 1 }));
-    rows.push(choice('LISTENING', b?.play ?? 1 ? 'THEY GO BY EACH OTHER (SEE CONNECTIONS)' : 'EACH PLAYS THE SAME WITHOUT THE OTHERS', [0, 1], b?.play ?? 1, (v) => { bandOf(p).play = v; }, (v) => (v ? 'ON' : 'OFF')));
-    rows.push(choice('EVERY PASS', { REPEAT: 'THE SAME NOTES EVERY TIME ROUND', EVOLVE: 'IDEAS CHANGE A LITTLE, PASS BY PASS', 'FREE JAM': 'NEVER THE SAME TWICE. TAKE WHAT YOU LIKE' }[b?.mode ?? 'REPEAT'], PLAY_MODES, b?.mode ?? 'REPEAT', (v) => { bandOf(p).mode = v; }));
-    rows.push({ label: 'NEW DICE', value: `NO. ${b?.seed ?? p.seed ?? 1}`, about: 'ANOTHER VERSION OF EVERYTHING THEY PLAY', act: () => { const x = bandOf(p); x.seed = (x.seed % 9999) + 1; }, edit: (dir) => { const x = bandOf(p); x.seed = clamp(x.seed + { left: -1, right: 1, up: 10, down: -10 }[dir], 1, 9999); }, hint: [['A', 'NEXT'], ['A+←→', '±1']] });
+    rows.push(choice('PLAYERS', n ? `${n} INSTRUMENT${n === 1 ? '' : 'S'} WITH A PLAYER` : 'NO PLAYERS YET. CHOOSE A BAND SET', [0, 1], b?.on ?? 0, (v) => { bandOf(p).on = v; }, (v) => (v ? 'PLAY' : 'OFF'), { cls: b?.on ? 'a' : 'd', gap: 1 }));
+    rows.push(choice('LISTENING', b?.play ?? 1 ? 'PLAYERS REACT TO EACH OTHER' : 'PLAYERS IGNORE EACH OTHER', [0, 1], b?.play ?? 1, (v) => { bandOf(p).play = v; }, (v) => (v ? 'ON' : 'OFF')));
+    rows.push(choice('EVERY PASS', { REPEAT: 'PLAYS THE SAME NOTES IN EVERY PASS', EVOLVE: 'CHANGES A LITTLE FROM PASS TO PASS', 'FREE JAM': 'NEW IN EVERY PASS. TAKE KEEPS WHAT YOU LIKE' }[b?.mode ?? 'REPEAT'], PLAY_MODES, b?.mode ?? 'REPEAT', (v) => { bandOf(p).mode = v; }));
+    rows.push({ label: 'VARIATION', value: `NO. ${b?.seed ?? p.seed ?? 1}`, about: 'THE SAME PLAYERS, OTHER NOTES', act: () => { const x = bandOf(p); x.seed = (x.seed % 9999) + 1; }, edit: (dir) => { const x = bandOf(p); x.seed = clamp(x.seed + { left: -1, right: 1, up: 10, down: -10 }[dir], 1, 9999); }, hint: [['A', 'NEXT'], ['A+←→', '±1']] });
     const row = ui.song.row, chords = chordRow(p, row), links = b?.links.length ?? 0;
     const mine = b?.players[instHere(app)];
-    rows.push({ ...door(app, 'PLAYER', 'WHO PLAYS THIS TRACK, AND HOW FREELY', 'plr', `T${ui.track + 1} ${mine?.role ?? 'NOBODY'}`), gap: 1, cls: mine ? 'h' : 'd' });
-    rows.push({ ...door(app, 'CAST', 'WHO PLAYS WHERE: ALL TRACKS AND ROLES', 'bcast', n ? `${n} IN THE BAND` : 'NOBODY YET'), cls: n ? 'h' : 'd' });
-    rows.push({ ...door(app, 'CONNECTIONS', 'WHO LISTENS TO WHOM, AND HOW MUCH', 'blinks', links ? String(links) : 'NONE'), cls: links ? 'h' : 'd' });
-    rows.push({ ...door(app, 'HARMONY', 'THE CHORDS OF A SONG ROW', 'bchords', chords === null ? 'YOUR KEY' : `ROW ${hex(chords)}`), cls: chords === null ? 'd' : 'h' });
-    rows.push({ ...door(app, 'FORM', 'BREAKS, FILLS, SOLOS, PER SONG ROW', 'bform', b?.form[row] ? `ROW ${hex(row)} SET` : 'FREE'), cls: b?.form[row] ? 'h' : 'd' });
-    rows.push({ ...door(app, 'CONDUCTOR', 'A TURING MACHINE THAT LEADS THE FORM', 'bcond', b?.cond.on ? 'ON' : 'OFF'), cls: b?.cond.on ? 'a' : 'd' });
+    rows.push({ ...door(app, 'PLAYER', 'ROLE, STYLE AND FREEDOM ON THIS TRACK', 'plr', `T${ui.track + 1} ${mine?.role ?? 'NO PLAYER'}`), gap: 1, cls: mine ? 'h' : 'd' });
+    rows.push({ ...door(app, 'CAST', 'ALL TRACKS AND THEIR ROLES', 'bcast', n ? `${n} IN THE BAND` : 'NO PLAYERS'), cls: n ? 'h' : 'd' });
+    rows.push({ ...door(app, 'CONNECTIONS', 'WHICH PLAYER REACTS TO WHICH', 'blinks', links ? String(links) : 'NONE'), cls: links ? 'h' : 'd' });
+    rows.push({ ...door(app, 'HARMONY', 'CHORDS FOR EACH SONG ROW', 'bchords', chords === null ? 'YOUR KEY' : `ROW ${hex(chords)}`), cls: chords === null ? 'd' : 'h' });
+    rows.push({ ...door(app, 'FORM', 'BREAKS, FILLS, SOLOS FOR EACH SONG ROW', 'bform', b?.form[row] ? `ROW ${hex(row)} SET` : 'FREE'), cls: b?.form[row] ? 'h' : 'd' });
+    rows.push({ ...door(app, 'CONDUCTOR', 'PLANS BREAKS, FILLS AND SOLOS FOR YOU', 'bcond', b?.cond.on ? 'ON' : 'OFF'), cls: b?.cond.on ? 'a' : 'd' });
     const heard = heardBars(app.player.band).length;
-    rows.push({ ...door(app, 'TAKE', 'KEEP THE BARS YOU JUST HEARD', 'btake', heard ? `${heard} BAR${heard > 1 ? 'S' : ''} HEARD` : 'NOTHING YET'), gap: 1, cls: heard ? 'h' : 'd' });
-    rows.push({ label: 'NEW SONG', value: `WITH ${c.style}`, gap: 1, about: 'YOUR SONG IS SAVED FIRST, THEN IT OPENS', hint: [['A ×2', 'OPEN']],
-      act: () => { if (!(performance.now() - (c.sure ?? -1e9) < 2500)) { c.sure = performance.now(); app.msg('EDIT AGAIN: SAVE THIS SONG AND OPEN THE BAND'); return; } c.sure = null; app.openBand(bandSong(c.style)); } });
+    rows.push({ ...door(app, 'TAKE', 'WRITES THE LAST BARS INTO PHRASES', 'btake', heard ? `${heard} BAR${heard > 1 ? 'S' : ''} HEARD` : 'NOTHING YET'), gap: 1, cls: heard ? 'h' : 'd' });
+    rows.push({ label: 'NEW SONG', value: `WITH ${c.style}`, gap: 1, about: 'SAVES YOUR SONG, THEN STARTS A NEW ONE', hint: [['A ×2', 'OPEN']],
+      act: () => { if (!(performance.now() - (c.sure ?? -1e9) < 2500)) { c.sure = performance.now(); app.msg('EDIT AGAIN SAVES THIS SONG, OPENS A NEW ONE'); return; } c.sure = null; app.openBand(bandSong(c.style)); } });
     return rows;
   },
 });
@@ -71,26 +71,26 @@ export const band = rowsPage({
 export const blinks = rowsPage({
   id: 'blinks', path: 'BAND/CONNECTIONS', parent: 'band',
   help: {
-    about: 'ONE CONNECTION: A PLAYER LISTENS TO ANOTHER ONE, OR TO A PART YOU WROTE.',
-    keys: [['PLAY WITH', 'HITS TOGETHER'], ['MAKE ROOM', 'LESS WHILE THE OTHER PLAYS'], ['ANSWER', 'TAKES UP WHAT WAS PLAYED'], ['FOLLOW LOUDNESS', 'LOUD WITH IT, SOFT WITH IT'], ['AGAINST', 'BETWEEN ITS HITS'], ['HOW MUCH 0', 'AS IF IT WERE NOT THERE'], ['A+B', 'REMOVE THE CONNECTION'], ['B', 'BACK']],
+    about: 'ONE PLAYER (LISTENER) REACTS TO ANOTHER PLAYER OR TO A PART YOU WROTE (HEARS).',
+    keys: [['PLAY WITH', 'PLAYS AT THE SAME TIME'], ['MAKE ROOM', 'PLAYS LESS MEANWHILE'], ['ANSWER', 'REPLIES WHEN IT IS FINISHED'], ['FOLLOW LOUDNESS', 'AS LOUD OR AS SOFT'], ['AGAINST', 'PLAYS IN THE GAPS'], ['HOW MUCH 0', 'NO REACTION'], ['A+B', 'REMOVE THE CONNECTION'], ['B', 'BACK']],
   },
   sub: (app) => { const n = app.project.band?.links.length ?? 0, c = app.ui.band?.blinks; return n ? `${clamp(c?.at ?? 0, 0, n - 1) + 1} OF ${n}` : ''; },
   rows(app) {
     const { project: p } = app, b = bandOf0(p), c = (app.ui.band ??= {}).blinks ??= { row: 0 };
     const links = b.links, l = links[c.at = clamp(c.at ?? 0, 0, Math.max(0, links.length - 1))];
-    const add = () => { const x = bandOf(p), list = voices(p), who = instHere(app) ?? list[0]; const from = list.find((i) => i !== who); if (who == null || from == null) { app.msg('TWO INSTRUMENTS ARE NEEDED'); return; } x.links.push({ a: from, b: who, how: 0, amt: 60, win: 1, on: 1 }); c.at = x.links.length - 1; c.row = 1; };
-    if (!l) return [{ label: 'NEW', value: 'A CONNECTION', about: 'NOBODY LISTENS TO ANYBODY YET', act: add, hint: [['A', 'MAKE ONE']] }];
+    const add = () => { const x = bandOf(p), list = voices(p), who = instHere(app) ?? list[0]; const from = list.find((i) => i !== who); if (who == null || from == null) { app.msg('A CONNECTION NEEDS TWO INSTRUMENTS'); return; } x.links.push({ a: from, b: who, how: 0, amt: 60, win: 1, on: 1 }); c.at = x.links.length - 1; c.row = 1; };
+    if (!l) return [{ label: 'NEW', value: 'A CONNECTION', about: 'NO CONNECTION YET. EDIT MAKES ONE', act: add, hint: [['A', 'MAKE ONE']] }];
     const all = voices(p);
-    const who = (k, label, text) => choice(label, text, all, l[k], (v) => { const o = k === 'a' ? 'b' : 'a'; if (v === l[o]) l[o] = l[k]; l[k] = v; }, (v) => `${roleOf(p, v)}`, { info: () => [[nameOf(p, l[k]), 'h'], [k === 'b' && !p.band.players[l.b] ? '  HAS NO PLAYER, SO IT CANNOT LISTEN' : `  ${text}`, k === 'b' && !p.band.players[l.b] ? 'a' : 'd']] });
+    const who = (k, label, text) => choice(label, text, all, l[k], (v) => { const o = k === 'a' ? 'b' : 'a'; if (v === l[o]) l[o] = l[k]; l[k] = v; }, (v) => `${roleOf(p, v)}`, { info: () => [[nameOf(p, l[k]), 'h'], [k === 'b' && !p.band.players[l.b] ? '  HAS NO PLAYER: CANNOT REACT' : `  ${text}`, k === 'b' && !p.band.players[l.b] ? 'a' : 'd']] });
     const rows = [
-      choice('SHOW', 'WHICH CONNECTION. EDIT+←→ THE NEXT ONE', links.map((_, i) => i), c.at, (v) => { c.at = v; }, (v) => `NO. ${v + 1}`),
-      { ...who('b', 'LISTENER', 'WHO REACTS'), gap: 5 }, who('a', 'HEARS', 'WHO IS LISTENED TO'),
-      choice('DOES', ['HITS WHERE THE OTHER ONE HITS', 'PLAYS LESS AND SHORTER WHILE IT PLAYS', 'TAKES UP ITS RHYTHM WHEN IT IS OVER', 'LOUD WHEN IT IS LOUD, SOFT WHEN SOFT', 'PLAYS WHERE THE OTHER ONE DOES NOT'][l.how], HOWS.map((_, i) => i), l.how, (v) => { l.how = v; }, (v) => HOWS[v]),
-      number('HOW MUCH', '0: AS IF THIS CONNECTION WERE NOT THERE', { get: () => l.amt, set: (v) => { l.amt = v; }, picture: true }),
-      choice('OVER', 'HOW MUCH OF THE PAST COUNTS', WINDOWS.map((_, i) => i), l.win, (v) => { l.win = v; }, (v) => WINDOWS[v]),
-      choice('SWITCH', 'OFF KEEPS IT, BUT NOBODY REACTS', [0, 1], l.on, (v) => { l.on = v; }, (v) => (v ? 'ON' : 'OFF'), { cls: l.on ? 'a' : 'd' }),
-      { label: 'NEW', value: 'A CONNECTION', about: 'FOR THE INSTRUMENT OF THIS TRACK', act: add, gap: 1, hint: [['A', 'MAKE ONE']] },
-      { label: 'REMOVE', value: 'THIS ONE', about: 'IT GOES, THE OTHERS STAY', act: () => { links.splice(c.at, 1); c.row = 0; app.msg('CONNECTION REMOVED'); }, hint: [['A', 'REMOVE']] },
+      choice('SHOW', 'THE CONNECTION SHOWN BELOW', links.map((_, i) => i), c.at, (v) => { c.at = v; }, (v) => `NO. ${v + 1}`),
+      { ...who('b', 'LISTENER', 'THIS PLAYER REACTS'), gap: 5 }, who('a', 'HEARS', 'TO THIS PART'),
+      choice('DOES', ['PLAYS AT THE SAME TIME AS THE OTHER', 'PLAYS LESS WHILE THE OTHER ONE PLAYS', 'REPLIES IN ITS RHYTHM WHEN IT PAUSES', 'GETS LOUDER AND SOFTER WITH THE OTHER', 'PLAYS IN THE GAPS OF THE OTHER'][l.how], HOWS.map((_, i) => i), l.how, (v) => { l.how = v; }, (v) => HOWS[v]),
+      number('HOW MUCH', 'HOW STRONGLY IT REACTS. 0: NOT AT ALL', { get: () => l.amt, set: (v) => { l.amt = v; }, picture: true }),
+      choice('OVER', 'HOW FAR BACK IT LISTENS', WINDOWS.map((_, i) => i), l.win, (v) => { l.win = v; }, (v) => WINDOWS[v]),
+      choice('SWITCH', 'OFF: STAYS IN THE LIST WITHOUT EFFECT', [0, 1], l.on, (v) => { l.on = v; }, (v) => (v ? 'ON' : 'OFF'), { cls: l.on ? 'a' : 'd' }),
+      { label: 'NEW', value: 'A CONNECTION', about: 'ANOTHER ONE FOR THIS TRACK', act: add, gap: 1, hint: [['A', 'MAKE ONE']] },
+      { label: 'REMOVE', value: 'THIS ONE', about: 'DELETES ONLY THE ONE SHOWN', act: () => { links.splice(c.at, 1); c.row = 0; app.msg('CONNECTION REMOVED'); }, hint: [['A', 'REMOVE']] },
     ];
     for (const r of rows) r.del ??= () => { links.splice(c.at, 1); app.msg('CONNECTION REMOVED'); };
     return rows;
@@ -112,8 +112,8 @@ const bandOf0 = (p) => p.band ?? { links: [], chords: {}, form: {}, players: {},
 const SHOWN = 8;
 export const bchords = {
   help: {
-    about: 'CHORDS OF A SONG ROW, A BAR A LINE, ONE OR TWO A BAR. ROWS BELOW GO ON WITH THEM.',
-    keys: [['A', 'THE CHORD BEFORE AGAIN'], ['A+LEFT/RIGHT', 'ROOT'], ['A+UP/DOWN', 'KIND OF CHORD'], ['A+B', 'THE LAST ONE GOES ON'], ['B+UP/DOWN', 'PREV/NEXT SONG ROW'], ['NOTE PAGE, CHD', 'WRITE CHORDS INTO A PHRASE'], ['B', 'BACK']],
+    about: 'THE CHORDS THE BAND PLAYS IN A SONG ROW: ONE LINE PER BAR, UP TO TWO CHORDS. LATER ROWS USE THEM TOO.',
+    keys: [['A', 'REPEAT THE CHORD BEFORE'], ['A+LEFT/RIGHT', 'ROOT'], ['A+UP/DOWN', 'MAJOR, MINOR, 7TH ...'], ['A+B', 'CLEAR (THE LAST ONE HOLDS)'], ['B+UP/DOWN', 'PREV/NEXT SONG ROW'], ['NOTE PAGE, CHD', 'CHORDS IN A PHRASE'], ['B', 'BACK']],
   },
   ...(() => {
     const rows = (app) => {
@@ -163,7 +163,7 @@ export const bchords = {
             return true;
           }
           case 'del': {
-            if (bar < 0) { if (c.row === 1 && p.band?.chords[x.row]) { delete p.band.chords[x.row]; app.msg('NO CHORDS OF ITS OWN: THE ROW GOES ON'); } return true; }
+            if (bar < 0) { if (c.row === 1 && p.band?.chords[x.row]) { delete p.band.chords[x.row]; app.msg('CLEARED: USES THE CHORDS OF THE ROW ABOVE'); } return true; }
             const l = edit(app); l.list = l.list.filter((y) => y.at !== at);
             if (!l.list.length) delete p.band.chords[x.row];
             return true;
@@ -211,8 +211,8 @@ function drawChords(app, x, HEAD) {
   }
   if (len > SHOWN) g.put(0, 15, `${c.top + 1}-${c.top + SHOWN} OF ${len}`, 'd');
   rightPanel(g, app, 'bchords');
-  const line = c.row === 0 ? 'WHICH ROW OF THE SONG (ALSO OPTION+↑↓)' : c.row === 1 ? 'BARS UNTIL THEY START AGAIN' : c.row === 2 ? 'WHOSE CHAIN SAYS WHERE WE ARE, IN PERFORM'
-    : !at ? 'NO CHORDS: THE KEY OF THE SONG COUNTS' : own ? 'EMPTY PLACES GO ON WITH THE CHORD BEFORE' : `FROM ROW ${hex(from)}. A CHANGE MAKES THEM ITS OWN`;
+  const line = c.row === 0 ? 'CHORDS FOR THIS SONG ROW (ALSO OPT+↑↓)' : c.row === 1 ? 'NUMBER OF BARS BEFORE THE CHORDS REPEAT' : c.row === 2 ? 'IN PERFORM, CHORDS FOLLOW THIS TRACK'
+    : !at ? 'NO CHORDS: THE BAND USES THE SONG KEY' : own ? 'AN EMPTY PLACE HOLDS THE CHORD BEFORE IT' : `FROM ROW ${hex(from)}. CHANGE ONE FOR OWN CHORDS`;
   info(g, app, [[line, 'd']]);
   hints(g, c.row === 0 ? [['A+←→', 'ROW']] : c.row === 1 ? [['A+←→', 'BARS'], ['A', 'SET'], ['A+B', 'NONE']] : c.row === 2 ? [['A+←→', 'TRACK']] : [['A+←→', 'ROOT'], ['A+↑↓', 'KIND'], ['A+B', 'EMPTY']]);
   return g;
@@ -222,21 +222,21 @@ function drawChords(app, x, HEAD) {
 export const bform = rowsPage({
   id: 'bform', path: 'BAND/FORM', parent: 'band', sub: (app) => `ROW ${hex(app.ui.song.row)}`,
   help: {
-    about: 'WHAT IS AGREED FOR A SONG ROW. AUTO: THE CONDUCTOR DECIDES, OR NOTHING SPECIAL HAPPENS.',
-    keys: [['A+LEFT/RIGHT', 'CHANGE'], ['A+B', 'BACK TO AUTO'], ['BREAK', 'ALL STOP BEFORE THE END'], ['FILL', 'ONE PLAYER FILLS THE END'], ['SOLO', 'ONE LEADS, OTHERS MAKE ROOM'], ['RESTS', 'ONE PLAYER SITS THE ROW OUT'], ['B', 'BACK']],
+    about: 'BREAK, FILL AND SOLO FOR ONE SONG ROW. AUTO LEAVES IT TO THE CONDUCTOR (IF IT IS ON).',
+    keys: [['A+LEFT/RIGHT', 'CHANGE'], ['A+B', 'BACK TO AUTO'], ['BREAK', 'EVERYONE STOPS AT THE END'], ['FILL', 'ONE PLAYER LEADS OVER'], ['SOLO', 'ONE LEADS, OTHERS HOLD BACK'], ['RESTS', 'ONE PLAYER IS SILENT'], ['B', 'BACK']],
   },
   rows(app) {
     const { project: p, ui } = app, row = ui.song.row, f = p.band?.form[row] ?? {}, list = roster(p).map((x) => x.inst);
     const set = (k, v) => { const b = bandOf(p), x = b.form[row] ??= {}; if (v === undefined) delete x[k]; else x[k] = v; if (!Object.keys(x).length) delete b.form[row]; };
-    const names = (v) => (v === undefined ? 'AUTO' : v === -1 ? 'NOBODY' : `${roleOf(p, v)} ${hex(v)}`);
+    const names = (v) => (v === undefined ? 'AUTO' : v === -1 ? 'NONE' : `${roleOf(p, v)} ${hex(v)}`);
     const auto = (k) => ({ del: () => set(k, undefined) });
     return [
-      number('SONG ROW', 'WHICH ROW OF THE SONG', { get: () => row, set: (v) => { ui.song.row = v; }, lo: 0, hi: 63, big: 16, fmt: hex }),
-      { ...number('INTENSITY', 'HOW MUCH EVERYBODY PLAYS', { get: () => f.int ?? 60, set: (v) => set('int', v), step: 5, fmt: (v) => (f.int === undefined ? 'AUTO' : String(v)), picture: f.int !== undefined }), gap: 1, ...auto('int') },
-      choice('BREAK', f.brk ? 'ONLY YOUR NOTES AND THE FILL ARE LEFT' : 'NOBODY STOPS AT THE END OF THIS ROW', [undefined, ...BREAKS], f.brk, (v) => set('brk', v), (v) => (v === undefined ? 'AUTO' : v ? `LAST ${v} STEPS` : 'NONE'), auto('brk')),
-      choice('FILL', 'WHO LEADS OUT OF THE ROW', [undefined, -1, ...list], f.fill, (v) => set('fill', v), names, auto('fill')),
-      choice('SOLO', 'WHO LEADS IN THIS ROW', [undefined, ...list], f.lead, (v) => set('lead', v), names, auto('lead')),
-      choice('RESTS', 'WHO DOES NOT PLAY IN THIS ROW', [undefined, ...list], f.out?.[0], (v) => set('out', v === undefined ? undefined : [v]), (v) => (v === undefined ? 'NOBODY' : names(v)), auto('out')),
+      number('SONG ROW', 'THE SETTINGS BELOW ARE FOR THIS ROW', { get: () => row, set: (v) => { ui.song.row = v; }, lo: 0, hi: 63, big: 16, fmt: hex }),
+      { ...number('INTENSITY', 'HOW MUCH AND HOW LOUD THE BAND PLAYS', { get: () => f.int ?? 60, set: (v) => set('int', v), step: 5, fmt: (v) => (f.int === undefined ? 'AUTO' : String(v)), picture: f.int !== undefined }), gap: 1, ...auto('int') },
+      choice('BREAK', f.brk ? 'ONLY YOUR NOTES AND THE FILL KEEP PLAYING' : 'NO BREAK AT THE END OF THIS ROW', [undefined, ...BREAKS], f.brk, (v) => set('brk', v), (v) => (v === undefined ? 'AUTO' : v ? `LAST ${v} STEPS` : 'NONE'), auto('brk')),
+      choice('FILL', 'PLAYS A FILL AT THE END OF THE ROW', [undefined, -1, ...list], f.fill, (v) => set('fill', v), names, auto('fill')),
+      choice('SOLO', 'LEADS, THE OTHERS HOLD BACK', [undefined, ...list], f.lead, (v) => set('lead', v), names, auto('lead')),
+      choice('RESTS', 'DOES NOT PLAY IN THIS ROW', [undefined, ...list], f.out?.[0], (v) => set('out', v === undefined ? undefined : [v]), (v) => (v === undefined ? 'NONE' : names(v)), auto('out')),
     ];
   },
   input(app, ev) {
@@ -250,18 +250,18 @@ export const bform = rowsPage({
 export const bcond = rowsPage({
   id: 'bcond', path: 'BAND/CONDUCTOR', parent: 'band',
   help: {
-    about: 'A TURING MACHINE THAT MOVES ONCE EVERY FOUR BARS AND LEADS THE FORM. WHAT FORM SAYS COMES FIRST.',
-    keys: [['CHANGE', 'HOW FAR IT MAY GO'], ['KNOB LOCKED', 'THE SAME PLAN COMES BACK'], ['A ON KNOB', 'LOCK OR LET IT DRIFT'], ['A ON REGISTER', 'ANOTHER PLAN'], ['B', 'BACK']],
+    about: 'DECIDES EVERY FOUR BARS HOW THE BAND PLAYS: LOUDNESS, FILLS, BREAKS, SOLOS. YOUR SETTINGS IN FORM COME FIRST.',
+    keys: [['CHANGE', 'HOW BIG THE CHANGES ARE'], ['KNOB LOCKED', 'ITS PLAN REPEATS'], ['A ON KNOB', 'LOCK / LET IT CHANGE'], ['A ON REGISTER', 'ANOTHER PLAN'], ['B', 'BACK']],
   },
   rows(app) {
     const { project: p } = app, d = p.band?.cond ?? { on: 0, reg: 0, len: 8, knob: 100, rnd: 0, dbl: 0, change: 50 };
     const set = (f) => f(bandOf(p).cond);
     return [
-      choice('CONDUCTOR', d.on ? 'CHANGES THE FORM EVERY FOUR BARS' : 'NOBODY LEADS; FORM AND CONNECTIONS COUNT', [0, 1], d.on, (v) => set((x) => { x.on = v; }), (v) => (v ? 'ON' : 'OFF'), { cls: d.on ? 'a' : 'd' }),
-      { ...number('CHANGE', 'SMALL: LOUDNESS. LARGE: SOLOS, BREAKS, CHORDS', { get: () => d.change, set: (v) => set((x) => { x.change = v; }), picture: true }), gap: 1 },
-      { ...number('KNOB', knobState(knobOf(d)) === 'LOCKED' ? 'ITS PLAN COMES BACK EVERY TIME' : 'ITS PLAN DRIFTS WITH EVERY SECTION', { get: () => knobOf(d), set: (v) => set((x) => setKnob(x, v)), lo: -100, hi: 100, step: 5, big: 20, fmt: (v) => knobState(v) }), act: () => set((x) => setKnob(x, knobOf(x) >= 97 ? 50 : 100)) },
-      number('LENGTH', 'SECTIONS BEFORE ITS PLAN COMES AGAIN', { get: () => TM_LENGTHS.indexOf(d.len), set: (v) => set((x) => { x.len = TM_LENGTHS[v]; }), lo: 0, hi: TM_LENGTHS.length - 1, big: 2, fmt: (v) => `${TM_LENGTHS[v] ?? d.len} SECTIONS` }),
-      { label: 'REGISTER', value: Array.from({ length: 16 }, (_, i) => ((d.reg >> i) & 1 ? '●' : '○')).join(''), about: 'ITS PLAN. EDIT DEALS ANOTHER ONE', act: () => set((x) => { x.reg = (Math.imul(x.reg, 0x6255) + 0x3619) & 0xffff || 0x5a5a; }), hint: [['A', 'ANOTHER PLAN']] },
+      choice('CONDUCTOR', d.on ? 'DECIDES ANEW EVERY FOUR BARS' : 'OFF: ONLY FORM AND CONNECTIONS COUNT', [0, 1], d.on, (v) => set((x) => { x.on = v; }), (v) => (v ? 'ON' : 'OFF'), { cls: d.on ? 'a' : 'd' }),
+      { ...number('CHANGE', 'LOW: LOUDNESS. HIGH: SOLOS, BREAKS, CHORDS', { get: () => d.change, set: (v) => set((x) => { x.change = v; }), picture: true }), gap: 1 },
+      { ...number('KNOB', knobState(knobOf(d)) === 'LOCKED' ? 'LOCKED: THE SAME PLAN REPEATS' : 'THE PLAN CHANGES A LITTLE EACH TIME', { get: () => knobOf(d), set: (v) => set((x) => setKnob(x, v)), lo: -100, hi: 100, step: 5, big: 20, fmt: (v) => knobState(v) }), act: () => set((x) => setKnob(x, knobOf(x) >= 97 ? 50 : 100)) },
+      number('LENGTH', 'LENGTH OF THE PLAN, IN PARTS OF FOUR BARS', { get: () => TM_LENGTHS.indexOf(d.len), set: (v) => set((x) => { x.len = TM_LENGTHS[v]; }), lo: 0, hi: TM_LENGTHS.length - 1, big: 2, fmt: (v) => `${TM_LENGTHS[v] ?? d.len} SECTIONS` }),
+      { label: 'REGISTER', value: Array.from({ length: 16 }, (_, i) => ((d.reg >> i) & 1 ? '●' : '○')).join(''), about: 'THE PLAN ITSELF. EDIT MAKES A NEW ONE', act: () => set((x) => { x.reg = (Math.imul(x.reg, 0x6255) + 0x3619) & 0xffff || 0x5a5a; }), hint: [['A', 'ANOTHER PLAN']] },
     ];
   },
   draw(app, g, y) {

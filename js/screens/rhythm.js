@@ -44,47 +44,47 @@ function preview(app, m, inst) {
 function hold(app) {
   const x = editLanes(app), inst = instHere(app);
   if (!x) return;
-  if (x.held) { delete x.held; app.msg('THE LANES MOVE AGAIN'); return; }
+  if (x.held) { delete x.held; app.msg('THE LANES CHANGE AGAIN'); return; }
   let run = app.player?.playing ? app.player.laneRuns.get(inst) : null;
   if (!run) { run = app.player.lanes(inst); app.player.laneRuns.delete(inst); run.bar(x, 0); }
   x.held = run.hold(x);
-  app.msg('THE PATTERN STAYS');
+  app.msg('THE PATTERN NO LONGER CHANGES');
 }
 export const rhythm = rowsPage({
   id: 'rhythm', path: 'RHYTHM', inst: instHere, hint: () => [['SHIFT+→', 'TURING']],
   help: {
-    about: 'WHICH STEPS THE TURING MACHINE PLAYS, BESIDE YOUR NOTES. CHOOSE A SOURCE, THEN PLAY.',
-    keys: [['PHRASE', 'THE NOTES YOU WROTE'], ['EUCLID', 'HITS SPREAD OVER THE CYCLE'], ['CUSTOM', 'STEP BY STEP, SEE STEPS'], ['LANES', 'A PATCH THAT KEEPS MOVING'], ['FORM, SPAN', 'FULLER, EMPTIER OVER BARS'], ['HOLD', 'THE PATTERN STAYS AS IT IS'], ['CYCLE', 'LENGTH OF THE RHYTHM'],
-      ['LENGTH ON TURING', 'LENGTH OF THE MELODY'], ['A', 'USE, OPEN, NEXT'], ['A+ARROWS', 'CHANGE'], ['B+LEFT/RIGHT', 'PREV/NEXT TRACK'], ['SHIFT+RIGHT', 'TURING: WHICH NOTES']],
+    about: 'ON WHICH STEPS THE TURING MACHINE PLAYS, IN ADDITION TO YOUR NOTES. CHOOSE A SOURCE, THEN PLAY.',
+    keys: [['PHRASE', 'ONLY YOUR OWN NOTES'], ['EUCLID', 'HITS SPREAD EVENLY'], ['CUSTOM', 'YOU SET EVERY STEP'], ['LANES', 'RHYTHM THAT KEEPS CHANGING'], ['FORM, SPAN', 'BUSIER AND CALMER, IN BARS'], ['HOLD', 'STOPS THE CHANGES (LANES)'], ['CYCLE', 'LENGTH OF THE RHYTHM'],
+      ['LENGTH ON TURING', 'LENGTH OF THE MELODY'], ['A', 'USE THIS SOURCE / OPEN'], ['A+ARROWS', 'CHANGE'], ['B+LEFT/RIGHT', 'PREV/NEXT TRACK'], ['SHIFT+RIGHT', 'TURING: WHICH NOTES']],
   },
   rows(app) {
     const { project: p, ui } = app, h = machineHere(app), m = h.tm, inst = h.inst;
     const rows = [];
     if (h.old) {
       const { why } = bindable(p, ui.track);
-      rows.push({ label: 'SOURCE', value: 'TRACK MACHINE', about: 'AN OLDER MACHINE OF THE TRACK, NOT OF A SOUND', hint: [] });
-      rows.push({ label: 'MOVE', value: why ? 'IN A COPY' : `TO INST ${hex(inst)}`, about: why ? `${why}`.slice(0, 43) : 'IT PLAYS THE SAME NOTES THERE', hint: [['A', why ? 'COPY AND MOVE' : 'MOVE']],
-        act: () => app.msg(why ? moveInCopy(app) : (bindMachine(p, ui.track), `THE MACHINE BELONGS TO INST ${hex(inst)}`)) });
+      rows.push({ label: 'SOURCE', value: 'TRACK MACHINE', about: 'FROM AN OLDER SONG: BELONGS TO THE TRACK', hint: [] });
+      rows.push({ label: 'MOVE', value: why ? 'IN A COPY' : `TO INST ${hex(inst)}`, about: why ? `${why}`.slice(0, 43) : 'NEEDED FOR RHYTHM. THE NOTES STAY THE SAME', hint: [['A', why ? 'COPY AND MOVE' : 'MOVE']],
+        act: () => app.msg(why ? moveInCopy(app) : (bindMachine(p, ui.track), `THE MACHINE NOW BELONGS TO INST ${hex(inst)}`)) });
     } else {
       const src = m.src ?? 'PHRASE', mask = src !== 'PHRASE';
       const edit = (k, v) => { const x = editMachine(app); if (!x) return; x[k] = v; if (k === 'src') { if (v === 'CUSTOM' && !x.cells) x.cells = cellsFrom({ ...x, src: 'EUCLID', rot: 0 }); if (v === 'LANES' && !x.lanes) startLanes(app, x, h.inst ?? instHere(app)); if (v !== 'PHRASE' && !x.mode) x.mode = 1; } sanitizeRhythm(x); };
-      rows.push(choice('SOURCE', mask && !m.mode ? 'THE MACHINE IS OFF: MODE ON TURING' : src === 'PHRASE' ? 'THE NOTES IN THE PHRASE SAY WHEN' : src === 'EUCLID' ? 'HITS SPREAD EVENLY OVER THE CYCLE' : src === 'LANES' ? 'A PATCH OF EIGHT LANES THAT KEEPS MOVING' : 'EVERY STEP AS YOU SET IT', SOURCES, src, (v) => edit('src', v), String, { cls: mask && m.mode ? 'a' : 'h' }));
+      rows.push(choice('SOURCE', mask && !m.mode ? 'THE MACHINE IS OFF. SET MODE ON TURING' : src === 'PHRASE' ? 'PLAYS ONLY WHERE YOU WROTE NOTES' : src === 'EUCLID' ? 'SPREADS THE HITS EVENLY' : src === 'LANES' ? 'EIGHT LANES THAT KEEP CHANGING' : 'PLAYS THE STEPS YOU SET', SOURCES, src, (v) => edit('src', v), String, { cls: mask && m.mode ? 'a' : 'h' }));
       if (src === 'PHRASE') {
         // the other sources, one line each: EDIT puts one to work and the cursor on its first setting
-        const use = (label, value, about) => ({ label, value, about, cls: 'd', hint: [['A', 'USE IT']], act: () => { edit('src', label); ui.band.rhythm.row = 1; app.msg(`${label} PLAYS WHERE YOU WROTE NOTHING`); } });
-        rows.push(use('EUCLID', 'EVENLY SPREAD', 'SO MANY HITS IN SO MANY STEPS'), use('CUSTOM', 'STEP BY STEP', 'HIT, ACCENT, LENGTH, CHANCE FOR EACH STEP'), use('LANES', 'KEEPS MOVING', 'EIGHT LANES THAT DEVELOP OVER THE BARS'));
+        const use = (label, value, about) => ({ label, value, about, cls: 'd', hint: [['A', 'USE IT']], act: () => { edit('src', label); ui.band.rhythm.row = 1; app.msg(`${label} NOW PLAYS BETWEEN YOUR NOTES`); } });
+        rows.push(use('EUCLID', 'EVENLY SPREAD', 'A NUMBER OF HITS, SPREAD EVENLY'), use('CUSTOM', 'STEP BY STEP', 'SET HIT, ACCENT, LENGTH, CHANCE PER STEP'), use('LANES', 'KEEPS CHANGING', 'EIGHT PARTS THAT CHANGE OVER THE BARS'));
       } else if (src === 'LANES') {
         const on = m.lanes.filter((l) => l.on).length, change = (f) => { const x = editLanes(app); if (x) f(x); };
-        rows.push({ ...door(app, 'LANES', 'THE PATCH: WHAT EACH LANE PLAYS, AND WHEN', 'lanes', `${on} OF ${m.lanes.length} ON`), cls: 'a' });
-        rows.push(number('FORM', 'FULLER AND EMPTIER AS TIME GOES BY', { get: () => m.form, set: (v) => change((x) => { x.form = v; }), fmt: (v) => (v ? `${v}%` : 'STILL'), picture: true }));
-        rows.push(choice('SPAN', 'HOW LONG ONE RISE AND FALL TAKES', SPANS, m.span, (v) => change((x) => { x.span = v; }), (v) => `${v} BARS`));
-        rows.push({ label: 'HOLD', value: m.held ? 'THE PATTERN STAYS' : 'IT KEEPS MOVING', cls: m.held ? 'a' : 'h', about: m.held ? 'EDIT LETS IT MOVE AGAIN FROM THE START' : 'KEEPS THE LANES AS THEY PLAY NOW', hint: [['A', m.held ? 'LET GO' : 'HOLD']], edit: () => hold(app), act: () => hold(app) });
-        rows.push({ label: 'NEW', value: 'THROW THE DICE', about: 'OTHER PLACES AND CHANCES, SAME SETTINGS', hint: [['A', 'THROW']], act: () => change((x) => { x.dice = ((x.dice ?? 0) + 1) % 10000; delete x.held; app.msg(`PATTERN ${x.dice + 1}`); }) });
-      } else if (src === 'CUSTOM') rows.push({ label: 'HITS', value: `${(m.cells ?? []).slice(0, m.cycle).filter((c) => c.on).length} OF ${m.cycle}`, cls: 'h', about: 'SET THEM ON THE STEPS PAGE', act: () => app.goView('rsteps'), hint: [['A', 'STEPS']] });
-      else rows.push(number('HITS', 'HOW MANY STEPS ARE PLAYED IN A CYCLE', { get: () => m.hits ?? 5, set: (v) => edit('hits', v), lo: 0, hi: m.cycle ?? 16, big: 4, fmt: (v) => `${v} OF ${m.cycle}` }));
-      if (src === 'EUCLID' || src === 'CUSTOM') rows.push(number('CYCLE', 'STEPS BEFORE THE RHYTHM COMES AGAIN', { get: () => m.cycle ?? 16, set: (v) => { const x = editMachine(app); if (!x) return; if (x.cells) while (x.cells.length < v) x.cells.push(emptyCell()); x.cycle = v; sanitizeRhythm(x); }, lo: 1, hi: CYCLE_MAX, big: 4, fmt: (v) => `${v} STEPS` }));
-      if (src === 'EUCLID' || src === 'CUSTOM') rows.push(number('ROTATE', 'TURNS THE RHYTHM, NOT THE MELODY', { get: () => m.rot ?? 0, set: (v) => edit('rot', v), lo: 0, hi: Math.max(0, (m.cycle ?? 16) - 1), big: 4, fmt: (v) => (v ? `${v} STEP${v > 1 ? 'S' : ''}` : '0') }));
-      if (src === 'CUSTOM') rows.push({ ...door(app, 'STEPS', 'HIT, ACCENT, LENGTH, CHANCE, TIME, REST', 'rsteps'), gap: 3 });
+        rows.push({ ...door(app, 'LANES', 'WHAT EACH LANE PLAYS, AND WHEN', 'lanes', `${on} OF ${m.lanes.length} ON`), cls: 'a' });
+        rows.push(number('FORM', 'HOW MUCH IT GETS BUSIER AND CALMER', { get: () => m.form, set: (v) => change((x) => { x.form = v; }), fmt: (v) => (v ? `${v}%` : 'STILL'), picture: true }));
+        rows.push(choice('SPAN', 'BARS FROM CALM TO BUSY AND BACK', SPANS, m.span, (v) => change((x) => { x.span = v; }), (v) => `${v} BARS`));
+        rows.push({ label: 'HOLD', value: m.held ? 'ON, PATTERN FIXED' : 'OFF', cls: m.held ? 'a' : 'h', about: m.held ? 'EDIT LETS THE LANES CHANGE AGAIN' : 'STOPS CHANGING, KEEPS THE PATTERN YOU HEAR', hint: [['A', m.held ? 'LET GO' : 'HOLD']], edit: () => hold(app), act: () => hold(app) });
+        rows.push({ label: 'NEW', value: 'ANOTHER PATTERN', about: 'NEW RANDOM CHOICES, SAME SETTINGS', hint: [['A', 'NEW']], act: () => change((x) => { x.dice = ((x.dice ?? 0) + 1) % 10000; delete x.held; app.msg(`PATTERN ${x.dice + 1}`); }) });
+      } else if (src === 'CUSTOM') rows.push({ label: 'HITS', value: `${(m.cells ?? []).slice(0, m.cycle).filter((c) => c.on).length} OF ${m.cycle}`, cls: 'h', about: 'EDIT OPENS THE STEPS TO CHANGE THEM', act: () => app.goView('rsteps'), hint: [['A', 'STEPS']] });
+      else rows.push(number('HITS', 'NUMBER OF HITS IN A CYCLE', { get: () => m.hits ?? 5, set: (v) => edit('hits', v), lo: 0, hi: m.cycle ?? 16, big: 4, fmt: (v) => `${v} OF ${m.cycle}` }));
+      if (src === 'EUCLID' || src === 'CUSTOM') rows.push(number('CYCLE', 'LENGTH OF THE RHYTHM IN STEPS', { get: () => m.cycle ?? 16, set: (v) => { const x = editMachine(app); if (!x) return; if (x.cells) while (x.cells.length < v) x.cells.push(emptyCell()); x.cycle = v; sanitizeRhythm(x); }, lo: 1, hi: CYCLE_MAX, big: 4, fmt: (v) => `${v} STEPS` }));
+      if (src === 'EUCLID' || src === 'CUSTOM') rows.push(number('ROTATE', 'MOVES THE HITS, NOT THE NOTES', { get: () => m.rot ?? 0, set: (v) => edit('rot', v), lo: 0, hi: Math.max(0, (m.cycle ?? 16) - 1), big: 4, fmt: (v) => (v ? `${v} STEP${v > 1 ? 'S' : ''}` : '0') }));
+      if (src === 'CUSTOM') rows.push({ ...door(app, 'STEPS', 'SET HIT, ACCENT, LENGTH, CHANCE, TIME', 'rsteps'), gap: 3 });
     }
     return rows;
   },
@@ -100,17 +100,17 @@ export const rhythm = rowsPage({
 
 const CELL = [
   ['HIT', 'ON OR OFF', (c) => (c.rest ? 'KEPT FREE' : c.on ? 'ON' : 'OFF'), (c, s) => { if (c.rest) { c.rest = 0; c.on = s > 0 ? 1 : 0; } else if (s > 0 && c.on) { c.on = 0; c.rest = 1; } else c.on = c.on ? 0 : 1; }],
-  ['ACCENT', 'LOUDER, AND ON A CHORD NOTE', (c) => (c.acc ? 'YES' : 'NO'), (c) => { c.acc = c.acc ? 0 : 1; }],
-  ['LENGTH', 'HOW LONG IT RINGS, IN STEPS', (c) => `${c.len} STEP${c.len > 1 ? 'S' : ''}`, (c, s) => { c.len = clamp(c.len + s, 1, 16); }],
-  ['CHANCE', 'HOW OFTEN IT IS PLAYED', (c) => `${c.cha}%`, (c, s, b) => { c.cha = clamp(c.cha + s * (b ? 25 : 5), 0, 100); }],
-  ['TIME', 'EARLY OR LATE, IN 1/96 STEP', (c) => (c.mic > 0 ? `+${c.mic}` : String(c.mic)), (c, s, b) => { c.mic = clamp(c.mic + s * (b ? 8 : 1), -48, 48); }],
+  ['ACCENT', 'LOUDER, AND ON A NOTE OF THE CHORD', (c) => (c.acc ? 'YES' : 'NO'), (c) => { c.acc = c.acc ? 0 : 1; }],
+  ['LENGTH', 'NOTE LENGTH IN STEPS', (c) => `${c.len} STEP${c.len > 1 ? 'S' : ''}`, (c, s) => { c.len = clamp(c.len + s, 1, 16); }],
+  ['CHANCE', 'HOW LIKELY THE STEP PLAYS', (c) => `${c.cha}%`, (c, s, b) => { c.cha = clamp(c.cha + s * (b ? 25 : 5), 0, 100); }],
+  ['TIME', 'EARLIER (-) OR LATER (+), IN 1/96 STEP', (c) => (c.mic > 0 ? `+${c.mic}` : String(c.mic)), (c, s, b) => { c.mic = clamp(c.mic + s * (b ? 8 : 1), -48, 48); }],
 ];
 /** The steps of a CUSTOM rhythm: ←→ choose a step, ↑↓ what is set there. */
 export const rsteps = rowsPage({
   id: 'rsteps', path: 'RHYTHM/STEPS', parent: 'rhythm', inst: instHere,
   help: {
-    about: 'THE STEPS OF A CUSTOM RHYTHM. A STEP CAN ALSO BE KEPT FREE: THEN NOBODY PLAYS THERE.',
-    keys: [['LEFT/RIGHT', 'CHOOSE A STEP'], ['UP/DOWN', 'WHAT TO SET'], ['A', 'HIT, FREE OR NOTHING'], ['A+ARROWS', 'CHANGE'], ['A+B', 'EMPTY THE STEP'], ['B', 'BACK']],
+    about: 'THE STEPS OF YOUR CUSTOM RHYTHM. KEPT FREE MEANS THE BAND IS SILENT ON THIS STEP TOO.',
+    keys: [['LEFT/RIGHT', 'CHOOSE A STEP'], ['UP/DOWN', 'CHOOSE A SETTING'], ['A', 'HIT / KEPT FREE / OFF'], ['A+ARROWS', 'CHANGE'], ['A+B', 'EMPTY THE STEP'], ['B', 'BACK']],
   },
   rows(app) {
     const { tm: m } = machineHere(app), c = (app.ui.band ??= {}).rsteps ??= { row: 0 };

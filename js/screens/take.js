@@ -20,13 +20,13 @@ const tracksOf = (app, bars, all = false) => app.project.tracks.map((_, i) => i)
 
 function take(app, tracks) {
   const { project: p, ui, player } = app, { bars, c } = picked(app);
-  if (!bars.length) { app.msg('PLAY THE SONG: TWO BARS ARE KEPT'); return; }
+  if (!bars.length) { app.msg('NOTHING TO KEEP YET. PLAY THE SONG FIRST'); return; }
   const at = { row: ui.song.row, chain: ui.chainId, crow: ui.chain.row };
   let plan = planTake(p, bars, tracks, at);
   if (plan.error) {
     if (!plan.copy) { app.msg(plan.error); return; }
     // no room: a copy of the song without the phrases nobody plays has some
-    if (!(performance.now() - (c.sure ?? -1e9) < 3000)) { c.sure = performance.now(); app.msg(`${plan.error}. EDIT AGAIN: IN A COPY`); return; }
+    if (!(performance.now() - (c.sure ?? -1e9) < 3000)) { c.sure = performance.now(); app.msg(`${plan.error}. EDIT AGAIN MAKES A COPY`); return; }
     const copy = roomyCopy(p);
     plan = planTake(copy, bars, tracks, at);
     if (plan.error) { app.msg(plan.error); return; }
@@ -46,31 +46,31 @@ function take(app, tracks) {
 export const btake = rowsPage({
   id: 'btake', path: 'BAND/TAKE', parent: 'band', inst: instHere,
   help: {
-    about: 'THE LAST TWO WHOLE BARS AS YOU HEARD THEM. NOTHING IS ROLLED AGAIN WHEN YOU TAKE THEM.',
-    keys: [['BAR', 'THE LAST, THE OTHER, BOTH'], ['LISTEN', 'WHILE THE SONG IS STOPPED'], ['LOCK', 'THE PLAYER REPEATS THE BAR'], ['TAKE THIS', 'ONE TRACK BECOMES A PHRASE'], ['TAKE ALL', 'EVERY PLAYER AT ONCE'], ['OLD PHRASES', 'STAY, NEW ONES ARE LINKED'], ['CTRL+Z, TWO FINGERS', 'UNDO'], ['B', 'BACK']],
+    about: 'KEEPS WHAT THE BAND JUST PLAYED. THE LAST TWO FULL BARS ARE REMEMBERED EXACTLY AS YOU HEARD THEM.',
+    keys: [['BAR', 'WHICH BAR, OR BOTH'], ['LISTEN', 'HEAR IT AGAIN (STOP FIRST)'], ['LOCK', 'THE PLAYER REPEATS IT'], ['TAKE THIS', 'WRITE THIS TRACK'], ['TAKE ALL', 'WRITE EVERY PLAYER'], ['OLD PHRASES', 'STAY. NEW ONES REPLACE THEM'], ['CTRL+Z, TWO FINGERS', 'UNDO'], ['B', 'BACK']],
   },
   rows(app) {
     const { project: p, ui, player } = app, { c, list, pick, bars } = picked(app), inst = instHere(app), tr = ui.track;
     const names = (v) => { if (!list.length) return 'NONE YET'; const w = v === 'BEFORE' ? list[1] : list[0]; return v === 'BOTH' ? `${list[1].bar + 1} AND ${list[0].bar + 1}` : `NO. ${w.bar + 1}, PASS ${w.round + 1}`; };
-    const none = !bars.length, about = 'PLAY THE SONG: TWO BARS ARE KEPT';
+    const none = !bars.length, about = 'NOTHING TO KEEP YET. PLAY THE SONG FIRST';
     const locked = p.band?.players[inst]?.lock, voices = tracksOf(app, bars), here = bars.some((w) => w.tracks[tr]);
-    const listen = (tracks, what) => { if (none) { app.msg(about); return; } if (player.playing) { app.msg('STOP THE SONG FIRST. THE BARS STAY'); return; } app.hearTake(bars, tracks); app.msg(`HEARING ${what}`); };
+    const listen = (tracks, what) => { if (none) { app.msg(about); return; } if (player.playing) { app.msg('STOP THE SONG FIRST. NOTHING IS LOST'); return; } app.hearTake(bars, tracks); app.msg(`PLAYING ${what}`); };
     return [
-      choice('BAR', none ? about : ui.play ? 'THE BAR THAT PLAYS NOW IS NOT WHOLE YET' : 'WHICH OF THE BARS THAT WERE KEPT', list.length > 1 ? PICKS : ['LAST'], pick, (v) => { c.pick = v; }, names, { cls: none ? 'd' : 'h' }),
-      { label: 'LISTEN', value: `TRACK ${tr + 1}`, gap: 10, about: none ? about : 'THIS TRACK ALONE', act: () => listen([tr], `TRACK ${tr + 1}`), hint: [['A', 'HEAR']], cls: none ? 'd' : 'h' },
-      { label: 'LISTEN', value: 'ALL', about: none ? about : 'EVERYTHING THAT SOUNDED', act: () => listen(tracksOf(app, bars, true), 'EVERYBODY'), hint: [['A', 'HEAR']], cls: none ? 'd' : 'h' },
-      { label: 'LOCK', value: locked ? 'LOCKED. EDIT: PLAY ON' : 'THIS PLAYER', about: locked ? 'IT REPEATS THE BARS IT WAS LOCKED TO' : 'IT REPEATS THESE BARS FROM NOW ON', cls: locked ? 'a' : none ? 'd' : 'h', hint: [['A', locked ? 'UNLOCK' : 'LOCK']],
+      choice('BAR', none ? about : ui.play ? 'THE BAR PLAYING NOW IS NOT FINISHED YET' : 'WHICH OF THE REMEMBERED BARS', list.length > 1 ? PICKS : ['LAST'], pick, (v) => { c.pick = v; }, names, { cls: none ? 'd' : 'h' }),
+      { label: 'LISTEN', value: `TRACK ${tr + 1}`, gap: 10, about: none ? about : 'PLAYS THIS TRACK ONLY', act: () => listen([tr], `TRACK ${tr + 1}`), hint: [['A', 'HEAR']], cls: none ? 'd' : 'h' },
+      { label: 'LISTEN', value: 'ALL', about: none ? about : 'PLAYS ALL TRACKS', act: () => listen(tracksOf(app, bars, true), 'ALL TRACKS'), hint: [['A', 'HEAR']], cls: none ? 'd' : 'h' },
+      { label: 'LOCK', value: locked ? 'LOCKED. EDIT UNLOCKS' : 'THIS PLAYER', about: locked ? 'THE PLAYER REPEATS THE LOCKED BARS' : 'THE PLAYER REPEATS THESE BARS FROM NOW ON', cls: locked ? 'a' : none ? 'd' : 'h', hint: [['A', locked ? 'UNLOCK' : 'LOCK']],
         act: () => {
           const x = p.band?.players[inst];
-          if (!x) { app.msg('NOBODY PLAYS THIS INSTRUMENT'); return; }
-          if (x.lock) { delete x.lock; app.msg(`${x.role} PLAYS ON`); return; }
+          if (!x) { app.msg('THIS INSTRUMENT HAS NO PLAYER'); return; }
+          if (x.lock) { delete x.lock; app.msg(`${x.role} UNLOCKED`); return; }
           const l = bars.length ? lockOf(bars, tr, inst) : null;
-          if (!l) { app.msg(none ? about : 'IT ADDED NOTHING IN THIS BAR'); return; }
+          if (!l) { app.msg(none ? about : 'THE PLAYER ADDED NOTHING IN THIS BAR'); return; }
           x.lock = l;
           app.msg(`${x.role} REPEATS ${l.bars.length} BAR${l.bars.length > 1 ? 'S' : ''}`);
         } },
-      { label: 'TAKE THIS', value: `T${tr + 1} ${inst === null ? '' : p.instruments[inst]?.name ?? ''}`, about: none ? about : here ? 'INTO A NEW PHRASE, LINKED IN THE SONG' : 'THIS TRACK WAS SILENT', act: () => take(app, [tr]), hint: [['A', 'TAKE']], cls: none || !here ? 'd' : 'h' },
-      { label: 'TAKE ALL', value: none ? 'THE BAND' : `BAND, ${voices.length} TRACK${voices.length === 1 ? '' : 'S'}`, about: none ? about : 'EVERY PLAYER, ONE UNDO TAKES IT ALL BACK', act: () => take(app, voices), hint: [['A', 'TAKE']], cls: none ? 'd' : 'h' },
+      { label: 'TAKE THIS', value: `T${tr + 1} ${inst === null ? '' : p.instruments[inst]?.name ?? ''}`, about: none ? about : here ? 'WRITES IT INTO A NEW PHRASE IN THE SONG' : 'THIS TRACK WAS SILENT', act: () => take(app, [tr]), hint: [['A', 'TAKE']], cls: none || !here ? 'd' : 'h' },
+      { label: 'TAKE ALL', value: none ? 'THE BAND' : `BAND, ${voices.length} TRACK${voices.length === 1 ? '' : 'S'}`, about: none ? about : 'WRITES ALL PLAYERS. ONE UNDO REVERSES IT', act: () => take(app, voices), hint: [['A', 'TAKE']], cls: none ? 'd' : 'h' },
     ];
   },
   draw(app, g) {

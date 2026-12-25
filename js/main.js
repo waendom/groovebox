@@ -385,10 +385,10 @@ const app = {
     if (plan.error) { app.msg(plan.error); return; }
     let jobs;
     if (!o.tracks) {
-      if (!heardTracks(project).length) { app.msg('NO TRACK IS HEARD: MUTE OR SOLO'); return; }
+      if (!heardTracks(project).length) { app.msg('ALL TRACKS ARE SILENT: MUTE OR SOLO'); return; }
       jobs = [{ stem: null, only: null, label: 'mix' }];
     } else {
-      if (!o.tracks.length) { app.msg('CHOOSE AT LEAST ONE CHANNEL'); return; }
+      if (!o.tracks.length) { app.msg('CHOOSE AT LEAST ONE TRACK'); return; }
       jobs = o.each ? o.tracks.map((t) => ({ stem: t, only: null, label: `t${t + 1}` })) : [{ stem: null, only: o.tracks, label: `t${o.tracks.map((t) => t + 1).join('')}` }];
     }
     if (player.playing) { player.stop(); stopRoll(app); }
@@ -440,7 +440,7 @@ const app = {
       if (r.error) { app.msg(r.error); return false; }
       const gain = plan.scale / conv.level(UNITY) / (tracks.length > 1 ? conv.level(UNITY) : 1), made = [];
       const cuts = plan.parts.map((x) => cutPart(x, marks, r.channels, marks[0]?.t ?? 0, sr, gain));
-      if (!cuts.some(Boolean)) { app.msg('NOTHING IS HEARD ON THIS TRACK'); return false; }
+      if (!cuts.some(Boolean)) { app.msg('THIS TRACK IS SILENT'); return false; }
       if (cuts.some((x) => x?.secs > MOST_SECONDS)) { app.msg(`A PART IS LONGER THAN ${MOST_SECONDS} S`); return false; }
       for (const [i, x] of cuts.entries()) made.push(x && { id: (await engine.samples.add(`FRZ T${tracks[0] + 1} ${i + 1}`, x.ch, sr, 60, MOST_SECONDS)).id, cuts: x.cuts, secs: x.secs });
       if (project !== mine) return false;
@@ -464,7 +464,7 @@ const app = {
     if (player.playing) player.stop();
     if (!unfreeze(project, to)) return;
     engine.reload();
-    app.msg(`TRACK ${to + 1} PLAYS ITSELF AGAIN`);
+    app.msg(`TRACK ${to + 1} IS UNFROZEN`);
   },
   /** Open the file picker for a project file (touch grants it only after the finger lifts). */
   requestProjectFile() {
@@ -537,7 +537,7 @@ const app = {
     const page = ui.screen;
     fresh.name = freeName(fresh.name, (n) => n === project.name || storage.hasProject(n));
     const saved = params.has('test') || await storage.saveProject(project).catch(() => false);
-    if (!saved) { app.msg('YOUR SONG COULD NOT BE SAVED. NOTHING OPENED'); return false; }
+    if (!saved) { app.msg('YOUR SONG WAS NOT SAVED, SO IT STAYS OPEN'); return false; }
     const old = project.name;
     if (!await app.loadProject(fresh)) return false;
     app.go(page);
@@ -558,14 +558,14 @@ const app = {
     app.msg('AUDIO ENGINE RESTARTED');
   },
   goView(id) {
-    if (KIT_VIEWS.includes(id) && hiddenViews(app).includes(id)) { app.msg('PADS AND DRUM SYNTH NEED A DRUM KIT IN INST'); return; }
-    if (id === 'skip') { if (!engine.samples.hasSkip()) { app.msg('NO SKIP BACK YET: SHIFT+REC'); return; } ui.skipNew = false; }
+    if (KIT_VIEWS.includes(id) && hiddenViews(app).includes(id)) { app.msg('THIS PAGE NEEDS A DRUM KIT ON PAGE I'); return; }
+    if (id === 'skip') { if (!engine.samples.hasSkip()) { app.msg('NOTHING KEPT YET: PRESS SHIFT+REC'); return; } ui.skipNew = false; }
     if (!SCREENS[id]) { app.msg(VIEWS[id]?.soon ? `${VIEWS[id].name} COMES IN A LATER VERSION` : 'NO SUCH VIEW'); return; }
     if (id === 'cables' && project.instruments[ui.instId]?.type !== 'synth') { app.msg('ONLY SYNTHS HAVE CABLES'); return; }
     const from = ui.screen;
     // CHAIN only from a song cell that holds a chain, PHRASE only from a chain row that holds a phrase
-    if (from === 'song' && id === 'chain' && (project.song[ui.song.row]?.[ui.song.col] ?? null) === null) { app.msg('EMPTY CELL, NO CHAIN TO OPEN'); return; }
-    if (from === 'chain' && id === 'phrase' && (ui.chainId == null ? null : project.chains[ui.chainId]?.[ui.chain.row]?.p ?? null) === null) { app.msg('EMPTY ROW, NO PHRASE TO OPEN'); return; }
+    if (from === 'song' && id === 'chain' && (project.song[ui.song.row]?.[ui.song.col] ?? null) === null) { app.msg('NO CHAIN HERE. EDIT TWICE MAKES ONE'); return; }
+    if (from === 'chain' && id === 'phrase' && (ui.chainId == null ? null : project.chains[ui.chainId]?.[ui.chain.row]?.p ?? null) === null) { app.msg('NO PHRASE HERE. EDIT TWICE MAKES ONE'); return; }
     SCREENS[from].context?.(app);
     app.go(id);
     SCREENS[id].enter?.(app, from);
@@ -629,7 +629,7 @@ const app = {
     if (ui.perf && player.playing) { player.stop(); ui.mon.fill(null); }
     const free = player.playing && player.liveActive;
     if (!ui.perf) { if (free) player.cueSong(null); else if (!player.playing) player.liveCue.fill(null); }
-    app.msg(ui.perf ? 'PERFORM: PLAY STARTS THE CHAIN UNDER THE CURSOR' : free ? 'SONG: ALL TRACKS TOGETHER FROM NEXT BAR' : 'SONG MODE: ALL TRACKS TOGETHER');
+    app.msg(ui.perf ? 'PERFORM: PLAY STARTS ONE CHAIN AT A TIME' : free ? 'SONG: ALL TRACKS FOLLOW FROM THE NEXT BAR' : 'SONG MODE: ALL TRACKS TOGETHER');
     needsDraw = true;
   },
   /** START in performance mode: the cued chains start, the other tracks stay silent. Nothing cued: the song row. */
@@ -646,13 +646,13 @@ const app = {
     lastRec = null;
     redrawDeck();
     if (!ui.rec) app.msg('REC OFF');
-    else app.msg(player.playing ? `REC INTO T${ui.track + 1}. REC×2: FROM NEXT BAR` : `ARMED T${ui.track + 1}: PLAY STARTS, REC×2 COUNT-IN`);
+    else app.msg(player.playing ? `RECORDS T${ui.track + 1}. REC×2: FROM THE NEXT BAR` : `RECORDS T${ui.track + 1}: PLAY STARTS, REC×2 COUNT-IN`);
   },
   /** REH key: rehearsal on or off. The keys and pads still sound; nothing goes into a phrase. */
   toggleRehearsal() {
     ui.rehearse = !ui.rehearse;
     redrawDeck();
-    app.msg(ui.rehearse ? 'REHEARSAL: KEYS ONLY PLAY, NOTHING IS WRITTEN' : 'REHEARSAL OFF: KEYS WRITE AGAIN');
+    app.msg(ui.rehearse ? 'REHEARSAL: KEYS PLAY BUT WRITE NOTHING' : 'REHEARSAL OFF: KEYS WRITE AGAIN');
   },
   /** REC key: a tap arms or disarms; a quick second tap records after a count-in. */
   recTap() {
@@ -670,19 +670,19 @@ const app = {
     for (let t = engine.gridTime(4, engine.now + 0.03); t < start - sd / 2; t += 4 * sd) engine.click(t, Math.round((start - t) / (4 * sd)) % 4 === 0);
     player.countInEnd = start;
     recTake = false;
-    app.msg(`COUNT-IN: TRACK ${ui.track + 1} RECORDS FROM THE NEXT BAR`);
+    app.msg(`COUNT-IN: T${ui.track + 1} RECORDS FROM THE NEXT BAR`);
   },
   /** Skip back (SP-404MKII style): what came out in the last SKIP_SECONDS becomes a sample, silence trimmed. */
   async skipBack() {
     engine.unlock();
     const d = await engine.dumpSkipBack();
-    if (!d || !d.ch[0].length) { app.msg('SKIP BACK NOT READY YET'); return null; }
+    if (!d || !d.ch[0].length) { app.msg('NOTHING TO KEEP YET: PLAY SOMETHING'); return null; }
     const [l, r] = d.ch;
     const loud = (i) => Math.abs(l[i]) > 0.001 || Math.abs(r[i]) > 0.001;
     let a = 0, b = l.length - 1;
     while (a < l.length && !loud(a)) a++;
     while (b > a && !loud(b)) b--;
-    if (a >= l.length) { app.msg(`SKIP BACK: SILENCE IN THE LAST ${SKIP_SECONDS} S`); return null; }
+    if (a >= l.length) { app.msg(`NOTHING HEARD IN THE LAST ${SKIP_SECONDS} SECONDS`); return null; }
     a = Math.max(0, a - Math.round(d.sr * 0.005));
     b = Math.min(l.length, b + Math.round(d.sr * 0.05));
     const ch = [l.slice(a, b), r.slice(a, b)];
@@ -690,7 +690,7 @@ const app = {
     await engine.samples.setSkip(ch, d.sr);
     ui.skip = { row: 0, from: 0, to: 1 };
     ui.skipNew = true;
-    app.msg(`SKIP BACK ${((b - a) / d.sr).toFixed(1)} S: S BLINKS UNDER I`);
+    app.msg(`KEPT ${((b - a) / d.sr).toFixed(1)} S: OPEN IT WITH S BELOW I`);
     return SKIP_ID;
   },
   /** Forget the notes kept for capture (tests). */
@@ -699,7 +699,7 @@ const app = {
   captureNotes() {
     const now = performance.now();
     const notes = noteLog.filter((x) => now - x.wall < SKIP_SECONDS * 1000);
-    if (!notes.length) { app.msg('CAPTURE: NO NOTES PLAYED LATELY'); return 0; }
+    if (!notes.length) { app.msg('NOTHING TO CAPTURE: PLAY SOME NOTES FIRST'); return 0; }
     app.snapshot();
     let n = 0;
     const timed = notes.filter((x) => x.pos && !x.pos.missing);
@@ -762,8 +762,8 @@ const app = {
         useSample(app, r.id);
         engine.paramChanged(id);
         scheduleAutosave();
-      } else app.msg('SPEECH SAVED TO ' + r.id);
-      if (unknown.length) app.msg('SPELLED OUT ' + unknown[0].toUpperCase().slice(0, 18));
+      } else app.msg('SPEECH SAVED AS ' + r.id);
+      if (unknown.length) app.msg('SPELLED LETTER BY LETTER: ' + unknown[0].toUpperCase().slice(0, 16));
     } catch (e) {
       app.msg(String(e.message || e).toUpperCase().slice(0, 38));
     } finally { ui.makingSpeech = false; needsDraw = true; }
@@ -789,15 +789,15 @@ const app = {
     ui.resampling = true;
     const group = /^g\d$/.test(src) ? `GROUP ${'ABCD'[+src[1]]}` : null;
     const what = group ?? (src === 'input' ? 'INPUT' : typeof src === 'number' ? `TRACK ${src + 1}` : 'MASTER');
-    app.msg(`SAMPLING ${what}, ${bars} BAR${bars > 1 ? 'S' : ''}`);
+    app.msg(`RECORDING ${what}, ${bars} BAR${bars > 1 ? 'S' : ''}`);
     const rec = await engine.record(t0, dur, engine.recordSource(src));
     if (started) player.stop();
     ui.resampling = false;
     try {
       const r = await engine.samples.add(group ?? (src === 'input' ? 'INPUT' : typeof src === 'number' ? `TRACK ${src + 1}` : 'RESAMPLE'), rec.ch, rec.sr);
       const obj = currentInst(app);
-      if (plays(obj)) { obj.sample = r.id; if (obj.type === 'grain') { obj.p.src = 0; engine.patchChanged(ui.instId); } app.msg(`SAMPLED TO ${r.id}, NOW IN THE SAMPLER`); app.go('inst'); }
-      else app.msg(`SAMPLED TO ${r.id}`);
+      if (plays(obj)) { obj.sample = r.id; if (obj.type === 'grain') { obj.p.src = 0; engine.patchChanged(ui.instId); } app.msg(`RECORDED AS ${r.id}, NOW IN THE SAMPLER`); app.go('inst'); }
+      else app.msg(`RECORDED AS ${r.id}`);
     } catch (e) { app.msg(`SAMPLE NOT SAVED: ${String(e.message || e).toUpperCase().slice(0, 24)}`); }
     scheduleAutosave();
   },
@@ -928,7 +928,7 @@ function recordNote(instId, n, vol, kind) {
   const st = project.phrases[pos.pid][pos.step];
   const chord = lastRec?.stepTime === pos.stepTime && lastRec.st === st;
   const target = writeNote(st, { n, i: instId, v: vol, micro: pos.micro, len: kind === 'kit' ? null : 16 }, chord);
-  if (!target) { app.msg('STEP HAS EIGHT NOTES'); return null; }
+  if (!target) { app.msg('8 NOTES PER STEP ARE THE MAXIMUM'); return null; }
   const rec = { ...pos, kind, n, target, st };
   lastRec = rec;
   app.msg(`REC ${noteName(n)} → PHRASE ${hex(pos.pid)} STEP ${hex(pos.step)}`);
@@ -1017,7 +1017,7 @@ app.onAcousticEdit = (id, model, k, v) => {
   const key = ['vol', 'cutoff', 'pan', 'reso'].includes(name) ? name : `pm.${name}`;
   const wrote = grab(ui.track, key, id, Math.round(m.lo + (m.hi - m.lo) * v / 255), { old: acousticKey(id, model, k) });
   if (!motionRecording()) return false;
-  if (!wrote) { app.msg('THIS SOUND IS NOT PLAYING HERE'); return true; }
+  if (!wrote) { app.msg('NOT RECORDED: THIS SOUND IS NOT PLAYING'); return true; }
   engine.touchAcoustic(ui.track, id, model, k, v);
   return true;
 };
@@ -1046,7 +1046,7 @@ app.startLearn = (k) => {
   if (m.t.length) app.turnMacro(tr, k, 255, false);
   ui.learn = { tr, k, was: watch(project, tr, [ui.instId]) };
   app.goView(project.instruments[ui.instId]?.type === 'kit' ? 'voice' : 'inst');
-  app.msg('TURN KNOBS HERE OR ON E, THEN BACK TO K');
+  app.msg('TURN KNOBS HERE OR ON E, THEN RETURN TO K');
 };
 function endLearn() {
   const { tr, k, was } = ui.learn, list = turned(project, tr, was);
@@ -1060,7 +1060,7 @@ function endLearn() {
   if (ui.track !== tr) app.setTrack(tr);
   Object.assign(ui.macros, { k, row: n ? 0 : 2, col: 0 });
   app.go('macro');
-  app.msg(n ? `LEARNT ${n} KNOB${n > 1 ? 'S' : ''}. NOW MOVE THE SLIDER` : 'NO KNOB TURNED THAT A MACRO CAN MOVE');
+  app.msg(n ? `LEARNT ${n} KNOB${n > 1 ? 'S' : ''}. NOW MOVE THE SLIDER` : 'NOTHING LEARNT: NO SUITABLE KNOB TURNED');
   scheduleAutosave();
 }
 /** Turn macro k of track c to v: every knob it holds goes along. record: false while the macro is set up. */
@@ -1117,7 +1117,7 @@ function recordTurned(edit, ev = null) {
     // a step up from where the curve has it now, not from its own value
     const v = old.live === null ? d.base : clamp(old.live + d.base - old.v, 0, d.max);
     if (v !== d.base && app.setKnob(c, d.key, inst, v)) engine.paramChanged(inst);
-    if (!grab(c, d.key, inst, v, { back: [[...cellOf(c, d.key, inst), old.v]] }) && motionRecording()) app.msg(`TRACK ${c + 1} DOES NOT PLAY THIS SOUND HERE`);
+    if (!grab(c, d.key, inst, v, { back: [[...cellOf(c, d.key, inst), old.v]] }) && motionRecording()) app.msg(`NOT RECORDED: T${c + 1} PLAYS ANOTHER SOUND`);
   }
   return result;
 }
@@ -1300,7 +1300,7 @@ function watchBuffer(now) {
   if (now - bufferAt < 500) return;
   bufferAt = now;
   if (!player.playing) { buffer.seen = null; return; }
-  if (buffer.watch(now, engine.dropouts(), project.name, engine.buffer, engine.ctx)) app.msg('DROPOUTS. NEXT PLAY: LONGER SOUND BUFFER');
+  if (buffer.watch(now, engine.dropouts(), project.name, engine.buffer, engine.ctx)) app.msg('SOUND DROPPED OUT. STEADIER ON NEXT PLAY');
 }
 let frameId;
 function frame(now) {
@@ -1312,7 +1312,7 @@ function frame(now) {
   if (KIT_VIEWS.includes(home(ui.screen)) && hiddenViews(app).includes(home(ui.screen)) && padKitId(app) === null) { app.go('inst'); needsDraw = true; }
   // performance: every track left the rotation, so playback ends with the bar
   if (player.playing && player.outAt !== null && engine.now >= player.outAt) {
-    player.stop(); ui.mon.fill(null); app.msg('PERFORM: ALL TRACKS OUT, STOPPED');
+    player.stop(); ui.mon.fill(null); app.msg('ALL TRACKS HAVE STOPPED');
   }
   // the F of the performance mode blinks on the maps
   const phase = Math.floor(now / 420) % 2;
@@ -1393,7 +1393,7 @@ function startPlayback(opts, label) {
 function perfPlay() {
   const { row, col } = ui.song;
   const cid = project.song[row][col];
-  if (cid === null) { app.msg('EMPTY CELL. SHIFT+PLAY TAKES A TRACK OUT'); return; }
+  if (cid === null) { app.msg('EMPTY CELL. SHIFT+PLAY STOPS A TRACK'); return; }
   if (!player.playing || player.mode.mode !== 'song') {
     if (player.playing) player.stop();
     player.liveCue.fill(null);
@@ -1402,16 +1402,16 @@ function perfPlay() {
     return;
   }
   const L = player.live[col], cue = player.liveCue[col];
-  if (L && L.cid === cid && L.row === row && !cue) { app.msg(`T${col + 1}: CHAIN ${hex(cid)} PLAYS ALREADY`); return; }
+  if (L && L.cid === cid && L.row === row && !cue) { app.msg(`T${col + 1}: CHAIN ${hex(cid)} IS ALREADY PLAYING`); return; }
   player.cueChain(col, cid, row);
-  app.msg(`T${col + 1}: CHAIN ${hex(cid)} ${project.rec?.launch === 1 ? 'AT THE CHAIN END' : 'FROM THE NEXT BAR'}`);
+  app.msg(`T${col + 1}: CHAIN ${hex(cid)} ${project.rec?.launch === 1 ? 'AFTER THIS CHAIN' : 'FROM THE NEXT BAR'}`);
 }
 /** Performance, SEL+START: the track plays its chain to the end and leaves the rotation (again: stays in). */
 function perfOut() {
   const col = ui.song.col;
-  if (!player.playing) { app.msg('NOTHING PLAYS. PLAY STARTS THE CELL'); return; }
+  if (!player.playing) { app.msg('NOTHING IS PLAYING. PLAY STARTS THIS CHAIN'); return; }
   const out = player.cueOut(col);
-  app.msg(out ? `T${col + 1} OUT AFTER ITS CHAIN` : player.live[col]?.stop ? `T${col + 1} IS NOT PLAYING` : `T${col + 1} STAYS IN`);
+  app.msg(out ? `T${col + 1} STOPS AFTER THIS CHAIN` : player.live[col]?.stop ? `T${col + 1} IS NOT PLAYING` : `T${col + 1} KEEPS PLAYING`);
 }
 
 function playKey(type) {
@@ -1439,7 +1439,7 @@ function playKey(type) {
         if (player.playing) app.msg(`ROW ${hex(row)} FROM THE NEXT BAR`); else app.startPerf();
         return;
       }
-      if (player.playing && player.mode.mode === 'song') { player.cue = ui.song.row; app.msg(`ROW ${hex(ui.song.row)} QUEUED`); }
+      if (player.playing && player.mode.mode === 'song') { player.cue = ui.song.row; app.msg(`ROW ${hex(ui.song.row)} PLAYS NEXT`); }
       else startPlayback({ mode: 'song', row: ui.song.row }, `PLAYING SONG FROM ROW ${hex(ui.song.row)}`);
       return;
     case 'solo': t.solo = !t.solo; engine.updateTracks(); app.msg(`TRACK ${ui.track + 1} SOLO ${t.solo ? 'ON' : 'OFF'}`); return;
@@ -1470,7 +1470,7 @@ function onInput(ev) {
     // while PERFORM is on, its F is the leftmost column: PROJECT, MIXER and FX reach it with LEFT
     if (!target && ui.perf && ev.dir === 'left' && VIEWS[home(ui.screen)]?.c === 1) target = 'song';
     if (target) app.goView(target);
-    else if (ui.screen === 'phrase' && ev.dir === 'up') app.msg('PUT THE CURSOR ON A NOTE TO OPEN IT');
+    else if (ui.screen === 'phrase' && ev.dir === 'up') app.msg('PUT THE CURSOR ON A NOTE FIRST');
     return;
   }
   const screen = SCREENS[ui.screen];
@@ -1649,7 +1649,7 @@ fileInput.addEventListener('change', async () => {
     app.msg(r.truncated ? `IMPORTED AS ${r.id}, CUT TO 30 S` : `IMPORTED AS ${r.id}`);
     if (plays(currentInst(app))) useSample(app, r.id);
   } catch {
-    app.msg('THIS FILE COULD NOT BE DECODED');
+    app.msg('THIS AUDIO FILE CANNOT BE READ');
   }
   needsDraw = true;
   scheduleAutosave();
@@ -1790,7 +1790,7 @@ const pollGamepad = gamepadInput(input, {
     deckEl.classList.toggle('has-gamepad', !!labels);
     redrawDeck();
     if (tourHold || damagedSession) return;
-    if (state === 'unknown') app.msg('GAMEPAD NEEDS STANDARD MAPPING');
+    if (state === 'unknown') app.msg('THIS GAMEPAD IS NOT SUPPORTED');
     else if (!labels) app.msg('GAMEPAD DISCONNECTED');
     else app.msg(engine.running ? 'GAMEPAD ON   L EDIT   R SHIFT STICK' : 'GAMEPAD ON   TAP SCREEN FOR AUDIO');
   },
@@ -2083,7 +2083,7 @@ function goToSleep() {
   stopRoll(app);
   ui.mon.fill(null);
   engine.sleep();
-  if (was) app.msg('SCREEN OFF: STOPPED. PLAY TO GO ON');
+  if (was) app.msg('STOPPED: THE SCREEN WAS OFF');
   needsDraw = true;
 }
 // Only phones and tablets stop when the page is hidden. On a computer the song plays on in a
@@ -2101,7 +2101,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && han
 window.addEventListener('pagehide', goToSleep);
 document.addEventListener('freeze', goToSleep);
 engine.onState = (state) => {
-  if (state === 'interrupted' && player.playing) { player.stop(); app.msg('AUDIO INTERRUPTED'); }
+  if (state === 'interrupted' && player.playing) { player.stop(); app.msg('STOPPED: THE SOUND WAS INTERRUPTED'); }
   needsDraw = true;
 };
 

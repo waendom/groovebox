@@ -13,17 +13,17 @@ const clamp = (v, max = 255) => Math.min(max, Math.max(0, Math.round(v)));
 // high pass; fx [type, controls: a number stays, a pair goes from 0% to 100%]; level x; decay x (drum pads)
 export const MACRO_PRESETS = [
   { name: 'LOW PASS', does: 'CLOSES THE FILTER', use: 'THE CLASSIC SWEEP, IN AND OUT', parts: [['close', 60, 60]] },
-  { name: 'BREAKDOWN', does: 'DARKER, WITH ECHO', use: 'TAKES ENERGY OUT. ON THE DROP BACK TO 0%', parts: [['close', 80, 10], ['fx', 'syncdelay', [4, [90, 130], [0, 95]]], ['level', 0.85]] },
-  { name: 'BUILD UP', does: 'LOWS OUT, TENSION', use: 'TENSION BEFORE A DROP. ON THE DROP TO 0%', parts: [['bass', 128, 70], ['fx', 'reverb', [150, 190, [0, 110]]]] },
-  { name: 'BASS KILL', does: 'CUTS THE LOWS', use: 'MAKES ROOM FOR ANOTHER BASS, LIKE A DJ', parts: [['fx', 'isolator', [[200, 0], 200, 200]]] },
+  { name: 'BREAKDOWN', does: 'DARKER, WITH ECHO', use: 'CALMS THE TRACK. BACK TO 0% ON THE DROP', parts: [['close', 80, 10], ['fx', 'syncdelay', [4, [90, 130], [0, 95]]], ['level', 0.85]] },
+  { name: 'BUILD UP', does: 'LOWS OUT, TENSION', use: 'BUILDS TENSION. BACK TO 0% ON THE DROP', parts: [['bass', 128, 70], ['fx', 'reverb', [150, 190, [0, 110]]]] },
+  { name: 'BASS KILL', does: 'CUTS THE LOWS', use: 'MAKES ROOM FOR ANOTHER BASS', parts: [['fx', 'isolator', [[200, 0], 200, 200]]] },
   { name: 'ACID', does: 'OPENS AND BITES', use: 'FOR BASS LINES AND LEADS', parts: [['open', 75, 60], ['fx', 'saturator', [110, 220, [0, 140]]], ['level', 0.7]] },
-  { name: 'UNDERWATER', does: 'MUFFLED, FAR AWAY', use: 'INTRO, OR A QUIET PART', parts: [['close', 92, 0], ['fx', 'reverb', [190, 130, [0, 120]]]] },
-  { name: 'RADIO', does: 'THIN AS A PHONE', use: 'INTRO, THEN THE FULL SOUND AT 0%', parts: [['fx', 'isolator', [[200, 20], 200, [200, 60]]], ['fx', 'saturator', [110, 190, [0, 140]]]] },
-  { name: 'DUB ECHO', does: 'ECHO TAKES OVER', use: 'ON THE LAST NOTE OF A PART', parts: [['close', 125, 0], ['fx', 'tapeecho', [165, [70, 130], [0, 125]]], ['level', 0.65]] },
-  { name: 'WASH OUT', does: 'DROWNS IN REVERB', use: 'END OF A PART OR OF THE SONG', parts: [['bass', 120, 20], ['fx', 'reverb', [235, 170, [0, 215]]], ['level', 0.8]] },
-  { name: 'LO-FI', does: 'GRAINY AND DULL', use: 'AN OLD SAMPLER, FOR DRUMS AND KEYS', parts: [['close', 175, 0], ['fx', 'crusher', [105, 110, [0, 215]]]] },
-  { name: 'FADE OUT', does: 'DARKER, QUIETER', use: 'LEAVES THE MIX WITHOUT A HARD CUT', parts: [['close', 95, 10], ['level', 0.3]] },
-  { name: 'TIGHT', does: 'SHORT, DRY HITS', use: 'DRUMS STEP BACK FOR A VOICE OR A SOLO', kit: true, parts: [['decay', 0.35]] },
+  { name: 'UNDERWATER', does: 'MUFFLED, FAR AWAY', use: 'FOR AN INTRO OR A QUIET PART', parts: [['close', 92, 0], ['fx', 'reverb', [190, 130, [0, 120]]]] },
+  { name: 'RADIO', does: 'THIN AS A PHONE', use: 'FOR AN INTRO. AT 0% THE FULL SOUND', parts: [['fx', 'isolator', [[200, 20], 200, [200, 60]]], ['fx', 'saturator', [110, 190, [0, 140]]]] },
+  { name: 'DUB ECHO', does: 'ECHO TAKES OVER', use: 'FOR THE LAST NOTE OF A PART', parts: [['close', 125, 0], ['fx', 'tapeecho', [165, [70, 130], [0, 125]]], ['level', 0.65]] },
+  { name: 'WASH OUT', does: 'DROWNS IN REVERB', use: 'FOR THE END OF A PART OR SONG', parts: [['bass', 120, 20], ['fx', 'reverb', [235, 170, [0, 215]]], ['level', 0.8]] },
+  { name: 'LO-FI', does: 'GRAINY AND DULL', use: 'LIKE AN OLD SAMPLER, FOR DRUMS AND KEYS', parts: [['close', 175, 0], ['fx', 'crusher', [105, 110, [0, 215]]]] },
+  { name: 'FADE OUT', does: 'DARKER, QUIETER', use: 'FADES A TRACK OUT OF THE MIX', parts: [['close', 95, 10], ['level', 0.3]] },
+  { name: 'TIGHT', does: 'SHORT, DRY HITS', use: 'LEAVES ROOM FOR A VOICE OR A SOLO', kit: true, parts: [['decay', 0.35]] },
 ];
 /** The presets for this sound (TIGHT is for drum kits). */
 export const presetsFor = (inst) => MACRO_PRESETS.filter((x) => !x.kit || inst?.type === 'kit');

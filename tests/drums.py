@@ -113,7 +113,7 @@ def drum_checks(browser, base, add=None):
     # 3. an electric kit becomes acoustic with one press, one undo takes it back
     js("async () => { const { bakedKit } = await import('./js/state/bakedkits.js'); a.project.instruments[1] = bakedKit('808 KIT'); a.go('phrase'); u.instId = 1; a.go('inst'); u.inst.row = 2; u.inst.col = 0; a.dirty(); }")
     key('ArrowRight', 2)
-    line = js("() => document.querySelector('#screen').innerText.includes('ELECTRIC PADS BECOME SIMULATED DRUMS')")
+    line = js("() => document.querySelector('#screen').innerText.includes('REPLACES OLD ELECTRONIC PADS WITH DRUMS')")
     before = js("() => JSON.stringify(a.project.instruments[1].pads)")
     key(EDIT)
     models = js("() => a.project.instruments[1].pads.map((x) => x.model)")

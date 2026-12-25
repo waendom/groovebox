@@ -253,10 +253,16 @@ def app_checks(browser, base):
       const all = MANUAL.map((c, i) => m.manualPages(i));
       return { pages: all.reduce((n, p) => n + p.length, 0), long: all.flat().filter((p) => p.length > 16).length,
         lonely: all.flat().filter((p) => p.length && p.at(-1).h).length, heads: all.flat(2).filter((l) => l.h).length,
-        wide: all.flat(2).filter((l) => [...l.t].length > 42).length }; }""")
-    nsteps.append(('Handbuch: Zwischenüberschriften, Seiten ≤ 16 Zeilen, keine Überschrift am Seitenende, höchstens 59 Seiten',
-        man['heads'] >= 40 and man['long'] == 0 and man['lonely'] == 0 and man['wide'] == 0 and man['pages'] <= 59, man))
-    page.locator('[data-item=man7]').click(); time.sleep(0.15)
+        wide: all.flat(2).filter((l) => [...l.t].length > 42).length, at: MANUAL.findIndex((c) => c.title === 'COMMANDS') }; }""")
+    nsteps.append(('Handbuch: Zwischenüberschriften, Seiten ≤ 16 Zeilen, keine Überschrift am Seitenende, höchstens 62 Seiten',
+        man['heads'] >= 40 and man['long'] == 0 and man['lonely'] == 0 and man['wide'] == 0 and man['pages'] <= 62, man))
+    # ? on a page, then MANUAL: the cursor stands on the chapter of this page, for INST on that of the instrument's type
+    chap = page.evaluate("""async () => { const { chapterOf } = await import('./js/screens/menu.js'), { MANUAL } = await import('./js/screens/manual.js'), { SCREENS } = await import('./js/screens/index.js'), a = groovebox;
+      const known = new Set(MANUAL.flatMap((c) => c.on)), none = Object.keys(SCREENS).filter((k) => !known.has(k));
+      const at = (screen, type, perf) => MANUAL[chapterOf({ ui: { screen, perf, instId: 1 }, project: { instruments: { 1: { type } } } })].title;
+      return { none, far: [...known].filter((k) => k !== 'perform' && !SCREENS[k.replace(/:.*/, '')]), at: [at('song'), at('song', '', true), at('inst', 'kit'), at('inst', 'choir'), at('jam')] }; }""")
+    nsteps.append(('MANUAL öffnet beim Kapitel der Seite, jede Seite hat eines', not chap['none'] and not chap['far'] and chap['at'] == ['SONG (S)', 'PERFORM (F)', 'DRUMS', 'VOICES', 'JAM (J)'], chap))
+    page.locator(f"[data-item=man{man['at']}]").click(); time.sleep(0.15)
     txt = page.inner_text('#screen'); nsteps.append(('Kategorie COMMANDS erklärt die Gruppen und Befehle', all(w in txt for w in ['THREE LETTERS', 'SEQUENCER', 'PAGE 1/'])))
     press('[data-key=right]'); nsteps.append(('Pfeil blättert', 'PAGE 2/' in page.inner_text('#screen')))
     press('[data-key=b]'); nsteps.append(('OPT zurück zum Inhalt', page.evaluate("() => groovebox.ui.menu.level") == 'manual'))
@@ -1209,10 +1215,10 @@ def app_more_checks(browser, base):
     add(res, 'App', 'Undo während der Wiedergabe baut Stimmen und Effekte nicht neu', sm['same'] and sm['fxSame'], str(sm))
     # SONG -> CHAIN only on a cell with a chain, CHAIN -> PHRASE only on a row with a phrase
     vb = page.evaluate("""() => { const a = groovebox, p = a.project, u = a.ui; a.go('song');
-      const col = 7; let row = p.song.findIndex((r) => r[col] === null); u.song.col = col; u.song.row = row; u.track = col; a.goView('chain'); const blocked = u.screen === 'song' && /EMPTY CELL/.test(u.msg?.text ?? '');
+      const col = 7; let row = p.song.findIndex((r) => r[col] === null); u.song.col = col; u.song.row = row; u.track = col; a.goView('chain'); const blocked = u.screen === 'song' && /NO CHAIN HERE/.test(u.msg?.text ?? '');
       let fr = -1, fc = -1; for (let c = 0; c < 8 && fr < 0; c++) { const r = p.song.findIndex((x) => x[c] !== null); if (r >= 0) { fr = r; fc = c; } }
       u.song.col = fc; u.song.row = fr; u.track = fc; a.goView('chain'); const opened = u.screen === 'chain';
-      const ch = p.chains[u.chainId]; const er = ch.findIndex((r) => !r || r.p === null); u.chain.row = er; a.goView('phrase'); const blocked2 = er >= 0 && u.screen === 'chain' && /EMPTY ROW/.test(u.msg?.text ?? '');
+      const ch = p.chains[u.chainId]; const er = ch.findIndex((r) => !r || r.p === null); u.chain.row = er; a.goView('phrase'); const blocked2 = er >= 0 && u.screen === 'chain' && /NO PHRASE HERE/.test(u.msg?.text ?? '');
       u.chain.row = ch.findIndex((r) => r && r.p !== null); a.goView('phrase'); const opened2 = u.screen === 'phrase'; a.go('song'); return { row, blocked, opened, blocked2, opened2 }; }""")
     add(res, 'App', 'SONG→CHAIN nur mit Chain in der Zelle, CHAIN→PHRASE nur mit Phrase in der Zeile', vb['blocked'] and vb['opened'] and vb['blocked2'] and vb['opened2'], str(vb))
 

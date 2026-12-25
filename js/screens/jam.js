@@ -38,9 +38,9 @@ function sliderSvg(v, now, active) {
 
 export const jam = {
   help: {
-    about: 'EIGHT SLIDERS FOR THE WHOLE BAND. EVERY MUSICIAN READS THEM FOR THE OWN ROLE. THE MIDDLE CHANGES NOTHING.',
-    keys: [['FINGER / A+ARROWS', 'MOVE A SLIDER'], ['A ON BREAK', 'ALL STOP, BACK ON THE ONE'], ['A+B', 'SLIDER TO THE MIDDLE'], ['GLIDE', 'HOW LONG THE BAND TAKES'], ['SONG ROW', 'OWN SLIDERS FOR A ROW'],
-      ['ENERGY', 'LOUD, OPEN FILTERS'], ['DENSITY', 'HOW MANY HITS AND NOTES'], ['TENSION', 'CHORDS THAT PULL'], ['SPACE', 'PAUSES THEY AGREE ON'], ['COMPLEXITY', 'OFFBEATS, WIDE LINES'], ['HUMAN', 'LOOSE TIME, TOGETHER'], ['SURPRISE', 'HOLES, OTHER IDEAS'], ['COHESION', 'HOW MUCH THEY LISTEN'], ['B+LEFT/RIGHT', 'TRACK'], ['SHIFT+RIGHT', 'BAND']],
+    about: 'EIGHT SLIDERS THAT CHANGE HOW THE WHOLE BAND PLAYS WHILE YOU LISTEN. IN THE MIDDLE THEY CHANGE NOTHING.',
+    keys: [['FINGER / A+ARROWS', 'MOVE A SLIDER'], ['A ON BREAK', 'ALL STOP, THEN GO ON'], ['A+B', 'SLIDER TO THE MIDDLE'], ['GLIDE', 'HOW LONG A CHANGE TAKES'], ['SONG ROW', 'SLIDERS FOR THIS ROW ONLY'],
+      ['ENERGY', 'LOUDER, BRIGHTER'], ['DENSITY', 'MORE NOTES'], ['TENSION', 'RICHER CHORDS'], ['SPACE', 'MORE RESTS'], ['COMPLEXITY', 'TRICKIER RHYTHMS'], ['HUMAN', 'LOOSER TIMING'], ['SURPRISE', 'UNEXPECTED IDEAS'], ['COHESION', 'REACT MORE TO EACH OTHER'], ['B+LEFT/RIGHT', 'TRACK'], ['SHIFT+RIGHT', 'BAND']],
   },
   mergeEdits: true,
   edits: (app, ev) => willEdit(cur(app), ev) && cur(app).i !== BREAK,
@@ -71,9 +71,9 @@ export const jam = {
     line(HOME, 0, y + 4, moved ? 'ALL TO' : 'ALL IN', 'THE MIDDLE', 28);
     rightPanel(g, app, 'jam');
     const d = JAM[c.i];
-    info(g, app, [[!plays ? 'NOBODY PLAYS YET. PUT A BAND IN ON PAGE B' : d ? (at(app, c.i) < 50 ? d.low : d.about)
-      : c.i === BREAK ? (player.playing ? 'ALL STOP, AND COME BACK TOGETHER' : 'WHILE THE SONG PLAYS: ALL STOP TOGETHER') : c.i === SIZE ? 'HOW LONG A BREAK LASTS'
-        : c.i === GLIDE ? 'THE BARS THE BAND TAKES TO GET THERE' : c.i === ROW ? 'OTHER SLIDERS IN THIS ROW OF THE SONG' : 'EVERYBODY PLAYS AS BEFORE', d ? 'h' : 'd']]);
+    info(g, app, [[!plays ? 'NO BAND YET. ADD ONE ON PAGE B' : d ? (at(app, c.i) < 50 ? d.low : d.about)
+      : c.i === BREAK ? (player.playing ? 'ALL PLAYERS STOP, THEN COME BACK TOGETHER' : 'WORKS WHILE THE SONG IS PLAYING') : c.i === SIZE ? 'HOW LONG A BREAK LASTS'
+        : c.i === GLIDE ? 'HOW LONG A SLIDER CHANGE TAKES' : c.i === ROW ? 'ON: THE SLIDERS CHANGE ONLY THIS SONG ROW' : 'ALL SLIDERS BACK TO THE MIDDLE', d ? 'h' : 'd']]);
     hints(g, d ? [['A+←→', '±1'], ['A+↑↓', '±10'], ['A+B', 'MIDDLE']] : c.i === BREAK ? [['A', halt ? 'BACK' : 'STOP']] : c.i === ROW ? [['A', mine ? 'AS THE SONG' : 'OWN ONES']] : c.i === HOME ? [['A', 'SET']] : [['A+←→', 'CHANGE']]);
     return g;
   },
@@ -99,15 +99,15 @@ export const jam = {
   press(app, i) {
     const c = cur(app), { player, project: p } = app;
     if (i === BREAK) {
-      if (!player.playing || !p.band?.on) { app.msg(p.band?.on ? 'PRESS PLAY FIRST' : 'NOBODY PLAYS YET'); return; }
+      if (!player.playing || !p.band?.on) { app.msg(p.band?.on ? 'PRESS PLAY FIRST' : 'NO BAND YET. ADD ONE ON PAGE B'); return; }
       player.band.stopAll(STOPS[c.size]);
     } else if (i === SIZE) c.size = (c.size + 1) % STOPS.length;
     else if (i === GLIDE) { own(app); const j = p.band.jam; j.glide = GLIDES[(GLIDES.indexOf(j.glide) + 1) % GLIDES.length]; }
     else if (i === ROW) {
       own(app);
       const { rows, ...song } = p.band.jam, r = rowOf(app);
-      if (rows[r]) { delete rows[r]; app.msg(`ROW ${hex(r)} PLAYS LIKE THE SONG AGAIN`); }
-      else { rows[r] = Object.fromEntries(JAM.map(({ key }) => [key, song[key]])); app.msg(`THE SLIDERS NOW MOVE ROW ${hex(r)} ONLY`); }
+      if (rows[r]) { delete rows[r]; app.msg(`ROW ${hex(r)} USES THE SONG SLIDERS AGAIN`); }
+      else { rows[r] = Object.fromEntries(JAM.map(({ key }) => [key, song[key]])); app.msg(`THE SLIDERS NOW CHANGE ONLY ROW ${hex(r)}`); }
     } else if (i === HOME) { const o = own(app); for (const { key } of JAM) o[key] = 50; }
   },
   /** Touch: BREAK acts at once, the others are chosen first. */

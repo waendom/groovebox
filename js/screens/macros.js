@@ -62,8 +62,8 @@ function padsHere(app) {
 
 export const macros = {
   help: {
-    about: 'ONE SLIDER MOVES MANY KNOBS AT ONCE: A WHOLE BREAKDOWN OR DROP IN ONE MOVE.',
-    keys: [['UP/DOWN', 'MACRO 1 TO 4'], ['A+ARROWS / FINGER', 'MOVE THE SLIDER'], ['A', 'SET IT UP'], ['REC, PLAY, MOVE', 'RECORDS IT (CURVES ON U)'],
+    about: 'ONE SLIDER THAT MOVES SEVERAL KNOBS TOGETHER, FOR A BREAKDOWN OR A BUILD-UP WITH ONE FINGER.',
+    keys: [['UP/DOWN', 'MACRO 1 TO 4'], ['A+ARROWS / FINGER', 'MOVE THE SLIDER'], ['A', 'CHOOSE ITS KNOBS'], ['REC, PLAY, MOVE', 'RECORD THE MOVE (CURVE)'],
       ['A+B', 'CLEAR'], ['B+LEFT/RIGHT', 'TRACK'], ['SHIFT+LEFT', 'INSTRUMENT']],
   },
   render(app) {
@@ -100,7 +100,7 @@ export const macros = {
     }
     rightPanel(g, app, 'macros');
     const curve = app.knobMoves?.(ui.track, `mac.${c.k}`);
-    info(g, app, [[!m.t.length ? 'ONE SLIDER TURNS SEVERAL KNOBS AT ONCE' : curve ? 'A CURVE MOVES IT HERE. EDIT IT ON U' : 'SLIDE IT. REC + PLAY RECORDS THE MOVE', 'h']]);
+    info(g, app, [[!m.t.length ? 'EMPTY. EDIT CHOOSES A PRESET OR KNOBS' : curve ? 'A CURVE MOVES IT. CHANGE IT ON PAGE U' : 'EDIT+ARROWS MOVE IT. REC + PLAY RECORDS', 'h']]);
     hints(g, [...(m.t.length ? [['A+←→', 'SLIDE']] : []), ['A', m.t.length ? 'ITS KNOBS' : 'SET UP'], ['B+←→', 'TRACK'], ...(m.t.length ? [['A+B', 'CLEAR']] : [])]);
     return g;
   },
@@ -135,9 +135,9 @@ const LIST_Y = 10, SHOWN = 7, COL_X = [2, 15, 22];
 
 export const macro = {
   help: {
-    about: 'THE KNOBS OF ONE MACRO AND THEIR VALUES WITH THE SLIDER AT 0% AND AT 100%.',
-    keys: [['A ON PRESET', 'CLASSIC FILTER MOVES'], ['A+←→ ON PRESET', 'THE NEXT ONE'], ['A ON LEARN', 'GO AND TURN KNOBS'], ['BACK TO K', 'THE TURNED KNOBS ARE LEARNT'], ['A ON + ADD KNOB', 'PICK ONE FROM THE LIST'],
-      ['A+ARROWS', 'SLIDER, KNOB OR VALUE'], ['A+B', 'REMOVE THE KNOB'], ['B', 'BACK']],
+    about: 'THE KNOBS THIS SLIDER MOVES, EACH WITH ITS VALUE AT 0% AND AT 100%.',
+    keys: [['A ON PRESET', 'READY-MADE MACROS'], ['A+←→ ON PRESET', 'NEXT PRESET'], ['A ON LEARN', 'THEN TURN KNOBS OF A SOUND'], ['BACK TO K', 'ADDS THE KNOBS YOU TURNED'], ['A ON + ADD KNOB', 'CHOOSE ONE FROM A LIST'],
+      ['A+ARROWS', 'CHANGE'], ['A+B', 'REMOVE THE KNOB'], ['B', 'BACK']],
   },
   render(app) {
     const { ui } = app;
@@ -172,10 +172,10 @@ export const macro = {
     }
     rightPanel(g, app, 'macro');
     const add = i0 === n;
-    info(g, app, [[c.row === SLIDE ? (n ? '0% IS YOUR SOUND, 100% THE WHOLE MOVE' : 'IT MOVES NOTHING YET. TAKE A PRESET')
-      : c.row === PRESET ? (m.n ? presetsFor(app.project.instruments[ui.instId]).find((x) => x.name === m.n)?.use ?? '' : 'READY-MADE, NAMED FOR THEIR USE')
-        : c.row === LEARN ? 'GO TO THE SOUND, TURN KNOBS, COME BACK'
-        : add ? 'PICK ONE KNOB FROM THE LIST' : ['A KNOB THIS SLIDER MOVES', 'WHERE IT STANDS WITH THE SLIDER LEFT', 'WHERE IT STANDS WITH THE SLIDER RIGHT'][c.col], 'h']]);
+    info(g, app, [[c.row === SLIDE ? (n ? '0% IS YOUR SOUND, 100% THE FULL EFFECT' : 'NO KNOBS YET. CHOOSE A PRESET OR LEARN')
+      : c.row === PRESET ? (m.n ? presetsFor(app.project.instruments[ui.instId]).find((x) => x.name === m.n)?.use ?? '' : 'READY-MADE MACROS: BREAKDOWN, BUILD UP ...')
+        : c.row === LEARN ? 'TURN KNOBS OF THE SOUND, THEN RETURN TO K'
+        : add ? 'ADDS ONE KNOB FROM A LIST' : ['A KNOB THIS SLIDER MOVES', 'ITS VALUE WITH THE SLIDER AT 0%', 'ITS VALUE WITH THE SLIDER AT 100%'][c.col], 'h']]);
     hints(g, c.row === SLIDE ? [['A+←→', 'SLIDE'], ['A', 'HEAR'], ['↓', 'KNOBS']] : c.row === PRESET ? [['A', 'LIST'], ['A+←→', 'NEXT']] : c.row === LEARN ? [['A', 'GO']]
       : add ? [['A', 'ADD']] : [...(c.col ? [['A+←→', '±1'], ['A+↑↓', '±10']] : [['A+←→', 'KNOB'], ['A+↑↓', 'GROUP']]), ['A+B', 'REMOVE']]);
     return g;
@@ -214,7 +214,7 @@ export const macro = {
     if (what === 'preset') { ui.macros.p = Math.max(0, presetsFor(p.instruments[ui.instId]).findIndex((x) => x.name === m.n)); app.go('macropre'); return; }
     if (what === 'add') {
       const d = knobs(ui.instId).find((x) => !m.t.some((t) => t.key === x.key && (ofTrack(x.key) || t.i === ui.instId)));
-      if (!d) { app.msg('EVERY KNOB IS IN IT ALREADY'); return; }
+      if (!d) { app.msg('ALL KNOBS ARE ALREADY IN THIS MACRO'); return; }
       const x = editMorph(p, ui.track, c.k);
       x.t.push(this.fresh(d, x.v, ui.instId));
       Object.assign(c, { row: LIST + x.t.length - 1, col: 0 });
@@ -225,7 +225,7 @@ export const macro = {
   load(app, x) {
     const missing = app.loadMacroPreset(app.ui.macros.k, x, padsHere(app));
     const none = !morphOf(app.project, app.ui.track, app.ui.macros.k).t.length;
-    app.msg(none ? 'IT NEEDS AN EFFECT. CLEAR ANOTHER MACRO' : missing ? 'EFFECTS C AND D ARE TAKEN: ONE PART LESS' : `${x.name}. NOW MOVE THE SLIDER`);
+    app.msg(none ? 'NO FREE EFFECT SLOT. CLEAR ANOTHER MACRO' : missing ? 'C AND D ARE IN USE: PART OF IT IS MISSING' : `${x.name}. NOW MOVE THE SLIDER`);
   },
   /** A knob as it stands now at the slider's end, and all the way at the other. */
   fresh(d, v, inst) {
@@ -262,8 +262,8 @@ export const macro = {
 /* ---------- the presets of a macro ---------- */
 export const macropre = {
   help: {
-    about: 'CLASSIC FILTER MOVES FOR A SLIDER, NAMED FOR WHAT THEY DO IN A SONG.',
-    keys: [['UP/DOWN', 'CHOOSE'], ['A', 'TAKE IT'], ['PLAY', 'LOOP THE PHRASE'], ['EFFECTS', 'ITS OWN: C, D ON PAGE E'], ['B', 'BACK']],
+    about: 'READY-MADE MACROS. THE LINE AT THE BOTTOM SAYS WHAT EACH ONE IS GOOD FOR.',
+    keys: [['A', 'USE IT'], ['PLAY', 'LOOP THE PHRASE'], ['EFFECTS', 'ADDED AS C AND D (PAGE E)'], ['B', 'BACK']],
   },
   render(app) {
     const { project: p, ui } = app, { c, m, defOf } = state(app), g = new Grid();
@@ -284,8 +284,8 @@ export const macropre = {
     });
     if (more) g.put(1, 18, `+ ${got.t.length - 3} MORE`, 'd');
     rightPanel(g, app, 'macropre');
-    info(g, app, [[!got.t.length ? 'IT NEEDS AN EFFECT. CLEAR ANOTHER MACRO' : got.missing ? 'EFFECTS C AND D ARE TAKEN: ONE PART LESS' : list[c.p].use, got.missing ? 'r' : 'h']]);
-    hints(g, [['A', 'TAKE IT'], ['↑↓', 'CHOOSE'], ['PLAY', 'LOOP']]);
+    info(g, app, [[!got.t.length ? 'NO FREE EFFECT SLOT. CLEAR ANOTHER MACRO' : got.missing ? 'C AND D ARE IN USE: PART OF IT IS MISSING' : list[c.p].use, got.missing ? 'r' : 'h']]);
+    hints(g, [['A', 'USE IT'], ['↑↓', 'CHOOSE'], ['PLAY', 'LOOP']]);
     return g;
   },
   input(app, ev) {

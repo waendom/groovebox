@@ -35,10 +35,10 @@ export const viewOf = (k, model = 0) => (isRealDrum(model) ? realView(k, model) 
 /** Knobs that do nothing on a model (drums.js playDrum). */
 const IDLE = { HAT: ['pitch'], CLAP: ['pitch', 'noise'], FM: ['noise', 'tone'], NOISE: ['tune', 'noise'], SAMPLE: ['pitch', 'noise', 'tone'] };
 export const idleKnob = (pad, k) => {
-  if (!isRealDrum(pad.model)) return IDLE[DRUM_MODELS[pad.model]]?.includes(k) ? `NOTHING TO DO ON ${DRUM_MODELS[pad.model]}` : null;
+  if (!isRealDrum(pad.model)) return IDLE[DRUM_MODELS[pad.model]]?.includes(k) ? `THE MODEL ${DRUM_MODELS[pad.model]} DOES NOT USE IT` : null;
   // (a machine is not hit anywhere, and its clap is as many as it is)
   const make = makeInfo(pad.model - DRUM_REAL, pad.p.make ?? 0);
-  return make.mach && k === 'spot' && pad.model !== 18 ? 'A MACHINE HAS NO PLACE TO HIT' : make.beat && k === 'noise' ? 'THIS CLAP COUNTS BY ITSELF' : null;
+  return make.mach && k === 'spot' && pad.model !== 18 ? 'DRUM MACHINES DO NOT USE IT' : make.beat && k === 'noise' ? 'FIXED ON THIS CLAP' : null;
 };
 
 /* ---------- places ---------- */

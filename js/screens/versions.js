@@ -56,7 +56,7 @@ export function renderVersions(g, app) {
   rightPanel(g, app, 'project');
   info(g, app, [[s.error || (s.busy ? 'WORKING...' : sel
     ? '#' + sel.id + '  ' + new Date(sel.saved).toLocaleString('de-DE') + '  COPY'
-    : '10 AUTO PER SONG. NAMED COPIES STAY'), s.error ? 'r' : 'd']]);
+    : 'THE LAST 10 ARE KEPT. NAMED ONES STAY'), s.error ? 'r' : 'd']]);
   hints(g, [['←→', 'FILTER'], ['A', sel ? 'COPY' : 'NAME'], ...(sel ? [['A+B', 'DEL']] : [])]);
   return g;
 }
@@ -94,11 +94,11 @@ export function versionInput(app, ev, namePoint) {
       try {
         await checkpoint(app.project, app.engine.samples, 'BEFORE');
       } catch {
-        app.msg('COPY IN LOAD. CURRENT NOT BACKED UP');
+        app.msg('THE COPY IS IN LOAD. NO VERSION WAS SAVED');
         return;
       }
       if (app.ui.versions !== s || app.ui.screen !== 'project' || current !== JSON.stringify(app.project)) {
-        app.msg('COPY SAVED IN PROJECT/LOAD');
+        app.msg('THE COPY IS IN LOAD');
         return;
       }
       app.ui.versions = null;
