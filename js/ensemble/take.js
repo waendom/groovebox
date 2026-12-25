@@ -11,7 +11,7 @@ import { PAGE, chainLength, chainBars, chainAt, pagesOf, rowBars } from '../stat
 
 const clone = (x) => JSON.parse(JSON.stringify(x));
 /** Commands that have done their work: whether, which and where a step plays is decided now. */
-const DONE = ['CHA', 'NTH', 'RND', 'HOP'];
+export const DONE = ['CHA', 'NTH', 'RND', 'HOP'];
 
 /** The whole bars that can be taken, newest first. */
 export const heardBars = (band) => band.windows.filter((w) => w.full && w.tracks.some(Boolean)).slice(-2).reverse();
@@ -38,7 +38,7 @@ function written(rec, t) {
   return out;
 }
 /** A track's bar as a phrase and the transpose its chain row needs (or gets: only). */
-function phraseOf(track, only = null) {
+export function phraseOf(track, only = null) {
   for (const t of only !== null ? [only] : track.t ? [track.t, 0] : [0]) {
     const ph = emptyPhrase();
     if (track.steps.every((rec, i) => { const st = written(rec, t); if (st) ph[i] = st; return st; })) return { ph, t };

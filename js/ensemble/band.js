@@ -36,7 +36,7 @@ export class Band {
     this.ears = null;  // mutes and solos the musicians go by, when the song's own were changed (stems)
     this.debug = false;
     this.salt = 0;     // FREE JAM: this run's own number
-    this.windows = []; // the bar now and the two before it, as they were heard
+    this.tape = null;  // where every step that was played is written down (tape/tape.js), the player's
     this.view = new Map(); // per phrase: what was added to its steps last (for the screen)
     this.log = [];
     this.reset();
@@ -102,8 +102,11 @@ export class Band {
     return k;
   }
 
+  /** The bar now and the two before it as they were heard, for TAKE: what the tape has of this run. */
+  get windows() { return this.tape?.latest(3) ?? []; }
+
   /** Another song: nothing of the last one stays. */
-  forget() { this.reset(); this.windows = []; this.view.clear(); this.log.length = 0; }
+  forget() { this.reset(); this.view.clear(); this.log.length = 0; }
   /** The filters ENERGY moved go back to their knobs. */
   settle(pl) {
     for (const v of pl.e.voices?.values?.() ?? []) if (this.cuts.has(v.instId)) { const cut = filterOf(pl.p.instruments[v.instId]); if (cut !== null) v.setCutoff?.(cut, pl.e.now ?? 0); }
@@ -112,7 +115,6 @@ export class Band {
   start(pl) {
     this.settle(pl);
     this.reset();
-    this.windows = [];
     this.view.clear();
     this.log.length = 0;
     if (pl.p.band?.mode === 'FREE JAM' && !this.keepSalt) this.salt = 1 + Math.floor(Math.random() * 0x3fffffff);
@@ -149,18 +151,8 @@ export class Band {
     if (!Object.values(pl.p.machines ?? {}).some((m) => m.mode && m.src !== 'PHRASE')) return false;
     this.abs = pl.stepIndex;
     this.out.fill(null);
-    const bar = Math.floor(this.abs / 16);
-    if (bar !== this.bar) {
-      this.bar = bar;
-      if (this.windows.length) this.windows.at(-1).full = this.windows.at(-1).bar === bar - 1;
-      this.keep(pl, { bar, pass: 0, pos: 0, round: 0 });
-    }
+    this.bar = Math.floor(this.abs / 16);
     return true;
-  }
-  /** Two whole bars stay, with the one that is being played. */
-  keep(pl, form) {
-    this.windows.push({ ...form, row: pl.pos.row, crow: pl.pos.crow, mode: pl.mode.mode, tracks: Array(16).fill(null) });
-    if (this.windows.length > 3) this.windows.shift();
   }
 
   /** Where in the song the chords and the form are read: the lockstep, or the chosen part's own chain. */
@@ -187,7 +179,6 @@ export class Band {
       len = Math.max(1, len);
     } else if (at.loop) { raw = 0; len = 1; }
     const form = this.form.next(raw, len);
-    if (this.windows.length) this.windows.at(-1).full = this.windows.at(-1).bar === bar - 1;
     // REPEAT: every round begins like the first one
     if (band.mode === 'REPEAT' && form.pos === 0 && bar > 0) { this.states.clear(); this.calls.clear(); this.horizon = bar * 16; this.cue = null; }
     if (bar === 0) this.horizon = 0;
@@ -214,7 +205,7 @@ export class Band {
     // back from a break that was not in the song's form: everybody on the one
     if (this.enter || (byHand && this.cue.entry)) { this.cue.entry = this.cue.all = true; this.enter = false; }
     this.chords(pl);
-    this.keep(pl, { bar, pass: form.pass, pos: form.pos, round: this.form.round });
+    if (this.tape?.cur) Object.assign(this.tape.cur, { pass: form.pass, pos: form.pos, round: this.form.round });
   }
 
   /** The chord of every 16th for the next bars: this.harm[i] = { chord, id }. */
@@ -709,18 +700,14 @@ export class Band {
     return x;
   }
 
-  /** After a step: what sounded goes into the memory, into the two bars kept for TAKE, and on the screen. */
+  /** After a step: what sounded goes into the memory and on the screen (the tape has it already). */
   heard(pl, tr, { row, ps, at, st, transpose, gen, fired, inst }) {
-    const w = this.windows.at(-1), step = this.abs & 15, p = pl.p;
-    if (!w) return;
+    const p = pl.p;
     const loud = this.audible(p, tr);
-    const t = w.tracks[tr] ??= { p: at.p, cid: at.cid, crow: at.crow, page: at.page ?? 0, t: at.t, live: at.live ? { ...pl.live[tr] } : null, loud, steps: Array(16).fill(null), insts: new Set() };
-    if (st) t.steps[step] = { st, transpose, fired: fired ? { ...fired } : null, gen: gen ? 1 : 0, ps, inst };
     let v = this.view.get(at.p);
     if (!v) { this.view.set(at.p, v = Array(16).fill(null)); if (this.view.size > 64) this.view.delete(this.view.keys().next().value); }
     v[ps] = gen && st && st.n !== NOTE_OFF ? { n: st.n + transpose - (row && isNote(row) ? transpose : 0), v: st.v, notes: st.notes, len: st.len, micro: st.micro, with: !!(row && isNote(row)), at: this.abs } : null;
     if (!fired || fired.skip || fired.n === NOTE_OFF || fired.n === undefined || inst === null) return;
-    t.insts.add(inst);
     if (!this.p) return; // (nobody listens)
     if (!loud) return;
     const kit = p.instruments[inst]?.type === 'kit';

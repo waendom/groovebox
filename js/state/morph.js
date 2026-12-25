@@ -23,7 +23,7 @@ export function editMorph(p, tr, k) {
 export const between = (t, v) => t.a + (t.b - t.a) * v / 255;
 
 /** The knobs a macro can hold: all of targets() but bends (TUNE, MACRYSYN's filter), which are no knobs of their own, and other macros. */
-export const morphable = (p, tr, inst) => targets(p, tr, inst, ALL_PADS).filter((d) => d.key !== 'pitch' && !d.bend && !d.key.startsWith('mac.'));
+export const morphable = (p, tr, inst) => targets(p, tr, inst, ALL_PADS).filter((d) => d.key !== 'pitch' && !d.bend && !d.key.startsWith('mac.') && !d.key.startsWith('mix.'));
 
 const split = (id) => { const at = id.indexOf(':'); return at < 0 ? [null, id] : [Number(id.slice(0, at)), id.slice(at + 1)]; };
 /** Note the knobs of these sounds and of the track's effects that are not in was yet: scoped key -> value. */

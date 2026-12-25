@@ -10,6 +10,7 @@ import { targets, MODES, instOn, ofTrack, scoped } from '../state/steps.js';
 import { stepName, pageOf } from '../state/phrases.js';
 import { curveOf, pointAt, setPoint, dropPoint, dropCurve, adopt, moves } from '../state/curves.js';
 import { FX_DEFS, SLOT, OWN } from '../state/fxdefs.js';
+import { valueAt } from '../sequencer/locks.js';
 import { MOVE, STEP, wrap } from './common.js';
 import { instAt } from './tracker.js';
 
@@ -72,6 +73,7 @@ function knobChoice(app, c, ph, notes) {
 function knobOwner(app, d) {
   const { project: p, ui } = app, [kind, i, type] = d.key.split('.');
   if (d.gone) return { name: 'GONE', off: 'THE SOUND NO LONGER HAS THIS KNOB' };
+  if (kind === 'mix') return { name: `TRACK ${ui.track + 1}`, tip: `THE LEVEL OF TRACK ${ui.track + 1} ON THE MIXER` };
   if (kind === 'mac') return { name: `TRACK ${ui.track + 1}`, tip: `A MACRO: PAGE K LISTS ITS KNOBS` };
   if (kind === 'fx') {
     const slot = p.fx[ui.track].slots[i], ab = SLOT[i];
@@ -195,7 +197,7 @@ function curveGraph(lane, d, own, at, playing) {
     if (!own(s)) return;
     if (!q) { for (let k = 0; k < 12; k += 4) out += rect('px-d', x + k, base, 2, 2); return; }
     for (let k = 0; k < 12; k += 2) {
-      const y = yOf(q.value + q.delta * k / 14);
+      const y = yOf(valueAt(q, k / 14));
       // a value on the zero line still shows as a thin bar
       out += rect(q.own ? 'px-a' : 'px', x + k, Math.min(y, zero), 2, Math.max(2, Math.abs(zero - y)));
     }

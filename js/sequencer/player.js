@@ -14,6 +14,7 @@ import { shiftDegrees, quantize, rng } from '../state/scale.js';
 import { clockTuring, turingNote, turingGate, turingVel, phraseInst, phraseInsts, maskHit, freshRun, clockRun } from '../state/turing.js';
 import { instOn } from '../state/steps.js';
 import { Band } from '../ensemble/band.js';
+import { Tape } from '../tape/tape.js';
 import { chordsAt, chordOn, snap } from '../ensemble/harmony.js';
 import { SMOOTH } from '../audio/smooth.js';
 import { trackGroove, groovePos } from '../state/groove.js';
@@ -85,7 +86,10 @@ export class Player {
     this.laneRuns = new Map(); // LANES of an instrument (state/lanes.js): one run, whichever track plays it
     this.laneClaim = new Map();
     this.tmRun = new Map(); // machines of an instrument (p.machines): a run of its own per track, `track:instrument`
+    this.tape = new Tape(); // what was played, bar by bar (tape/tape.js)
     this.band = new Band(); // the musicians (ensemble/band.js), silent unless the song has a band
+    this.band.tape = this.tape;
+    this.stays = Array(TRACKS).fill(null); // a chain that plays on until the next bar though its cell holds another one by now
     this.fired = null; // what trigger() played last: { n, vel } or { skip } when chance left it out
     // per track: null = follows the song, { cid, row, crow } = loops its own chain, { stop: true } = silent
     this.live = Array(TRACKS).fill(null);
@@ -181,6 +185,8 @@ export class Player {
     this.passes.forEach((m) => m.clear());
     this.rand = rng(this.p.seed ?? 1); // same song, same random choices on every play
     this.tmRun.clear(); this.laneRuns.clear();
+    this.stays.fill(null); this.then = null;
+    this.tape.begin();
     this.band.start(this);
     this.curVoice.fill(null);
     this.chordV.fill(null);
@@ -214,6 +220,7 @@ export class Player {
     this.clearDetail();
     if (this.e.stopSequenced) this.e.stopSequenced();
     else this.e.allNotesOff();
+    this.tape.close();
     this.band.settle(this);
     this.band.halt = null;
     this.curVoice.fill(null); this.chordV.fill(null); this.tails.fill(null);
@@ -310,9 +317,16 @@ export class Player {
     pos.step++;
     if (pos.step < 16) return;
     pos.step = 0;
+    this.stays.fill(null);
     const m = this.mode;
     pos.crow++; // (bars: a long phrase takes several)
-    if (m.mode === 'phrase') { if (pos.crow >= pagesOf(this.p.phrases[m.phraseId])) pos.crow = 0; return; }
+    if (m.mode === 'phrase') {
+      if (pos.crow < pagesOf(this.p.phrases[m.phraseId])) return;
+      pos.crow = 0;
+      if (this.then !== null && this.p.phrases[this.then]) m.phraseId = this.then; // another phrase takes over the loop
+      this.then = null;
+      return;
+    }
     if (m.mode === 'chain') { if (pos.crow >= chainBars(this.p, this.p.chains[m.chainId])) pos.crow = 0; return; }
     const oldRow = pos.row;
     const atEnd = pos.crow >= this.rowLength(oldRow);
@@ -437,7 +451,7 @@ export class Player {
       const chain = this.p.chains[L.cid], here = chainAt(this.p, chain, L.crow), cr = here && chain[here.row];
       return cr && cr.p !== null ? { p: cr.p, t: cr.t, cid: L.cid, crow: here.row, page: here.page, live: true } : null;
     }
-    const cid = m.mode === 'chain' ? (tr === m.track ? m.chainId : null) : this.p.song[row][tr];
+    const cid = m.mode === 'chain' ? (tr === m.track ? m.chainId : null) : this.stays[tr] ?? this.p.song[row][tr];
     if (cid === null || cid === undefined) return null;
     // a chain shorter than the longest one in its song row starts over instead of falling silent
     const chain = this.p.chains[cid], here = chainAt(this.p, chain, crow), cr = here && chain[here.row];
@@ -480,11 +494,12 @@ export class Player {
     const ending = this.mode.mode === 'song' && crow + 1 >= this.rowLength(row) &&
       (this.cue !== null && this.rowHasChains(this.cue) ? this.cue <= row : !this.rowHasChains(row + 1));
     const swingAt = (tr) => (odd ? sd * (2 * (this.p.tracks[tr]?.swing ?? this.p.swing) / 100 - 1) : 0);
-    const ev = { time: t0 + (odd ? sd * (2 * this.p.swing / 100 - 1) : 0), dur: sd, mode: this.mode.mode, row, crow, step, steps: [], notes: [], phrases: [], chains: [], crows: [] };
+    const ev = { time: t0 + (odd ? sd * (2 * this.p.swing / 100 - 1) : 0), dur: sd, mode: this.mode.mode, row, crow, step, steps: [], notes: [], phrases: [], chains: [], crows: [], t0 };
     ev.auto = [];
     ev.grid = []; // per track: where its step stands before the step's own offset (live recording)
     ev.index = this.stepIndex;
     if (step % 4 === 0 && this.clickOn?.()) this.e.click(t0, step === 0);
+    this.tape.tick(this);
     // the band decides for everybody before the first track plays
     const band = this.band.before(this) ? this.band : null;
     for (let tr = 0; tr < this.p.tracks.length; tr++) {
@@ -537,6 +552,7 @@ export class Player {
       this.stepT = start;
       this.fired = null;
       if (st) ev.notes[tr] = this.trigger(tr, st, transpose, start, dur, at.p);
+      this.tape.step(this, tr, { ps, at, st, transpose, gen: take?.gen, fired: this.fired, inst: this.lastInst[tr], loud: this.band.audible(this.p, tr) });
       if (band) band.heard(this, tr, { row, ps, at, st, transpose, gen: take?.gen, fired: this.fired, inst: this.lastInst[tr] });
       // the instrument's table runs on, at its TABLE TIC (from the tick after a note that started it)
       if (this.tbl[tr]) this.runTable(tr, start, dur, this.tblFrom ?? 0);

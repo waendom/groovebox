@@ -6,8 +6,33 @@ import { targets, instOn, ofTrack, scoped } from '../state/steps.js';
 import { between } from '../state/morph.js';
 import { chOf } from '../state/fxdefs.js';
 
+/** A step is TICKS_IN long for what a point does inside it (x.sub: [tick, value, tick, value ...], see state/steps.js). */
+export const TICKS_IN = 96;
+/** What a point plays on its own step: value, delta to the end, and with x.sub the way in between as sub: [[0..1, value] ...]. */
+function own(x, end) {
+  const out = { value: x.value, delta: end - x.value };
+  if (x.sub?.length) { out.sub = []; for (let i = 0; i < x.sub.length; i += 2) out.sub.push([x.sub[i] / TICKS_IN, x.sub[i + 1]]); out.sub.push([1, end]); }
+  return out;
+}
+/** The value a point leaves behind, and where in its step (0..1) it got there. */
+const leaves = (x) => (x.sub?.length ? [x.sub.at(-1), x.sub.at(-2) / TICKS_IN] : [x.value, 0]);
+/** The straight pieces of a step: [from (0..1), value, to, value]. */
+export function pieces(q) {
+  if (!q.sub) return [[0, q.value, 1, q.value + q.delta]];
+  const out = [];
+  let f = 0, v = q.value;
+  for (const [t, w] of q.sub) { if (t > f) out.push([f, v, t, w]); f = t; v = w; }
+  return out;
+}
+/** Where the knob stands f (0..1) of the way through the step. */
+export function valueAt(q, f) {
+  if (!q.sub) return q.value + q.delta * f;
+  const [a, v, b, w] = pieces(q).find((x) => f < x[2]) ?? [0, q.sub.at(-1)[1], 1, q.sub.at(-1)[1]];
+  return v + (w - v) * (f - a) / (b - a);
+}
+
 /**
- * What the points of a phrase make of its knobs on one step: scoped key -> { value, delta (over the step) }.
+ * What the points of a phrase make of its knobs on one step: scoped key -> { value, delta (over the step), sub (own) }.
  * It depends on the phrase alone, so what the editor draws is what plays, wherever playback comes from:
  *   LOCK (ONLY HERE)  counts on its own step and lies over the others
  *   HOLD (STAYS)      counts up to the next point or the end of the phrase; every pass starts normal
@@ -20,25 +45,26 @@ export function curveValues(phrase, step, inst = null) {
     const points = phrase?.[row]?.locks;
     if (!points?.length) continue;
     const owner = instOn(phrase, row, inst);
-    for (const { key, mode, value } of points) {
+    for (const { key, mode, value, sub } of points) {
       const id = scoped(key, owner);
       if (!knobs.has(id)) knobs.set(id, []);
-      knobs.get(id).push({ row, mode, value });
+      knobs.get(id).push(sub ? { row, mode, value, sub } : { row, mode, value });
     }
   }
   const values = new Map();
   for (const [id, points] of knobs) {
     const here = points.find((x) => x.row === step);
-    if (here?.mode === 'LOCK') { values.set(id, { value: here.value, delta: 0 }); continue; }
+    if (here?.mode === 'LOCK') { values.set(id, own(here, leaves(here)[0])); continue; }
     const from = points.findLast((x) => x.row <= step && x.mode !== 'LOCK') ?? points.findLast((x) => x.mode === 'SLIDE' && x === points.findLast((q) => q.mode !== 'LOCK'));
     if (!from) continue;
     const to = from.mode === 'SLIDE' && points.length > 1 ? points[(points.indexOf(from) + 1) % points.length] : null;
-    if (!to) { if (from.row <= step) values.set(id, { value: from.value, delta: 0 }); continue; }
+    const [left, since] = leaves(from);
+    if (!to) { if (from.row <= step) values.set(id, from.row === step ? own(from, left) : { value: left, delta: 0 }); continue; }
     const span = (to.row - from.row + size) % size, gone = (step - from.row + size) % size;
     // past the point it glided to: that was ONLY HERE, so the knob is normal again
     if (gone >= span) continue;
-    const delta = (to.value - from.value) / span;
-    values.set(id, { value: from.value + delta * gone, delta });
+    const delta = (to.value - left) / (span - since);
+    values.set(id, gone ? { value: left + delta * (gone - since), delta } : own(from, left + delta * (1 - since)));
   }
   return values;
 }
@@ -139,7 +165,7 @@ export class Locks {
       const at = values.get('mac.' + k);
       if (at) for (const t of m?.t ?? []) {
         const id = scoped(t.key, t.i);
-        if (!values.has(id)) values.set(id, { value: between(t, at.value), delta: (t.b - t.a) * at.delta / 255 });
+        if (!values.has(id)) values.set(id, { value: between(t, at.value), delta: (t.b - t.a) * at.delta / 255, ...(at.sub ? { sub: at.sub.map(([f, v]) => [f, between(t, v)]) } : {}) });
       }
     });
     if (!values.size) return;
@@ -168,9 +194,11 @@ export class Locks {
     const apply = (def, set, id = null) => {
       const data = at(def.key, id);
       if (!data) return;
-      const count = data.delta ? Math.min(96, Math.max(2, Math.ceil(duration * 400))) : 1;
-      for (let i = 0; i < count; i++) {
-        set(Math.min(def.max, Math.max(0, Math.round(data.value + data.delta * i / count))), time + (i ? duration * i / count : -FX_LEAD));
+      for (const [f, v, to, w] of pieces(data)) {
+        const long = duration * (to - f), count = w !== v ? Math.min(96, Math.max(2, Math.ceil(long * 400))) : 1;
+        for (let i = 0; i < count; i++) {
+          set(Math.min(def.max, Math.max(0, Math.round(v + (w - v) * i / count))), time + (f || i ? duration * f + long * i / count : -FX_LEAD));
+        }
       }
       this.restore.push(t => set(unlocked(def, id), t - FX_LEAD));
     };
@@ -178,15 +206,20 @@ export class Locks {
     // between tracker ticks. FX setters use their own smoothing and clock.
     const ramp = (def, param, convert, id, lead = 0, base = () => convert(unlocked(def, id))) => {
       if (!param) return;
-      const { value, delta } = at(def.key, id);
       const line = this.lines.get(param) ?? new Line(param, def.max, () => e.now ?? 0);
       this.lines.set(param, line);
       line.to = v => convert(Math.max(0, Math.min(def.max, v)));
-      line.go(value, Math.max(0, time - lead), unlocked(def, id), delta, duration);
+      for (const [f, v, to, w] of pieces(at(def.key, id))) line.go(v, Math.max(0, time - lead) + duration * f, unlocked(def, id), w - v, duration * (to - f));
       this.restore.push(t => line.leave(Math.max(0, t - lead), unlocked(def, id), base()));
     };
     for (const d of targets(p, tr, null)) {
       if (d.group === 'MACRO' || !at(d.key, null)) continue;
+      if (d.key === 'mix.vol') {
+        // the fader of the track: a muted one stays silent
+        const t = p.tracks[tr], out = () => (t.mute || (!t.solo && p.tracks.some((x) => x.solo)) ? 0 : 1);
+        ramp(d, e.ch?.[chOf(tr)]?.vol?.gain, (v) => conv.level(v) * out(), null);
+        continue;
+      }
       const [, i, type, k] = d.key.split('.');
       const slot = e.ch?.[chOf(tr)]?.slots[i];
       if (!slot?.fx || slot.type !== type) continue;

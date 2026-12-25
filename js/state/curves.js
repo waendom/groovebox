@@ -23,6 +23,7 @@ export function setPoint(ph, row, key, inst, value, mode = null) {
     (st.locks ??= []).push(x);
   }
   x.value = value;
+  delete x.sub; // (what a hand did inside the step goes with its old value)
   if (mode) x.mode = mode;
   return x;
 }

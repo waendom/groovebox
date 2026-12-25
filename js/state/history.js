@@ -42,8 +42,7 @@ async function audioKey(ch) {
   return cache.get(ch);
 }
 
-async function capture(project, library) {
-  const json = JSON.stringify(project);
+async function capture(project, library, json = JSON.stringify(project)) {
   const ids = usedUserSamples(project);
   const entries = await Promise.all(ids.map(id => library.ensure(id)));
   const refs = [], audio = new Map();
@@ -74,7 +73,7 @@ export function checkpoint(project, library, reason = 'AUTO', label = '') {
   const task = Promise.all([queue, data]).then(([, { json, refs, audio, signature }]) =>
     transact(stores, 'readwrite', async (versions, scores, recordings) => {
       const rows = await request(versions.getAll());
-      const own = rows.filter(r => r.name === name).reverse();
+      const own = rows.filter(r => r.name === name && !r.take).reverse();
       const last = own[0];
       if (last?.signature === signature) {
         if (!label || last.label === label) return false;
@@ -117,7 +116,42 @@ export function versionCount(name, then) {
 export async function versionList() {
   await queue;
   if (storage.readonly || !storage.database) throw new Error('VERSION STORAGE UNAVAILABLE');
-  return (await idb('versions', 'readonly', s => s.getAll())).reverse();
+  return (await idb('versions', 'readonly', s => s.getAll())).filter(r => !r.take).reverse();
+}
+
+/* ---------- moments and performances (js/tape/store.js): kept beside the versions, with the samples they play ---------- */
+/** project: any song whose instruments hold every sample that is needed; json: what is stored; take: the row's own facts. Returns its id. */
+export function addTake(project, library, json, take) {
+  const data = capture(project, library, json);
+  const task = Promise.all([queue, data]).then(([, { refs, audio, signature }]) =>
+    transact(stores, 'readwrite', async (versions, scores, recordings) => {
+      const id = await request(versions.add({ name: take.song, saved: take.saved, refs, signature, take }));
+      scores.add(json, id);
+      for (const [key, ch] of audio) if (!await request(recordings.count(key))) recordings.add(ch, key);
+      return id;
+    }));
+  queue = task.catch(() => {});
+  return task;
+}
+export async function takeRows() {
+  await queue;
+  if (!storage.database) return [];
+  return (await idb('versions', 'readonly', s => s.getAll())).filter(r => r.take).reverse();
+}
+/** What was stored, and its samples: { json, refs, audio (by key) }. */
+export async function readTake(id) {
+  await queue;
+  return transact(stores, 'readonly', async (versions, scores, recordings) => {
+    const row = await request(versions.get(id)), json = row && await request(scores.get(id));
+    if (!json) throw new Error('TAKE NOT FOUND');
+    const audio = new Map();
+    for (const { key } of row.refs) if (!audio.has(key)) audio.set(key, await request(recordings.get(key)));
+    return { json, refs: row.refs, audio };
+  });
+}
+export async function changeTake(id, take) {
+  await queue;
+  return transact(['versions'], 'readwrite', async (versions) => { const row = await request(versions.get(id)); if (row) versions.put({ ...row, take: { ...row.take, ...take } }); });
 }
 
 export async function deleteVersion(id) {

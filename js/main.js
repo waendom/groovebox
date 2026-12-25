@@ -33,6 +33,7 @@ import { usedUserSamples, makeProjectFile, readProjectFile, remapSamples, freeNa
 import { Engine, PREVIEW_TRACK, SKIP_SECONDS } from './audio/engine.js';
 import { SKIP_ID } from './audio/samples.js';
 import { Player } from './sequencer/player.js';
+import { valueAt } from './sequencer/locks.js';
 import { Audition } from './sequencer/audition.js';
 import { createInput } from './input/buttons.js';
 import { gamepadInput } from './input/gamepad.js';
@@ -1090,7 +1091,7 @@ app.liveKnob = (c, key, inst = null) => {
   if (!q) return null;
   const hand = engine.knobHold(c, key, inst);
   if (hand) return hand.v ?? null;
-  return Math.max(0, Math.round(q.value + q.delta * clamp((engine.now - ev.time) / ev.dur, 0, 1)));
+  return Math.max(0, Math.round(valueAt(q, clamp((engine.now - ev.time) / ev.dur, 0, 1))));
 };
 /** Does a curve move this knob in the phrase the track plays (or shows)? */
 app.knobMoves = (c, key, inst = null) => {

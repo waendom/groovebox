@@ -43,6 +43,22 @@ export function writeNote(st, { n, i, v, micro = 0, len = 16 }, chord = false) {
   return st;
 }
 
+/**
+ * What a point does inside its step, as JAM HISTORY takes it over from the hand: sub = [tick, value, tick, value ...], ticks of
+ * 1/96 step after the step's beginning, rising. The knob goes in straight lines from the point's value over these; a
+ * point set by hand has none.
+ */
+export const MAX_INSIDE = 16;
+function inside(sub) {
+  if (!Array.isArray(sub)) return {};
+  const out = [];
+  for (let i = 0; i + 1 < sub.length && out.length < 2 * MAX_INSIDE; i += 2) {
+    const t = sub[i] | 0;
+    if (t >= 1 && t <= 95 && t > (out.at(-2) ?? 0)) out.push(t, clamp(sub[i + 1] | 0, 0, 255));
+  }
+  return out.length ? { sub: out } : {};
+}
+
 /** rep (drums): a hit that is struck 2 to 4 times inside its step (a burst), up: getting louder instead of softer. */
 function repeats(x) {
   const n = x.rep | 0;
@@ -69,7 +85,7 @@ export function sanitizeStep(st) {
     st.locks = (Array.isArray(st.locks) ? st.locks : []).slice(0, MAX_LOCKS)
       .filter(x => typeof x?.key === 'string' && /^[a-zA-Z0-9.]{1,48}$/.test(x.key)
         && MODES.includes(x.mode) && !seen.has(x.key) && seen.add(x.key))
-      .map(x => ({ key: x.key, mode: x.mode, value: clamp(x.value | 0, 0, 255) }));
+      .map(x => ({ key: x.key, mode: x.mode, value: clamp(x.value | 0, 0, 255), ...inside(x.sub) }));
     if (!st.locks.length) delete st.locks;
   }
 }
@@ -82,7 +98,7 @@ export function instOn(ph, row, fallback = null) {
 }
 // A point on a step belongs to the instrument in effect there (a pad's knob to that pad as well), so a
 // held CUTOFF of the bass never reaches the stab on the same track. Effects and macros belong to the track.
-export const ofTrack = (key) => key.startsWith('fx.') || key.startsWith('mac.');
+export const ofTrack = (key) => key.startsWith('fx.') || key.startsWith('mac.') || key.startsWith('mix.');
 export const scoped = (key, inst) => (ofTrack(key) ? key : inst + ':' + key);
 
 const pct = (b) => Math.round(b / 2.55) + '%';
@@ -136,6 +152,8 @@ export function targets(p, tr, id, pads = []) {
       add('fx.' + i + '.' + slot.type + '.' + k, 'FX ' + SLOT[i] + ' ' + d.label, slot.params[slot.type]?.[k] ?? d.def, d.max, d.fmt);
     });
   });
+  group = 'MIXER';
+  if (p.tracks?.[tr]) add('mix.vol', 'TRACK LEVEL', p.tracks[tr].vol, 255, conv.db);
   group = 'MACRO';
   p.morphs?.[tr]?.forEach((m, k) => { if (m?.t.length) add('mac.' + k, m.n ?? 'MACRO ' + (k + 1), m.v, 255, pct); });
   return list;
