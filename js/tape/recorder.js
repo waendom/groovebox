@@ -7,6 +7,7 @@ import { cut, trimmed, MAX_BARS } from './moment.js';
 import { saveTake, takeList, loadTake, dropTake, nameTake } from './store.js';
 
 export const BEFORE = [1, 2, 4, 8, 16], AFTER_BARS = [0, 1, 2, 4, 8];
+const WHOLE = 32; // bars a MOMENT goes back at most for the sake of a move
 const KEY = 'groovebox.history.v1';
 const DEFAULTS = { on: true, length: 64, motion: true, before: 4, after: 2 };
 
@@ -112,8 +113,8 @@ export class Recorder {
     if (!now) return 'NOTHING PLAYED YET TO MARK';
     const no = this.nextNo(), last = this.lastMove(now.no - s.before - 1);
     let from = Math.max(tape.bars[0].no, now.no - s.before);
-    // a move that began earlier stays whole
-    if (last && last.start < from * 16) from = Math.max(tape.bars[0].no, Math.floor(last.start / 16));
+    // a move that began earlier stays whole (one that goes on for minutes: its last bars)
+    if (last && last.start < from * 16) from = Math.min(from, Math.max(tape.bars[0].no, now.no - WHOLE, Math.floor(last.start / 16)));
     const w = { no, from, to: env.player.playing ? now.no + s.after : now.no, song: env.song(), focus: last ? { tr: last.tr, key: last.key, inst: last.inst, id: last.id } : null, hold: { from } };
     tape.held.add(w.hold);
     this.waiting.push(w);

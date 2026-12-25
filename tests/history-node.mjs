@@ -277,6 +277,8 @@ for (const mode of ['EVOLVE', 'FREE JAM']) {
   let most = 0;
   a.run(240, (t, at) => { for (let c = 0; c < 6; c++) p.fx[c].slots[0].params[type(c)][0] = Math.round(128 + 100 * Math.sin(t * (1 + c / 5))); most = Math.max(most, a.rec.tape.bars.length); });
   const { tape } = a.rec, points = tape.moves.reduce((n, m) => n + m.pts.length / 2, 0);
+  a.rec.mark(); a.run(3);
+  assert.equal(a.rec.takes[0].bars, 35, 'a moment goes back for a whole move, but not for minutes');
   assert.ok(most <= 130 && tape.texts.last.size < 60, `bars ${most}, texts ${tape.texts.last.size}`);
   assert.ok(points < 200 * 6 * 26, `six knobs that never stand still: ${points} corners`);
   // a moment of a touch that goes on for minutes holds its own part of it, and the same line

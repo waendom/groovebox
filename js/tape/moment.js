@@ -26,7 +26,7 @@ export const MAX_BARS = 1024; // 64 song rows of 16 bars
 function part(m, a, b) {
   const { pts } = m, i = Math.max(0, cornerAt(pts, a) - 2), j = Math.min(pts.length, cornerAt(pts, b) + 2);
   if (m.thin && j - i > pts.length / 2) return m;
-  const x = { ...m, pts: pts.slice(i, j), done: 0 };
+  const x = { ...m, pts: pts.slice(i, j), done: Math.max(0, Math.min(j, m.done ?? 0) - i) };
   if (i) x.from = pts[i + 1];
   return slim(x);
 }
