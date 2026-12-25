@@ -53,6 +53,7 @@ line numbers: they drift. Keep this file up to date when a file, view or concept
 | Live recording of notes | `live recording (piano and pads)` |
 | Recording knob moves into curves, the knob in the hand (`touch`), live values for the screen | `curves: knob moves recorded` (`grab`, `curveWrite`, `letGo`, `recordTurned`, `app.liveKnob`, `app.knobMoves`, `app.setKnob`, `app.turnMacro`, `engine.knobHold`) |
 | Drawing a curve with a finger | `function drawCurve` → `SCREENS.curves.draw` |
+| REC pressed, held (JAM HISTORY), with EDIT (MARK), SHIFT, OPTION | `function recordKey`, `recordUp`, `takeEditBack`, `REC_HOLD`; `app.mark`, `app.openHistory`, `app.renderMoment` |
 | Frame loop, blink, redraw | `function frame` ; the screen keeps 21 row elements + an `.overlay` layer and replaces only changed rows: `function paintScreen` (`Grid.lines()`, `Grid.overlayHtml()`; counters `app.redrawnRows`, `app.draws`) |
 | PLAY / SHIFT+PLAY / cue / solo / mute | `function playKey` |
 | Button events → screens (global keys first) | `function onInput` |
@@ -131,6 +132,8 @@ a note under the cursor, else above N once you are on it, or while used; V, E: o
 | (CAST on BAND) | `bcast` | `cast.js` | every track with its role; EDIT+↑↓ swaps tracks, GIVE ROLES |
 | J (left of B, only while on B or J: `PAIRS`) | `jam` | `jam.js` | eight sliders for the whole band, BREAK, SIZE, GLIDE, per song row; meaning: `js/ensemble/jam.js` |
 | (TAKE on BAND) | `btake` | `take.js` | the last two whole bars: listen, lock, take one track or all |
+| (REC held, on any page) | `hist`, `hopt`, `htracks`, `hev`, `takes` | `history.js` (`contextOf`: what a page opens it with; `aim`, `setKind`, `step`: the chosen piece; `take(`: USE AS; `listen(`), long lists `listpage.js` | what was just played and moved: pictures, options, every event, kept moments. Its parent is the page it was opened from (`PARENT.hist` is set then) |
+| (PROJECT > RECORDING) | `perf` | `history.js` | the recorder for whole sessions |
 | (EDIT+→ on a sample in SAMPLES) | `smpedit` | `smpedit.js` | sample editor: `openSampleEdit(app, id)`, `processSample(ch, sr, { from, to, fin, fout, norm, rev })` (always saved as a new sample via `samples.add`), listening via `engine.auditionChannels(ch, sr, note, root)` |
 | (A on SLICES FREE in the sampler) | `cuts` | `cuts.js` | slice editor; hit detection `js/audio/onsets.js` (`detectHits`, `evenCuts`, `cutsOf(inst, lib)` → `inst.cuts`, `inst.cutsFor`) |
 | (OPT tap or ENV zone on INST) | `env` | `envelope.js` | `envelopesOf(app, obj)`: every envelope (amp, ENV modules, FM mod env, MacrySyn decay, drum pad AMP/FILTER/PITCH, MODS envelopes) with shape, defs, values |
@@ -222,6 +225,27 @@ one number of a FREE JAM run); `js/sequencer/player.js` calls it, so live, WAV a
 - `?bandlog` prints who answered whom, where and why (`app.bandLog`, `band.log` with `band.debug`).
 - A setting page made of rows: `js/screens/rows.js` (`rowsPage`, `number`, `choice`, `door`). EDIT alone acts when it is let go
   (`tapped`, `willEdit`), so EDIT + arrows only changes the value; TURING does the same.
+
+## JAM HISTORY: `js/tape/*` (what was played and moved, without REC)
+
+It only watches: nothing in here plays (but `preview.js`), decides, draws or makes an undo step. Off (PROJECT > RECORDING) it keeps the
+three bars TAKE needs and nothing else.
+
+| Topic | Where |
+|---|---|
+| The tape: bars, steps as they were decided, knob moves with their corners, switches, notes by hand, states as texts that are shared while nothing changes | `tape.js` (`tick(`, `step(` called by `Player.playStep`; `place(`: a time of the audio clock as a place in steps; `move(`, `settle(`, `trim(`; `held`: whoever needs older bars). `band.windows` (TAKE) is a view of it |
+| Which knob or switch was moved, on whatever page: the song compared with the last look, once per drawing | `watch.js` (`look(`; `accept…`: values the song set itself); a new kind of setting needs a line there, or it is not seen |
+| Moments, performances, settings of the device, MARK | `recorder.js` (`Recorder`: `changed()` from `scheduleSession`, `frame()` from the frame loop) |
+| A knob's line, SHAPE, points of a curve from it (`sub`: corners inside a step), REVERSE | `line.js` (`lineOf(`, `shaped(`, `pointsOf(`, `putPoints(`, `reversed(`) |
+| A piece as phrase, chain or song: FREEZE, KEEP, HYBRID, levels and mutes as a curve of `mix.vol`, FXO, TPO, other sounds as copies of the instrument, rows of up to 16 bars, long phrases when 256 are not enough | `moment.js` (`cut(`, `prepare(`, `barOf(`, `songOf(`, `planPhrase(`, `planChain(`, `planHere(`, `applyPlan(`) |
+| Every event as a line of text | `events.js` |
+| Hearing it beside the song: a second engine on the same audio clock | `preview.js` |
+| Stored beside the versions, with its samples | `store.js` (`pack(`, `unpack(`), `js/state/history.js` `addTake(` |
+| Tests | `node tests/history-node.mjs` (what comes back, measured), `tests/history.py` (keys, pages, storage), `python3 tests/historyload.py [minutes]` (long runs with it on and off; not part of check.py) |
+
+- Time on the tape: bar number × 16 + step. Bar numbers go on over STOP and never repeat; `bar.run` says which PLAY it was.
+- A step of a musician or machine is kept as the object itself (its length can still be cut), a written one as a copy.
+- A curve point can hold `sub: [tick, value, …]` (1/96 step). `curveValues` gives it on, `pieces(` / `valueAt(` in locks.js read it.
 
 ## State helpers: `js/state/*`
 

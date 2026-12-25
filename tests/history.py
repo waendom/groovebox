@@ -164,7 +164,31 @@ def history_checks(browser, base, add=None):
     check('LISTEN: ein eigener Klangweg, der Song läuft stumm weiter und kommt zurück; Projekt und Undo unverändert',
           during[0] and during[1] and during[2] and heard > .01 and after == [False, True, True, True, True] and not errors, [during, heard, after, errors])
 
+    # ---------- the sound of it ----------
+    js("() => { a.player.stop(); a.screenInput({ type: 'b' }); }")
+    boot('?demo&test')
+    js("() => { a.player.start({ mode: 'song', row: 0 }); }")
+    bars(4.2)
+    sound = js("""async () => { a.player.stop(); await new Promise((r) => setTimeout(r, 200));
+      const { cut, songOf } = await import('/js/tape/moment.js'), { renderAudio } = await import('/js/audio/render.js'), t = a.recorder.tape, copy = (x) => JSON.parse(JSON.stringify(x)), o = { samples: a.engine.samples, sampleRate: 44100 };
+      const p0 = copy(a.project), made = songOf(cut(t, t.bars[0].no, t.bars[0].no + 3)).song, N = Math.round(4 * 16 * 60 / p0.bpm / 4 * 44100);
+      for (let i = 2; i < 64; i++) p0.song[i] = p0.song[i].map(() => null); // (its first two rows are four bars)
+      const wav = async (p) => (await renderAudio(p, o)).channels[0], A = await wav(p0), A2 = await wav(p0), B = await wav(made), rms = (f, from, to) => { let s = 0; for (let i = from; i < to; i++) s += f(i) ** 2; return Math.sqrt(s / (to - from)); };
+      // a tone whose track level goes down and up again inside a step
+      const { emptyProject } = await import('/js/state/demo.js'), { migrateProject } = await import('/js/state/migrate.js'), q = migrateProject(emptyProject());
+      q.bpm = 60; for (const c of q.fx) for (const s of c.slots) s.on = false;
+      const inst = q.instruments[2]; q.phrases[0] = Array.from({ length: 16 }, () => ({ n: null, v: null, i: null, fx: [null, null, null] })); Object.assign(q.phrases[0][0], { n: 60, v: 100, i: 2, len: 256 });
+      q.phrases[0][4].locks = [{ key: 'mix.vol', mode: 'HOLD', value: 192, sub: [30, 192, 34, 0, 62, 0, 66, 192] }]; q.phrases[0][12].locks = [{ key: 'mix.vol', mode: 'HOLD', value: 0 }];
+      q.chains[0] = Array.from({ length: 16 }, (_, i) => ({ p: i ? null : 0, t: 0 })); q.song[0][0] = 0;
+      const C = (await renderAudio(q, { ...o, stem: 0 })).channels[0], at = (s, e) => rms((i) => C[i], Math.round(s * .25 * 44100), Math.round(e * .25 * 44100));
+      return { own: rms((i) => A[i] - A2[i], 0, N), diff: rms((i) => A[i] - B[i], 0, N), loud: rms((i) => A[i], 0, N), before: at(4.05, 4.28), hole: at(4.42, 4.6), after: at(4.75, 4.98), end: at(12.3, 15.9) }; }""")
+    check('Klang: vier übernommene Takte klingen wie das Original (Unterschied nicht größer als zwischen zwei Wiedergaben), eine Kurve bewegt sich im Schritt, Stumm ist stumm',
+          sound['diff'] < sound['own'] * 1.6 + .0015 and sound['loud'] > .03 and sound['before'] > .01 and sound['hole'] < sound['before'] * .02 and sound['after'] > sound['before'] * .6 and sound['end'] < sound['before'] * .02 and not errors,
+          [{k: round(v, 5) for k, v in sound.items()}, errors])
+
     # ---------- a performance ----------
+    js("() => { a.player.start({ mode: 'song', row: 0 }); }")
+    bars(1)
     js("() => { a.go('perf'); a.pick('RECORD'); a.press(); a.go('song'); }")
     bars(1)
     js("() => { a.project.tracks[2].mute = true; a.engine.updateTracks(); a.changed(); }")

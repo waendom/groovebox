@@ -23,6 +23,7 @@ export class Recorder {
     this.dirty = false;
     this.at = 0;          // the audio clock at the last change
     this.listed = null;
+    this.due = new Set(); // long ones that are stored after STOP
     this.apply();
   }
   apply() {
@@ -44,6 +45,8 @@ export class Recorder {
   changed() { this.tape.changed(); if (!this.dirty) this.dirty = true; this.at = this.env.engine.now; }
   /** Values that came back or were set by the song itself (undo, a recorded turn, a command): no hand did that. */
   forget() { this.tape.changed(); this.watch.forget(); }
+  /** Something that is pressed and stands in no setting (BREAK). */
+  press(key, to) { const { player, engine } = this.env; if (this.tape.on && player.playing) this.tape.event({ at: this.tape.place(player, engine.now), tr: null, inst: null, key, from: null, to, src: 'HAND' }); }
   /** A command moved an effect. */
   fxSet(c) { this.watch.acceptFx(this.env.project(), c); }
   /** A TPO command set the tempo. */
@@ -55,7 +58,7 @@ export class Recorder {
     const { env, tape } = this, { player } = env;
     if (!tape.on) { this.dirty = false; return; }
     if (!player.playing) {
-      if (tape.playing) { tape.playing = false; tape.release(wall); tape.settle(env.project()); this.finish(); }
+      if (tape.playing) { tape.playing = false; tape.release(wall); tape.settle(env.project()); this.finish(); for (const t of this.due) this.store(t); this.due.clear(); }
       this.dirty = false;
       this.watch.forget();
       return;
@@ -135,6 +138,8 @@ export class Recorder {
     return t;
   }
   store(t) {
+    // a long one is written when the song stands still, so it never meets its clock
+    if (t.bars > 64 && this.env.player.playing) { this.due.add(t); return; }
     this.env.later(() => {
       if (!this.takes.includes(t)) return;
       t.storing = saveTake(t, this.env.engine.samples).then((id) => { t.id = id; t.failed = false; this.env.redraw(); }, () => { t.failed = true; this.env.say('MOMENT STAYS ONLY UNTIL YOU CLOSE THE APP'); });

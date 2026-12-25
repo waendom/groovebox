@@ -14,7 +14,7 @@ import { createDemo, emptyProject, emptyChain, emptyPhrase } from './state/demo.
 import { randomDemo } from './state/demos.js';
 import { Recorder } from './tape/recorder.js';
 import { Preview } from './tape/preview.js';
-import { openHistory, historyOpen } from './screens/history.js';
+import { openHistory, historyOpen, markHere } from './screens/history.js';
 import { TakePlayer } from './sequencer/takeplay.js';
 import { takeSong } from './ensemble/take.js';
 import { migrateProject } from './state/migrate.js';
@@ -680,7 +680,7 @@ const app = {
     startPlayback({ mode: 'song', row: first.row, live }, `PERFORM: ${cues.filter(Boolean).length} TRACK(S) PLAY`);
   },
   /** MARK: the last bars, this one and the next stay (EDIT+REC, M, minus on a gamepad). Nothing stops, no page opens. */
-  mark() { app.msg(recorder.mark()); needsDraw = true; },
+  mark() { app.msg(markHere(app) ?? recorder.mark()); needsDraw = true; },
   changed() { scheduleAutosave(); },
   /** The keyboard of PROJECT for the name of something else. done(name) with OK, back() with OPTION. */
   nameSomething(name, path, done, back) { ui.versions = null; ui.nameKb = { focus: 2, kr: 1, kc: 0, pos: Math.min(name.length, 12), draft: { name }, path, done, back }; app.go('project'); },

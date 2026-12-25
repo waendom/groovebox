@@ -16,7 +16,7 @@ export function pack(m) {
   };
   const { bars, moves, events, notes, ...head } = m;
   return JSON.stringify({ v: 1, ...head,
-    bars: bars.map(({ tracks, state: s, ...b }) => ({ ...b, s: state(s), t: tracks.map((t) => { if (!t) return 0; const { ph, steps: l, ...x } = t; return { ...x, ph: no(ph), st: l.map(step) }; }) })),
+    bars: bars.map(({ tracks, state: s, ...b }) => ({ ...b, s: state(s), t: tracks.map((t) => { if (!t) return 0; const { ph, mo, steps: l, ...x } = t; return { ...x, ph: no(ph), mo: no(mo), st: l.map(step) }; }) })),
     moves: moves.map(({ wall, hold, over, thin, ...x }) => x), events, notes: notes.map(({ t, ...x }) => x), texts });
 }
 export function unpack(text) {
@@ -28,7 +28,7 @@ export function unpack(text) {
     if (!states.has(i)) { const { inst, fx, ...parts } = JSON.parse(texts[i]); states.set(i, { rev: 0, inst: Object.fromEntries(Object.entries(inst).map(([k, n]) => [k, get(n)])), fx: fx.map(get), ...Object.fromEntries(Object.entries(parts).map(([k, n]) => [k, get(n)])) }); }
     return states.get(i);
   };
-  return { ...m, bars: bars.map(({ s, t, ...b }) => ({ ...b, state: state(s), tracks: t.map((x) => { if (!x) return null; const { ph, st, ...y } = x; return { ...y, ph: get(ph), steps: st.map(obj) }; }) })) };
+  return { ...m, bars: bars.map(({ s, t, ...b }) => ({ ...b, state: state(s), tracks: t.map((x) => { if (!x) return null; const { ph, mo, st, ...y } = x; return { ...y, ph: get(ph), mo: get(mo ?? -1), steps: st.map(obj) }; }) })) };
 }
 
 /** Every instrument the moment ever had: for the samples that must stay with it. */

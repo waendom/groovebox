@@ -17,7 +17,7 @@ import { PAGE, pagesOf } from '../state/phrases.js';
 import { curveValues } from '../sequencer/locks.js';
 import { phraseOf, DONE } from '../ensemble/take.js';
 import { thin, fine } from './tape.js';
-import { Line, lineOf, shaped, pointsOf, putPoints } from './line.js';
+import { Line, lineOf, linesOf, shaped, pointsOf, putPoints } from './line.js';
 
 const clone = (x) => JSON.parse(JSON.stringify(x));
 export const MAX_BARS = 1024; // 64 song rows of 16 bars
@@ -86,19 +86,8 @@ function pageCurves(ph, page) {
   const out = clone(ph.slice(page * PAGE, page * PAGE + PAGE));
   while (out.length < PAGE) out.push(emptyPhrase()[0]);
   if (ph.length <= PAGE || !ph.some((st) => st.locks?.length)) return out;
-  const lines = new Map();
-  for (let s = 0; s < PAGE; s++) {
-    if (page * PAGE + s >= ph.length) break;
-    for (const [id, q] of curveValues(ph, page * PAGE + s)) {
-      if (!lines.has(id)) lines.set(id, { from: s, last: s - 1, line: new Line(q.value, []) });
-      const l = lines.get(id);
-      if (l.last !== s - 1) continue; // (a curve that stops and begins again keeps its first part: seen nowhere yet)
-      l.last = s;
-      for (const [f, v] of [[0, q.value], ...(q.sub ?? [[1 - 1e-6, q.value + q.delta]])]) l.line.pts.push(s + Math.min(f, 1 - 1e-6), v);
-    }
-  }
   for (const st of out) delete st.locks;
-  for (const [id, l] of lines) { const c = id.indexOf(':'), key = id.slice(c + 1), inst = c < 0 ? null : Number(id.slice(0, c)); putPoints(out, l.from, key, inst, pointsOf(l.line, l.from, l.last - l.from + 1)); }
+  for (const l of linesOf(ph, page * PAGE, PAGE).values()) putPoints(out, l.from, l.key, l.inst, pointsOf(l.line, l.from, l.n));
   return out;
 }
 
@@ -148,7 +137,7 @@ export function barOf(x, bar, tr, { whole = true } = {}) {
     ph = ph ? clone(ph) : emptyPhrase();
     for (const k of curves) x.left.points += handCurve(x, ph, k, at);
   }
-  return ph ? { ph, t: tp, frozen, from: t?.p ?? null } : null;
+  return ph ? { ph, t: tp, frozen, from: t?.p ?? null, mo: t?.mo ?? null } : null;
 }
 /** The curves of the written page over notes that were written anew. */
 function keepCurves(ph, page) { page.forEach((st, i) => { if (st.locks?.length) ph[i].locks = clone(st.locks); else delete ph[i].locks; }); }
@@ -247,7 +236,7 @@ export function songOf(m, opts = {}, take = null) {
   tempo(p, m, bars, lanes, x);
   p.tracks.forEach((t) => { t.mute = t.solo = false; });
   p.groups?.forEach((g) => { g.mute = false; });
-  const made = arrange(p, bars, lanes);
+  const made = arrange(p, bars, lanes, said);
   if (made.error) {
     if (take) return made;
     let lo = 1, hi = bars.length - 1; // how much of it does fit?
@@ -256,7 +245,6 @@ export function songOf(m, opts = {}, take = null) {
   }
   if (p.band?.on) bandRows(p, bars, made.rows);
   p.name = (opts.title ?? `${m.song || 'JAM'}`).slice(0, 12).trimEnd();
-  p.motion = {};
   if (x.left.points) said.add(`${x.left.points} CURVE POINT${x.left.points > 1 ? 'S' : ''}`);
   if (x.left.notes) said.add(`${x.left.notes} NOTE${x.left.notes > 1 ? 'S' : ''}`);
   if (x.left.fx) said.add(`${x.left.fx} EFFECT SWITCH${x.left.fx > 1 ? 'ES' : ''}`);
@@ -327,7 +315,7 @@ class Variants {
   constructor(m, p, said) {
     this.p = p; this.said = said; this.made = new Map(); this.n = 0;
     this.touched = new Set();
-    for (const v of [...m.moves, ...m.events]) if (v.inst !== null && v.inst !== undefined && !/^(plr|mch)\./.test(v.key) && !knobOf(p, v)) this.touched.add(v.inst);
+    for (const v of [...m.moves, ...m.events]) if (v.inst !== null && v.inst !== undefined && !/^(plr|mch|lane)\./.test(v.key) && !knobOf(p, v)) this.touched.add(v.inst);
     this.first = new Map();
   }
   /** Which instrument id plays inst as it was in this bar. */
@@ -400,7 +388,8 @@ export function joined(list) {
     if (c.t !== t && st.n !== null && st.n !== NOTE_OFF) { st.n += c.t - t; st.notes?.forEach((x) => { x.n += c.t - t; }); }
     return st;
   }));
-  return { ph, t, frozen: cells.some((c) => c.frozen), from: cells.find((c) => c.from !== null && c.from !== undefined)?.from ?? null, empty: cells.every((c) => c.empty) };
+  const mo = cells.find((c) => c.mo)?.mo ?? null;
+  return { ph, t, mo: cells.length === 1 ? mo : null, lanes: cells.length > 1 && !!mo, frozen: cells.some((c) => c.frozen), from: cells.find((c) => c.from !== null && c.from !== undefined)?.from ?? null, empty: cells.every((c) => c.empty) };
 }
 /** Bars that begin a song row: where the player began another row or another chain, so the song looks like what was done. */
 function cuts(bars, most) {
@@ -417,12 +406,12 @@ function cuts(bars, most) {
   return Array.from({ length: Math.ceil(n / 16) }, (_, i) => i * 16);
 }
 /** Phrases, chains and rows from lanes[track][bar]. Writes into p; { rows: [{ at, bars }] } or { error }. */
-function arrange(p, bars, lanes) {
+function arrange(p, bars, lanes, said) {
   if (bars.length > MAX_BARS) return { error: `A SONG HAS ROOM FOR ${MAX_BARS} BARS` };
   const starts = cuts(bars, 64);
   for (const size of [1, 2, 4, 8]) {
     const phrases = new Map(), chains = new Map(), song = [], frozen = {}, rows = [];
-    let full = false;
+    let full = false, old = false;
     const free = (map, want) => { const used = map.used ??= new Set(); let id = want ?? 0; if (id === null || used.has(id)) { id = 0; while (used.has(id)) id++; } if (id > 255) { full = true; return 0; } used.add(id); return id; };
     for (let r = 0; r < starts.length && !full; r++) {
       const at = starts[r], len = (starts[r + 1] ?? bars.length) - at, cells = Array(p.tracks.length).fill(null);
@@ -431,8 +420,9 @@ function arrange(p, bars, lanes) {
         const out = [];
         for (let b = 0; b < len; b += size) {
           const one = joined(lane.slice(at + b, at + Math.min(len, b + size)));
-          const text = (one.frozen ? 'F' : 'L') + JSON.stringify(one.ph);
-          if (!phrases.has(text)) { const id = free(phrases, one.empty ? null : one.from); phrases.set(text, { id, ph: one.ph }); if (one.frozen) frozen[id] = 1; }
+          const text = (one.frozen ? 'F' : 'L') + JSON.stringify(one.ph) + (one.mo ?? '');
+          if (one.lanes) old = true;
+          if (!phrases.has(text)) { const id = free(phrases, one.empty ? null : one.from); phrases.set(text, { id, ph: one.ph, mo: one.mo }); if (one.frozen) frozen[id] = 1; }
           out.push({ p: phrases.get(text).id, t: one.t, n: Math.min(size, len - b) });
         }
         return out;
@@ -452,6 +442,8 @@ function arrange(p, bars, lanes) {
     }
     if (full) continue;
     p.phrases = Object.fromEntries([...phrases.values()].map((q) => [q.id, q.ph]));
+    p.motion = Object.fromEntries([...phrases.values()].filter((q) => q.mo).map((q) => [q.id, JSON.parse(q.mo)]));
+    if (old) said.add('OLD KNOB LANES');
     p.chains = Object.fromEntries([...chains.values()].map((q) => { const c = emptyChain(); q.l.forEach((y, i) => { c[i] = { p: y.p, t: y.t }; }); return [q.id, c]; }));
     p.song = [...song, ...Array.from({ length: 64 - song.length }, () => Array(p.tracks.length).fill(null))];
     if (decides(p)) Object.assign(bandOf(p), { fixed: frozen });

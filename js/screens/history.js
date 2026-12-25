@@ -30,7 +30,8 @@ const state = (app) => (app.ui.hist ??= fresh());
 /** The tape or the kept moment that is looked at: { bars, moves, events, notes }. */
 const pieceOf = (app) => state(app).take?.moment ?? app.recorder.tape;
 /** The song its names are read from. */
-function songNow(app) { const s = state(app); if (!s.take) return app.project; const m = s.take.moment; return (m.then ??= stateAt(m.bars[0])); }
+const songs = new WeakMap();
+function songNow(app) { const m = state(app).take?.moment; if (!m) return app.project; if (!songs.has(m)) songs.set(m, stateAt(m.bars[0])); return songs.get(m); }
 const openBar = (app) => (!state(app).take && app.player.playing ? app.recorder.tape.cur : null);
 
 /** Knobs that were moved, the last one first: { tr, key, inst, def, moves }. */
@@ -181,9 +182,17 @@ export async function openTake(app, t, from = 'takes') {
   const s = Object.assign(state(app), { take: t, off: new Set(), free: new Set() }), f = t.moment.focus;
   const k = f && knobsIn(app).find((x) => idOf(x) === idOf(f));
   aim(app, k && t.kind === 'moment' ? { type: 'knob', tr: k.tr, key: k.key, inst: k.inst } : { type: 'all' });
-  if (k) s.move = f.id;
+  if (k && f.id) s.move = f.id;
   app.ui.msg = null;
   enter(app, from);
+}
+/** MARK on these pages keeps the piece that is chosen here. Returns the text to show, or null: not here. */
+export function markHere(app) {
+  const s = state(app), r = app.recorder;
+  if (!['hist', 'hopt', 'htracks', 'hev'].includes(app.ui.screen) || !pieceOf(app).bars.length) return null;
+  const no = r.nextNo(), k = s.src;
+  r.keep({ ...chosen(app), kind: 'moment', no, name: '', song: s.take?.song ?? app.project.name, focus: k.type === 'knob' ? { tr: k.tr, key: k.key, inst: k.inst } : null });
+  return `MOMENT ${two(no)} SAVED: ${plural(s.to - s.from + 1, 'BAR')}`;
 }
 /** Called with every drawing: what is looked at stays on the tape for as long as one looks. */
 export function historyOpen(app) {

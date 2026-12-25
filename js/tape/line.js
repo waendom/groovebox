@@ -2,7 +2,7 @@
 // at in steps of the tape (tape.js), straight in between; before the first corner it stands at `from`.
 import { thin } from './tape.js';
 import { MAX_INSIDE, MAX_LOCKS, instOn, ofTrack } from '../state/steps.js';
-import { TICKS_IN } from '../sequencer/locks.js';
+import { curveValues, TICKS_IN } from '../sequencer/locks.js';
 
 export const SHAPES = ['ORIGINAL', 'SMOOTH', 'STEPPED', 'QUANTIZED'];
 const JUMP = 4 / TICKS_IN; // steps a jump takes
@@ -113,6 +113,30 @@ export function pointsOf(line, a, n, { base = null, max = 255 } = {}) {
   return out;
 }
 function nextCorner(pts, x) { for (let i = 0; i < pts.length; i += 2) if (pts[i] > x + 1e-9) return [pts[i], pts[i + 1]]; return null; }
+
+/** The curves a phrase has over n steps from `from` on, as lines: Map scoped key -> { key, inst, from, n (steps), line (from 0) }. */
+export function linesOf(ph, from = 0, n = ph.length) {
+  const out = new Map();
+  for (let s = 0; s < n && from + s < ph.length; s++) for (const [id, q] of curveValues(ph, from + s)) {
+    if (!out.has(id)) { const c = id.indexOf(':'); out.set(id, { key: id.slice(c + 1), inst: c < 0 ? null : Number(id.slice(0, c)), from: s, n: 0, line: new Line(q.value, []) }); }
+    const l = out.get(id);
+    if (l.from + l.n !== s) continue; // (a curve with a hole in it keeps its first part)
+    l.n++;
+    for (const [f, v] of [[0, q.value], ...(q.sub ?? [[1, q.value + q.delta]])]) l.line.pts.push(s + Math.min(f, 1 - 1e-6), v);
+  }
+  return out;
+}
+/** A phrase back to front. A knob that was moved by hand (corners inside its steps) runs backwards too. */
+export function reversed(ph) {
+  const n = ph.length, moved = [...linesOf(ph).values()].filter((l) => ph.some((st) => st.locks?.some((q) => q.key === l.key && q.sub)));
+  ph.reverse();
+  for (const l of moved) {
+    const { pts } = l.line, back = new Line(pts.at(-1), []);
+    for (let i = pts.length - 2; i >= 0; i -= 2) back.pts.push(Math.max(0, n - pts[i] - 1e-6), pts[i + 1]);
+    putPoints(ph, 0, l.key, l.inst, pointsOf(back, 0, n));
+  }
+  return ph;
+}
 
 /** Write points of one knob into a phrase from step `at` on; what it had there goes. Returns how many found no place. */
 export function putPoints(ph, at, key, inst, points) {

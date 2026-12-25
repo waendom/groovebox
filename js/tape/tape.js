@@ -7,7 +7,7 @@
 // from start to start of the song and are never used twice, so a repeated row or loop stands there as often as it was heard.
 //   bar    { no, run (the PLAY it belongs to), bar (its number in that run), bpm, row, crow, mode, full, from (first step), len (steps played),
 //            tracks[tr], state } + pass, round ... of the band's form
-//   track  { p, cid, crow, page, t, live, loud, ph (the phrase as text), steps[16], insts }
+//   track  { p, cid, crow, page, t, live, loud, ph (the phrase as text), mo (its old knob lanes), steps[16], insts }
 //   step   { st, transpose, fired: { n, vel } or { skip }, gen, ps, inst }: what take.js makes phrases of
 //   move   { id, tr, key, inst, src, of, max, from, start, end, pts: [at, value, at, value ...] } one touch of one knob, whole however
 //            many bars it took; src: HAND, or MACRO for a knob that went along with one (of: its key, 'mac.0')
@@ -79,7 +79,7 @@ export class Tape {
     let b = this.cur;
     if (!b || b.bar !== bar) {
       if (b) { b.full = b.bar === bar - 1 && b.from === 0; b.len = 16; }
-      b = this.cur = { no: this.base + bar, run: this.run, bar, from: step, pass: 0, pos: 0, round: 0, row: pl.pos.row, crow: pl.pos.crow, mode: pl.mode.mode, bpm: pl.p.bpm, sd: pl.e.stepDur(), full: false, last: step, len: null, tracks: Array(16).fill(null), state: null };
+      b = this.cur = { no: this.base + bar, run: this.run, bar, from: step, pass: 0, pos: 0, round: 0, row: pl.pos.row, crow: pl.pos.crow, mode: pl.mode.mode, bpm: pl.p.bpm, full: false, last: step, len: null, tracks: Array(16).fill(null), state: null };
       this.no = b.no + 1;
       this.bars.push(b);
       this.trim();
@@ -91,7 +91,7 @@ export class Tape {
   step(pl, tr, { ps, at, st, transpose, gen, fired, inst, loud }) {
     const b = this.cur, step = pl.stepIndex & 15;
     if (!b) return;
-    const t = b.tracks[tr] ??= { p: at.p, cid: at.cid, crow: at.crow, page: at.page ?? 0, t: at.t, live: at.live ? { ...pl.live[tr] } : null, loud, ps, ph: null, steps: Array(16).fill(null), insts: [] };
+    const t = b.tracks[tr] ??= { p: at.p, cid: at.cid, crow: at.crow, page: at.page ?? 0, t: at.t, live: at.live ? { ...pl.live[tr] } : null, loud, ps, ph: null, mo: null, steps: Array(16).fill(null), insts: [] };
     if (loud) t.loud = true; // (heard for a part of the bar at least)
     if (!st || (!gen && blank(st))) return;
     let kept = st;
@@ -160,7 +160,7 @@ export class Tape {
       const b = this.bars[i];
       if (!b.state) b.state = this.stateOf(p);
       let miss = false;
-      for (const t of b.tracks) if (t && t.ph === null) { t.ph = this.texts.of(`p${t.p}`, p.phrases[t.p] ?? null); miss = true; }
+      for (const t of b.tracks) if (t && t.ph === null) { t.ph = this.texts.of(`p${t.p}`, p.phrases[t.p] ?? null); t.mo = p.motion?.[t.p] ? this.texts.of(`o${t.p}`, p.motion[t.p]) : null; miss = true; }
       if (!miss && i < this.bars.length - 2) break;
     }
     this.tidy();

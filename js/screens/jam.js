@@ -101,6 +101,7 @@ export const jam = {
     if (i === BREAK) {
       if (!player.playing || !p.band?.on) { app.msg(p.band?.on ? 'PRESS PLAY FIRST' : 'NO BAND YET. ADD ONE ON PAGE B'); return; }
       player.band.stopAll(STOPS[c.size]);
+      app.recorder.press('break', player.band.halt?.back ? 'ENDS' : 'BEGINS');
     } else if (i === SIZE) c.size = (c.size + 1) % STOPS.length;
     else if (i === GLIDE) { own(app); const j = p.band.jam; j.glide = GLIDES[(GLIDES.indexOf(j.glide) + 1) % GLIDES.length]; }
     else if (i === ROW) {

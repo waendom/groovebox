@@ -94,10 +94,14 @@ export class Watch {
       see('bj', b.jam, (k, a, c) => add(null, null, `jam.${k}`, a, c));
       see('bc', b.cond, (k, a, c) => add(null, null, `cond.${k}`, a, c));
       for (const id in b.players) see(`bp${id}`, b.players[id], (k, a, c) => add(undefined, Number(id), `plr.${k}`, a, c));
-      this.links ??= {};
       b.links?.forEach?.((l, n) => { if (l && typeof l === 'object') see(`bl${n}`, l, (k, a, c) => add(null, null, `link.${n}.${k}`, a, c)); });
+      for (const r in b.form ?? {}) see(`bf${r}`, b.form[r], (k, a, c) => add(null, null, `form.${r}.${k}`, a, c));
     }
-    for (const id in p.machines ?? {}) see(`k${id}`, p.machines[id], (k, a, c) => add(undefined, Number(id), `mch.${k}`, a, c));
+    for (const id in p.machines ?? {}) {
+      const m = p.machines[id];
+      see(`k${id}`, m, (k, a, c) => add(undefined, Number(id), `mch.${k}`, a, c));
+      m?.lanes?.forEach((l, n) => { if (l && typeof l === 'object') see(`k${id}.${n}`, l, (k, a, c) => add(undefined, Number(id), `lane.${n}.${k}`, a, c)); });
+    }
     p.turing?.forEach((t, tr) => { if (t) see(`u${tr}`, t, (k, a, c) => add(tr, null, `trg.${k}`, a, c)); });
     if (quiet || !found.length) return 0;
 

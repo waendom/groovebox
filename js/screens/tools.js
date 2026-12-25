@@ -9,6 +9,7 @@ import { duplicatePhrase, phraseCopyTarget } from './common.js';
 import { tapped, willEdit } from './rows.js';
 import { tighten } from '../state/steps.js';
 import { euclid } from '../state/rhythm.js';
+import { reversed } from '../tape/line.js';
 import { PAGE, MAX_STEPS, pagesOf, pageOf, runsOn, lengthName, setSteps, doublePhrase } from '../state/phrases.js';
 export { euclid };
 
@@ -42,7 +43,7 @@ export function applyTool(app, name) {
     });
     return `EUCLID ${Math.min(t.hits, euclidOf(ph))} OF ${euclidOf(ph)}${t.rot ? `, TURNED ${t.rot}` : ''}`;
   }
-  if (name === 'REVERSE') { ph.reverse(); return 'PHRASE REVERSED'; }
+  if (name === 'REVERSE') { reversed(ph); return 'PHRASE REVERSED'; }
   if (name === 'HUMANIZE') {
     const r = rng((p.seed ?? 1) + ui.phraseId * 97 + (t.seed = (t.seed ?? 0) + 1));
     let n = 0;

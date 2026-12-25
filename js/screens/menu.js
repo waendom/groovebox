@@ -10,17 +10,18 @@ import { MANUAL } from './manual.js';
 export const GLOBAL = [
   ['SHIFT+ARROW', 'GO TO ANOTHER PAGE'], ['PLAY', 'PLAY / STOP'], ['SHIFT+PLAY', 'PLAY SONG'],
   ['B+PLAY', 'SOLO TRACK'], ['B+SHIFT', 'MUTE TRACK'], ['B+SHIFT+PLAY', 'CLEAR MUTES, SOLOS'],
-  ['SHIFT+B', 'SELECT'], ['SHIFT+A', 'PASTE'], ['A+B', 'DELETE'],
+  ['SHIFT+B, SHIFT+A', 'SELECT, PASTE'], ['A+B', 'DELETE'],
   ['A+B HOLD+ARROW', 'DELETE SEVERAL'], ['REC', 'RECORDING ON / OFF'], ['REC REC', 'RECORD WITH A COUNT-IN'],
+  ['REC HELD', 'WHAT YOU JUST PLAYED'], ['A+REC', 'KEEP THIS MOMENT'],
   ['SHIFT+REC', 'KEEP THE LAST 20 SECONDS'], ['B+REC', 'WRITE WHAT YOU JUST PLAYED'],
   ['REH', 'PLAY WITHOUT RECORDING'],
-  ['PC: Y X LSHIFT SPACE', 'OPT EDIT SHIFT PLAY'], ['PC: A-Ä, R, Q, C/V', 'PIANO, REC, REH, OCT'],
+  ['PC: Y X LSHIFT SPACE', 'OPT EDIT SHIFT PLAY'], ['PC: A-Ä R Q C/V M', 'PIANO REC REH OCT MARK'],
 ];
 const LABEL = { song: 'SONG', chain: 'CHAIN', phrase: 'PHRASE', inst: 'INST', project: 'PROJECT', mixer: 'MIXER', fx: 'FX', mods: 'MODS', pads: 'PADS', voice: 'DRUMSYN', turing: 'TURING', rhythm: 'RHYTHM', band: 'BAND', jam: 'JAM', skip: 'SKIP', groove: 'GROOVE', step: 'NOTE', curves: 'CURVES', macros: 'MACROS' };
 const COLX = [1, 5, 12, 20, 29, 36];
 const yOf = (r) => 6 + r * 2;
-const LIST = ['keys', 'undo', 'redo'];
-const LIST_Y = 16;
+const LIST = ['keys', 'undo', 'redo', 'history'];
+const LIST_Y = 15;
 const HELP_KEYS = 4;
 
 function wrapText(text, width) {
@@ -118,7 +119,7 @@ export function renderMenu(app, screen, screenId) {
       g.zone(COLX[0], yOf(0), 2, 1, 'Go to PERFORM', 'data-go="perform"');
     }
     const n = app.undoCount(), r = app.redoCount();
-    const items = { keys: 'ALL KEYS', undo: n ? `UNDO (${n})` : 'UNDO (NOTHING TO UNDO)', redo: r ? `REDO (${r})` : 'REDO (NOTHING TO REDO)' };
+    const items = { keys: 'ALL KEYS', undo: n ? `UNDO (${n})` : 'UNDO (NOTHING TO UNDO)', redo: r ? `REDO (${r})` : 'REDO (NOTHING TO REDO)', history: app.recorder?.tape.bars.length && app.recorder.on ? 'JAM HISTORY (OR HOLD REC)' : 'JAM HISTORY (PLAY FIRST)' };
     LIST.forEach((id, i) => {
       const y = LIST_Y + i, l = items[id];
       g.put(1, y, '▸', 'a').put(3, y, l, (id === 'undo' && !n) || (id === 'redo' && !r) ? 'd' : '');
@@ -196,6 +197,7 @@ function open(app, what) {
   if (what === 'mnext') { m.mpage = Math.min(manualPages(m.mcat).length - 1, (m.mpage ?? 0) + 1); return; }
   if (what === 'undo') { app.closeMenu(); app.undo(); return; }
   if (what === 'redo') { app.closeMenu(); app.redo(); return; }
+  if (what === 'history') { app.closeMenu(); app.openHistory(); return; }
   if (what === 'keys') { m.level = what; m.cur = what; return; }
   if (what === 'more') { if (m.level === 'help') m.level = 'more'; return; }
   if (what === 'back') { back(app); return; }

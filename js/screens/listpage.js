@@ -22,8 +22,6 @@ export function listPage(def) {
         if (right) g.put(28 - right.length, y, right, on ? 'h' : x.cls ?? '');
         g.zone(0, y, 28, 1, x.left, `data-tap="${c.top + i}"`);
       });
-      if (c.top > 0) g.put(28, 2, '↑', 'd');
-      if (c.top + LINES < l.length) g.put(28, 1 + LINES, '↓', 'd');
       rightPanel(g, app, def.id);
       info(g, app, [[l[c.row]?.about ?? '', 'd']]);
       hints(g, l.length ? def.hint ?? [] : []);

@@ -48,12 +48,33 @@ GLIDE makes a slider arrive slowly, SONG ROW keeps a setting for one row of the 
 
 CAST (on BAND) lists every track with its role. EDIT + left/right gives another one, EDIT + up/down moves the whole track.
 
+## JAM HISTORY: what you played though REC was off
+
+While a song plays, the last 64 bars stay on a tape: notes, chance and musicians as they decided, every knob, macro, fader, mute
+and launch. Nothing has to be switched on, and STOP does not erase it. **Hold REC** on any page to see it. The page decides what
+is chosen first: the macro on MACROS, the knob on TRACK FX, the track on PHRASE, everything on SONG, BAND and JAM.
+
+- **Left and right** go to the pass, move or piece before and after. **PLAY** lets you hear it with the sounds it had; a song
+  that is playing goes on silently and comes back.
+- **USE AS**, EDIT: a new phrase (up to 8 bars), the phrase you are on, a chain with one phrase per different bar, a song of
+  its own, a sample or a WAV. What it came from stays as it was, and it is one undo step.
+- **OPTIONS**: the move as you made it, smooth, in steps or turning on the steps; notes, moves or both; FREEZE what the musicians played
+  or let them go on; straight into the chain, for this spot only.
+- **EDIT + REC** (M on a keyboard, minus on a gamepad) keeps the last four bars, this one and the next two as a MOMENT without leaving the
+  page. Moments are stored in this browser.
+- **PROJECT, RECORDING, PERFORMANCE** records a whole session of up to 1024 bars, to trim, hear, export or turn into a song you can edit.
+
+A curve of 16 values per bar would not bring a hand's movement back, so a point of a curve can hold what happened inside its
+step (96 parts). Knobs that rebuild a sound (waveforms, envelopes, models) have no curves; a new song gives them a copy of the
+instrument from that bar on, a phrase leaves them out. Another effect in a slot, group levels, master settings and swing have no place in a song
+either: the page says so when it happens. The history belongs to this device; it can be shorter, longer or off.
+
 ## PROJECT
 
 The page above SONG holds what belongs to the current song and fits on the screen without scrolling. EDIT opens the rows with ▸,
 OPTION goes back to the same row. Each of them says in short what is inside.
 
-- **RECORDING**: click, count-in, quantize.
+- **RECORDING**: click, count-in, quantize, how much JAM HISTORY remembers, PERFORMANCE and MOMENTS.
 - **LOAD**, **SAVE**, **VERSIONS**: your songs in this browser.
 - **TRANSFER**: a song file in or out, a WAV of the mix, WAV stems.
 - **SYSTEM**: display, vibration, storage, audio, self test. These belong to the device and stay when you open another song.
@@ -127,7 +148,8 @@ and [Xbox positions](https://wiki.libsdl.org/SDL3/SDL_GamepadButton).
 
 Move the left stick for EDIT + direction or the right stick for SHIFT +
 direction. Centre it to release. Only the eight deck keys are mapped.
-Plus, minus, stick clicks and system buttons are free. Use the screen for
+Plus (Start, Options) opens JAM HISTORY and minus (Back, Share) keeps a moment.
+Stick clicks and system buttons are free. Use the screen for
 the piano, REC, REH and menus. The deck replaces keyboard legends with the
 controller labels. Arrows in a face button legend denote its physical
 position on an unidentified pad. Release the controls after reconnecting.
@@ -650,11 +672,15 @@ Drums and lanes: `node tests/drums-node.mjs`, `node tests/lanes-node.mjs`, `pyth
 The band: `node tests/ensemble-node.mjs`, `node tests/learn-node.mjs`, `python3 tests/band.py` and
 `python3 tests/bandaudio.py --wav FOLDER` (the same events live, as WAV and as single tracks; writes FIRST CALL as A and B).
 
+JAM HISTORY: `node tests/history-node.mjs` (moves, sweeps, performances and improvising bands taken and played again), `python3 tests/history.py`
+through `check.py`, and `python3 tests/historyload.py 30` for a session of half an hour with and without it.
+
 ## Structure
 
 - `index.html`, `css/`: the device and its screen
 - `js/audio/`: engine, synth voices, drum synth, sampler, effects
 - `js/sequencer/`: player and clock
+- `js/tape/`: JAM HISTORY, moments, performances
 - `js/screens/`: the views (song, chain, phrase, instrument, pads, mixer, project, menu)
 - `js/state/`: project data, demo song, presets, migration of old saves
 - `js/ui/`, `js/input/`: screen grid, controls, keys

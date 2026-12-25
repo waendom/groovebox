@@ -28,6 +28,9 @@ export function wording(p, x) {
     case 'plr': return [`${p.band?.players?.[x.inst]?.role ?? 'PLAYER'} ${word(last)}`, say(x.from), say(end)];
     case 'lfo': return [`${t}MOD ${Number(part[1]) + 1} ${word(last)}`, say(x.from), say(end)];
     case 'mch': return [`${t}MACHINE ${word(last)}`, say(x.from), say(end)];
+    case 'lane': return [`${t}LANE ${Number(part[1]) + 1} ${word(last)}`, say(x.from), say(end)];
+    case 'form': return [`FORM ROW ${hex(Number(part[1]))} ${word(last)}`, say(x.from), say(end)];
+    case 'break': return ['BREAK', '', end];
     case 'trg': return [`${t}TURING ${word(last)}`, say(x.from), say(end)];
     case 'sound': return [`${t}SOUND`, '', plain(String(end).replace(/^\w+ /, ''))];
     case 'song': case 'band': case 'cond': case 'link': return [`${part[0] === 'song' ? '' : `${part[0].toUpperCase()} `}${word(last)}`, say(x.from), say(end)];
