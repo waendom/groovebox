@@ -22,6 +22,11 @@ import { instHere } from './turing.js';
 
 const nameOf = (p, inst) => (inst == null ? '--' : `${hex(inst)} ${(p.instruments[inst]?.name ?? '').slice(0, 8)}`);
 const roleOf = (p, inst) => p.band?.players[inst]?.role ?? 'WRITTEN';
+/** How far the musicians listen; also on STORY, to compare while you see what they think. */
+export const listening = (app) => {
+  const now = app.project.band?.play ?? 2;
+  return choice('LISTENING', ['PLAYERS IGNORE EACH OTHER', 'PLAYERS REACT FROM BEAT TO BEAT', 'ALSO REMEMBER IDEAS AND BUILD UP A PIECE'][now], [0, 1, 2], now, (v) => { bandOf(app.project).play = v; }, (v) => ['OFF', 'SIMPLE', 'DEEP'][v]);
+};
 /** Everyone who can be heard: the players and the other instruments of the song. */
 const voices = (p) => [...new Set([...roster(p).map((x) => x.inst), ...Object.keys(p.instruments).map(Number)])];
 
@@ -29,7 +34,7 @@ export const band = rowsPage({
   id: 'band', path: 'BAND',
   help: {
     about: 'VIRTUAL MUSICIANS FOR YOUR SONG. CHOOSE A BAND SET, PRESS EDIT TO ADD IT, THEN PLAY.',
-    keys: [['A ON BAND SET', 'ADD THIS BAND TO THE SONG'], ['PLAYER', 'THE MUSICIAN OF THIS TRACK'], ['TAKE', 'WRITE DOWN WHAT YOU HEARD'], ['LISTENING OFF', 'PLAYERS IGNORE EACH OTHER'], ['REPEAT', 'EVERY PASS IS THE SAME'], ['EVOLVE', 'EVERY PASS CHANGES A LITTLE'], ['FREE JAM', 'EVERY PASS IS NEW'],
+    keys: [['A ON BAND SET', 'ADD THIS BAND TO THE SONG'], ['PLAYER', 'THE MUSICIAN OF THIS TRACK'], ['TAKE', 'WRITE DOWN WHAT YOU HEARD'], ['LISTENING DEEP', 'ALSO REMEMBER AND PLAN'], ['STORY', 'SEE WHAT THEY HAVE IN MIND'], ['REPEAT', 'EVERY PASS IS THE SAME'], ['EVOLVE', 'EVERY PASS CHANGES A LITTLE'], ['FREE JAM', 'EVERY PASS IS NEW'],
       ['A ON VARIATION', 'SAME PLAYERS, NEW NOTES'], ['A ON NEW SONG', 'SAVES YOURS FIRST'], ['B+LEFT/RIGHT', 'PREV/NEXT TRACK'], ['SHIFT+LEFT', 'JAM: SLIDERS FOR THE BAND']],
   },
   rows(app) {
@@ -48,8 +53,8 @@ export const band = rowsPage({
       }, hint: [['A', 'ADD IT'], ['A+←→', 'STYLE']],
     })];
     rows.push(choice('PLAYERS', n ? `${n} INSTRUMENT${n === 1 ? '' : 'S'} WITH A PLAYER` : 'NO PLAYERS YET. CHOOSE A BAND SET', [0, 1], b?.on ?? 0, (v) => { bandOf(p).on = v; }, (v) => (v ? 'PLAY' : 'OFF'), { cls: b?.on ? 'a' : 'd', gap: 1 }));
-    rows.push(choice('LISTENING', b?.play ?? 1 ? 'PLAYERS REACT TO EACH OTHER' : 'PLAYERS IGNORE EACH OTHER', [0, 1], b?.play ?? 1, (v) => { bandOf(p).play = v; }, (v) => (v ? 'ON' : 'OFF')));
-    rows.push(choice('EVERY PASS', { REPEAT: 'PLAYS THE SAME NOTES IN EVERY PASS', EVOLVE: 'CHANGES A LITTLE FROM PASS TO PASS', 'FREE JAM': 'NEW IN EVERY PASS. TAKE KEEPS WHAT YOU LIKE' }[b?.mode ?? 'REPEAT'], PLAY_MODES, b?.mode ?? 'REPEAT', (v) => { bandOf(p).mode = v; }));
+    rows.push(listening(app));
+    rows.push(choice('EVERY PASS', { REPEAT: b?.play > 1 ? 'THE SAME EVERY PASS. EVOLVE BUILDS FURTHER' : 'PLAYS THE SAME NOTES IN EVERY PASS', EVOLVE: b?.play > 1 ? 'GOES ON FROM PASS TO PASS, OVER 64 BARS' : 'CHANGES A LITTLE FROM PASS TO PASS', 'FREE JAM': 'ALWAYS NEW. TAKE KEEPS WHAT YOU LIKE' }[b?.mode ?? 'EVOLVE'], PLAY_MODES, b?.mode ?? 'EVOLVE', (v) => { bandOf(p).mode = v; }));
     rows.push({ label: 'VARIATION', value: `NO. ${b?.seed ?? p.seed ?? 1}`, about: 'THE SAME PLAYERS, OTHER NOTES', act: () => { const x = bandOf(p); x.seed = (x.seed % 9999) + 1; }, edit: (dir) => { const x = bandOf(p); x.seed = clamp(x.seed + { left: -1, right: 1, up: 10, down: -10 }[dir], 1, 9999); }, hint: [['A', 'NEXT'], ['A+←→', '±1']] });
     const row = ui.song.row, chords = chordRow(p, row), links = b?.links.length ?? 0;
     const mine = b?.players[instHere(app)];
@@ -58,10 +63,12 @@ export const band = rowsPage({
     rows.push({ ...door(app, 'CONNECTIONS', 'WHICH PLAYER REACTS TO WHICH', 'blinks', links ? String(links) : 'NONE'), cls: links ? 'h' : 'd' });
     rows.push({ ...door(app, 'HARMONY', 'CHORDS FOR EACH SONG ROW', 'bchords', chords === null ? 'YOUR KEY' : `ROW ${hex(chords)}`), cls: chords === null ? 'd' : 'h' });
     rows.push({ ...door(app, 'FORM', 'BREAKS, FILLS, SOLOS FOR EACH SONG ROW', 'bform', b?.form[row] ? `ROW ${hex(row)} SET` : 'FREE'), cls: b?.form[row] ? 'h' : 'd' });
-    rows.push({ ...door(app, 'CONDUCTOR', 'PLANS BREAKS, FILLS AND SOLOS FOR YOU', 'bcond', b?.cond.on ? 'ON' : 'OFF'), cls: b?.cond.on ? 'a' : 'd' });
+    rows.push({ ...door(app, 'CONDUCTOR', b?.play > 1 ? 'TAKES THE PLAN OVER FROM THE BAND' : 'PLANS BREAKS, FILLS AND SOLOS FOR YOU', 'bcond', b?.cond.on ? 'ON' : 'OFF'), cls: b?.cond.on ? 'a' : 'd' });
+    const st = app.player.playing && b?.on ? app.player.band.story : null;
+    rows.push({ ...door(app, 'STORY', 'WHAT THE BAND HAS IN MIND, AND WHY', 'bstory', st ? `BAR ${st.at * 4 + st.inSect + 1} OF ${st.L * 4}` : b?.play > 1 ? 'THE PLAN' : 'ONLY WITH DEEP'), cls: st ? 'a' : b?.play > 1 && n ? 'h' : 'd' });
     const heard = heardBars(app.player.band).length;
     rows.push({ ...door(app, 'TAKE', 'WRITES THE LAST BARS INTO PHRASES', 'btake', heard ? `${heard} BAR${heard > 1 ? 'S' : ''} HEARD` : 'NOTHING YET'), gap: 1, cls: heard ? 'h' : 'd' });
-    rows.push({ label: 'NEW SONG', value: `WITH ${c.style}`, gap: 1, about: 'SAVES YOUR SONG, THEN STARTS A NEW ONE', hint: [['A ×2', 'OPEN']],
+    rows.push({ label: 'NEW SONG', value: `WITH ${c.style}`, about: 'SAVES YOUR SONG, THEN STARTS A NEW ONE', hint: [['A ×2', 'OPEN']],
       act: () => { if (!(performance.now() - (c.sure ?? -1e9) < 2500)) { c.sure = performance.now(); app.msg('EDIT AGAIN SAVES THIS SONG, OPENS A NEW ONE'); return; } c.sure = null; app.openBand(bandSong(c.style)); } });
     return rows;
   },

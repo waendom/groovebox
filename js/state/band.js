@@ -1,5 +1,7 @@
 // The band of a song, p.band. It is only there when the song uses it, so older songs stay as they are.
-//   on        the musicians play (1/0); play: they listen to each other (1/0); neither rolls anything again
+//   on        the musicians play (1/0); neither this nor play rolls anything again
+//   play      they listen to each other: 0 not at all, 1 beat by beat (SIMPLE: songs from before play as they did), 2 also
+//             to the whole piece: ideas, room, tension, roles (DEEP: ensemble/story.js, ear.js, motifs.js)
 //   mode      REPEAT, EVOLVE, FREE JAM (ensemble/random.js); seed: where all their choices start
 //   home      by track: the instrument whose musician plays a track where the phrase names no instrument
 //   players   by instrument: { role, prof (profile id), auto, feel, human, skill, energy, expr, vari, harm,
@@ -22,7 +24,7 @@ import { sanitizeJam } from '../ensemble/jam.js';
 export const HARMS = ['FOLLOW', 'OWN KEY', 'IGNORE'];
 
 export function defaultBand(seed = 1, tracks = 8) {
-  return { on: 0, play: 1, mode: 'REPEAT', seed, style: null, home: Array(tracks).fill(null), players: {}, links: [], chords: {}, form: {}, cond: defaultConductor(), part: null, fixed: {}, profiles: {}, v: PROFILE_VERSION };
+  return { on: 0, play: 2, mode: 'EVOLVE', seed, style: null, home: Array(tracks).fill(null), players: {}, links: [], chords: {}, form: {}, cond: defaultConductor(), part: null, fixed: {}, profiles: {}, v: PROFILE_VERSION };
 }
 /** The band, made when something is set up for the first time. */
 export const bandOf = (p) => (p.band ??= defaultBand(p.seed ?? 1, p.tracks.length));
@@ -58,9 +60,11 @@ export function sanitizeBand(p) {
   if (b === undefined) return;
   if (!b || typeof b !== 'object' || Array.isArray(b)) { delete p.band; return; }
   const d = defaultBand(p.seed ?? 1), has = (i) => Number.isInteger(i) && !!p.instruments?.[i];
+  b.play ??= 1; // (a band from before)
+  b.mode ??= 'REPEAT';
   for (const k of Object.keys(d)) if (b[k] === undefined || b[k] === null) b[k] = d[k];
   b.on = b.on ? 1 : 0;
-  b.play = b.play ? 1 : 0;
+  b.play = int(b.play, 0, 2, 1);
   if (!PLAY_MODES.includes(b.mode)) b.mode = 'REPEAT';
   b.seed = int(b.seed, 0, 0x7fffffff, 1);
   b.home = Array.from({ length: p.tracks?.length ?? 8 }, (_, i) => (has(b.home[i]) ? b.home[i] : null));

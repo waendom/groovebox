@@ -10,6 +10,9 @@ import { ENGINE, ORDER, KNOBS } from './profiles.js';
 import { clamp01 } from './choose.js';
 import { listen } from './listen.js';
 import { FormCount, conduct, agree } from './form.js';
+import { readSong, storyAt, frontOf, restsOf, breaksOf, pushOf, leadOver } from './story.js';
+import { chart, DrumReader, sense, crowd } from './ear.js';
+import { Motifs } from './motifs.js';
 import { drums, kitParts, partOfPad } from './drums.js';
 import { bass } from './bass.js';
 import { keys, pad, arp } from './keys.js';
@@ -29,7 +32,13 @@ const isNote = (st) => st && st.n !== null && st.n !== NOTE_OFF;
 /** A step that ends a chord which rings until somebody stops it. */
 const OFF = () => ({ st: { n: NOTE_OFF, v: null, i: null, fx: [null, null, null], gen: 1 }, transpose: 0, gen: 1, adds: [] });
 const AHEAD = 48; // 16ths of chords known in advance
-const LOG = 512;
+const LOG = 512, SAID = 40;
+/** How likely EVOLVE changes a figure in the four bars of a section: hardly where it is stated, rather where it ends. */
+const LOOSE = [.35, .8, .5, 1.7];
+/** How far a role goes along with the long arc. */
+const ARC = { DRUMS: 1, PERC: 1.2, BASS: .85, KEYS: 1.05, GUITAR: 1.05, PAD: 1.1, STRINGS: 1.15, ARP: 1.1, LEAD: 1, WINDS: 1, TEXTURE: .8 };
+/** Going down, the pulse stays: the groove stands from the first bar on. */
+const CALM = { DRUMS: .35, PERC: .7, BASS: .2, KEYS: .7, GUITAR: .7 };
 
 export class Band {
   constructor() {
@@ -63,6 +72,31 @@ export class Band {
     this.cuts = new Set(); // instruments whose filter ENERGY has moved
     this.halt = null;  // a BREAK played by hand: { ask (bars), from, until }
     this.enter = false;
+    /* LISTENING: DEEP, what everybody has in mind (story.js, ear.js, motifs.js) */
+    this.deep = false;
+    this.story = null;       // this bar in the piece
+    this.map = null;         // the song's sections (readSong)
+    this.front = null;       // who leads, or null
+    this.book = new Motifs();
+    this.idea = null;        // the motif everybody has in the ear
+    this.able = [];          // who can play something of their own in this bar
+    this.said = [];          // the last things the players did for a reason, for the page
+    this.lastLive = -Infinity;
+    this.unwind();
+  }
+  /** Nothing agreed or noticed: as at the start, and in REPEAT at the start of every round. */
+  unwind() {
+    this.given = new Map();  // who answers whom
+    this.stood = null;       // who stands in front, and since which bar
+    this.reader = new DrumReader();
+    this.written = null;     // a fill that is written in this bar: { by, from }
+    this.pushed = new Set(); // who has played the chord of this bar already
+    this.filled = this.noFill = false;
+    this.handFill = -1;      // the beat in which somebody plays a fill on the pads
+    this.over = 0;
+    this.timed = this.chordal = true;
+    this.book.list = this.book.list.filter((m) => m.src === 'L');
+    this.idea = null;
   }
   /** BREAK on the JAM page: everybody stops from the next beat on and comes back together, on the first beat of a bar. */
   stopAll(bars) {
@@ -180,7 +214,7 @@ export class Band {
     } else if (at.loop) { raw = 0; len = 1; }
     const form = this.form.next(raw, len);
     // REPEAT: every round begins like the first one
-    if (band.mode === 'REPEAT' && form.pos === 0 && bar > 0) { this.states.clear(); this.calls.clear(); this.horizon = bar * 16; this.cue = null; }
+    if (band.mode === 'REPEAT' && form.pos === 0 && bar > 0) { this.states.clear(); this.calls.clear(); this.horizon = bar * 16; this.cue = null; this.unwind(); }
     if (bar === 0) this.horizon = 0;
     this.here = { ...at, form };
     this.playersNow = Object.entries(band.players).map(([id, x]) => ({ inst: Number(id), role: x.role, uid: x.uid })).sort((a, b) => ORDER.indexOf(a.role) - ORDER.indexOf(b.role) || a.uid - b.uid);
@@ -191,11 +225,13 @@ export class Band {
     const seed = band.seed, repeat = band.mode === 'REPEAT';
     const sects = Math.ceil(form.len / 4);
     const cond = conduct(band.cond, repeat ? form.sect : form.pass * sects + form.sect, this.playersNow, seed, band.mode === 'FREE JAM' ? this.salt : 0);
-    const byHand = this.enter || !!this.cue?.hand;
+    const byHand = this.enter || !!this.cue?.hand, was = this.cue;
+    this.deep = band.play > 1;
     this.cue = agree({
       form, cond, hand: band.form[at.row], rowLast: at.bar === at.bars - 1, before: this.cue, seed,
       drummer: this.playersNow.find((x) => x.role === 'DRUMS')?.inst ?? null, fillers: new Set(this.playersNow.map((x) => x.inst)), energy: .55 + this.J.e * .4,
     });
+    if (this.deep) this.think(pl, band.form[at.row], cond, was); else { this.story = null; this.front = null; }
     const J = this.J, turn = J.any ? version(band.mode, form.pass, .25, seed, 'band', form.pos) + (band.mode === 'FREE JAM' ? this.salt * 97 : 0) : 0;
     this.barTurn = turn;
     const odd = turnOf(J, { seed, at: form.pos, last: form.last, turn, players: this.playersNow });
@@ -205,7 +241,114 @@ export class Band {
     // back from a break that was not in the song's form: everybody on the one
     if (this.enter || (byHand && this.cue.entry)) { this.cue.entry = this.cue.all = true; this.enter = false; }
     this.chords(pl);
+    if (this.deep) this.pushes(was);
     if (this.tape?.cur) Object.assign(this.tape.cur, { pass: form.pass, pos: form.pos, round: this.form.round });
+  }
+
+  /* ---------- LISTENING: DEEP ---------- */
+  /** Can this instrument's musician play something of its own in this bar? */
+  canPlay(inst) { return this.on.has(inst) && this.p.band.players[inst]?.auto > 33 && !this.p.band.players[inst].lock; }
+  /**
+   * Before a bar everybody thinks of the piece: which section this is, how tense it should be, who leads, who waits, how
+   * the end is played and who breaks the repetition. hand: what the user agreed for this row (it comes first), cond: what
+   * the conductor wants (it comes next), was: the bar before.
+   */
+  think(pl, hand, cond, was) {
+    const { p, J, cue } = this, band = p.band, { form, row } = this.here, seed = band.seed;
+    const salt = this.saltNow = band.mode === 'FREE JAM' ? this.salt : 0;
+    if (form.inSect === 0 || !this.map) {
+      const song = pl.mode.mode === 'song' && !this.here.live, from = song ? pl.blockStart(row) : 0;
+      let to = from;
+      if (song) while (pl.rowHasChains(to + 1)) to++;
+      this.map = song ? readSong(p, from, to, (tr) => this.audible(p, tr)) : {};
+      if (!song) this.map = null;
+    }
+    const st = this.story = storyAt({ form, mode: band.mode, map: this.map, J, hand });
+    const { list, on } = chart(this, pl);
+    this.on = on;
+    this.chart = list;
+    // what is over: the fill of the bar before, and the ideas in it
+    this.filled = !!was && ((was.fill && was.fill.from <= 12 && !this.noFill) || (this.written && this.written.from <= 12));
+    this.noFill = false;
+    this.learn();
+    const able = this.able = this.playersNow.filter((x) => this.canPlay(x.inst)), of = (...r) => able.find((x) => r.includes(x.role))?.inst ?? null;
+    this.led = hand?.lead ?? cond?.lead ?? null;
+    this.front = this.led ?? this.guest() ?? frontOf(st, able, seed);
+    cue.lead = this.front;
+    if (this.front !== this.stood?.who) this.stood = { who: this.front, since: this.bar };
+    if (!hand?.out && !cond) cue.out = restsOf(st.n, st.ctx, able, seed, J).filter((i) => i !== this.front);
+    // the end of a section: the fill that is written there, or as the user or the conductor have said, or as it comes
+    const drummer = of('DRUMS', 'PERC');
+    this.written = null;
+    for (const [inst, hits] of list) if (this.isKit(inst)) { const from = this.reader.read(inst, hits); if (from !== null) this.written ??= { by: inst, from }; }
+    if (hand?.fill === undefined && !cond && !hand?.brk) {
+      const over = leadOver(st, { seed, salt, energy: .55 + J.e * .4, J });
+      let by = drummer;
+      if (over && st.close === 2 && over.from >= 12 && roll(seed, 'whofills', st.n, salt) < .2) by = [of('BASS'), this.front, of('KEYS')].filter((i) => i !== null && this.canPlay(i))[Math.floor(roll(seed, 'whofills2', st.n, salt) * 2)] ?? by;
+      cue.fill = over && by !== null && !this.written ? { by, from: over.from } : null;
+      if (over?.stop && hand?.brk === undefined) { cue.brk = 16 - over.stop; cue.stop = true; }
+    }
+    cue.turns = breaksOf(st, able.map((x) => ({ ...x, P: profileOf(p, band.players[x.inst]), vary: clamp01(band.players[x.inst].vari / 100 + J.x * .12 + J.u * .3) })),
+      { seed, salt, J, busy: [this.front, cue.fill?.by, ...cue.out], idea: !!this.idea });
+  }
+  /** The next chord played early by several together; who did so in the bar before does not play its one again. */
+  pushes(was) {
+    const { cue, p } = this, seed = p.band.seed;
+    this.pushed = new Set(was?.push?.by ?? []);
+    cue.push = null;
+    if (cue.fill || cue.stop || this.halt || this.written) return;
+    const swing = this.playersNow.some((x) => profileOf(p, p.band.players[x.inst]).sw8);
+    const at = pushOf(this.story, { seed, salt: this.saltNow, swing, moves: this.harm[15].id !== this.harm[16]?.id, J: this.J });
+    if (at === null) return;
+    const by = this.playersNow.filter((x) => this.canPlay(x.inst) && !cue.out.includes(x.inst) && !cue.turns.has(x.inst)).filter((x) => {
+      const P = profileOf(p, p.band.players[x.inst]);
+      return ['KEYS', 'GUITAR'].includes(x.role) ? P.voice !== 'octave' : x.role === 'DRUMS' ? P.id !== 'four' : x.role === 'BASS' && !(P.line > .8) && P.id !== 'offbeat';
+    }).map((x) => x.inst);
+    if (by.length > 1) cue.push = { at, by: new Set(by) };
+  }
+  /** Phrases that are over go into the book: written and played ones, and those of the soloists. */
+  learn() {
+    const now = this.bar * 16, who = new Map();
+    for (const x of this.mem.between(now - 48, now, (y) => !y.part && (y.src === 'L' || y.at >= this.horizon))) { if (!who.has(x.inst)) who.set(x.inst, []); who.get(x.inst).push(x); }
+    for (const inst of [...who.keys()].sort((a, b) => a - b)) {
+      const list = who.get(inst), role = this.p.band.players[inst]?.role, made = list.filter((x) => x.src === 'G').length > list.length / 2;
+      if (made && !['LEAD', 'WINDS'].includes(role) && inst !== this.front) continue;
+      if (list.length > 1.7 * line(list).length) continue; // chords
+      for (const m of this.book.phrases(inst, list, now)) {
+        const { gone } = this.book.hear(m, { inst, src: m.src, bar: this.bar, letter: this.story.letter });
+        if (gone >= 4 && m.src !== 'G') this.tell(inst, 'THE BAND KNOWS IT', null, 'YOU');
+      }
+    }
+    this.idea = this.book.best(this.bar);
+  }
+  /** Who plays live just now and so stands in front: an instrument that is no kit, or null. */
+  guest() {
+    const now = this.abs & ~3;
+    if (now - this.lastLive > 32) return null;
+    const count = new Map();
+    for (const x of this.mem.between(now - 32, now + 4, (y) => y.src === 'L' && !y.part)) count.set(x.inst, (count.get(x.inst) ?? 0) + 1);
+    return [...count].filter((x) => x[1] >= 3).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+  }
+  /** Once per beat: what can only be heard while it happens. */
+  attend() {
+    const { now, cue } = this, live = now - this.lastLive <= 32;
+    if (live) {
+      const g = this.led === null ? this.guest() : null;
+      if (g !== null && g !== this.front) { this.front = cue.lead = g; this.stood = { who: g, since: this.bar - 1 }; cue.out = cue.out.filter((i) => i !== g); }
+      if (new Set(this.mem.between(now - 4, now, (x) => x.src === 'L' && x.part && 'stg'.includes(x.part)).map((x) => x.at)).size >= 3) this.handFill = now;
+    }
+    this.over = crowd(this);
+    const plays = (...roles) => this.playersNow.some((x) => roles.includes(x.role) && this.plays.has(x.inst) && !cue.out.includes(x.inst));
+    this.timed = plays('DRUMS', 'PERC') || this.mem.between(now - 16, now, (x) => !!x.part && 'kshr'.includes(x.part)).length > 3;
+    this.sole = this.playersNow.filter((x) => ['KEYS', 'GUITAR', 'PAD', 'STRINGS', 'ARP'].includes(x.role) && this.plays.has(x.inst) && !cue.out.includes(x.inst)).length < 2;
+    this.chordal = plays('KEYS', 'GUITAR', 'PAD', 'STRINGS', 'ARP') || [...this.chart.values()].some((l) => l.some((x) => x.part === null && l.some((y) => y.s === x.s && y.n !== x.n)));
+  }
+  /** What somebody just did for a reason, for the page STORY (and the log). */
+  tell(inst, text, by = null, role = this.p.band.players[inst]?.role ?? 'YOU') {
+    if (this.said.some((x) => x.inst === inst && x.text === text && this.bar - x.bar < 2)) return;
+    this.said.push({ bar: this.bar, beat: (this.now & 15) >> 2, role, inst, text });
+    if (this.said.length > SAID) this.said.shift();
+    if (this.debug) this.note({ role }, inst, this.now & 15, text, by);
   }
 
   /** The chord of every 16th for the next bars: this.harm[i] = { chord, id }. */
@@ -312,6 +455,7 @@ export class Band {
     // parts nobody interprets are known for this beat from the start
     const plays = new Set(jobs.filter((j) => j.player.auto > 0).map((j) => j.inst));
     this.plays = plays;
+    if (this.deep) this.attend();
     jobs.sort((a, b) => ORDER.indexOf(a.player.role) - ORDER.indexOf(b.player.role) || a.player.uid - b.player.uid || a.tr - b.tr);
     let last = null;
     for (const j of jobs) {
@@ -411,7 +555,11 @@ export class Band {
       start = motif.at + 16; until = now + 16;
     }
     if (!motif) return null;
-    const back = this.returns(link.a, start);
+    let back = this.returns(link.a, start);
+    // (DEEP: a soloist's next phrase is in the air before it begins)
+    if (this.deep) for (const [k, S] of this.states) if (k.endsWith(':' + link.a)) for (const x of [...(S.queue ?? []), ...(S.solo?.queue ?? [])]) if (x.at >= start && x.at < back) back = x.at;
+    // the one in front plays again in the next bar: the answer is over by then
+    if (this.deep && link.a === this.front) { const S = [...this.states].find(([k]) => k.endsWith(':' + link.a))?.[1], plan = (S?.solo ?? S)?.plan?.plan, i = this.story.inSect + 1; if (plan && (i > 3 || plan[i] !== '-')) back = Math.min(back, this.bar * 16 + 18); }
     const call = { ...motif, start, from: steady ? null : now, until: Math.min(until, back), used: true };
     if (call.until - start < 2) return null;
     this.calls.set(key, call);
@@ -464,16 +612,18 @@ export class Band {
     const K = { skill: clamp01(player.skill / 100 + J.x * .35), expr: player.expr / 100, human: player.human / 40 };
     const vary = clamp01(player.vari / 100 * (.7 + .6 * free) + (mode === 'EVOLVE' ? .1 : 0) + J.x * .12 + J.u * .3);
     const rate = mode === 'EVOLVE' ? .03 + .25 * vary : 0; // how much of what it plays a pass may change
+    // (DEEP: a figure changes where it ends rather than where it is stated, and a jam keeps its ideas for a round)
+    const st = this.deep ? this.story : null, pass = st && mode === 'FREE JAM' ? st.round : form.pass;
     const turns = new Map();
     const turn = (name) => {
       let v = turns.get(name);
-      if (v === undefined) turns.set(name, v = version(mode, form.pass, rate, seed, uid, name) + salt * 97);
+      if (v === undefined) turns.set(name, v = version(mode, pass, st && name.startsWith('beat') ? rate * LOOSE[form.inSect] : rate, seed, uid, name) + salt * 97);
       return v;
     };
     const loop = P.loop ?? 2, base = form.pos % loop;
     // a groove repeats; now and then a beat goes its own way
-    const ownBeat = roll(seed, uid, 'own', form.pos, step0, turn('own' + form.pos + '.' + step0)) < vary * (kit ? .3 : .42) * (J.u < 0 ? 1 + J.u : 1 + .6 * J.u);
-    const place = ownBeat ? 100 + form.pos : base;
+    const ownBeat = !st && roll(seed, uid, 'own', form.pos, step0, turn('own' + form.pos + '.' + step0)) < vary * (kit ? .3 : .42) * (J.u < 0 ? 1 + J.u : 1 + .6 * J.u);
+    const place = st ? (st.letter.charCodeAt(0) - 65) * 64 + base : ownBeat ? 100 + form.pos : base; // (DEEP: every kind of section has figures of its own)
     const shifts = this.shifts(pl, tr);
     const c = {
       m: { inst, tr, role: player.role, uid }, P, K, S, now, step0, pos: form.pos, sect: form.sect, inSect: form.inSect, pass: mode === 'REPEAT' ? 0 : form.pass,
@@ -483,6 +633,9 @@ export class Band {
       noise: (name, cand) => roll(seed, uid, name, place, step0, turn('beat' + place + '.' + step0), cand),
       once: (name, i) => roll(seed, uid, 'once', name, i, turn('once' + name + i)),
       wobble: (name, k) => bell(seed, uid, 'w', name, form.pos, step0 + k, mode === 'REPEAT' ? 0 : form.pass + salt),
+      B: null, fig: `${place}.${step0}`, ver: st ? turn('beat' + place + '.' + step0) : 0,
+      ever: (name, i = 0) => roll(seed, uid, 'ever', name, i, st?.n ?? 0, salt), // (never the same question twice in the long run)
+      noFill: () => { this.noFill = true; }, tell: st ? (text, by) => this.tell(inst, text, by) : () => {}, pass0: pass,
       turn, rel: (at) => form.pos * 16 + (at - this.bar * 16), place: (k) => `${(step0 >> 2) + 1}.${k + 1}`,
       say: this.debug ? (text, by) => this.note(player, inst, step0, text, by) : () => {},
     };
@@ -495,11 +648,13 @@ export class Band {
     this.harmony(c, player, inst);
     c.time = (k, late = 0) => this.time(c, player, shifts, k, late);
     c.bassOn = this.playersNow.some((x) => x.role === 'BASS' && x.inst !== inst && this.plays.has(x.inst)) || this.heardOf2(inst);
+    if (st) c.B = sense(this, c);
     c.L = listen(this, c);
     if (player.role === 'TEXTURE') this.overhear(c, obj);
     c.answers = this.interplay && band.links.some((l) => l.b === inst && l.how === 2 && l.on && l.amt);
-    c.E = clamp01(player.energy / 100 + (this.cue.int - .6) * .9 + (c.L.loud !== null ? (c.L.loud - .6) * c.L.loudAmt * .9 : 0) + lift(player.role, J));
-    if (this.cue.all && step0 === 0) c.push = [(c.push?.[0] ?? 0) + 9, ...(c.push?.slice(1) ?? [0, 0, 0])];
+    c.E = clamp01(player.energy / 100 + (this.cue.int - .6) * .9 + (c.L.loud !== null ? (c.L.loud - .6) * c.L.loudAmt * .9 : 0) + lift(player.role, J)
+      + (st ? st.level * ((st.level < 0 ? CALM[player.role] : null) ?? ARC[player.role] ?? 1) + (c.B.mine ? .08 : this.front !== null ? -.04 : 0) : 0));
+    if ((this.cue.all || (c.B?.land && c.B.w > .3)) && step0 === 0) c.push = [(c.push?.[0] ?? 0) + 9, ...(c.push?.slice(1) ?? [0, 0, 0])];
     const air = !kit && this.cue.lead !== inst && !this.cue.entry && hole(J, { seed, at: form.pos, step0, turn: this.barTurn ?? 0 });
 
     /* which of the four 16ths are the musician's: not a written note, not a rest somebody asked for */
@@ -727,6 +882,7 @@ export class Band {
     const kit = this.isKit(inst);
     const x = { at, off: Math.max(-48, Math.min(48, Math.round(off))), tr: -1, inst, part: kit ? partOfPad(this.parts(inst), n - 60) : null, n, v, len: 1, src: 'L', time, dur: ev.dur };
     this.mem.add(x);
+    this.lastLive = at;
     return x;
   }
   liveEnd(x, time) { if (x) x.len = Math.max(.25, (time - x.time) / x.dur); }

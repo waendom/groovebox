@@ -110,7 +110,7 @@ export const system = page({
 
 /* ---------- LEARN and its DEMOS ---------- */
 /**
- * The band's own song, sixteen bars to hear what LISTENING does (off and on), one that is all LANES and simulated
+ * The band's own song, sixteen bars to hear what LISTENING does (OFF and SIMPLE), one that is all LANES and simulated
  * drums, and one of long phrases and grains on two banks. Not among DEMOS: the tour and START never pick them.
  */
 const SHOWN = [

@@ -102,15 +102,16 @@ const tune = ['BASS', 'KEYS', 'GUITAR', 'PAD', 'STRINGS', 'ARP', 'LEAD', 'WINDS'
 
   // a bar compared with the same place in the form two and four bars before: how much of it is new
   const fresh = (r, id) => { const bar = (b) => new Set(r.heard.filter((x) => x.at >> 4 === b && roleOf(id, x) !== 'LEAD').map((x) => `${x.inst}:${x.at & 15}`)); let a = 0, n = 0; for (let b = 4; b < BARS; b++) { const x = bar(b), y = bar(b - 4); for (const s of x) { n++; if (!y.has(s)) a++; } for (const s of y) if (!x.has(s)) a++; } return a / n; };
-  const news = rises(curve('surprise', fresh), 1.1, 'SURPRISE new hits');
+  // (beat by beat, LISTENING: SIMPLE; what it does to the breaks of a repetition is in story-node.mjs)
+  const plain = (u) => sum((id) => fresh(play(set(id, { surprise: u }, (p) => { p.band.play = 1; }), BARS), id)), news = rises([0, 50, 100].map(plain), 1.1, 'SURPRISE new hits');
   ok(`SURPRISE: share of hits that are new ${news}`);
 
   // COHESION: the bass goes with the kick where it is asked to, the others leave the solo more room
   const withKick = (r, id) => { const k = new Set(r.heard.filter((x) => parts[id][x.inst] && [x.n, ...(x.st.notes ?? []).map((y) => y.n)].some((n) => parts[id][x.inst].k.includes(n - 60))).map((x) => x.at)); const b = lines(r, id, 'BASS'); return b.filter((x) => k.has(x.at)).length / b.length; };
   const bonds = rises(curve('cohere', withKick, ['FUNK', 'HIP-HOP', 'DNB', 'SOUL']), 1.03, 'COHESION bass with kick');
-  const alone = copy(songs.FUNK); alone.band.play = 0;
-  const notes = (r) => r.heard.map((x) => [x.at, x.inst, x.n]);
-  assert.deepEqual(notes(run('FUNK', { cohere: 0 })), notes(play(alone, BARS)), 'at 0 nobody hears anybody');
+  const notes = (r) => r.heard.map((x) => [x.at, x.inst, x.n]), at0 = (f) => notes(play(set('FUNK', { cohere: 0 }, f), BARS));
+  assert.deepEqual(at0((p) => { p.band.play = 1; }), notes(play(set('FUNK', null, (p) => { p.band.play = 0; }), BARS)), 'at 0 nobody hears anybody');
+  assert.deepEqual(at0(), at0((p) => { p.band.links = []; }), 'DEEP: at 0 they know the piece, but no connection counts');
   ok(`COHESION: bass notes with the kick ${bonds}`);
 }
 
@@ -128,9 +129,11 @@ const tune = ['BASS', 'KEYS', 'GUITAR', 'PAD', 'STRINGS', 'ARP', 'LEAD', 'WINDS'
   assert.ok(loud(slow, 4, 5) < loud(now, 4, 5) * .92 && loud(slow, 11, 12) > loud(slow, 4, 5) * 1.1, 'over eight bars');
   // a row with its own sliders
   const p = set('TECHNO', { rows: { 1: { ...defaultJam(), density: 0, energy: 0 } } }); delete p.band.jam.rows[1].rows; delete p.band.jam.rows[1].glide;
-  p.song[1] = [...p.song[0]]; p.song[2] = [...p.song[0]];
-  const r = play(p, 12), n = (from) => r.heard.filter((x) => x.at >= from * 16 && x.at < from * 16 + 64).length;
-  assert.ok(n(4) < n(0) * .8 && n(8) > n(4) * 1.2, `row 1 is thinner: ${n(0)} ${n(4)} ${n(8)}`);
+  const same = set('TECHNO', {});
+  for (const x of [p, same]) { x.song[1] = [...x.song[0]]; x.song[2] = [...x.song[0]]; }
+  const own = play(p, 12), all3 = play(same, 12), n = (r, from) => r.heard.filter((x) => x.at >= from * 16 && x.at < from * 16 + 64).length;
+  assert.deepEqual(own.heard.filter((x) => x.at < 64), all3.heard.filter((x) => x.at < 64));
+  assert.ok(n(own, 4) < n(all3, 4) * .8 && n(own, 8) > n(all3, 8) * .8, `row 1 is thinner: ${n(own, 4)} for ${n(all3, 4)}, row 2 is not: ${n(own, 8)} for ${n(all3, 8)}`);
   for (const id of ['TECHNO', 'JAZZ']) { const j = { energy: 70, tension: 90, surprise: 80, human: 90, space: 70 }; assert.deepEqual(play(set(id, j), 16).heard, play(set(id, j), 16).heard, 'the same song twice, the same notes'); }
   ok('GLIDE, a row of its own, and the same notes every time');
 }

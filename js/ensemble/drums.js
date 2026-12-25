@@ -1,5 +1,7 @@
 // The drummer and the percussionist. A kit is asked by parts, so any kit can be played: k kick, s snare,
 // g ghost notes, p rim or clave, h closed hat, o open hat, r ride, c percussion, t toms (high to low), x crash.
+// DEEP: another section gets another cymbal, a bigger end a bigger fill (now and then in the rhythm of the melody),
+// the one after it a crash; before the biggest end of a dance beat the kick is taken away.
 import { grid } from './profiles.js';
 import { figure, logit, bits, clamp01 } from './choose.js';
 
@@ -33,7 +35,7 @@ const pos = (x) => Math.max(0, x);
 const HAND = { h: [1, .62, .8, .66], r: [1, .7, .72, .84], c: [1, .7, .85, .74], o: [1, 1, 1, 1] };
 
 export function drums(c) {
-  const { P, L, step0, S } = c;
+  const { P, L, step0, S, B } = c, st = B?.st;
   const hits = [[], [], [], []];
   const put = (k, part, v, why = null) => { if (!hits[k].some((h) => h.part === part)) hits[k].push({ part, v, why }); };
   const perc = c.m.role === 'PERC', { J } = c;
@@ -42,8 +44,17 @@ export function drums(c) {
   const f = c.cue.fill;
   let fill = f && f.by === c.m.inst ? f : null;
   const hush = clamp01(L.act * 1.15);
-  if (fill && hush > .5 && !c.cue.stop) { if (step0 + 3 >= fill.from) c.say('NO FILL, LEAVES ROOM', L.actBy); fill = null; }
+  if (B && fill) {
+    // decided where it begins, so that nobody stops in the middle of it, and the others know
+    if (step0 <= fill.from && step0 + 4 > fill.from) S.go = hush <= .5 || !!c.cue.stop || st.bound === 3;
+    if (step0 + 3 >= fill.from && !S.go) { c.noFill(); if (step0 <= fill.from) c.tell('NO FILL: STILL BUSY'); fill = null; }
+  } else if (fill && hush > .5 && !c.cue.stop) { if (step0 + 3 >= fill.from) c.say('NO FILL, LEAVES ROOM', L.actBy); fill = null; }
   const filling = (k) => fill && step0 + k >= fill.from;
+  const turn = B?.turn ?? null, inTurn = (k) => turn && step0 + k >= turn.from;
+  // another room: the hats' figure on the ride; and the kick is held back before everything comes down again
+  const ride = B && !P.r && P.h && c.kit.r?.length > 0 && !c.ownParts.has('r') && (st.letter !== 'A' || st.t > .84);
+  const away = B && (P.id === 'four' || P.id === 'break') && st.bound === 3 && st.inSect === 3 && st.t > .7 && c.ever('away') < .65 ? (c.ever('away2') < .5 ? 0 : 8) : 16;
+  if (B && step0 === 0 && st.inSect === 0 && ride && !perc) c.tell('MOVES TO THE RIDE');
 
   for (const part of ['k', 's', 'g', 'p', 'h', 'o', 'r', 'c']) {
     if (!P[part] || !padsOf(c.kit, part).length) continue;
@@ -63,6 +74,12 @@ export function drums(c) {
         else base[k] += J.d * .7 + pos(J.e) * .5;
         if (!heavy && !c.cue.entry) base[k] -= J.s > 0 ? J.s * (core ? .9 : 2.2) : 0;
       }
+      if (B) {
+        if (part === 'k' && step0 + k >= away) base[k] = -20;
+        if (part === 'k' && inTurn(k) && turn.kind === 'KICK MOVES' && step0 + k) base[k] += core ? -1.4 : 2;
+        if (part === 'k' && B.push === k) base[k] = 9;
+        if (quiet && B.front !== null && !B.mine) base[k] -= .5 * L.act; // ghost notes and hands are the first to go under a solo
+      }
       if (filling(k) && part !== 'k') base[k] = -20;
       if (part === 'k' || part === 'p') rel[k] += 2.6 * L.with[k] - (L.hasWith && !core ? .7 * L.hasWith * (1 - L.with[k]) : 0);
       rel[k] -= 2.8 * L.against[k];
@@ -73,7 +90,7 @@ export function drums(c) {
     const vel = (P.vel[part] ?? .5) * (.72 + .5 * c.E);
     for (const k of bits(mask)) {
       const at = HAND[part]?.[k] ?? 1;
-      put(k, part, vel * (1 + (at - 1) * (.6 + .8 * c.K.expr)) * (1 + .22 * c.K.expr * c.wobble(part, k)), changed && rel[k] > .3 ? 'WITH' : null);
+      put(k, ride && part === 'h' ? 'r' : part, vel * (1 + (at - 1) * (.6 + .8 * c.K.expr)) * (1 + .22 * c.K.expr * c.wobble(part, k)), changed && rel[k] > .3 ? 'WITH' : null);
     }
     if (changed) c.say(`${PART_NAMES[part]} MOVED`, part === 'k' || part === 'p' ? L.withBy : L.actBy);
   }
@@ -92,7 +109,8 @@ export function drums(c) {
     if (n) c.say(`ANSWERS ${n} NOTE${n > 1 ? 'S' : ''}`, L.callBy);
   }
 
-  if (fill && step0 + 3 >= fill.from) {
+  if (B && fill && step0 + 3 >= fill.from) phraseFill(c, fill, hits, put, perc);
+  else if (fill && step0 + 3 >= fill.from) {
     // short gestures from the drums down to the floor, louder towards the next bar
     const from = Math.max(0, fill.from - step0), beats = Math.ceil((16 - step0) / 4);
     const cells = P.fill ?? ['x.xx'];
@@ -110,6 +128,16 @@ export function drums(c) {
   if (c.cue.entry && step0 === 0 && c.open[0] && !perc) {
     if (c.kit.x?.length || c.kit.o?.length || c.kit.r?.length) put(0, 'x', .62 + .2 * c.E);
     if (!c.ownParts.has('k')) { put(0, 'k', Math.min(1, (P.vel.k ?? .7) * 1.1)); }
+  }
+
+  if (B) {
+    if (B.land && c.open[0] && !c.cue.entry && !perc) {
+      if (c.kit.x?.length) put(0, 'x', .46 + .1 * st.land + .2 * c.E); else if (st.land > 2 && c.kit.o?.length) put(0, 'o', .55);
+      if (!c.ownParts.has('k')) { hits[0] = hits[0].filter((h) => h.part !== 'k'); put(0, 'k', Math.min(1, (P.vel.k ?? .7) * 1.12)); }
+    }
+    if (turn?.kind === 'OPEN' && step0 === 12 && !fill && !c.ownParts.has('h') && c.kit.o?.length) { const k = P.sw8 ? 3 : 2; if (c.open[k]) put(k, 'o', (P.vel.o ?? .5) * (.7 + .5 * c.E)); }
+    if (turn && step0 <= turn.from && step0 + 4 > turn.from) c.tell(turn.kind === 'OPEN' ? 'OPENS THE HAT' : 'MOVES THE KICK');
+    if (away < 16 && step0 === (away & 12)) c.tell('TAKES THE KICK AWAY');
   }
 
   const out = [];
@@ -132,4 +160,25 @@ export function drums(c) {
   }
   S.last = c.now;
   return out;
+}
+
+/**
+ * DEEP: a fill of any length. It grows louder towards the one, goes down over the drums, and a longer one speaks: in the
+ * rhythm of the idea everybody has in the ear, or in the profile's own short figures.
+ */
+function phraseFill(c, fill, hits, put, perc) {
+  const { P, B, step0 } = c, size = 16 - fill.from, cells = P.fill ?? ['x.xx'];
+  const idea = size >= 8 && B.idea && c.ever('fillidea') < .55 ? B.idea : null, toms = !perc && c.kit.t?.length > 0 && c.ever('fillway') < .62;
+  const cell = cells[Math.floor(c.ever('fill', step0) * cells.length) % cells.length], span = idea ? (idea.on.at(-1) < 6 ? 8 : 16) : 0;
+  for (let k = 0; k < 4; k++) {
+    const s = step0 + k - fill.from;
+    if (s < 0 || !c.open[k]) continue;
+    const on = idea ? idea.on.includes(s % span) || (s >= size - 3 && cell[k] === 'x') : cell[k] === 'x' || (size > 8 && s % 4 === 0);
+    if (!on) continue;
+    const far = s / size, part = perc ? 'c' : toms && far >= (size > 4 ? .4 : .5) ? 't' : 's';
+    hits[k] = hits[k].filter((h) => h.part === 'k');
+    put(k, part, clamp01((.36 + .3 * c.E) * (.72 + .66 * far) * (s % 4 === 0 ? 1.12 : 1)), 'FILL');
+    hits[k].at(-1).seq = Math.min(7, Math.floor(far * 8));
+  }
+  if (step0 <= fill.from) c.tell(size > 4 ? (idea ? 'FILLS WITH THE IDEA' : 'A LONG FILL') : 'A SHORT FILL');
 }

@@ -23,10 +23,16 @@ The quick way: BAND, the B on the map (PHRASE, then SHIFT + down three times). E
 fresh. PLAY. To keep what you just heard: TAKE on the same page, then TAKE THIS (one track) or TAKE ALL. The last
 two whole bars become ordinary phrases with their rests, loudness, lengths and timing; one undo takes them back.
 
-- PROJECT, LEARN opens FIRST CALL, 16 bars to compare LISTENING OFF and ON (BAND page).
+- LISTENING: with OFF nobody reacts, SIMPLE is from beat to beat, DEEP keeps the whole piece in mind. New bands are DEEP;
+  songs from before stay on SIMPLE and play as they always did, until you choose DEEP.
+- DEEP: the band remembers ideas (yours first) and goes on with them, one player leads and the others leave room, a question gets one
+  answer, the tension rises over 16 bars and over four rounds of them, a section that comes back is played as it was, and a riff
+  is broken where four bars end, not anywhere. The bass hears the drummer's fill, also a written one or one you play, and holds,
+  catches the accents or walks on. STORY on BAND shows the plan and what everybody just did, and why.
+- PROJECT, LEARN opens FIRST CALL, 16 bars to compare LISTENING OFF and SIMPLE (BAND page).
 - AUTONOMY 0 plays exactly what is written, up to 33 only touch and timing change, above that players add notes. They show
   dim with a ○ in PHRASE and are never written by themselves.
-- EVERY PASS: REPEAT is the same each time round, EVOLVE changes bit by bit, FREE JAM is always new.
+- EVERY PASS: EVOLVE goes on from pass to pass, REPEAT is the same each time round, FREE JAM is always new.
 - PLAYER on BAND: one musician, for the instrument of the track you are on.
 - RHYTHM, the R on the map left of TURING (while you are there), gives a Turing machine its own places: the phrase, EUCLID (hits, cycle, rotate), CUSTOM steps or LANES (below).
   Machines belong to an instrument now; machines of older songs go on as they were.
@@ -669,7 +675,8 @@ The JS renderer and prosody rules are written for this project.
 Drums and lanes: `node tests/drums-node.mjs`, `node tests/lanes-node.mjs`, `python3 tests/drums.py` (with
 `--wav FOLDER` it writes MOVING PARTS).
 
-The band: `node tests/ensemble-node.mjs`, `node tests/learn-node.mjs`, `python3 tests/band.py` and
+The band: `node tests/ensemble-node.mjs`, `node tests/story-node.mjs` (the whole piece: motifs, room, answers, tension, roles, sections,
+breaks, measured over all bands), `node tests/learn-node.mjs`, `python3 tests/band.py` and
 `python3 tests/bandaudio.py --wav FOLDER` (the same events live, as WAV and as single tracks; writes FIRST CALL as A and B).
 
 JAM HISTORY: `node tests/history-node.mjs` (moves, sweeps, performances and improvising bands taken and played again), `python3 tests/history.py`

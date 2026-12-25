@@ -138,7 +138,7 @@ export function chordsFor(style, key) {
 export function applyBand(p, plan) {
   const { style, block, use, add } = plan;
   const b = bandOf(p), who = {};
-  const fresh = !plan.written && !Object.keys(b.players).length;
+  const had = Object.keys(b.players).length > 0, fresh = !plan.written && !had;
   for (const x of add) {
     p.instruments[x.inst] = x.player.sound();
     p.phrases[x.phrase] = emptyPhrase();
@@ -162,10 +162,11 @@ export function applyBand(p, plan) {
   if (fresh) { p.bpm = style.bpm; if (!p.key?.scale) p.key = { ...style.key }; }
   const tonal = fresh || p.key?.scale;
   if (tonal && !Object.keys(b.chords).some((r) => r >= block.from && r <= block.to)) b.chords[block.from] = chordsFor(style, p.key?.scale ? p.key : style.key);
-  if (style.cond && !b.cond.on) b.cond = { ...defaultConductor(), ...b.cond, ...style.cond };
+  if (!b.play || !had) b.play = 2;
+  // (DEEP: the band plans its own way; the conductor is for whoever wants another one)
+  if (style.cond && b.play < 2 && !b.cond.on) b.cond = { ...defaultConductor(), ...b.cond, ...style.cond };
   b.style = style.id;
   b.on = 1;
-  b.play = 1;
   return who;
 }
 

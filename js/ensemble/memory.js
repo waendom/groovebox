@@ -53,7 +53,7 @@ export function motifOf(events, { min = 2, max = 8, gap = 4 } = {}) {
   const mean = m.reduce((a, x) => a + x.v, 0) / m.length;
   return {
     on: m.map((x) => x.at - m[0].at), iv: m.map((x) => x.n - m[0].n), len: m.map((x) => x.len ?? 1), acc: m.map((x) => x.v - mean),
-    at: m[0].at, end: m.at(-1).at + Math.max(1, Math.min(4, m.at(-1).len ?? 1)), v: mean, kit: m[0].part != null,
+    n0: m[0].n, at: m[0].at, end: m.at(-1).at + Math.max(1, Math.min(4, m.at(-1).len ?? 1)), v: mean, kit: m[0].part != null,
   };
 }
 
@@ -76,3 +76,10 @@ export function contour(a, b) {
   for (let i = 0; i < n; i++) if (Math.sign(a[i + 1] - a[i]) === Math.sign(b[i + 1] - b[i])) same++;
   return same / n;
 }
+
+/* ---------- a player's own figures (DEEP): what it played at this place of the figure when it was new ---------- */
+/** { mask (which 16ths), notes: [{ k, d (semitones from the chord's root) }], times } or null. */
+export function recall(c, name) { const f = c.S.figs?.get(name + c.fig); return f && f.ver === c.ver ? f : null; }
+/** How firmly a player stays with its figure: SURPRISE at 0 holds everybody to it, more or fewer notes (DENSITY, SPACE) loosen it. */
+export const firm = (c) => (1 + (c.J.u < 0 ? -1.2 : -.35) * c.J.u) * (1 - .8 * Math.max(Math.abs(c.J.d), Math.abs(c.J.s)));
+export function keep(c, name, f) { (c.S.figs ??= new Map()).set(name + c.fig, { ver: c.ver, times: 1, ...f }); }

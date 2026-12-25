@@ -9,7 +9,7 @@ import sys
 
 from playwright.sync_api import sync_playwright
 
-VIEWS = ['turing', 'rhythm', 'rsteps', 'plr', 'plrknobs', 'plrprof', 'plrkit', 'band', 'blinks', 'bchords', 'bform', 'bcond', 'btake', 'jam', 'bcast']
+VIEWS = ['turing', 'rhythm', 'rsteps', 'plr', 'plrknobs', 'plrprof', 'plrkit', 'band', 'blinks', 'bchords', 'bform', 'bcond', 'bstory', 'btake', 'jam', 'bcast']
 PAD = """
   window.pad = { connected: false, index: 0, id: 'Nintendo Switch Pro Controller', buttons: [], axes: [0, 0, 0, 0], mapping: 'standard' };
   Object.defineProperty(navigator, 'getGamepads', { value: () => [pad.connected ? structuredClone(pad) : null] });
@@ -124,6 +124,22 @@ def band_checks(browser, base, add=None):
     wait(400)
     marks = text().count('○')
     data = js("() => a.project.phrases[u.phraseId].some((s) => s.n !== null)")
+    # STORY: what the band has in mind while it plays, and LISTENING in three stages next to it
+    js("() => { a.go('band'); a.project.bpm = 280; a.dirty(); }")
+    row('STORY')
+    key(EDIT)
+    page.wait_for_function("() => a.player.band.bar >= 6 && a.player.band.said.length >= 4", timeout=20000)
+    wait(120)
+    seen = text()
+    mind = js("() => { const b = a.player.band; return { bar: b.story.at * 4 + b.story.inSect + 1, letters: ['A2', 'B', 'A3'], said: b.said.map((x) => x.text), long: b.said.filter((x) => x.text.length > 20 || x.role.length > 7).length }; }")
+    stages = []
+    for _ in range(3):
+        held(EDIT, 'ArrowRight')
+        stages.append(js("() => a.project.band.play"))
+    where = screen()
+    key(OPT)
+    check('STORY zeigt Abschnitte, Führung, Motiv und was die Musiker gerade tun; LISTENING hat dort drei Stufen, OPTION geht zurück zu BAND',
+          where == 'bstory' and screen() == 'band' and all(x in seen for x in ['ROUND', 'IDEA', '●', 'WAITS', 'LEAD', *mind['letters']]) and any(t in seen for t in mind['said']) and not mind['long'] and stages == [0, 1, 2], f'{mind}, {stages}, {seen[:400]!r}')
     key('Space')
     wait(100)
     check('Neuer Song mit Band spielt; ergänzte Noten stehen in PHRASE nur als Vorschau mit ○, die Phrase bleibt leer', marks >= 2 and not data, f'{marks} Vorschau-Noten, geschrieben: {data}')
@@ -154,7 +170,7 @@ def band_checks(browser, base, add=None):
     same = js(state) == was
     from PIL import Image, ImageChops
     diff = ImageChops.difference(Image.open(io.BytesIO(pic1)).convert('RGB'), Image.open(io.BytesIO(pic2)).convert('RGB')).getbbox()
-    check('Ansehen verändert nichts: 13 Seiten auf 3 Tracks, Song, Bänder und Würfel gleich, PHRASE danach ohne übrig gebliebene Linien',
+    check(f'Ansehen verändert nichts: {len(VIEWS)} Seiten auf 3 Tracks, Song, Bänder und Würfel gleich, PHRASE danach ohne übrig gebliebene Linien',
           same and not empty and html1 == html2 and diff is None, f'gleich {same}, leer {empty}, Text gleich {html1 == html2}, Bild {"gleich" if diff is None else diff}')
 
     # 4. TAKE ALL with keys, one undo, one redo, stored and read again

@@ -51,7 +51,8 @@ export function firstCall({ listening = true } = {}) {
   [0xb8, 0xd0, 0x98, 0xc5, 0xb8].forEach((v, i) => { p.tracks[i].vol = v; });
   const b = p.band = defaultBand(11);
   b.on = 1;
-  b.play = listening ? 1 : 0;
+  b.mode = 'REPEAT';
+  b.play = Number(listening); // (true: beat by beat; 2: DEEP)
   b.style = null;
   b.home = [drums, bass, keys, melody, horn, null, null, null];
   const player = (role, uid, prof, more) => ({ ...defaultPlayer(role, uid, prof), ...more });
