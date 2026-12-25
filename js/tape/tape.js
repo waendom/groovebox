@@ -20,12 +20,14 @@ export const LENGTHS = [16, 32, 64, 128]; // bars JAM HISTORY can hold
 export const HOLD = 0.045;                // s: a hand that rests longer than this holds the value until it moves on
 const TICK = 1 / 96, round = (x) => Math.round(x * 1e4) / 1e4;
 
-/** Texts of objects that rarely change: the same object asked again is not written again until something changed (rev). */
+/** Texts of objects that rarely change: the same object asked again is not written again until it was touched, or anything may have changed (all). */
 export class Texts {
-  constructor() { this.rev = 1; this.last = new Map(); }
+  constructor() { this.rev = 1; this.all = 1; this.touched = new Map(); this.last = new Map(); }
+  change() { this.all = ++this.rev; }
+  touch(key) { this.touched.set(key, ++this.rev); }
   of(key, obj) {
     const x = this.last.get(key);
-    if (x && x.rev === this.rev && x.obj === obj) return x.text;
+    if (x && x.obj === obj && x.rev >= this.all && x.rev >= (this.touched.get(key) ?? 0)) return x.text;
     const text = JSON.stringify(obj) ?? 'null';
     if (x?.text === text) { x.rev = this.rev; x.obj = obj; return x.text; }
     this.last.set(key, { rev: this.rev, obj, text });
@@ -63,8 +65,8 @@ export class Tape {
     this.moveId = 0;
     this.base = this.no; // the number of the running song's bar 0
   }
-  /** Something in the song may have changed: texts are written anew when they are needed next. */
-  changed() { this.texts.rev++; }
+  /** Something in the song may have changed: texts are written anew when they are needed next. keys: only these (names in stateOf). */
+  changed(keys = null) { if (keys) for (const k of keys) this.texts.touch(k); else this.texts.change(); }
 
   get now() { return this.bars.at(-1) ?? null; }
   /** The last n bars of the run that plays or played last. */
@@ -191,7 +193,7 @@ export class Tape {
     if (k) this.moves.splice(0, k);
     for (const list of [this.notes, this.events]) { k = 0; while (k < list.length && list[k].at < at) k++; if (k) list.splice(0, k); }
     // texts nobody uses any more: those of songs with many changes would pile up otherwise
-    if (this.texts.last.size > 600) this.texts.last.clear();
+    if (this.texts.last.size > 600) { this.texts.last.clear(); this.texts.touched.clear(); }
   }
 }
 /** ms without a turn after which the next one is another touch (keys repeat every 65 ms, a knob is turned in several pulls). */

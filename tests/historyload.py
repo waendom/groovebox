@@ -13,12 +13,14 @@ from run import CHROME, serve
 MINUTES = float(sys.argv[1]) if len(sys.argv) > 1 else 30
 
 SETUP = """async (on) => {
-  const a = window.a = groovebox, { bandSong } = await import('/js/ensemble/setup.js'), { lanesForKit } = await import('/js/state/lanes.js'), { defaultJam } = await import('/js/ensemble/jam.js');
+  const a = window.a = groovebox, { bandSong } = await import('/js/ensemble/setup.js'), { startLanes } = await import('/js/screens/lanes.js'), { defaultMachine } = await import('/js/state/turing.js'), { defaultJam } = await import('/js/ensemble/jam.js');
   await a.loadProject(bandSong('FUNK'));
   const p = a.project;
+  a.engine.unlock();
+  const kit = Number(Object.keys(p.instruments).find((i) => p.instruments[i].type === 'kit')); p.machines = { [kit]: { ...defaultMachine(kit), mode: 2 } }; startLanes(a, p.machines[kit], kit); p.machines[kit].src = 'LANES';
   p.band.mode = 'FREE JAM'; p.band.jam = { ...defaultJam(), density: 70, complex: 70, surprise: 70 };
   for (let t = 0; t < 8; t++) for (const s of p.fx[t].slots) s.on = true;
-  a.engine.applyAllFx?.();
+  a.engine.applyAllFx();
   // tracks without a player get a phrase of their own
   const ids = Object.keys(p.instruments).map(Number);
   p.song[0].forEach((c, t) => { if (c !== null) return; const n = 100 + t; p.phrases[n] = Array.from({ length: 16 }, (_, i) => ({ n: i % 2 ? null : 48 + (i * 5 + t) % 24, v: i % 2 ? null : 90, i: i % 2 ? null : ids[t % ids.length], fx: [null, null, null] })); p.chains[n] = Array.from({ length: 16 }, (_, i) => ({ p: i ? null : n, t: 0 })); p.song[0][t] = n; });

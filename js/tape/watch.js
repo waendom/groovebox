@@ -3,11 +3,28 @@
 // and none can be forgotten. What it finds goes on the tape: a number as a move (tape.move), everything else as a switch.
 //   HAND   turned by hand             MACRO   a knob that went along with a macro (of: 'mac.0')
 //   what a curve, a musician or a modulator does is not in the song's own knobs and is never seen here
-import { trackOf, slotValues } from '../state/fxdefs.js';
+import { trackOf, chOf, slotValues } from '../state/fxdefs.js';
 
 /** Names that are no knobs: what the machines write by themselves, names, wiring and data. */
 const SKIP = new Set(['reg', 'name', 'tag', 'id', 'uid', 'sample', 'cutsFor', 'text', 'note', 'trimDb', 'color', 'home', 'x', 'y', 'v0', 'base', 'macros']);
 const SWITCH = new Set(['on', 'mute', 'solo']);
+/** The part of the state a knob stands in. */
+function keyOf({ key, inst, tr }) {
+  const [kind, n] = key.split('.');
+  switch (kind) {
+    case 'mix': return 'tracks';
+    case 'grp': return 'groups';
+    case 'mst': return 'master';
+    case 'mac': return 'morphs';
+    case 'fx': return `x${chOf(tr)}`;
+    case 'cfx': return `x${n}`;
+    case 'trg': return 'turing';
+    case 'mch': case 'lane': return 'machines';
+    case 'song': return n === 'bpm' || n === 'swing' ? n : 'key';
+    case 'band': case 'jam': case 'cond': case 'plr': case 'link': case 'form': return 'band';
+    default: return `i${inst}`;
+  }
+}
 const plain = (v) => typeof v === 'number' || typeof v === 'string' || typeof v === 'boolean' || v === null;
 
 /** A copy of the plain values of an object, to compare with. */
@@ -33,7 +50,7 @@ class Shadow {
 }
 
 export class Watch {
-  constructor() { this.shadows = new Map(); this.quiet = true; }
+  constructor() { this.shadows = new Map(); this.quiet = true; this.keys = new Set(); } // keys: the parts of the song (tape.js stateOf) in which the last look found something
   /** Another song, an undo, a take: what is different now was not turned by a hand. */
   forget() { this.quiet = true; }
   /** What an effect channel stands at was set by the song itself. */
@@ -103,6 +120,7 @@ export class Watch {
       m?.lanes?.forEach((l, n) => { if (l && typeof l === 'object') see(`k${id}.${n}`, l, (k, a, c) => add(undefined, Number(id), `lane.${n}.${k}`, a, c)); });
     }
     p.turing?.forEach((t, tr) => { if (t) see(`u${tr}`, t, (k, a, c) => add(tr, null, `trg.${k}`, a, c)); });
+    this.keys.clear();
     if (quiet || !found.length) return 0;
 
     // a macro's knobs went along with it
@@ -113,6 +131,7 @@ export class Watch {
       if (x.tr === undefined) x.tr = ctx.trackOf(x.inst);
       const m = !x.key.startsWith('mac.') && lead.find((l) => l.t.some((t) => t.key === x.key && (t.i ?? null) === (x.inst ?? null)));
       const name = x.key.slice(x.key.lastIndexOf('.') + 1);
+      this.keys.add(keyOf(x)).add('morphs'); // (a macro at 0% or 100% goes along with its knobs)
       const who = { tr: x.tr ?? null, key: x.key, inst: x.inst ?? null, src: m ? 'MACRO' : 'HAND', ...(m ? { of: m.key } : {}) };
       if (typeof x.from === 'number' && typeof x.to === 'number' && !SWITCH.has(name)) ctx.move({ ...who, max: 255 }, x.from, x.to);
       else ctx.event({ ...who, from: x.from ?? null, to: x.to ?? null });

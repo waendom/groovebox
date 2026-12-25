@@ -42,7 +42,7 @@ export class Recorder {
   get on() { return this.tape.on; }
 
   /* ---------- while it runs ---------- */
-  changed() { this.tape.changed(); if (!this.dirty) this.dirty = true; this.at = this.env.engine.now; }
+  changed() { this.dirty = true; this.at = this.env.engine.now; }
   /** Values that came back or were set by the song itself (undo, a recorded turn, a command): no hand did that. */
   forget() { this.tape.changed(); this.watch.forget(); }
   /** Something that is pressed and stands in no setting (BREAK). */
@@ -57,6 +57,7 @@ export class Recorder {
   frame(wall = performance.now()) {
     const { env, tape } = this, { player } = env;
     if (!tape.on) { this.dirty = false; return; }
+    if (this.dirty && !player.playing) tape.changed();
     if (!player.playing) {
       if (tape.playing) { tape.playing = false; tape.release(wall); tape.settle(env.project()); this.finish(); for (const t of this.due) this.store(t); this.due.clear(); }
       this.dirty = false;
@@ -74,6 +75,8 @@ export class Recorder {
         move: (who, from, to) => tape.move(who, from, to, place(who.tr), sd, { hold, wall }),
         event: (x) => tape.event({ ...x, at: place(x.tr) }),
       });
+      // something else than a knob changed (a note, a preset, a page nobody watches): everything is read anew once
+      tape.changed(this.watch.keys.size ? this.watch.keys : null);
     }
     if (tape.holding && !env.dragging()) tape.release(wall);
     tape.holding = env.dragging();
