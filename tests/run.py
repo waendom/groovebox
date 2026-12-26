@@ -608,7 +608,7 @@ def app_checks(browser, base):
     lr = page.evaluate("""async () => { const a = groovebox, p = a.project, wait = (ms) => new Promise((r) => setTimeout(r, ms));
       const keep = JSON.stringify(p.rec); a.engine.unlock(); a.player.stop(); a.ui.instId = 2; a.ui.track = 3; a.go('phrase');
       delete p.rec.strength; p.rec.quant = 1; p.rec.countIn = 0; a.ui.rec = true; a.player.start({ mode: 'phrase', track: 3, phraseId: a.ui.phraseId }, 0);
-      const sd = a.engine.stepDur() * 1000; await wait(sd * 2.4); a.pianoDown(62); await wait(sd * 0.3); a.pianoUp(62); await wait(sd * 0.3);
+      const sd = a.engine.stepDur() * 1000; for (let i = 0; i < 400 && !(a.player.playing && a.player.stepIndex > 4); i++) await wait(10); a.pianoDown(62); await wait(sd * 0.3); a.pianoUp(62); await wait(sd * 0.3);
       a.player.stop(); a.ui.rec = false; Object.assign(p.rec, JSON.parse(keep));
       const codes = p.phrases[a.ui.phraseId].flatMap((st) => st.fx.filter(Boolean).map((f) => f.c));
       const note = p.phrases[a.ui.phraseId].find(st => st.n===62 && st.len && Number.isInteger(st.micro));
