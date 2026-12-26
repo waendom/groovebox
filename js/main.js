@@ -1,6 +1,9 @@
 import { syncSpeechEditor, vocalTap } from './screens/vocal-pages.js';
 import { SoundBuffer } from './state/buffer.js';
 import { prepareProject } from './audio/vocoder.js';
+import { prepareSingers } from './vox/prepare.js';
+import { bySyllable, isSinger } from './sequencer/lyrics.js';
+import { singerTap } from './screens/singer.js';
 import { auditionKey, pianoBase, limitKey, rangeLabel } from './state/acoustic.js';
 // Boot: project state, audio, sequencer, buttons, piano and live recording, menu, autosave,
 // touch on the screen and the redraw loop.
@@ -928,6 +931,7 @@ player.clickOn = () => project.rec.click === 2 || (project.rec.click === 1 && ui
 engine.onSpeechError = e => app.msg(String(e.message || e).toUpperCase().slice(0,41));
 function preloadSamples() {
   prepareProject(project).catch(engine.onSpeechError);
+  prepareSingers(project).catch(engine.onSpeechError);
   for (const inst of Object.values(project.instruments)) if (plays(inst)) engine.samples.ensure(inst.sample);
 }
 
@@ -954,19 +958,20 @@ function recPosition() {
 }
 
 const noteLog = [];
-function logNote(instId, n, vol, kind) {
+function logNote(instId, n, vol, kind, tied = false) {
   const now = performance.now();
   // len: the gate in 1/16 step, set when the key comes up (drums are one-shots)
   const x = { n, inst: instId, vol, wall: now, len: kind === 'kit' ? null : 16, pos: player.playing ? recPosition() : null };
   // the band hears what is played by hand
   if (!ui.rehearse) x.heard = player.band.live(player, instId, n, vol / 127, engine.heard);
   noteLog.push(x);
-  x.tape = recorder.noteOn(ui.track, instId, n, vol, kind !== 'kit');
+  x.tape = recorder.noteOn(ui.track, instId, n, vol, kind !== 'kit', tied);
   while (noteLog.length && now - noteLog[0].wall > SKIP_SECONDS * 1000) noteLog.shift();
   return x;
 }
 
-function recordNote(instId, n, vol, kind) {
+/** tied: played while the key before was still held, which a singer sings on the same syllable. */
+function recordNote(instId, n, vol, kind, tied = false) {
   if (!ui.rec || !player.playing) return null;
   if (engine.heard < (player.countInEnd ?? 0) - engine.stepDur() / 2) return null;
   const pos = recPosition();
@@ -977,6 +982,7 @@ function recordNote(instId, n, vol, kind) {
   const chord = lastRec?.stepTime === pos.stepTime && lastRec.st === st;
   const target = writeNote(st, { n, i: instId, v: vol, micro: pos.micro, len: kind === 'kit' ? null : 16 }, chord);
   if (!target) { app.msg('8 NOTES PER STEP ARE THE MAXIMUM'); return null; }
+  if (tied && target === st && st.fx.every((f) => f?.c !== 'SYL')) { const k = st.fx.findIndex((f) => !f); if (k >= 0) st.fx[k] = { c: 'SYL', a: 0 }; }
   const rec = { ...pos, kind, n, target, st };
   lastRec = rec;
   app.msg(`REC ${noteName(n)} → PHRASE ${hex(pos.pid)} STEP ${hex(pos.step)}`);
@@ -1807,13 +1813,14 @@ function pianoDown(n) {
     if (i >= 0 && i < 16) app.hitPad(id, i, null, false, true);
   } else if (inst) {
     let slot = 0;
-    while (pianoHeld.some(key => key.slot === slot)) slot++;
+    const mouth = isSinger(inst); // one voice: a key played while another is held goes on with the same syllable
+    if (!mouth) while (pianoHeld.some(key => key.slot === slot)) slot++;
     const v = engine.voice(PREVIEW_TRACK, id, slot);
     const vel = ui.last.vol / 0x7f;
-    v.noteOn(n, vel, engine.now + 0.005, { glide: 0 }); // held keys sound together, each on a voice of its own
+    v.noteOn(n, vel, engine.now + 0.005, { glide: 0, tied: mouth && pianoHeld.some((x) => x.v === v) }); // held keys sound together, each on a voice of its own
     player.liveNote(id, n, vel, engine.now + 0.005, v); // the instrument's table runs with live notes too
     engine.hit(PREVIEW_TRACK, engine.now, vel);
-    held = { n, v, slot, rec: null, log: null };
+    held = { n, v, slot, rec: null, log: null, tied: mouth && pianoHeld.length > 0 && bySyllable(inst) };
     pianoHeld.push(held);
   }
   if (enter) { app.snapshot(); if (SCREENS[ui.screen].pianoNote(app, n)) scheduleAutosave(); }
@@ -1822,15 +1829,17 @@ function pianoDown(n) {
     if (n - 60 >= 0 && n - 60 < 16) { logNote(id, n, ui.last.vol, 'kit'); if (live) recordNote(id, n, ui.last.vol, 'kit'); }
     return;
   }
-  held.log = logNote(id, n, ui.last.vol, inst.type);
-  if (live) held.rec = recordNote(id, n, ui.last.vol, inst.type);
+  held.log = logNote(id, n, ui.last.vol, inst.type, held.tied);
+  if (live) held.rec = recordNote(id, n, ui.last.vol, inst.type, held.tied);
   needsDraw = true;
 }
 function pianoUp(n) {
   const i = pianoHeld.findIndex((x) => x.n === n);
   if (i < 0) return;
   const [{ v, rec, log }] = pianoHeld.splice(i, 1);
-  v.noteOff(engine.now + 0.005);
+  const under = isSinger(v.inst) && pianoHeld.findLast((x) => x.v === v);
+  if (!under) v.noteOff(engine.now + 0.005);
+  else if (i === pianoHeld.length && bySyllable(v.inst)) v.noteOn(under.n, ui.last.vol / 0x7f, engine.now + 0.005, { glide: 0, tied: true }); // back to the key still held
   if (!pianoHeld.length) player.liveRelease(engine.now + 0.005, v.releaseTime?.() ?? 0.5);
   player.band.liveEnd(log?.heard, engine.heard);
   if (log) log.len = clamp(Math.round((performance.now() - log.wall) / 1000 / (log.pos?.dur ?? engine.stepDur()) * 16), 1, 1024);
@@ -1991,7 +2000,7 @@ screenEl.addEventListener('pointerdown', (e) => {
     drag = { id: e.pointerId, enc, x: e.clientX, y: e.clientY, start: enc.get() };
     if (enc.absolute) { drag.rect = z.getBoundingClientRect(); turn(e); }
   } else if (d.vkey !== undefined) {
-    vocalTap(app, d.vkey);
+    if (isSinger(project.instruments[ui.instId])) singerTap(app, d.vkey); else vocalTap(app, d.vkey);
   } else if (d.drumgraph !== undefined && ui.screen === 'voice') {
     // DRUM SYNTH: a finger pulls a square of the picture, a tap plays the pad
     if (touch) { touch.until = 0; letGo(); }
@@ -2093,7 +2102,7 @@ screenEl.addEventListener('pointerdown', (e) => {
 });
 screenEl.addEventListener('click', (e) => {
   if (e.target.closest('.zone[data-vkey="text"]')) {
-    vocalTap(app,'text');
+    if (isSinger(project.instruments[ui.instId])) singerTap(app, 'text'); else vocalTap(app,'text');
     return;
   }
   if (e.target.closest('.zone[data-speech]')) {

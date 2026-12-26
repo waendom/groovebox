@@ -312,3 +312,11 @@ for (const mode of ['EVOLVE', 'FREE JAM']) {
   assert.deepEqual(f(true), f(false), 'the band plays the same with and without it, and the song is the same');
   ok('Tape: bars go on over a stop, ring, mark, off, no influence on the band');
 }
+
+{ // a singer played by hand: a key pressed while the one before is held sang the same syllable, and the phrase made from it says so
+  const p = emptyProject(); p.instruments[3] = { type: 'singer', name: 'S', text: 'Take me home', p: {} }; p.phrases[0] = emptyPhrase(); p.chains[0] = emptyChain(); p.chains[0][0].p = 0; p.song[0][0] = 0; for (let r = 1; r < 6; r++) p.song[r][0] = 0; migrateProject(p);
+  const a = app(p); a.pl.start({ mode: 'song', row: 0 }); let one = null, two = null; a.run(3, (t, at) => { if (at >= 16 && !one) one = a.rec.noteOn(0, 3, 60, 100, true); if (at >= 20 && !two) two = a.rec.noteOn(0, 3, 64, 100, true, true); if (at >= 24 && one?.t) { a.rec.noteOff(one); a.rec.noteOff(two); } });
+  const plan = planPhrase(p, cut(a.rec.tape, 1, 1), 0); applyPlan(p, plan);
+  const made = Object.values(p.phrases).find((q) => q.some((st) => st.n === 64)); assert.ok(made, 'the notes are there'); assert.deepEqual(made.filter((st) => st.n !== null && st.n !== NOTE_OFF).map((st) => [st.n, st.fx.filter(Boolean).map((f) => f.c + f.a).join()]), [[60, ''], [64, 'SYL0']]);
+  ok('Held syllables of a singer');
+}

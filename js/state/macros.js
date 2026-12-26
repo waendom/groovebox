@@ -11,7 +11,7 @@
 //   vib  vibrato depth in cents, over an ADSR slot (to MOD AMT) and the LFO slot (to PITCH) after it
 // Moves of bi/uni knobs on one parameter add up. A parameter edited by hand on the parameter list becomes the
 // new starting point of the knobs that move it (base = value - what the knobs add), so nothing jumps back.
-import { VOCAL_MODEL, acousticParams, SAMPLER_PARAMS, GRAIN_PARAMS, FM_PARAMS, MACRY_PARAMS, MODULES } from './schema.js';
+import { VOCAL_MODEL, acousticParams, SAMPLER_PARAMS, GRAIN_PARAMS, SINGER_PARAMS, FM_PARAMS, MACRY_PARAMS, MODULES } from './schema.js';
 import { MOD_TYPES, amtFmt } from './mods.js';
 import { units } from './presets.js';
 
@@ -41,7 +41,7 @@ const hex = (n) => n.toString(16).toUpperCase().padStart(2, '0');
 function ref(inst, path) {
   const [head, ...rest] = path.split('.');
   if (head === 'p') {
-    const defs = inst.type === 'vocoder' ? SAMPLER_PARAMS : (inst.type === 'acoustic' || inst.type === 'choir') ? acousticParams(inst.p.model) : inst.type === 'fm' ? FM_PARAMS : inst.type === 'grain' ? GRAIN_PARAMS : inst.type === 'macry' ? MACRY_PARAMS : null;
+    const defs = inst.type === 'vocoder' ? SAMPLER_PARAMS : (inst.type === 'acoustic' || inst.type === 'choir') ? acousticParams(inst.p.model) : inst.type === 'fm' ? FM_PARAMS : inst.type === 'grain' ? GRAIN_PARAMS : inst.type === 'singer' ? SINGER_PARAMS : inst.type === 'macry' ? MACRY_PARAMS : null;
     const def = inst.type === 'choir' && rest[0] === 'balance'
       ? { label: 'VOICE', max: 255, fmt: v => v === 128 ? 'MIXED' : v === 0 ? 'FEMALE' : v === 255 ? 'MALE' : Math.round(v * 100 / 255) + '% M' }
       : defs?.find((d) => d.k === rest[0]);

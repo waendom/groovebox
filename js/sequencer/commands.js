@@ -41,7 +41,8 @@ export const COMMANDS = {
   PIT: { g: 'inst', name: 'PITCH', help: (a) => `PITCH ${sgn(Math.max(-48, Math.min(48, signed(a))))} SEMITONES UNTIL NEXT NOTE` },
   FIN: { g: 'inst', name: 'FINE TUNE', help: (a) => `FINE ${sgn(signed(a))} CENTS UNTIL THE NEXT NOTE` },
   DMP: { g: 'inst', name: 'STRING DAMPING', help: a => `STRINGS MUTED ${Math.round(100*a/255)}% UNTIL NEXT NOTE` },
-  BRH: { g: 'inst', name: 'REED BREATH', help: a => `BREATH ${Math.round(100*a/255)}% UNTIL THE NEXT NOTE` },
+  BRH: { g: 'inst', name: 'BREATH', help: a => `BREATH ${Math.round(100*a/255)}% UNTIL THE NEXT NOTE` },
+  SYL: { g: 'inst', name: 'SYLLABLE', help: (a) => (a === 0 ? 'SINGER: KEEPS THE SYLLABLE BEFORE' : a < 128 ? `SINGER: SYLLABLE ${a} OF THE TEXT` : `SINGER: LINE ${a - 127} OF THE TEXT`) },
   CUT: { g: 'inst', name: 'CUTOFF', help: (a) => `FILTER CUTOFF ${hz(conv.cutoff(a))}` },
   RES: { g: 'inst', name: 'RESONANCE', help: (a) => `FILTER RESONANCE ${Math.round((a / 255) * 100)}%` },
   PAN: { g: 'inst', name: 'PAN', help: (a) => (a === 0x80 ? 'PAN CENTRE' : `PAN ${a < 0x80 ? 'LEFT' : 'RIGHT'} ${Math.abs(a - 0x80)}`) },
@@ -70,4 +71,4 @@ export const LEGACY = {
 /** Commands that act on the sounding voice (on a note, on a step without one, in a table row). */
 export const VOICE_COMMANDS = new Set(['DMP', 'BRH', 'VOL', 'PIT', 'FIN', 'CUT', 'RES', 'PAN', 'VIB', 'PUP', 'PDN', 'VSL', 'KIL', ...Object.keys(modCmds)]);
 /** Commands that do nothing in a table row (they are about notes of the phrase). */
-export const PHRASE_ONLY = new Set(['STR', 'ARP', 'CHD', 'NTH', 'RND', 'GLD', 'OFS']);
+export const PHRASE_ONLY = new Set(['STR', 'ARP', 'CHD', 'NTH', 'RND', 'GLD', 'OFS', 'SYL']);

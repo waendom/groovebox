@@ -29,6 +29,8 @@ import { FX_DEFS } from '../js/state/fxdefs.js';
 import { MOD_TYPE_ORDER, MOD_DESTS } from '../js/state/mods.js';
 import { modSlot } from '../js/state/mods.js';
 import { FM_PRESETS, VOCAL_PRESETS, ACOUSTIC_PRESETS, ACOUSTIC_DEFAULTS, CLASSIC_PRESETS, CLASSIC_GROUPS, macryPreset, fmPreset, synthPreset, kitPreset } from '../js/state/presets.js';
+import { singerPresets } from '../js/state/spoken.js';
+import { prepareSinger } from '../js/vox/prepare.js';
 import { MACRO_SETS, initMacros, setMacro, macroValue, macroText, macroUsable, macrosOf } from '../js/state/macros.js';
 import { feedbackShape } from '../js/audio/fmvoice.js';
 import { detectHits } from '../js/audio/onsets.js';
@@ -1571,7 +1573,7 @@ function demoNumbersTest() {
 }
 
 /** Factory songs plus the playable acoustic examples from the manual. */
-function demoCoverageTest() {
+async function demoCoverageTest() {
   const G = 'Demo-Songs';
   const seen = new Map();
   const mark = (k, who) => { if (!seen.has(k)) seen.set(k, new Set()); seen.get(k).add(who); };
@@ -1630,6 +1632,9 @@ function demoCoverageTest() {
   ], 1, undefined, 1, p => {p.instruments[2] = ACOUSTIC_PRESETS[45]();});
   if (text.includes('BRH40') && text.includes('BRHCF') && sax.ons.length===1 &&
       sax.all.filter(x=>x.breath!=null).slice(0,2).map(x=>x.breath).join()==='64,207') mark('BEFEHL BRH','MANUAL');
+  await prepareSinger(migrateProject(Object.assign(createDemo(), { instruments: { 0: singerPresets[0]() } })).instruments[0]);
+  const sung = runPhrase([[0, {n:60}], [2, {n:62, fx:[{c:'SYL',a:0},null,null]}], [4, {n:64, fx:[{c:'SYL',a:5},null,null]}]], 1, undefined, 1, p => {p.instruments[2] = singerPresets[0]();});
+  if (text.includes('SYL00') && text.includes('SYL05') && sung.ons[1]?.o.tied === true && sung.ons[2]?.o.syl === 4) mark('BEFEHL SYL','MANUAL');
   const missing = want.filter((k) => !seen.has(k));
   add(G, `Funktionen in Demos und Handbuch (${want.length})`, missing.length ? 'fail' : 'ok', missing.length ? `fehlt: ${missing.join(', ')}` : `${want.length} von ${want.length}, in ${songs.length} Songs und den Akustikbeispielen`);
 }

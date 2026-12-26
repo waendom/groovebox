@@ -24,6 +24,7 @@ const ABOUT = {
   track: 'FOLLOWS THE PITCH OR VOLUME OF THE NOTE',
 };
 function destinations(inst) {
+  if (inst?.type === 'singer') return MOD_DESTS.concat(['breath', 'tension', 'bright', 'size', 'rough', 'vib']);
   if (inst?.type === 'grain') return MOD_DESTS.concat(['pos', 'size', 'dens', 'spray']);
   if (inst?.type !== 'acoustic' && inst?.type !== 'choir') return MOD_DESTS;
   const defs = acousticParams(inst.p.model);

@@ -52,6 +52,7 @@ def parts():
         'drums-song': (('module', 'drums', 'song_checks'), 18, [SOUND, 'tests/drums.py'], 1),
         'grain': (('module', 'grain', 'grain_checks'), 20, [SOUND, 'js/screens/instrument.js', 'tests/grain.py'], 1),
         'mixer': (('module', 'mixer', 'mixer_checks'), 25, [SOUND, 'js/screens/groups.js', 'js/screens/fx.js', 'js/main.js', 'tests/mixer.py'], 1),
+        'singer': (('module', 'singer', 'singer_checks'), 40, APP + ['tests/singer.py'], .9),
         'long': (('module', 'long', 'long_checks'), 25, APP + ['tests/long.py'], .8),
         'history': (('module', 'history', 'history_checks'), 60, APP + ['tests/history.py'], .8),
         'project': (('module', 'project', 'project_checks'), 25, APP + ['tests/project.py'], .8),
@@ -63,7 +64,7 @@ def parts():
     # (sequencer.py records knobs live)
     for n, s, load in [('foundation', 11, .7), ('gamepad', 7, .7), ('sequencer', 17, ALONE)]:
         out[n] = (('script', n + '.py'), s, APP + [f'tests/{n}.py'], load)
-    slow = {'drums-node': 50, 'diction-node': 16, 'acoustic-node': 15, 'vocal-node': 8, 'ensemble-node': 6, 'story-node': 7, 'learn-node': 6}
+    slow = {'drums-node': 50, 'vox-node': 27, 'diction-node': 16, 'acoustic-node': 15, 'vocal-node': 8, 'ensemble-node': 6, 'story-node': 7, 'learn-node': 6}
     for f in sorted(os.listdir(HERE)):
         if f.endswith('-node.mjs'):
             n = f[:-4]

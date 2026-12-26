@@ -52,6 +52,7 @@ export function sourceGain(o) {
       return gain(o.sample === 'F06' || o.sample === 'F07' ? -10 : -7);
     case 'vocoder': return gain(1);
     case 'grain': return gain(o.p.src ? 0 : -1);
+    case 'singer': return gain(8.5);
     default: return 1;
   }
 }

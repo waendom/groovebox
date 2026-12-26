@@ -1,8 +1,9 @@
 import { acousticKey, acousticValue, motionStep, phraseOfChannel } from '../state/motion.js';
 import { dropCurve } from '../state/curves.js';
 import { pinLevel } from '../state/levels.js';
-import { isVocalPage, voicePresets, speechPresets } from '../state/spoken.js';
+import { isVocalPage, voicePresets, speechPresets, singerPresets } from '../state/spoken.js';
 import { renderChoir, renderSpeechPage, pageInput } from './vocal-pages.js';
+import { defaultSinger, renderSinger, singerInput, singerRows, singerTap } from './singer.js';
 import { ARTICULATORS } from '../audio/pm/articulators.js';
 import { auditionKey, rangeLabel, limitKey, pluckedStrings, expressiveReed } from '../state/acoustic.js';
 // Instrument views, reached from PHRASE with SELECT+RIGHT (like the M8). The first row is the
@@ -39,11 +40,11 @@ import { wrap, STEP } from './common.js';
 const TYPE_CLS = { audio: '', mod: 'a', gate: 'r' };
 const CHARS = ' ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.#';
 const ROUTE_SHORT = ['FX', 'DR'];
-export const TYPES = ['synth', 'kit', 'sampler', 'macry', 'fm', 'acoustic', 'choir', 'vocoder', 'grain'];
+export const TYPES = ['synth', 'kit', 'sampler', 'macry', 'fm', 'acoustic', 'choir', 'singer', 'vocoder', 'grain'];
 /** The types that play a sample: they share a page. */
 export const plays = (obj) => obj?.type === 'sampler' || obj?.type === 'grain';
 const smpParams = (obj) => (obj.type === 'grain' ? grainParams(obj) : SAMPLER_PARAMS);
-export const TYPE_NAMES = { synth: 'SYNTH', kit: 'DRUMS', sampler: 'SAMPLER', macry: 'MACRYSYN', fm: 'FM SYNTH', acoustic: 'ACOUSTIC', choir: 'VOCAL', vocoder: 'VOCODER', grain: 'GRAIN' };
+export const TYPE_NAMES = { synth: 'SYNTH', kit: 'DRUMS', sampler: 'SAMPLER', macry: 'MACRYSYN', fm: 'FM SYNTH', acoustic: 'ACOUSTIC', choir: 'VOCAL', singer: 'SINGER', vocoder: 'VOCODER', grain: 'GRAIN' };
 // types that are one list of parameters (no modules, pads or sample)
 const PARAM_TYPES = { macry: MACRY_PARAMS, fm: FM_PARAMS };
 // The type VOCAL holds the voices: the choir (type 'choir') and the solo voices. Those run on the ACOUSTIC engine
@@ -91,6 +92,7 @@ export function defaultOf(type) {
   if (type === 'macry') return macryPreset('INIT');
   if (type === 'fm') return fmPreset('INIT');
   if (type === 'grain') return GRAIN_PRESETS[0]();
+  if (type === 'singer') return defaultSinger();
   if (type === 'acoustic') { const x = acousticPreset('NYLON'); delete x.note; return x; }
   return type === 'kit' ? kitPreset('STUDIO') : type === 'sampler' ? samplerPreset('CHOPS') : synthPreset('INIT');
 }
@@ -107,7 +109,7 @@ export function setInstType(app, id, type) {
   if (isVocalPage(type) || isVocalPage(old?.type)) {
     app.ui.inst.view='params'; app.ui.inst.col=0;
   }
-  if (type === 'acoustic' || isVocalPage(type)) app.focusAcoustic?.(now);
+  if (type === 'acoustic' || type === 'singer' || isVocalPage(type)) app.focusAcoustic?.(now);
   app.engine.instrumentReplaced(id);
   if (plays(p.instruments[id])) app.engine.samples.ensure(p.instruments[id].sample);
 }
@@ -179,7 +181,7 @@ function presetRow(g, y, active, col, label = 'PRESET', cables = false) {
 const electricPads = (obj) => (obj?.type === 'kit' ? obj.pads.filter((x) => x.model < DRUM_SAMPLE).length : 0);
 
 /* ---------- preset browser ---------- */
-const FACTORY = { synth: SYNTH_PRESETS, kit: KIT_PRESETS, voice: VOICE_PRESETS, sampler: SAMPLER_PRESETS, macry: MACRY_PRESETS, fm: FM_PRESETS, acoustic: ACOUSTIC_PRESETS, choir: voicePresets, vocoder: speechPresets, grain: GRAIN_PRESETS };
+const FACTORY = { synth: SYNTH_PRESETS, kit: KIT_PRESETS, voice: VOICE_PRESETS, sampler: SAMPLER_PRESETS, macry: MACRY_PRESETS, fm: FM_PRESETS, acoustic: ACOUSTIC_PRESETS, choir: voicePresets, vocoder: speechPresets, singer: singerPresets, grain: GRAIN_PRESETS };
 // the CLASSIC category (guitars, strings, basses, winds, brass; presets.js CLASSIC_PRESETS) is a second tab in
 // the preset list of every synth type: its presets are FM SYNTH or SYNTH patches, and loading one sets the type
 const CLASSIC_CATS = new Set(['synth', 'fm', 'macry']);
@@ -251,6 +253,12 @@ export const inst = {
         ['ENV▸, OR OPT', 'HOLD, DRIVE, BEND, WANDER'], ['ACOUST', 'NEW DRUMS FOR OLD PADS'],
         ['A+LEFT/RIGHT ON TYPE', 'CHANGE THE TYPE'], ['B+LEFT/RIGHT', 'PREV/NEXT INSTRUMENT'], ['SHIFT+UP', 'MODS (LFOS, ENVELOPES)'], ['SHIFT+B / SHIFT+A', 'COPY / PASTE']],
     };
+    if (obj?.type === 'singer') return {
+      about: 'SPEAKS, RAPS OR SINGS A TEXT IN ENGLISH. WRITE THE TEXT, CHOOSE A VOICE AND A MODE (PERF), THEN PLAY OR WRITE NOTES.',
+      keys: [['TEXT', 'WHAT IT SAYS. SOUNDS: FIX A WORD'], ['VOICE', 'WHO SINGS, AND HOW IT SOUNDS'], ['EXPR', 'MOOD, SCOOP, VIBRATO, FALL'], ['PERF', 'SPEAK, RHYTHM OR SING'],
+        ['SING', 'A NOTE: THE NEXT SYLLABLE'], ['GLD ON A NOTE', 'HOLDS THE SYLLABLE (MELISMA)'], ['SYL05 / SYL81', 'SYLLABLE 5 / LINE 2'], ['SYL00', 'KEEPS THE SYLLABLE'], ['RHYTHM', 'A NOTE: A LINE IN TIME'],
+        ['TWO KEYS HELD', 'SAME SYLLABLE, NEW NOTE'], ['BRH / VIB', 'BREATH / VIBRATO ON A NOTE'], ['SHIFT+UP', 'MODS'], ['A ON LOAD/SAVE', 'PRESETS'], ['B+LEFT/RIGHT', 'PREV/NEXT INSTRUMENT']],
+    };
     if (!obj || (obj.type !== 'acoustic' && !isVocalPage(obj.type))) return inst.help;
     let about, keys;
     if (obj.type === 'choir') {
@@ -294,14 +302,14 @@ export const inst = {
       g.oy = 1;
       typeRow(g, 1, null, true);
       g.put(0, 3, 'NO INSTRUMENT HERE YET.', 'd');
-      g.put(0, 4, 'SYNTH, DRUMS, SAMPLER,', 'd').put(0, 5, 'MACRYSYN, FM SYNTH, ACOUSTIC,', 'd').put(0, 6, 'VOCAL, VOCODER, GRAIN.', 'd');
+      g.put(0, 4, 'SYNTH, DRUMS, SAMPLER,', 'd').put(0, 5, 'MACRYSYN, FM SYNTH, ACOUSTIC,', 'd').put(0, 6, 'VOCAL, SINGER, VOCODER, GRAIN.', 'd');
       rightPanel(g, app, 'inst');
       info(g, app, [['EDIT MAKES A SYNTH, EDIT+←→ OTHER TYPES', 'd']]);
       hints(g, [['A+←→', 'TYPE'], ['A', 'SYNTH'], ['B+←→', 'INST']]);
       return g;
     }
     // the cursor row stays when the instrument changes (phrase cursor, OPT, MODS): keep it inside this one's rows
-    c.row = clamp(c.row, 0, rowCount(obj) - 1);
+    c.row = clamp(c.row, 0, rowCount(obj, app) - 1);
     title(g, 'INST', `${hex(ui.instId)} ${obj.name}`);
     who(g, app, { inst: false });
     g.oy = 1;
@@ -329,6 +337,7 @@ export const inst = {
       if(c.row<3)headerInfo(app,g,obj);
       return g;
     }
+    if (obj.type === 'singer') { rightPanel(g, app, 'inst'); return renderSinger(app, g, obj, headerInfo, curveOn); }
     if (plays(obj)) return renderSampler(app, g, obj);
     if (paramsOf(obj)) return renderParamInst(app, g, obj, paramsOf(obj));
     const isKit = obj.type === 'kit';
@@ -396,6 +405,7 @@ export const inst = {
     app.hitPad(ui.instId, 0);
     app.msg(`${n} PADS REPLACED WITH NEW DRUMS`);
   },
+  tap(app, k) { singerTap(app, k); },
   input(app, ev) {
     const { ui, project: p, engine } = app;
     const c = ui.inst;
@@ -413,7 +423,7 @@ export const inst = {
       return false;
     }
     if (ev.type === 'instView') { if (macrosOf(obj)) toggleView(app, obj); return true; }
-    c.row = clamp(c.row, 0, rowCount(obj) - 1);
+    c.row = clamp(c.row, 0, rowCount(obj, app) - 1);
     // an OPT tap (not part of a combination) opens the envelopes of this instrument
     if (ev.type === 'b') { if (obj.type === 'kit' && c.row >= 4) { ui.pad = c.row - 4; ui.pads.i = ui.pad; } app.goView('env'); return true; }
     switch (ev.type) {
@@ -427,7 +437,7 @@ export const inst = {
       default:
     }
     if (c.row === 0) {
-      if (ev.type === 'move' && (ev.dir === 'up' || ev.dir === 'down')) { c.row = ev.dir === 'down' ? 1 : rowCount(obj) - 1; return true; }
+      if (ev.type === 'move' && (ev.dir === 'up' || ev.dir === 'down')) { c.row = ev.dir === 'down' ? 1 : rowCount(obj, app) - 1; return true; }
       // TABLE TIC, right of the type: 00 one row per note, 01-FE ticks per row
       if (ev.type === 'move') { c.tcol = ev.dir === 'right' && hasTable(obj) ? 1 : 0; return true; }
       if (c.tcol === 1 && hasTable(obj)) {
@@ -449,6 +459,7 @@ export const inst = {
       if (c.row < 3) return paramInstInput(app, ev, obj, [null,null]);
       return pageInput(app,ev,obj);
     }
+    if (obj.type === 'singer') return c.row < 3 ? headInput(app, ev, obj) : singerInput(app, ev, obj);
     if (plays(obj)) return samplerInput(app, ev, obj);
     if (paramsOf(obj)) return paramInstInput(app, ev, obj, paramsOf(obj));
     const isKit = obj.type === 'kit';
@@ -516,7 +527,8 @@ export const inst = {
   },
 };
 
-function rowCount(obj) {
+function rowCount(obj, app = null) {
+  if (obj.type === 'singer') return singerRows(app, obj);
   if (isVocalPage(obj.type)) return 5;
   if (plays(obj)) return 4 + smpParams(obj).length;
   if (paramsOf(obj)) return 3 + paramsOf(obj).length;
@@ -716,6 +728,12 @@ function renderParamInst(app, g, obj, defs) {
   return g;
 }
 
+/** The three rows every instrument begins with (TYPE has its own part above): letters of the name, LOAD and SAVE. */
+function headInput(app, ev, obj) {
+  const c = app.ui.inst;
+  if (ev.type === 'move' && (ev.dir === 'up' || ev.dir === 'down')) { c.row = wrap(c.row + (ev.dir === 'up' ? -1 : 1), rowCount(obj, app)); return true; }
+  return paramInstInput(app, ev, obj, [null, null]);
+}
 function paramInstInput(app, ev, obj, defs) {
   const { ui, engine } = app;
   const c = ui.inst;
@@ -1389,7 +1407,7 @@ export const presets = {
       case 'opt': if (ev.dir === 'up' || ev.dir === 'down') s.row = clamp(s.row + (ev.dir === 'up' ? -16 : 16), 0, list.length - 1); return true;
       case 'play': case 'preview': {
         const x = it.make();
-        engine.audition(x, kind, kind === 'acoustic' || isVocalPage(kind) ? auditionKey(x) : it.note ?? undefined);
+        engine.audition(x, kind, kind === 'acoustic' || kind === 'singer' || isVocalPage(kind) ? auditionKey(x) : it.note ?? undefined);
         return true;
       }
       case 'pianoNote': {
@@ -1406,15 +1424,16 @@ export const presets = {
           p.instruments[kitId].pads[ui.pad] = { name: v.name.slice(0, 6), model: v.model, route: v.route ?? 0, choke: v.choke ?? 0, p: v.p };
           app.hitPad(kitId, ui.pad);
         } else {
-          p.instruments[ui.instId] = classic || kind === 'acoustic' || isVocalPage(kind) ? migrateInst(it.make()) : pinLevel(it.make());
+          p.instruments[ui.instId] = classic || kind === 'acoustic' || kind === 'singer' || isVocalPage(kind) ? migrateInst(it.make()) : pinLevel(it.make());
           for (const k of ['label', 'tag', 'group', 'note']) delete p.instruments[ui.instId][k];
-          if (kind === 'acoustic' || isVocalPage(kind)) app.focusAcoustic?.(p.instruments[ui.instId]);
+          if (kind === 'acoustic' || kind === 'singer' || isVocalPage(kind)) app.focusAcoustic?.(p.instruments[ui.instId]);
           // a voice opens where it is shaped: the choir on VOICE, a solo voice on its knobs, VOWEL first
           if (s.cat === 'choir') Object.assign(ui.inst, { view: kind === 'acoustic' ? 'acKnobs' : 'params', row: 3, col: 0, kcol: 0 });
           if (classic) { initMacros(p.instruments[ui.instId], it.name); ui.inst.view = 'knobs'; }
           engine.instrumentReplaced(ui.instId);
           if (s.cat === 'sampler' || s.cat === 'grain') engine.samples.ensure(p.instruments[ui.instId].sample);
-          if (isVocalPage(kind) || kind === 'synth' || kind === 'macry' || kind === 'fm' || kind === 'acoustic') engine.preview(ui.instId, auditionKey(p.instruments[ui.instId], it.note ?? 45));
+          if (kind === 'singer') Object.assign(ui.inst, { area: 0, row: 3, top: 0, col: 0 });
+          if (isVocalPage(kind) || kind === 'singer' || kind === 'synth' || kind === 'macry' || kind === 'fm' || kind === 'acoustic') engine.preview(ui.instId, auditionKey(p.instruments[ui.instId], it.note ?? 45));
         }
         app.msg(classic && kind !== s.cat ? `LOADED ${it.name} AS ${TYPE_NAMES[kind]}` : `LOADED ${it.name}`);
         app.go(s.back ?? 'inst');

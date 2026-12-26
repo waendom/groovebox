@@ -1,3 +1,4 @@
+import { sungAt } from './singer.js';
 import { rangeLabel, limitKey, pluckedStrings, expressiveReed } from '../state/acoustic.js';
 // Tracker views: SONG (8 or 16 tracks of chains), CHAIN (16 phrases + transpose), PHRASE (its steps, 16 on a page),
 // FXHELP (command list opened with A+up/down on a command).
@@ -483,6 +484,7 @@ export const phrase = {
         const rate = 2 ** ((n - 60 + inst.p.tune - 24) / 12);
         txt += '  ' + rate.toFixed(2) + 'X  ' + inst.text.slice(0, 22);
       }
+      if (n !== null && n !== NOTE_OFF && inst?.type === 'singer') { const w = sungAt(app, app.ui.phraseId, c.row, instAt(app, ph, c.row)); if (w) txt += '  ' + w; }
       if ((inst?.type === 'acoustic' || inst?.type === 'choir') && inst.p.range) {
         if (limitKey(inst, n) !== n) txt += ' PLAYS ' + noteName(limitKey(inst, n));
         txt += '  ' + rangeLabel(inst);

@@ -12,6 +12,9 @@ import { wandered } from '../state/wander.js';
 import { MacryVoice } from './macry.js';
 import { FmVoice } from './fmvoice.js';
 import { PmVoice } from './pmvoice.js';
+import { SingerVoice } from './singer.js';
+import { prepareSinger } from '../vox/prepare.js';
+import { SINGERS } from '../vox/singers.js';
 import { GrainVoice } from './grainvoice.js';
 import { SampleLibrary } from './samples.js';
 import { createFx, FX_TRIGGERED } from './fx.js';
@@ -41,7 +44,7 @@ function softClipCurve() {
 export const SKIP_SECONDS = 20;
 
 // the voice class of each instrument type (anything else is the modular SYNTH)
-const VOICE_OF = { sampler: SamplerVoice, kit: KitVoice, macry: MacryVoice, fm: FmVoice, acoustic: PmVoice, choir: PmVoice, vocoder: VocoderVoice, grain: GrainVoice };
+const VOICE_OF = { sampler: SamplerVoice, kit: KitVoice, macry: MacryVoice, fm: FmVoice, acoustic: PmVoice, choir: PmVoice, vocoder: VocoderVoice, grain: GrainVoice, singer: SingerVoice };
 // stop: effects fade with this time constant (-40 dB after about 1.2 s), then start clean
 const FX_FADE_TAU = 0.25, FX_FADE_MS = 1400;
 // master limiter: peaks stay at or under -1 dBFS; the output comes 3 ms later
@@ -59,6 +62,7 @@ export class Engine {
     this.previewTarget = 0;
     this.worklet = false;
     this.grains = false;      // the granular module (loadGrain)
+    this.voxes = false;       // the singer's module (loadVox)
     this.ears = new Map();    // track -> the node that keeps its last seconds for GRAIN instruments
     this.onFxChange = () => {};
     this.buffer = 0;          // the level of the open context (HINTS)
@@ -264,7 +268,18 @@ export class Engine {
   // can also request it directly without an instrument in the project yet.
   loadWorklet(acoustic = Object.values(this.p.instruments ?? {}).some(i => i?.type === 'acoustic' || i?.type === 'choir')) {
     const main = this.loadMain(acoustic);
-    return this.usesGrains() ? Promise.all([main, this.loadGrain()]).then(([ready]) => ready) : main;
+    const more = [...(this.usesGrains() ? [this.loadGrain()] : []), ...(Object.values(this.p.instruments ?? {}).some((i) => i?.type === 'singer') ? [this.loadVox()] : [])];
+    return more.length ? Promise.all([main, ...more]).then(([ready]) => ready) : main;
+  }
+  /** The SINGER's module (js/vox/processor.js), loaded when a song has a singer. */
+  loadVox() {
+    if (this.voxP) return this.voxP;
+    const ctx = this.ctx;
+    this.voxP = (async () => {
+      try { await ctx.audioWorklet.addModule(new URL('../vox/processor.js', import.meta.url).href); if (ctx === this.ctx) this.voxes = true; } catch { /* the singer stays silent, everything else plays */ }
+      return this.voxes;
+    })();
+    return this.voxP;
   }
   /** Granular synthesis is its own module, loaded when a song plays it (js/audio/grain/processor.js). */
   usesGrains() {
@@ -358,8 +373,8 @@ export class Engine {
     const old = this.ctx;
     this.ctx = null;
     this.worklet = false;
-    this.pm = this.drumsReady = this.grains = false;
-    this.workletP = this.pmP = this.grainP = null;
+    this.pm = this.drumsReady = this.grains = this.voxes = false;
+    this.workletP = this.pmP = this.grainP = this.voxP = null;
     this.ears.clear();
     this.needsRestart = false;
     this.ch = null;
@@ -715,7 +730,7 @@ export class Engine {
     if (!v) {
       if (!this.cmdUse) this.refreshCmdUse();
       const V = VOICE_OF[inst.type] ?? SynthVoice;
-      v = new V(this, inst, this.tracks[track]);
+      v = new V(this, inst, this.tracks[track], { track, slot: k });
       v.track = track;
       v.instId = instId;
       v.chordSlot = k;
@@ -864,6 +879,7 @@ export class Engine {
   /** Voices of a replaced instrument are dropped; new ones are built on the next note. */
   instrumentReplaced(instId) {
     const obj = this.p.instruments[instId];
+    if (obj?.type === 'singer') prepareSinger(obj, this.p.say).catch(e => this.onSpeechError?.(e));
     if (obj?.type === 'vocoder') prepareSpeech(obj).catch(e => this.onSpeechError?.(e));
     if (this.auditionVoice instanceof VocoderVoice && !Object.values(this.p.instruments).includes(this.auditionVoice.inst)) this.stopSpeech();
     for (const [k, v] of this.voices) if (v.instId === instId) { v.dispose(); this.voices.delete(k); }
@@ -879,8 +895,26 @@ export class Engine {
     }
   }
 
+  /**
+   * The words of a singer to listen to, whatever mode it is in: spoken, or on notes, a syllable each. text: other words.
+   * The voice is one of its own, so what plays goes on.
+   */
+  async hearSinger(obj, { notes = null, text = obj.text, note = SINGERS[obj.p.voice].note } = {}) {
+    this.unlock(); this.wakeFx();
+    const inst = { ...obj, text: notes ? text : text.replace(/\n/g, ', '), p: { ...obj.p, mode: notes ? 2 : 0 } }, turn = this.hearTurn = (this.hearTurn ?? 0) + 1;
+    try { await Promise.all([this.loadVox(), prepareSinger(inst, this.p.say)]); } catch (e) { this.onSpeechError?.(e); return; }
+    if (turn !== this.hearTurn) return;
+    this.auditionVoice?.dispose();
+    const v = this.auditionVoice = new SingerVoice(this, inst, this.tracks[PREVIEW_TRACK]), t = this.ctx.currentTime + 0.15, n = Math.min(notes?.length ?? 0, v.words.syl.length);
+    if (notes) { for (let i = 0; i < n; i++) v.noteOn(notes[i], 0.8, t + i * 0.42, { syl: i }); v.noteOff(t + n * 0.42 + 0.5); } else v.noteOn(note, 0.8, t, { line: 0 });
+    const long = notes ? n * 0.42 + 0.8 : v.lineEnd - t; setTimeout(() => { if (this.auditionVoice === v) { v.dispose(); this.auditionVoice = null; } }, 1000 * (long + 0.8));
+  }
+  /** Another pronunciation in the song: every singer reads its text again. */
+  sayChanged() { for (const v of this.voices.values()) if (v instanceof SingerVoice) v.refresh(); }
+
   /** Listen to a preset without loading it: a synth patch, a sampler, a kit or one drum voice. */
   audition(obj, kind, note = kind === 'sampler' || kind === 'vocoder' || kind === 'grain' ? 60 : 45) {
+    if (kind === 'singer') { this.hearSinger(obj, { notes: obj.p.mode === 2 ? [0, 4, 7, 5, 4, 2, 0].map((n) => SINGERS[obj.p.voice].note + n) : null }); return; }
     this.unlock();
     this.wakeFx();
     const t = this.ctx.currentTime + 0.02;
@@ -966,7 +1000,7 @@ export class Engine {
     }
     const v = this.voice(track, instId, slot);
     v.noteOn(note, vel, t, { glide: 0 });
-    v.noteOff(t + (inst.type === 'vocoder' ? 1.6 : (inst.type === 'acoustic' || inst.type === 'choir') && inst.p.model === VOCAL_MODEL ? 1.2 : 0.32));
+    v.noteOff(t + (inst.type === 'singer' ? v.long ?? 1.2 : inst.type === 'vocoder' ? 1.6 : (inst.type === 'acoustic' || inst.type === 'choir') && inst.p.model === VOCAL_MODEL ? 1.2 : 0.32));
     this.hit(track, t, vel);
   }
 

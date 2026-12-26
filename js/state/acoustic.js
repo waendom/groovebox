@@ -3,6 +3,8 @@
 import { VOCAL_MODEL } from './schema.js';
 import { noteName, clamp, NOTE_MIN, NOTE_MAX } from './notes.js';
 
+/** The note each singer is at home on (js/vox/singers.js). */
+const SINGER_HOME = [60, 62, 50, 47, 52, 45];
 // Low, high and audition key. Index 0 is the legacy TEST bank.
 export const REGISTERS = [
   null, [40, 83, 52], [40, 88, 52], [21, 108, 60], [36, 96, 60],
@@ -35,6 +37,7 @@ export function limitKey(inst, n) {
 }
 export function auditionKey(inst, fallback = 48) {
   if (inst?.type === 'vocoder') return 60;
+  if (inst?.type === 'singer') return SINGER_HOME[inst.p.voice] ?? 60;
   const r = ['acoustic','choir'].includes(inst?.type) && registerOf(inst);
   return r ? limitKey(inst, r[2] - ((inst.p.tune ?? 24) - 24)) : fallback;
 }

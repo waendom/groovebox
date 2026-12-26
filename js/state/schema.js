@@ -230,6 +230,29 @@ export const GRAIN_KNOBS = ['pos', 'size', 'dens', 'spray', 'jitter', 'spread', 
 /** What the page shows: GRAB belongs to a track, SPEED to a sample. */
 export const grainParams = (inst) => GRAIN_PARAMS.filter((d) => d.k !== (inst.p.src ? 'speed' : 'grab'));
 
+/* ---------------- SINGER: a voice that says and sings a text (js/vox/) ----------------
+   A knob in the middle is "as this singer does it"; ROUGH, FALL and HEAD (head voice) begin at nothing. The processor has the
+   knobs under the same names (SINGER_KNOBS, 0..1), so curves, macros and modulators reach them. */
+export const TEXT_MAX = 480; // letters of a singer's text
+export const SINGER_NAMES = ['SOUL F', 'EDGE F', 'SOUL M', 'VELVET M', 'CLEAR M', 'SMOKE M'];
+export const SINGER_MODES = ['SPEAK', 'RHYTHM', 'SING'];
+export const SINGER_MOODS = ['NEUTRAL', 'SOULFUL', 'MELANCHOLIC', 'INTIMATE', 'AGGRESSIVE', 'EUPHORIC'];
+export const SINGER_FLOWS = ['NOTES', 'STRAIGHT', 'OFFBEAT', 'TRIPLET', 'DOUBLE', 'SYNCOPE', 'LAZY'];
+const own = (k, label) => p(k, label, 128, (b) => (b === 128 ? 'OWN' : signed(b, 128, '')));
+export const SINGER_PARAMS = [
+  en('voice', 'VOICE', SINGER_NAMES), en('mode', 'MODE', SINGER_MODES, 2),
+  own('tension', 'TENSION'), own('breath', 'BREATH'), p('rough', 'ROUGH', 0, pct), own('bright', 'BRIGHT'), own('size', 'SIZE'), p('register', 'HEAD', 0, pct), own('power', 'POWER'),
+  en('mood', 'MOOD', SINGER_MOODS), p('much', 'AMOUNT', 166, pct), en('second', 'SECOND', SINGER_MOODS), p('mix', 'BLEND', 0, pct),
+  own('scoop', 'SCOOP'), p('fall', 'FALL', 0, pct), own('port', 'GLIDE'), own('vib', 'VIBRATO'), own('vibrate', 'VIB RATE'), own('vibdelay', 'VIB DELAY'), own('drift', 'DRIFT'),
+  en('flow', 'FLOW', SINGER_FLOWS, 1), p('density', 'DENSITY', 85, (b) => (1 + b / 85).toFixed(1)), p('accent', 'ACCENT', 128, pct), p('swing', 'SWING', 0, pct), p('human', 'HUMANIZE', 60, pct),
+  own('artic', 'ARTIC'), p('speed', 'SPEED', 128, (b) => `${Math.round(100 * 2 ** ((b - 128) / 128))}%`), en('breaths', 'BREATHS', ['OFF', 'SOFT', 'CLEAR'], 1),
+  p('tune', 'TUNE', 24, (b) => signed(b, 24, 'ST'), 48),
+  p('cutoff', 'CUTOFF', 255, (b) => hz(Math.min(18000, conv.cutoff(b)))), p('reso', 'RESO', 0, pct),
+  p('vol', 'VOLUME', 200, conv.db), p('pan', 'PAN', 128, (b) => (b === 128 ? 'C' : b < 128 ? `L${128 - b}` : `R${b - 128}`)),
+  en('route', 'ROUTE', ROUTES),
+];
+export const SINGER_KNOBS = ['tension', 'breath', 'rough', 'bright', 'size', 'register', 'power', 'much', 'mix', 'scoop', 'fall', 'port', 'vib', 'vibrate', 'vibdelay', 'drift'];
+
 /* ---------------- MacrySyn: a macro oscillator in the spirit of Plaits ----------------
    One knob set for every model: HARMONICS, TIMBRE and MORPH shape the sound, COLOR is the low pass
    gate (0 = only a VCA, up = it also closes like a filter), DECAY its decay, DEGRADE fewer bits. */

@@ -1150,7 +1150,7 @@ def app_more_checks(browser, base):
       // walk the whole list: every group opened in turn shows all its commands
       const seen = new Set(); const groups = ['g:seq', 'g:inst', 'g:mods', 'g:mix'];
       for (const g of groups) { a.ui.fxhelp.cur = g; a.ui.fxhelp.open = null; I({ type: 'a' });
-        for (let k = 0; k < 14; k++) { I({ type: 'move', dir: 'down' }); a.dirty(); await frame(); const t = document.querySelector('#screen').innerText; for (const m of t.matchAll(/\\b([A-Z]{2}[A-Z0-9]) [A-Z]/g)) seen.add(m[1]); } }
+        for (let k = 0; k < 16; k++) { I({ type: 'move', dir: 'down' }); a.dirty(); await frame(); const t = document.querySelector('#screen').innerText; for (const m of t.matchAll(/\\b([A-Z]{2}[A-Z0-9]) [A-Z]/g)) seen.add(m[1]); } }
       const openCount = (await (async () => { a.ui.fxhelp.cur = 'g:mods'; a.ui.fxhelp.open = 'seq'; I({ type: 'a' }); return a.ui.fxhelp.open; })());
       a.ui.fxhelp.cur = 'MR2'; I({ type: 'a' }); const back = a.ui.screen, cmd = inst.table.rows[1].fx[0]?.c;
       a.dirty(); await frame(); const row = document.querySelector('#screen').innerText.split('\\n')[4];

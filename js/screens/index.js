@@ -28,4 +28,5 @@ import { env } from './envelope.js';
 import { cuts } from './cuts.js';
 import { smpedit } from './smpedit.js';
 import { groove } from './groove.js';
-export const SCREENS = { hist, hopt, htracks, hev, takes, perf, prec, transfer, system, learn, demos, rhythm, rsteps, lanes, plr, plrknobs, plrkit, plrprof, band, jam, groups, freeze, bcast, blinks, bchords, bform, bcond, bstory, btake, step, curves, macros, macro, macropre, cuts, smpedit, groove, env, pads, song, chain, phrase, fxhelp, inst, cables, module, voice, presets, samples, mods, fx, fxlist, mixer, project, projects, export: exporter, phtools, turing, skip, table };
+import { vsounds } from './singer.js';
+export const SCREENS = { vsounds, hist, hopt, htracks, hev, takes, perf, prec, transfer, system, learn, demos, rhythm, rsteps, lanes, plr, plrknobs, plrkit, plrprof, band, jam, groups, freeze, bcast, blinks, bchords, bform, bcond, bstory, btake, step, curves, macros, macro, macropre, cuts, smpedit, groove, env, pads, song, chain, phrase, fxhelp, inst, cables, module, voice, presets, samples, mods, fx, fxlist, mixer, project, projects, export: exporter, phtools, turing, skip, table };

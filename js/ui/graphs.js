@@ -1,5 +1,7 @@
 // Pixel graphics (2 px pixels) for module and voice screens. Each returns SVG markup.
 import { conv } from '../state/schema.js';
+import { CONTROL_KEYS } from '../vox/core.js';
+import { controlsInto } from '../vox/express.js';
 
 const px = (x, y, cls = 'px') => `<rect class="${cls}" x="${x}" y="${y}" width="2" height="2"/>`;
 const snap = (v) => Math.round(v / 2) * 2;
@@ -127,5 +129,26 @@ export function sampleGraph(peaks, p, slices, w, h, cuts = null, sel = -1) {
   if (slices) for (let k = 1; k < slices; k++) mark(s0 + ((s1 - s0) * k) / slices, 'px-d', true);
   mark(s0, 'px-a'); mark(s1, 'px-a');
   if (loop !== null) mark(loop, 'px-a', true);
+  return out;
+}
+
+/** SINGER, EXPR: how the tone of one long note moves with these knobs: into it, the swing, out of it. The line is the note. */
+export function tonePicture(p, w, h) {
+  const c = Object.fromEntries(controlsInto(new Array(CONTROL_KEYS.length), p.voice, p.mood, p.second, p.mix / 255, p.much / 255, CONTROL_KEYS.map((k) => p[k] / 255)).map((v, i) => [CONTROL_KEYS[i], v]));
+  const long = 2, y0 = h * 0.42, semi = h * 0.17; let out = '', last = null;
+  for (let x = 0; x < w; x += 6) out += px(x, snap(y0), 'px-d');
+  for (let x = 0; x < w; x += 2) {
+    const t = x / w * long, off = long - 0.28, start = 0.05 + 0.9 * c.vibdelay, vib = t > start ? Math.min(1, (t - start) / 0.5) * c.vib * 1.1 * Math.sin(2 * Math.PI * (t - start) * (4 + 3 * c.vibrate)) : 0;
+    const st = -c.scoop * 2.4 * Math.exp(-t / 0.09) + vib + c.drift * 0.35 * Math.sin(t * 5.1 + 1) * Math.sin(t * 2.3) - (t > off ? c.fall * 22 * (t - off) : 0), y = snap(Math.max(2, Math.min(h - 4, y0 - st * semi)));
+    for (let a = Math.min(last ?? y, y); a <= Math.max(last ?? y, y); a += 2) out += px(x, a, t > off ? 'px-a' : 'px'); last = y;
+  }
+  return out;
+}
+/** SINGER, RHYTHM: the syllables of the first line on the steps of the bars, stressed ones tall. */
+export function flowPicture(flow, syl, swing, w, h) {
+  const steps = Math.max(16, Math.ceil(flow.steps / 16) * 16), bars = Math.min(4, steps / 16), rows = bars > 2 ? 2 : 1, per = steps / rows / (bars > 4 ? 2 : 1), cw = w / Math.min(per, 32), rh = h / rows; let out = '';
+  const all = Math.min(per, 32); for (let r = 0; r < rows; r++) for (let k = 0; k < all; k++) out += `<rect class="${k % 4 ? 'px-d' : 'px'}" x="${snap(k * cw)}" y="${snap((r + 1) * rh - 6)}" width="2" height="${k % 16 ? 2 : 4}"/>`;
+  flow.at.forEach((k, i) => { const r = Math.floor(k / all); if (r >= rows) return; const s = syl[i], tall = snap((rh - 14) * (s.stress >= 1 ? 1 : s.weak ? 0.35 : 0.55)), odd = Math.abs(k % 2 - 1) < 0.01 ? swing * 0.5 : 0, x = snap((k - r * all + odd) * cw);
+    out += `<rect class="${flow.tight.includes(i) ? 'px-r' : s.stress >= 1 ? 'px-a' : 'px'}" x="${x}" y="${snap((r + 1) * rh - 10 - tall)}" width="${Math.max(4, snap(cw * 0.6))}" height="${Math.max(4, tall)}"/>`; });
   return out;
 }

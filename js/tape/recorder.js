@@ -90,10 +90,11 @@ export class Recorder {
     tape.settle(env.project(), wall);
   }
 
-  noteOn(tr, inst, n, v, long) {
+  /** tied: a singer's syllable goes on under this key (the one before was still held). */
+  noteOn(tr, inst, n, v, long, tied = false) {
     const at = this.tape.on && this.env.player.playing ? this.tape.place(this.env.player, this.env.engine.heard, tr) : null;
     if (at === null) return null;
-    const x = { at, tr, inst, n, v, len: long ? 16 : null, t: this.env.engine.heard };
+    const x = { at, tr, inst, n, v, len: long ? 16 : null, t: this.env.engine.heard }; if (tied) x.tied = true;
     this.tape.note(x);
     return x;
   }

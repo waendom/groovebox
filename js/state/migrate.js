@@ -1,3 +1,4 @@
+import { phonesFrom } from '../vox/phones.js';
 import { sanitizeStep } from './steps.js';
 import { sanitizeMorphs } from './morph.js';
 import { sanitizePreset, trimEffects } from './macropresets.js';
@@ -12,7 +13,7 @@ import { sanitizeGroups } from './groups.js';
 import { fitTracks } from './tracks.js';
 import { sanitizeFrozen } from './freeze.js';
 import { defaultFx, defaultSlots, FX_DEFS, fxSlot, CHANNELS, OWN, SLOT } from './fxdefs.js';
-import { DRUM_PARAMS, DRUM_MODELS, MACRY_PARAMS, GRAIN_PARAMS, FM_PARAMS, ACOUSTIC_PARAMS, ACOUSTIC_MODELS, defaults } from './schema.js';
+import { DRUM_PARAMS, DRUM_MODELS, MACRY_PARAMS, GRAIN_PARAMS, SINGER_PARAMS, TEXT_MAX, FM_PARAMS, ACOUSTIC_PARAMS, ACOUSTIC_MODELS, defaults } from './schema.js';
 import { defaultMods, modSlot } from './mods.js';
 import { cleaned } from './realdrums.js';
 import { checkMacros } from './macros.js';
@@ -56,6 +57,11 @@ export function migrateInst(inst) {
     inst.p = { ...defaults(GRAIN_PARAMS), ...(inst.p ?? {}) };
     for (const d of GRAIN_PARAMS) if (!Number.isInteger(inst.p[d.k]) || inst.p[d.k] < 0 || inst.p[d.k] > d.max) inst.p[d.k] = d.def;
     if (typeof inst.sample !== 'string') inst.sample = 'F04';
+  }
+  if (inst.type === 'singer') {
+    inst.p = { ...defaults(SINGER_PARAMS), ...(inst.p ?? {}) };
+    for (const d of SINGER_PARAMS) if (!Number.isInteger(inst.p[d.k]) || inst.p[d.k] < 0 || inst.p[d.k] > d.max) inst.p[d.k] = d.def;
+    inst.text = typeof inst.text === 'string' && inst.text.trim() ? inst.text.slice(0, TEXT_MAX) : 'I feel alive.';
   }
   if (inst.type === 'fm') inst.p = { ...defaults(FM_PARAMS), ...(inst.p ?? {}) };
   restoreVocalPage(inst);
@@ -119,6 +125,8 @@ export function migrateProject(p) {
   // length and speed per track were there for a day (22.12.2026); a phrase has its own length since 24.12.2026 (phrases.js)
   for (const track of p.tracks ?? []) { delete track.length; delete track.speed; }
   if (!Number.isInteger(p.seed)) p.seed = 1;
+  // the song's own pronunciations (SINGER, page SOUNDS): word → sounds; only there once somebody corrected one
+  if (p.say !== undefined) { p.say = Object.fromEntries(Object.entries(p.say ?? {}).filter(([w, x]) => /[a-z]/.test(w) && typeof x === 'string' && phonesFrom(x))); if (!Object.keys(p.say).length) delete p.say; }
   p.turing = Array.from({ length: p.tracks?.length ?? 8 }, (_, i) => ({ ...defaultTuring(i), ...(p.turing?.[i] ?? {}) }));
   // RANGE counts notes now (from 2); older songs had octaves
   for (const tm of p.turing) { if (tm.notes === undefined) tm.notes = tm.range ? Math.min(24, tm.range * 7) : 8; delete tm.range; delete tm.inst; if (tm.recv === undefined) tm.recv = null; }

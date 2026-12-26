@@ -74,6 +74,7 @@
 .px-d { fill: var(--dim); }
 .px-a { fill: var(--acc); }
 .px-e { fill: var(--faint); }
+.px-r { fill: var(--alert); }
 
 /* invisible touch targets over text cells (pads, sliders) */
 .zone { position: absolute; z-index: 2; touch-action: none; }

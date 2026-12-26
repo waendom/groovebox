@@ -592,6 +592,43 @@ Both passes use the same source as the target. This checks reconstruction,
 not generalisation to unseen notes. The score is test data only. Ordinary
 tracker playback uses the live pitch, phrasing, gain and vowel controls.
 
+## SINGER: your own text, spoken, rapped or sung
+
+INST → TYPE → SINGER. Four areas under the preset line, each with only what belongs to it:
+
+| Area | What is there |
+| --- | --- |
+| TEXT | The text (English, a new line is a new verse line), SOUNDS (every word as sounds, to correct one) and HEAR: SPEAK or SING. |
+| VOICE | Six voices: SOUL F, EDGE F, SOUL M, VELVET M, CLEAR M, SMOKE M. Breath, tension, brightness, power, grit, size, chest to head. |
+| EXPR | Six moods, two of them can be mixed: NEUTRAL, SOULFUL, MELANCHOLIC, INTIMATE, AGGRESSIVE, EUPHORIC. Scoop, fall, glide, vibrato and when it begins. |
+| PERF | How text and notes come together: SPEAK, RHYTHM or SING. |
+
+* **SPEAK**: a note says a line the way people speak it, from the pitch of the note.
+* **RHYTHM**: a note says a line on the grid. FLOW puts the stressed syllables on the beat, between the beats, in threes,
+  in fast runs, as three-three-two or a little late; with FLOW on NOTES every note you write says one syllable.
+* **SING**: every note sings the next syllable. `SYL 00` or `GLD` on a note holds the syllable before (a melisma),
+  `SYL 01` to `7F` picks a syllable, `SYL 80` and up a line. Consonants begin before the beat, the vowel is on it.
+  Played live, a key pressed while another is held keeps the syllable; a recording writes that as `SYL 00`.
+
+A word nobody has written down before is guessed from its spelling, never spelled out letter by letter. The page SOUNDS shows
+which words were guessed; what you write there (`zor-a-VEL-ian` or real sounds, `Z AO1 R AH0 V EH1 L Y AH0 N`) is kept in the song.
+
+### The voice
+
+No recording is stored or played, and nothing leaves the browser. A small network per speaker (200 KB) has learned how the
+mouth moves from sound to sound and gives a shape every five milliseconds. The voice itself is made pulse by pulse: a model of
+the vocal folds (Liljencrants and Fant) from pressed to breathy, sent through that shape, and breath as noise through the
+same shape. So tone, length and expression are free, and a vowel can be held for as long as a note lasts.
+
+* The mouths were trained on speech of a [VITS](https://github.com/jaywalnut310/vits) model (Jaehyeon Kim and others, MIT)
+  for the [VCTK corpus](https://datashare.ed.ac.uk/handle/10283/3443) (Yamagishi, Veaux, MacDonald, University of Edinburgh,
+  CC BY 4.0), two of its speakers. What was learned are numbers of this project; no sentence of the corpus is in them.
+* The colour of the six voices comes from vowels of [VocalSet](https://doi.org/10.5281/zenodo.1442513) (CC BY 4.0), the same
+  measurements the VOCAL instrument uses, see below.
+* Pronunciations: [CMUdict](https://github.com/cmusphinx/cmudict). The guesser for unknown words was trained on it; on words
+  it had not seen it gets 7 of 100 sounds wrong.
+* How it was made and measured: `tools/voice/README.md`. The measuring was done with a speech recogniser, not by ear.
+
 ## Choir and vocoder instruments
 
 On INST, select TYPE with EDIT + LEFT/RIGHT. VOCAL and VOCODER follow ACOUSTIC.
@@ -627,7 +664,7 @@ on demand (about 7.3 MB) and do not run on the audio thread.
 period and a 16-pole LPC filter. It supports 39 North American English
 phonemes, unstressed schwa, accents, punctuation and the first listed
 pronunciation of 124,926 entries. Digits are spoken one by one. Unknown
-words are spelled out. Use manual phones for names and homographs.
+words are guessed (`js/vox/g2p.js`). Use manual phones for homographs.
 Text is limited to 220 characters and output to 29.5 seconds. Speech
 uses a single separate English voice, independent of singing CAST.
 The optional bright register shifts the pitch and resonances of this
@@ -655,6 +692,9 @@ The JS renderer and prosody rules are written for this project.
   profile using normalized ERB-band amplitudes. Use listening tests to assess
   intelligibility and naturalness.
 - `node tests/airway-node.mjs` checks resonances, articulation, ranges and gesture automation.
+- `node tests/voxtext-node.mjs`, `lyrics-node.mjs` and `vox-node.mjs` check the SINGER: words and sounds, which syllable a
+  note sings, and the voice itself (`--wav DIR` writes the test phrases). `tests/singer.py` checks its pages, export and live playing.
+  `node tools/voice/testsong.mjs FILE` writes a song that shows every voice, mood and mode, for listening.
 - `node tests/vocal-node.mjs` checks all 25 voices and vowels. Add `--soak` for
   30 minutes of accelerated continuous singing.
 - `node tests/acoustic-player-node.mjs` checks plucked strings, reed pressure and levels at both sample rates.
@@ -686,6 +726,7 @@ through `check.py`, and `python3 tests/historyload.py 30` for a session of half 
 
 - `index.html`, `css/`: the device and its screen
 - `js/audio/`: engine, synth voices, drum synth, sampler, effects
+- `js/vox/`: the singer, from text to voice
 - `js/sequencer/`: player and clock
 - `js/tape/`: JAM HISTORY, moments, performances
 - `js/screens/`: the views (song, chain, phrase, instrument, pads, mixer, project, menu)

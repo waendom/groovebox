@@ -15,6 +15,7 @@ line numbers: they drift. Keep this file up to date when a file, view or concept
 | Simulated drums, WANDER, LANES | `node tests/drums-node.mjs` (≈1 min; also that no kick scratches inside its kit), `node tests/lanes-node.mjs`, `python3 tests/drums.py [--wav DIR]` (`drum_checks` pages, `song_checks` MOVING PARTS as sound) |
 | The band (musicians, takes, learning) | `node tests/ensemble-node.mjs` (≈6 s: what the players decide), `node tests/story-node.mjs` (≈6 s: LISTENING DEEP, measured over all bands; also the fingerprints of SIMPLE), `node tests/learn-node.mjs` (≈7 s: importers and estimates), `python3 tests/band.py` (≈25 s: pages, keys, touch, gamepad, take), `python3 tests/bandaudio.py [--wav DIR]` (≈95 s: live = WAV = single tracks, levels, cost, the A/B files) |
 | JAM, grains, groups, freeze, 16 tracks, long phrases | `node tests/jam-node.mjs`, `node tests/tracks-node.mjs`, `node tests/phrases-node.mjs` (what plays, without sound), `tests/grain.py`, `tests/mixer.py` (groups, FREEZE against the live sound), `tests/long.py` (banks, CAST, LENGTH: pages, touch, sound) |
+| SINGER | `node tests/voxtext-node.mjs` (words, sounds, syllables), `node tests/lyrics-node.mjs` (which syllable a note sings), `node tests/vox-node.mjs [--wav DIR]` (≈27 s: the voice itself, measured), `tests/singer.py` (pages, export, live) |
 | PROJECT and its pages | `tests/project.py`; in tests `app.pick('ROW', 'value')` puts the cursor on a row of a settings page, `app.press()` is EDIT |
 | Local server for ad-hoc scripts | `from run import serve` (sys.path tests/) → `httpd, base = serve()`; open `{base}/index.html?demo&test#song` |
 | App handle in the page | `window.groovebox` = `app` (`app.go(id)`, `app.goView(id)`, `app.screenInput(ev)`, `app.dirty()`, `app.heldKeys()`, `app.player`, `app.engine`, `app.project`, `app.ui`) |
@@ -186,13 +187,44 @@ mini map, letters at `mx(c)`; `.s-m` in screen.css; `info` line 19, `hints` line
 | FM SYNTH (4 ops, key sync, block-aligned note start) | `fmvoice.js` (`makeOps`; op 4 FEEDBACK via cached PeriodicWave `feedbackWave`, `fbBeta`) ; params `FM_PARAMS`, `FM_WIRING`, `FM_RATIOS` |
 | ACOUSTIC engine (physical modelling; ACOUSTIC type with twenty instrumental models and VOCAL; retains phase-1 TEST for compatibility) | `pmvoice.js` (`PmVoice`: notes as AudioParams `trig` counter / `vel` / `gate`, pitch in cents from C-4 into `pitch`; PIT/VIB/MODS add into it; CUTOFF/RESO, pan, volume after it; `POOL` 6) → AudioWorklet `pm/processor.js` (`gb-pm`: slot pool + 2 spare, steal fades 5 ms, quiet slots sleep at -110 dB, knobs `m0..m7` and `pedal` k-rate), `pm/models.js` (`MODELS`, model interface alloc/control/start/pitch/release/render/busy; `test`; `pm/instruments.js`: nylon/steel plucked waveguides, piano/marimba/vibraphone modal banks, bowed violin/cello, closed-bore reed clarinet, lip-driven trumpet, jet flute, kalimba and gong. `pm/resonant.js` covers double bass, handpan, harp, saxophone, harmonica, celesta, sitar and duduk), `pm/dsp.js` (`setMode`, `modal`, `noise`, `hzOf`); loaded in `engine.loadWorklet` (`engine.pm`); params `ACOUSTIC_PARAMS`, `ACOUSTIC_KNOBS`, model-specific `acousticParams` in schema.js; `ACOUSTIC_PRESETS` in presets.js (60 factory sounds). |
 | Acoustic input and editor | `js/state/acoustic.js` holds sounding ranges, TUNE compensation and preview notes. New presets use NATURAL. Old saves migrate to FREE. `js/main.js` shades unavailable keys. `tracker.js` bounds edits and `pmvoice.js` bounds note starts before bend. `macros.js` builds six direct controls per model. `envelope.js` plots approximate ringing or excitation. MODS adds body and pressure. |
-| English speech | SPEECH on the sample list calls requestSpeech in `js/main.js`, which imports `js/audio/english.js` and its data only when requested. See `tests/english-node.mjs`. |
+| English speech (KAL diphones: SPEECH on the sample list, VOCODER) | SPEECH on the sample list calls requestSpeech in `js/main.js`, which imports `js/audio/english.js` and its data only when requested. See `tests/english-node.mjs`. |
 | VOCAL singing | `js/audio/pm/vocal.js` synthesizes changing cycles from the spectral profiles and pitch/level contours in `vocal-data.js` (derived VocalSet measurements, CC BY 4.0, credits in README). Air pressure, turbulence, pulse variation and vowel transitions run live. `pm/airway.js` solves the periodic fold source, oral tract and nasal side branch. Its first three oral modes shape the harmonic envelope and colour the breath noise. Check vowel contrast with `node tests/diction-node.mjs --full`. Controls in `pm/articulators.js` are shared by the worklet, parameter editor and MODS. Test with `node tests/airway-node.mjs`. DIRECT blends the recorded audio bank in `pm/vocal-grains.js` with the model using phase-aligned pulses. Run `node tests/grains-node.mjs`. CAST selects one of six lead pairs and section orders. EXPR shapes the line. Legato transfers the active singer and interpolator state to the new slot. See `tests/phrasing-node.mjs`. Ensembles stagger breaths and interpolate the mid/side bus at common output rates. In `processor.js`, voice is latched at note start and vowel is live. `pmvoice.js` requests stereo for VOCAL. `VOCAL_MODEL` is appended at 11. `VOICE_REGISTERS` in acoustic.js handles each range. `VOCAL_PRESETS` (25) is the bank older songs and the tests use; the list on the type VOCAL offers three of them. User presets stay in the acoustic storage category. Run `node tests/vocal-node.mjs [--soak]`. |
+| SINGER (type `singer`: speaks, raps and sings a text) | Main thread: `js/audio/singer.js` (`SingerVoice`, the interface every voice has; notes and lines become commands), module loaded by `Engine.loadVox` only when a song has a singer. Everything else in `js/vox/`, see "The singer" below. |
 | Acoustic tests | `node tests/acoustic-node.mjs [--soak]`, `acousticTest` and `acousticModelsTest` in suite.js, `acousticCost` and opt-in `acousticSoak` in device.js, editor checks in run.py. Check strums, damping and breath in `tests/acoustic-player-node.mjs`. |
 | Modulators (env, LFO, trig) | `mods.js` (`ModBank`: `make(` wires a slot, VOLUME: `u.bias` (+ shapes, − ducks) and `volumeChain()` (volume modulators multiply); others add to the param; a slot at 0 % (amt 128) builds no nodes, so the MODS page rebuilds when an amount leaves or reaches 0 %) ; definitions, ranges `MOD_SCALE` in `js/state/mods.js` ; page `js/screens/mods.js` |
 | Click-free envelopes | `smooth.js` (`EnvParam`, `LineParam`) |
 | Worklets (crusher, tap, skip back ring buffer, master limiter `gb-limit`) | `worklet.js` |
 | Previews / auditions | `engine.js` `preview(`, `audition(`, `auditionSample(` |
+
+## The singer: `js/vox/*` (text to voice)
+
+In the order it happens. Nothing here knows the DOM or the project; only `processor.js` runs in the audio thread, and only
+`prepare.js` knows that there is a worker. No recording is stored or played: the voice is made pulse by pulse.
+
+| Step | File, search for |
+| --- | --- |
+| Text → words, numbers, dates, abbreviations, noises, stretched letters | `text.js` (`readText`) |
+| Word → sounds: own list, noise, list, dictionary, parts of known words, learned guess; never spelled out unless it is an abbreviation | `g2p.js` (`sayWord`, `sayText`), the learned guesser's numbers `g2p-data.js`, dictionary `js/audio/english-words.js`. The VOCODER uses `sayWord` for words it does not know |
+| Sounds and their marks (ARPAbet, `AX` for the weak vowel), IPA for the page SOUNDS | `phones.js` (`PHONES`, `phonesFrom`, `ipaOf`) |
+| Sounds → syllables, stress, weak words, tapped T, linking | `syllables.js` (`layOut`) |
+| How long each sound lasts; when a spoken sentence says what, and its melody | `lengths.js`, `speech.js` (`speak`) |
+| Rap: syllables on the grid | `flow.js` (`flowOf`, `FLOWS`) |
+| How the mouth moves: a small learned network per speaker, a shape every 5 ms | `mouth.js` (`Mouth.frames`), numbers `voice-f.js`, `voice-m.js` |
+| Ways from syllable to syllable (`start`, `end`, `join`, `again`), a breath | `pieces.js` (`piecesOf`, `breathOf`) |
+| The six voices and how their vowels colour the mouth | `singers.js` (`SINGERS`, `colour`), measured shapes `singers-data.js` |
+| All of that together, in a worker, kept per text, voice and mode | `words.js` (`prepareWords`), `worker.js`, `prepare.js` (`prepareSinger`, `preparedWords`) |
+| Moods and knobs → the controls of the voice. `controlsOf` by name: the way in for a player that sings by itself later | `express.js` (`MOODS`, `REACH`, `controlsInto`, `habitsOf`) |
+| Notes → commands with times (consonant before the beat, joins, ends, breaths) | `perform.js` (`Performer`, `renderLine` for tests) |
+| Folds and mouth, sample by sample: tone, scoop, fall, vibrato, breath, grit | `core.js` (`Voice`, `CONTROLS`), pulse and filter `tract.js` (`Tract`, `pulses`) |
+| The worklet `gb-vox` | `processor.js` (everything arrives as AudioParams, so an export equals live) |
+
+Which syllable a note sings: `js/sequencer/lyrics.js` (`Lyrics` while playing, `phraseWords` for the pages; `SYL` and `GLD`),
+called in `player.js` `trigger(`. Own pronunciations: `project.say` (`{ word: 'Z AO1 R …' }`). Pages: `js/screens/singer.js`
+(INST: TEXT, VOICE, EXPR, PERF; `vsounds` = SOUNDS). Text field of VOCODER and SINGER: `js/ui/textfield.js`.
+Parameters `SINGER_PARAMS` in `js/state/schema.js`, presets `singerPresets` in `js/state/spoken.js`, level in `js/state/levels.js`.
+Tests: `voxtext-node`, `lyrics-node`, `vox-node` (`--wav DIR` writes the test phrases), `singer.py`. How the numbers were
+made: `tools/voice/README.md`. A new character: a line in `SINGERS` and a shape in `singers-data.js`. Another language needs
+its own steps one to three and a speaker that has its sounds; everything after `syllables.js` only sees sounds.
 
 ## The band: `js/ensemble/*`
 

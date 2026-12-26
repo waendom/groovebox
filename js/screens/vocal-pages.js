@@ -2,7 +2,8 @@ import { VOWELS } from '../state/schema.js';
 import { clamp } from '../state/notes.js';
 import { auditionKey } from '../state/acoustic.js';
 import { prepareSpeech, prepared } from '../audio/vocoder.js';
-import { info, hints, PAGE_X } from '../ui/panel.js';
+import { info, hints } from '../ui/panel.js';
+import { editingText, openText, syncText } from '../ui/textfield.js';
 import { STEP, wrap } from './common.js';
 
 // Match the drum pads. Every frame, label and touch target uses the same
@@ -83,14 +84,9 @@ export function renderChoir(g, app, o) {
   }
 }
 
-// One native field sits above the grid. Transport and meter repaints replace
-// the SVG layer, never the focused field or an IME composition in progress.
-const edits = new WeakMap();
 const submissions = new WeakMap();
 
-export function editingSpeech(app) {
-  return edits.has(app);
-}
+export const editingSpeech = editingText, syncSpeechEditor = syncText;
 
 function submit(app, o, line, tone = o.tone, hear = false) {
   const { engine, ui } = app, id = ui.instId;
@@ -115,7 +111,7 @@ function submit(app, o, line, tone = o.tone, hear = false) {
     if (!current()) return;
     submissions.delete(o);
     if (ui.instId !== id || ui.screen !== 'inst') return;
-    if (clip.unknown.length) app.msg('SPELLED OUT ' + clip.unknown[0].toUpperCase().slice(0,19));
+    if (clip.unknown.length) app.msg('NEW WORD, SAID AS IT LOOKS: ' + clip.unknown[0].toUpperCase().slice(0,13));
     else if (!hear) app.msg('TEXT READY. C-4 PLAYS AT NORMAL SPEED');
     if (hear && engine.speechVersion === version) engine.audition(o, 'vocoder', 60);
   }).catch(e => {
@@ -126,70 +122,12 @@ function submit(app, o, line, tone = o.tone, hear = false) {
 }
 
 function beginText(app, o) {
-  const { ui } = app;
-  if (ui.screen !== 'inst' || o.type !== 'vocoder' || ui.menu?.open || ui.inst.view === 'vocalKnobs' || edits.has(app)) return;
-  const id = ui.instId, screen = document.getElementById('screen');
-  const field = document.createElement('textarea');
-  field.value = submissions.get(o)?.text ?? o.text;
-  field.maxLength = 220;
-  field.inputMode = 'text';
-  field.enterKeyHint = 'done';
-  field.autocomplete = 'off';
-  field.lang = 'en';
-  field.setAttribute('data-vocoder-text', '');
-  field.setAttribute('aria-label', 'Vocoder text');
-  field.style.cssText = 'position:absolute;z-index:4;resize:none;overflow:auto;touch-action:pan-y;' +
-    `left:calc(${TEXT.x + PAGE_X} * var(--cw));top:calc(${TEXT.y + 1} * var(--lh));` +
-    `width:calc(${TEXT.w} * var(--cw));height:calc(${TEXT.h} * var(--lh));` +
-    'font:inherit;line-height:var(--lh);color:var(--hi);background:var(--bg);caret-color:currentColor;' +
-    'white-space:pre-wrap;overflow-wrap:anywhere;outline:none;border:0;border-radius:0;padding:0;margin:0;' +
-    'user-select:text;-webkit-user-select:text;';
+  const { ui } = app, id = ui.instId;
+  const here = () => ui.screen === 'inst' && !ui.menu?.open && ui.inst.view !== 'vocalKnobs' && ui.instId === id && app.project.instruments[id] === o;
+  if (o.type !== 'vocoder' || !here() || editingText(app)) return;
   ui.inst.row = 3;
-  const finish = (save = true) => {
-    if (edits.get(app)?.field !== field) return;
-    edits.delete(app);
-    document.removeEventListener('pointerdown', outside, true);
-    field.remove();
-    app.dirty();
-    if (save && app.project.instruments[id] === o && ui.instId === id &&
-        field.value !== (submissions.get(o)?.text ?? o.text)) {
-      return submit(app, o, field.value, submissions.get(o)?.tone ?? o.tone);
-    }
-  };
-  // The deck prevents default pointer events, so it needn't cause native blur.
-  const outside = e => {
-    if (e.target !== field) finish(!e.target.closest?.('[data-key="b"]'));
-  };
-  edits.set(app, { field, finish, owner:o });
-  field.addEventListener('blur', () => finish());
-  field.addEventListener('keydown', e => {
-    e.stopPropagation();
-    if (e.isComposing || e.keyCode === 229) return;
-    if (e.key === 'Enter' || e.key === 'Escape') {
-      e.preventDefault();
-      finish(e.key === 'Enter');
-    }
-  });
-  field.addEventListener('beforeinput', e => {
-    if (!e.isComposing && (e.inputType === 'insertLineBreak' || e.inputType === 'insertParagraph')) {
-      e.preventDefault();
-      finish();
-    }
-  });
-  document.addEventListener('pointerdown', outside, true);
-  screen.appendChild(field);
-  // Stay inside the tap / EDIT release so mobile browsers allow keyboard focus.
-  field.focus();
-  field.setSelectionRange(field.value.length, field.value.length);
-  app.dirty();
-}
-
-export function syncSpeechEditor(app) {
-  const edit = edits.get(app);
-  if (!edit) return;
-  const {ui} = app;
-  if (ui.screen !== 'inst' || ui.menu.open || ui.inst.view === 'vocalKnobs' ||
-      app.project.instruments[ui.instId] !== edit.owner) edit.finish(false);
+  openText(app, { value: submissions.get(o)?.text ?? o.text, max: 220, box: TEXT, label: 'Vocoder text', still: here,
+    done: (text) => submit(app, o, text, submissions.get(o)?.tone ?? o.tone) });
 }
 
 export function renderSpeechPage(g,app,o) {

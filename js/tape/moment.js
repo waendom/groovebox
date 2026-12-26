@@ -158,7 +158,9 @@ function handNote(ph, n, step, t) {
   const st = ph[step], micro = Math.max(-48, Math.min(48, Math.round((n.at - Math.round(n.at)) * 96))), note = n.n - t;
   if (note < NOTE_MIN || note > NOTE_MAX) return false;
   if (st.n !== null && (st.n === NOTE_OFF || st.i !== n.inst || Math.abs((st.micro ?? 0) - micro) > 12)) return false;
-  return !!writeNote(st, { n: note, i: n.inst, v: n.v, micro, len: n.len ?? null }, st.n !== null);
+  const alone = st.n === null; if (!writeNote(st, { n: note, i: n.inst, v: n.v, micro, len: n.len ?? null }, !alone)) return false;
+  if (n.tied && alone) command(st, 'SYL', 0); // (sung on the syllable before)
+  return true;
 }
 
 /**
