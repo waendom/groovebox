@@ -1,5 +1,5 @@
 // A song to try the singer with, always the same: every voice, held syllables, speech, rap, moods, odd words, and a small
-// arrangement. Not part of the app. `node tools/voice/testsong.mjs FILE` writes a project file for PROJECT → LOAD → IMPORT;
+// arrangement. Not part of the app. `node tools/voice/testsong.mjs FILE` writes a project file for PROJECT → TRANSFER → IMPORT;
 // examples.py renders the sections. sections(): [{ name, rows: [first, after last] }], song(): the project.
 import { emptyProject } from '../../js/state/demo.js';
 import { migrateProject } from '../../js/state/migrate.js';
