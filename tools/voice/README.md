@@ -45,6 +45,24 @@ something about clarity and nothing about beauty.
 true text is, finer than counting errors), `evalnn.py` with `swap.mjs` (the network with the lengths of the original),
 `loud.py` (loudness next to the other instruments; all six voices within 2 dB of -22.5 LUFS).
 
+## The sound: second round, 26.12.2026
+
+The first version was understood but sounded like a good voice through an old microphone. What it was, found by taking the signal
+apart (`stages.mjs`) and laying it beside the studio recordings of the six singers the voices come from (`acoustic/`, with a clone
+of [vocalset-vowel-voicebanks](https://github.com/mblackman/vocalset-vowel-voicebanks), `VOCALSET=` its path):
+
+| Suspected | Found |
+| --- | --- |
+| Too much noise, melted into the tone | Yes, the main fault. The share of breath had been measured on moving speech, where every glide of the tone counts as noise: up to 90 % "breath" between 2 and 4 kHz in a held A, sent through the whole mouth. Tone over noise below 1 kHz 11 to 19 dB, the singers have 34 to 55. |
+| Buzz of the pulse | Yes. All of its energy came after the closing (minimum phase). In 65 recorded vowels the phase of the Liljencrants-Fant pulse fits better, 0.80 against 0.67 (1 = the same); the period of our lowest notes now fits the singers' 0.85 instead of 0.66. |
+| Old microphone | Yes. The learned speech ends at 10 kHz: a wall there, a band of hiss just under it, and up to 12 dB missing above 3 kHz in three of the low voices. |
+| Offset | Yes: 20 to 50 % of the level was a constant offset that moved with the loudness. |
+| Resonances too narrow | No. They were too wide and flat (230 to 330 Hz where textbooks give a mouth 50 to 150), from the window they were measured with. |
+| Aliasing, coefficient steps, clipping | No. Nothing above -57 dB between the harmonics from 130 to 1300 Hz. |
+| Jitter, shimmer | Hardly: without the hiss the old pulses alone were already as clean as the singers. |
+
+`refset.mjs` and `refset.py` render thirteen fixed lines by every voice from two states of the repository and measure them.
+
 ## Another voice or language
 
 Another speaker: steps 3 to 5 with another number. A real person only with that person's consent. Another language: a text

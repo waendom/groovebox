@@ -1,0 +1,1 @@
+import {pulses,RD} from '../../../js/vox/tract.js'; import {writeFileSync} from 'node:fs'; const p=pulses(); writeFileSync('lf.json',JSON.stringify({rd:Array.from(RD),mag:Array.from(p.mag),pha:Array.from(p.pha)}));

@@ -20,7 +20,7 @@ const wav = (name, x) => { if (!dir) return; mkdirSync(dir, { recursive: true })
 
 // the glottal pulse: breathier = more first partial, steeper; the mouth's answer has the loudness it is told to have
 { const { mag } = pulses(), at = (rd, h) => mag[RD.findIndex((r) => Math.abs(r - rd) < 0.01) * (PARTIALS + 1) + h]; assert.ok(at(2.3, 1) - at(2.3, 2) > at(0.5, 1) - at(0.5, 2) + 1); assert.ok(at(2.3, 32) < at(0.5, 32) - 0.8); }
-{ const T = new Tract(sr), shape = Float64Array.from(GRID, (f) => -2 - 0.4 * Math.log2((f + 200) / 200) + 1.4 * Math.exp(-(((f - 900) / 160) ** 2))), h = new Float64Array(T.len); T.voiced(shape, 200, 1.1, h); for (const j of [4, 10, 16, 24, 34, 40]) { const w = 2 * Math.PI * GRID[j] / sr; let a = 0, b = 0; h.forEach((v, i) => { a += v * Math.cos(w * i); b += v * Math.sin(w * i); }); assert.ok(Math.abs(0.5 * Math.log(a * a + b * b) - shape[j]) < 0.12, `${GRID[j] | 0} Hz`); } }
+{ const T = new Tract(sr), shape = Float64Array.from(GRID, (f) => -2 - 0.4 * Math.log2((f + 200) / 200) + 1.4 * Math.exp(-(((f - 900) / 160) ** 2))), h = new Float64Array(T.len); T.voiced(shape, 200, 1.1, 230, h); for (const j of [4, 10, 16, 24, 34, 40]) { const w = 2 * Math.PI * GRID[j] / sr; let a = 0, b = 0; h.forEach((v, i) => { a += v * Math.cos(w * i); b += v * Math.sin(w * i); }); assert.ok(Math.abs(0.5 * Math.log(a * a + b * b) - shape[j]) < 0.12, `${GRID[j] | 0} Hz`); } }
 
 const line = 'Take me somewhere I have never been.', song = await prepareWords({ text: line, voice: 0 }), N = song.syl.length;
 // every piece is whole: finite, begins and ends where the next can take over, no gaps in the mouth's way

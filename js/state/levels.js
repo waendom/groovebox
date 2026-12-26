@@ -17,6 +17,7 @@ const fm = {
 const macry = [3,3,0,-3,-5,2,3,11];
 const acoustic = [0,7,7,1,2,0,-3,0,0,0,-5,1.5,0,0,-5,0,-1,-3,-2,-1,-2,-3];
 const pads = [-9,-7,4,5,-3,-3,0,5,-7];
+const singers = [0.1, 1.1, -1.1, 0, -0.3, 2.2];
 const kits = { '808':2, '909':-2, TECH:-4, HOUS:-1, TRAP:-3, '80S':-2, BOOM:-1, ELEC:-3 };
 const gain = db => 10 ** (db / 20);
 function patchDb(o) {
@@ -52,7 +53,7 @@ export function sourceGain(o) {
       return gain(o.sample === 'F06' || o.sample === 'F07' ? -10 : -7);
     case 'vocoder': return gain(1);
     case 'grain': return gain(o.p.src ? 0 : -1);
-    case 'singer': return gain(8.5);
+    case 'singer': return gain(8.5 + (singers[o.p.voice] ?? 0));
     default: return 1;
   }
 }

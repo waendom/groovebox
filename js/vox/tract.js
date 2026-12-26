@@ -41,6 +41,13 @@ export function pulses() {
     const o = r * N1; let e = 0; for (let h = 1; h < N1; h++) e += part[h] * Math.exp(2 * (mag[o + h] - usual[h])); const norm = 0.5 * Math.log(e / all) + usual[2];
     for (let h = 1; h < N1; h++) mag[o + h] -= norm; mag[o] = mag[o + 1] - 1.2; pha[o] = pha[o + 1];
   }
+  // What a mouth shape is made into below is a minimum phase answer: all of its energy after the closing. The folds are not
+  // like that, the flow swells before they close (compared with 65 recorded vowels: 0.80 against 0.67 alike). So the phase that
+  // the loudness of the ordinary pulse stands for is taken out, and the real one of each pulse put in its place.
+  const n2 = 4096, q = new RealFft(n2), a = new Float64Array(n2 / 2 + 1), b = new Float64Array(n2 / 2 + 1), c = new Float64Array(n2), step = 4 * PARTIALS / n2, ref = 8 * N1;
+  for (let k = 0; k <= n2 / 2; k++) { const y = k * step, j = Math.min(PARTIALS - 1, y | 0), v = Math.min(1, y - j); a[k] = y < 1 ? mag[ref + 1] : mag[ref + j] + (mag[ref + j + 1] - mag[ref + j]) * v - (y > PARTIALS ? 2 * Math.log(y / PARTIALS) : 0); }
+  q.inverse(a, b.fill(0), c, n2); for (let i = 1; i < n2 / 2; i++) c[i] *= 2; q.forward(c, n2 / 2, a, b);
+  for (let r = 0; r < RD.length; r++) for (let h = 0; h < N1; h++) { const y = h / step, j = y | 0, v = y - j; let t = pha[r * N1 + h] - (h ? b[j] + (b[j + 1] - b[j]) * v : 0); if (r) while (t - pha[(r - 1) * N1 + h] > Math.PI) t -= 2 * Math.PI; if (r) while (t - pha[(r - 1) * N1 + h] < -Math.PI) t += 2 * Math.PI; pha[r * N1 + h] = t; }
   return (table = { mag, pha });
 }
 
@@ -81,14 +88,14 @@ class RealFft {
 // powers, sines and cosines from tables: this is done some 200,000 times a second, and a rounding at -70 dB is far below the breath
 const FINE = 4096, CIRCLE = 8192, FRACTION = Float64Array.from({ length: FINE }, (_, i) => 2 ** ((i + 0.5) / FINE)), WHOLE = Float64Array.from({ length: 128 }, (_, i) => 2 ** (i - 96)), WAVE = Float32Array.from({ length: CIRCLE * 1.25 }, (_, i) => Math.sin(2 * Math.PI * i / CIRCLE));
 const exp = (x) => { const e = x * Math.LOG2E + 96; if (e < 0) return 0; const i = e | 0; return WHOLE[i > 127 ? 127 : i] * FRACTION[((e - i) * FINE) | 0]; };
-const turn = (t) => Math.round(t * (CIRCLE / 2 / Math.PI)) & (CIRCLE - 1);
+const turn = (t) => ((t * (CIRCLE / 2 / Math.PI) + 67108864.5) | 0) & (CIRCLE - 1);
 
 /** Turns shapes into responses. `size` = samples of the voiced response, half of it for the noise. */
 export class Tract {
   constructor(sr) {
     this.sr = sr; const N = this.N = sr > 60000 ? 2048 : 1024; this.fft = new RealFft(N); this.nfft = new RealFft(N / 2);
-    this.len = N * 0.75 | 0; this.nlen = N / 4; this.Q = 150;
-    const h = N / 2; this.a = new Float64Array(h + 1); this.b = new Float64Array(h + 1); this.cep = new Float64Array(this.Q);
+    this.len = N; this.ring = 0.0165 * sr | 0; this.nlen = N / 4; this.Q = 150;
+    const h = N / 2; this.a = new Float64Array(h + 1); this.b = new Float64Array(h + 1); this.la = new Float64Array(h + 1); this.lb = new Float64Array(h + 1); this.cep = new Float64Array(this.Q);
     // points → folded cepstrum (a linear step): cubic interpolation to the bins, then cosine sums, all worked out beforehand
     this.toCep = new Float64Array(this.Q * BANDS); const row = new Float64Array(h + 1), fine = 4, M = h * fine;
     for (let j = 0; j < BANDS; j++) {
@@ -107,29 +114,37 @@ export class Tract {
         this.toCep[q * BANDS + j] = s / M * (q ? 2 : 1) * lift;
       }
     }
-    // above 11 kHz the measured voices are silent: let the air fall off gently
-    this.over = new Float64Array(this.Q);
-    for (let q = 0; q < this.Q; q++) { let s = 0; for (let i = 0; i <= M; i++) { const f = i * sr / 2 / M; s += (f > TOP ? -(f - TOP) / 2600 : 0) * Math.cos(Math.PI * q * i / M) * (i === 0 || i === M ? 0.5 : 1); } this.over[q] = s / M * (q ? 2 : 1); }
-    this.fade = Float64Array.from({ length: this.len }, (_, i) => { const x = i / this.len; return x < 0.7 ? 1 : 0.5 + 0.5 * Math.cos(Math.PI * (x - 0.7) / 0.3); });
+    // above 11 kHz nothing was measured: it goes on falling as in studio recordings, about 1.3 dB a kHz, a hiss a little faster
+const past = (fall) => Float64Array.from({ length: this.Q }, (_, q) => { let s = 0; for (let i = 0; i <= M; i++) { const f = i * sr / 2 / M; s += (f > TOP ? -(f - TOP) / fall : 0) * Math.cos(Math.PI * q * i / M) * (i === 0 || i === M ? 0.5 : 1); } return s / M * (q ? 2 : 1); });
+    this.over = past(6500); this.overHiss = past(4000);
+    this.fade = Float64Array.from({ length: N * 0.18 | 0 }, (_, i) => 0.5 + 0.5 * Math.cos(Math.PI * i / (N * 0.18)));
     this.p = pulses();
   }
-  cepstrum(shape, Q) { const { toCep, cep, over } = this; for (let q = 0, at = 0; q < Q; q++, at += BANDS) { let s = over[q]; for (let j = 0; j < BANDS; j++) s += toCep[at + j] * shape[j]; cep[q] = s; } }
-  /** The answer of the mouth to one closing of the vocal folds. f0 and rd bend the pulse from the measured one (rd 1.1). */
-  voiced(shape, f0, rd, out) {
-    this.cepstrum(shape, this.Q); const { a, b, fft, N, p } = this, h = N / 2;
-    fft.forward(this.cep, this.Q, a, b);
-    const per = this.sr / N / f0, W = PARTIALS + 1, x = Math.min(RD.length - 1.001, Math.max(0, (rd - 0.3) * 10)), r = x | 0, u = x - r, o0 = r * W, o1 = o0 + W, ref = 8 * W;
-    for (let k = 0; k <= h; k++) {
-      const y = Math.min(PARTIALS - 0.001, k * per), j = y | 0, v = y - j, w00 = (1 - u) * (1 - v), w01 = (1 - u) * v, w10 = u * (1 - v), w11 = u * v;
-      const m = p.mag[o0 + j] * w00 + p.mag[o0 + j + 1] * w01 + p.mag[o1 + j] * w10 + p.mag[o1 + j + 1] * w11 - p.mag[ref + j] * (1 - v) - p.mag[ref + j + 1] * v;
-      const g = exp(a[k] + m), t = turn(b[k]); a[k] = g * WAVE[t + CIRCLE / 4]; b[k] = g * WAVE[t];
+  cepstrum(shape, Q, over) { const { toCep, cep } = this; for (let q = 0, at = 0; q < Q; q++, at += BANDS) { let s = over[q]; for (let j = 0; j < BANDS; j++) s += toCep[at + j] * shape[j]; cep[q] = s; } }
+  /**
+   * The answer of the mouth to one closing of the vocal folds, which is `pre` samples into it: the flow swells before it.
+   * f0 and rd bend the pulse from the measured one (rd 1.1). Returns how many samples it is long. `moved`: the shape is another one than for the pulse before.
+   */
+  voiced(shape, f0, rd, pre, out, moved = true) {
+    const { a, b, la, lb, fft, N, p } = this, h = N / 2;
+    if (moved) {
+      this.cepstrum(shape, this.Q, this.over); fft.forward(this.cep, this.Q, la, lb);
+      const per = this.sr / N / f0, W = PARTIALS + 1, x = Math.min(RD.length - 1.001, Math.max(0, (rd - 0.3) * 10)), r = x | 0, u = x - r, o0 = r * W, o1 = o0 + W, ref = 8 * W, { mag, pha } = p;
+      for (let k = 0; k <= h; k++) {
+        const y = Math.min(PARTIALS - 0.001, k * per), j = y | 0, v = y - j, w00 = (1 - u) * (1 - v), w01 = (1 - u) * v, w10 = u * (1 - v), w11 = u * v;
+        la[k] = exp(la[k] + mag[o0 + j] * w00 + mag[o0 + j + 1] * w01 + mag[o1 + j] * w10 + mag[o1 + j + 1] * w11 - mag[ref + j] * (1 - v) - mag[ref + j + 1] * v) * (y < 0.75 ? y * y * 1.78 : 1); // (nothing below the tone, no offset)
+        lb[k] += pha[o0 + j] * w00 + pha[o0 + j + 1] * w01 + pha[o1 + j] * w10 + pha[o1 + j + 1] * w11;
+      }
     }
+    const late = 2 * Math.PI * pre / N; for (let k = 0; k <= h; k++) { const t = turn(lb[k] - late * k); a[k] = la[k] * WAVE[t + CIRCLE / 4]; b[k] = la[k] * WAVE[t]; }
     b[0] = b[h] = 0; fft.inverse(a, b, out, this.len);
-    for (let i = this.len * 0.7 | 0; i < this.len; i++) out[i] *= this.fade[i];
+    const end = Math.min(this.len, pre + this.ring | 0), n = this.fade.length; for (let i = 0; i < n; i++) out[end - n + i] *= this.fade[i];
+    for (let i = 0; i < 24; i++) out[i] *= i / 24;
+    return end;
   }
   /** The same for a grain of hiss: shorter, no pulse. */
   noise(shape, out) {
-    const Q = 90; this.cepstrum(shape, Q); const { a, b, nfft, N } = this, h = N / 4;
+    const Q = 90; this.cepstrum(shape, Q, this.overHiss); const { a, b, nfft, N } = this, h = N / 4;
     nfft.forward(this.cep, Q, a, b);
     for (let k = 0; k <= h; k++) { const g = exp(a[k]), t = turn(b[k]); a[k] = g * WAVE[t + CIRCLE / 4]; b[k] = g * WAVE[t]; }
     b[0] = b[h] = 0; nfft.inverse(a, b, out, this.nlen);

@@ -4,6 +4,7 @@
 import { BANDS, loudness } from './tract.js';
 import { FRAME, HISS_BANDS } from './mouth.js';
 import { PHONES, isVowel } from './phones.js';
+import { clean } from './clean.js';
 import { lengthsOf } from './lengths.js';
 
 const QUIET = { id: '_', ms: 45, stress: 0, coda: false, word: false };
@@ -31,7 +32,7 @@ function way(mouth, units, a, b, care, tidy) {
   const from = va ? stand(units[a].id, r.S, a0, a1) : a0, to = vb ? stand(units[b].id, r.S, b0, b1) : b1, n = to - from + 1;
   const cut = (x, w) => x.slice(from * w, (to + 1) * w), S = cut(r.S, BANDS), A = cut(r.A, HISS_BANDS), V = cut(r.V, 1), who = r.who.slice(from, to + 1).map((x) => x - a), ids = units.slice(a, b + 1).map((u) => u.id), W = new Float32Array(n);
   for (let f = 0; f < n; f++) W[f] = willing(ids[who[f]], V[f] > 0.5);
-  if (tidy) tidy(S, A, n, who, ids, V);
+  clean(S, A, V, n, who, ids); if (tidy) tidy(S, n, who, ids, V);
   const fade = (f, x) => { for (let j = 0; j < BANDS; j++) S[f * BANDS + j] += x; }; if (!vb) for (let i = 0; i < 8; i++) fade(n - 1 - i, -8 * (1 - i / 8)); if (!va) fade(0, -2);
   const f1 = (id) => PHONES[id]?.f?.[0] ?? 500, l0 = va ? loudness(S) : 0, l1 = vb ? loudness(S, (n - 1) * BANDS) : l0;
   return { n, S, A, V, D: new Float32Array(n).fill(FRAME), W, beat: vb ? Math.min(n - 1, b0 - from + 1) : -1, who, ids, f1: [f1(ids[0]), f1(ids.at(-1))], loud: [va ? l0 : l1, l1].map((l) => Math.max(-2.8, l)) };

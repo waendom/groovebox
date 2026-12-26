@@ -64,7 +64,7 @@ def parts():
     # (sequencer.py records knobs live)
     for n, s, load in [('foundation', 11, .7), ('gamepad', 7, .7), ('sequencer', 17, ALONE)]:
         out[n] = (('script', n + '.py'), s, APP + [f'tests/{n}.py'], load)
-    slow = {'drums-node': 50, 'vox-node': 27, 'diction-node': 16, 'acoustic-node': 15, 'vocal-node': 8, 'ensemble-node': 6, 'story-node': 7, 'learn-node': 6}
+    slow = {'drums-node': 50, 'vox-node': 27, 'voxsound-node': 12, 'diction-node': 16, 'acoustic-node': 15, 'vocal-node': 8, 'ensemble-node': 6, 'story-node': 7, 'learn-node': 6}
     for f in sorted(os.listdir(HERE)):
         if f.endswith('-node.mjs'):
             n = f[:-4]

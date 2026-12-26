@@ -617,14 +617,17 @@ which words were guessed; what you write there (`zor-a-VEL-ian` or real sounds, 
 
 No recording is stored or played, and nothing leaves the browser. A small network per speaker (200 KB) has learned how the
 mouth moves from sound to sound and gives a shape every five milliseconds. The voice itself is made pulse by pulse: a model of
-the vocal folds (Liljencrants and Fant) from pressed to breathy, sent through that shape, and breath as noise through the
-same shape. So tone, length and expression are free, and a vowel can be held for as long as a note lasts.
+the vocal folds (Liljencrants and Fant) from pressed to breathy, sent through that shape. So tone, length and expression are
+free, and a vowel can be held for as long as a note lasts. Noise comes from where it comes from in a mouth: a little air between
+the folds, far below the tone in the low range and reaching it only at the top, more with BREATH; and for s, f, v, z and their
+like a hiss of their own at the teeth and lips, while the folds go on under v and z.
 
 * The mouths were trained on speech of a [VITS](https://github.com/jaywalnut310/vits) model (Jaehyeon Kim and others, MIT)
   for the [VCTK corpus](https://datashare.ed.ac.uk/handle/10283/3443) (Yamagishi, Veaux, MacDonald, University of Edinburgh,
   CC BY 4.0), two of its speakers. What was learned are numbers of this project; no sentence of the corpus is in them.
 * The colour of the six voices comes from vowels of [VocalSet](https://doi.org/10.5281/zenodo.1442513) (CC BY 4.0), the same
-  measurements the VOCAL instrument uses, see below.
+  measurements the VOCAL instrument uses, see below. The singers' studio recordings themselves were the yardstick for how much
+  air a voice loses, for the phase of its pulses and for the balance of each voice up to 20 kHz; none of them is in the app.
 * Pronunciations: [CMUdict](https://github.com/cmusphinx/cmudict). The guesser for unknown words was trained on it; on words
   it had not seen it gets 7 of 100 sounds wrong.
 * How it was made and measured: `tools/voice/README.md`. The measuring was done with a speech recogniser, not by ear.
@@ -692,8 +695,8 @@ The JS renderer and prosody rules are written for this project.
   profile using normalized ERB-band amplitudes. Use listening tests to assess
   intelligibility and naturalness.
 - `node tests/airway-node.mjs` checks resonances, articulation, ranges and gesture automation.
-- `node tests/voxtext-node.mjs`, `lyrics-node.mjs` and `vox-node.mjs` check the SINGER: words and sounds, which syllable a
-  note sings, and the voice itself (`--wav DIR` writes the test phrases). `tests/singer.py` checks its pages, export and live playing.
+- `node tests/voxtext-node.mjs`, `lyrics-node.mjs`, `vox-node.mjs` and `voxsound-node.mjs` check the SINGER: words and sounds,
+  which syllable a note sings, what the voice does (`--wav DIR` writes the test phrases) and how it sounds, in numbers. `tests/singer.py` checks its pages, export and live playing.
   `node tools/voice/testsong.mjs FILE` writes a song that shows every voice, mood and mode, for listening.
 - `node tests/vocal-node.mjs` checks all 25 voices and vowels. Add `--soak` for
   30 minutes of accelerated continuous singing.
