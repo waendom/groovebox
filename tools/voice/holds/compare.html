@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="de">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SINGER · Hörlabor F</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#141616;color:#f4f3e8;font:16px/1.45 system-ui,sans-serif}
+main{width:min(100%,610px);margin:auto;padding:24px 18px}
+header,section,.row,footer{display:flex;align-items:center;justify-content:space-between;gap:8px}
+header,small,.eyebrow,footer{font:600 12px/1.5 ui-monospace,monospace;letter-spacing:1px;color:#aab8b6}
+header{border-bottom:1px solid #444d4b;padding-bottom:14px}
+b,a{color:#b4edaf}
+h1{font-size:clamp(28px,6vw,42px);line-height:1.12;letter-spacing:-.04em;margin:26px 0 8px}
+p{margin:0 0 18px;color:#bdc9c6;font-size:15px}
+button,select{background:#242929;color:inherit;font:inherit;border:1px solid #46524e;min-height:48px;border-radius:10px;cursor:pointer}
+button{flex:1;padding:9px 5px;font-weight:650}
+button:focus-visible,select:focus-visible{outline:2px solid #ffc474;outline-offset:2px}
+select{width:100%;padding:0 12px;margin:6px 0 10px;font-weight:700}
+button[aria-pressed=true]{color:#102015;background:#b4edaf;border-color:#b4edaf}
+#player button{padding:18px 4px;box-shadow:0 3px #0f1111}
+#player button.play{border-color:#b4edaf;background:#243a2b}
+#player strong{display:block;font-size:21px}
+#player small{font-size:11px;letter-spacing:.3px}
+#player button.play small{color:#b4edaf}
+section{margin:22px 0 10px}
+section label{display:flex;gap:6px;align-items:center;min-height:44px;font-size:14px}
+input{accent-color:#b4edaf;width:19px;height:19px}
+canvas{width:100%;height:75px;border-radius:8px;display:block;margin:14px 0 9px;background:#1a1e1e}
+#sequence{flex:2}
+#status{font-size:14px;min-height:22px;margin:8px 0 14px}
+#unmask{color:#ffcb86}
+[hidden]{display:none}
+footer{border-top:1px solid #444d4b;margin-top:24px;padding-top:12px}
+details{margin-top:16px;color:#adbcba;font-size:13px}
+summary{cursor:pointer}
+details p{font-size:13px;margin:10px 0}
+</style>
+<main>
+<header><b>WAENDOM / SINGER</b><span>HÖRLABOR &nbsp; F</span></header>
+<h1>Ein Ton, drei Versionen</h1>
+<p>Vergleiche den gesungenen Vokal mit Version E und F. Achte erst auf die Tonhöhe, dann auf das Brummen und den Luftanteil.</p>
+<label class="eyebrow" for="who">STIMME</label>
+<select id="who"></select>
+<div class="row" id="vowels" aria-label="Vokal"></div>
+<section><span id="pitch" class="eyebrow"></span><label><input id="blind" type="checkbox">Blind hören</label></section>
+<div class="row" id="player"></div>
+<canvas id="scope" width="1040" height="150" aria-label="Pegelverlauf und Abspielposition"></canvas>
+<p id="status" role="status">Bereit</p>
+<div class="row"><button id="sequence">▶︎ Alle drei</button><button id="stop">Stopp</button></div>
+<div class="row" style="margin-top:10px"><button id="unmask" hidden>Auflösen</button><button id="next">Weiter →</button></div>
+<footer><span id="count"></span><span>48 kHz · MONO · OFFLINE</span></footer>
+<details><summary>Zum Hörtest und zu den Aufnahmen</summary>
+<p>Jeweils 1,6 Sekunden aus der Mitte eines gehaltenen Tons. Die Synthese übernimmt die mittlere Tonhöhe der Aufnahme. Alle Ausschnitte haben kurze Blenden und dieselbe gemessene Lautheit. Die Kurve zeigt den Pegel des gewählten Tons. Im Blindtest werden alle drei Quellen pro Vokal neu gemischt. Beim Auflösen bleiben sie an ihrem Platz.</p>
+<p id="source"></p>
+<p>VocalSet, Wilkins, Seetharaman, Wahl &amp; Pardo (2018). <a href="https://doi.org/10.5281/zenodo.1442513">Quelle</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Die Aufnahmen wurden zugeschnitten, auf 48 kHz gebracht, ein- und ausgeblendet und im Pegel angepasst. Alle Audiodaten sind in dieser Datei enthalten.</p></details>
+</main>
+<script>
+const data=/*DATA*/[];
+const el=id=>document.getElementById(id);
+const buttons=(where,labels,fn)=>labels.map((label,i)=>{
+  const b=document.createElement('button');b.textContent=label;b.onclick=()=>fn(i);el(where).append(b);return b
+});
+const who=el('who'),blind=el('blind'),scope=el('scope'),ctx=scope.getContext('2d');
+const labels=['Original','Version E','Version F'];
+let index=0,order,hidden,ac,node,animation,token=0;
+for(const name of new Set(data.map(r=>r.voice)))who.add(new Option(name,name));
+const vowels=buttons('vowels',[...'AEIOU'],v=>choose(5*who.selectedIndex+v));
+const keys=buttons('player',['1','2','3'],i=>play([i]));
+function draw(samples,t=0){
+  ctx.clearRect(0,0,1040,150);
+  if(!samples)return;
+  for(let i=0;i<260;i++){
+    let max=0;
+    for(let k=Math.floor(i*samples.length/260);k<(i+1)*samples.length/260;k++)max=Math.max(max,Math.abs(samples[k]));
+    const h=Math.min(71,3+max*123);
+    ctx.fillStyle=i/260<t?'#b4edaf':'#526562';ctx.fillRect(4*i,75-h,3,2*h);
+  }
+}
+function stop(){
+  token++;cancelAnimationFrame(animation);
+  if(node){node.onended=null;node.stop();node.disconnect();node=null}
+  keys.forEach(b=>b.classList.remove('play'));
+  el('status').textContent='Bereit';draw(null);
+}
+function display(){
+  keys.forEach((b,i)=>b.innerHTML='<strong>▶︎ '+(i+1)+'</strong><small>'+(hidden?'Probe '+(i+1):labels[order[i]])+'</small>');
+  el('unmask').hidden=!blind.checked;
+  el('unmask').textContent=hidden?'Auflösen':'Neu mischen';
+}
+function choose(n){
+  stop();index=n%data.length;const rec=data[index];
+  who.selectedIndex=Math.floor(index/5);
+  vowels.forEach((b,i)=>b.setAttribute('aria-pressed',String(i===index%5)));
+  el('pitch').textContent=rec.vowel+'  /  '+rec.hz.toLocaleString('de-DE')+' Hz';
+  el('count').textContent=String(index+1).padStart(2,'0')+' / '+data.length;
+  el('source').textContent='VocalSet · '+rec.source;
+  hidden=blind.checked;order=[0,1,2];
+  if(hidden)for(let i=2;i>0;i--){const j=Math.floor(Math.random()*(i+1));[order[i],order[j]]=[order[j],order[i]]}
+  display();
+}
+async function play(queue){
+  stop();const current=token;
+  try{
+    ac??=new AudioContext();await ac.resume();
+    function step(){
+      if(current!==token)return;
+      if(!queue.length){el('status').textContent='Fertig';return}
+      const i=queue.shift(),rec=data[index],bytes=atob(rec.clips[order[i]]);
+      const buf=ac.createBuffer(1,bytes.length/2,48000),samples=buf.getChannelData(0);
+      for(let j=0;j<samples.length;j++)samples[j]=((bytes.charCodeAt(2*j)|(bytes.charCodeAt(2*j+1)<<8))<<16>>16)/32768;
+      node=ac.createBufferSource();node.buffer=buf;node.connect(ac.destination);
+      keys[i].classList.add('play');el('status').textContent=rec.voice+' · '+rec.vowel+' · Probe '+(i+1);
+      const start=ac.currentTime;
+      function frame(){draw(samples,(ac.currentTime-start)/buf.duration);animation=requestAnimationFrame(frame)}
+      node.onended=()=>{
+        node.disconnect();node=null;keys[i].classList.remove('play');cancelAnimationFrame(animation);draw(samples,1);
+        setTimeout(step,250);
+      };
+      node.start();frame();
+    }
+    step();
+  }catch(e){stop();el('status').textContent='Audio konnte in diesem Browser nicht starten.'}
+}
+who.onchange=()=>choose(who.selectedIndex*5+index%5);blind.onchange=()=>choose(index);
+el('next').onclick=()=>choose(index+1);el('stop').onclick=stop;
+el('sequence').onclick=()=>play([0,1,2]);
+el('unmask').onclick=()=>{if(hidden){hidden=false;display()}else choose(index)};
+if(data.length)choose(index);
+</script>
+</html>

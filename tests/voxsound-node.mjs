@@ -25,6 +25,7 @@ const against = async (s, v, o) => { const f = bands(await vowel(s, v, { ...o, s
 // a held vowel is tone: what hisses lies far below it at the bottom and comes up to it only at the top, in every voice
 for (const [s, name] of NAMES.entries()) {
   const r = await against(s, 'AA1'); said.push(`${name} ${round(r.slice(0, 5)).join('/')}`);
+  if (name === "VELVET M" || name === "SMOKE M") assert.ok(r[2] > 16 && r[3] > 7, name + " excess air on held A");
   assert.ok(r[0] > 20 && r[1] > 14 && r[2] > 7 && r[3] > -8, `${name}: tone over hiss ${round(r)} dB`); assert.ok(r[0] > r[2] + 6 && r[2] > r[4], `${name}: the hiss belongs to the top ${round(r)}`);
   // no offset, and a top that goes on where the learned speech ended (11 kHz) instead of stopping there
   const x = await vowel(s, 'AA1'); let m = 0, e = 0; for (let i = half[0]; i < half[1]; i++) { m += x[i]; e += x[i] ** 2; } const n = half[1] - half[0]; assert.ok(Math.abs(m / n) < 0.03 * Math.sqrt(e / n), `${name}: offset`);

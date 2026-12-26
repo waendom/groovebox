@@ -200,6 +200,15 @@ mini map, letters at `mx(c)`; `.s-m` in screen.css; `info` line 19, `hints` line
 
 ## The singer: `js/vox/*` (text to voice)
 
+Acoustic listening branch: `python3 tools/voice/listening.py OUT` compares D to E on the same scores and with VocalSet.
+See `SINGER.md` for the order. The optional register fit in `tools/voice/acoustic/registers.mjs` only runs offline.
+`node tests/sustain-node.mjs` checks motion, ties, transfer and sample rates.
+`node tests/resonance-node.mjs` checks sung partials, level and pitch.
+`node tests/texture-node.mjs` checks voiced holds, transfer, neural correction and phase movement.
+`node tests/holdmotion-node.mjs` checks long holds and separation of singer motion.
+Use `tools/voice/holds/` for the motion fit, real vowel comparisons and blind player (see `SINGER.md`).
+Offline training and PCM evaluation: `tools/voice/neural/` (commands in `SINGER.md`).
+
 In the order it happens. Nothing here knows the DOM or the project; only `processor.js` runs in the audio thread, and only
 `prepare.js` knows that there is a worker. No recording is stored or played: the voice is made pulse by pulse.
 
@@ -215,6 +224,10 @@ In the order it happens. Nothing here knows the DOM or the project; only `proces
 | What the network cannot know: where a sound hisses and where the folds go on, the top above 10 kHz | `clean.js` (`clean`, `open`, tables `HISS`, `TEETH`) |
 | Ways from syllable to syllable (`start`, `end`, `join`, `again`), a breath | `pieces.js` (`piecesOf`, `breathOf`) |
 | The six voices, how their vowels colour the mouth, and the balance of each (`tone`, `CRISP`) | `singers.js` (`SINGERS`, `colour`), measured shapes `singers-data.js` |
+| Held vowels, measured level and spectral variation from VOCAL | `sustain.js` (`sustains`, `contour`), continued by `Voice.look` in `core.js` |
+| Learned per-harmonic gain and measured motion | `texture.js`, `texture-data.js` (worker only) |
+| Joint pitch and level variation on held notes | `motion.js`, `motion-data.js` (seeded autoregression), `texture.js` (coupling) |
+| Sung vowel balance and pitch contours | `sustain.js` (registers, pitch), `core.js` (timing, nasals), `tract.js` (harmonic balance) |
 | All of that together, in a worker, kept per text, voice and mode | `words.js` (`prepareWords`), `worker.js`, `prepare.js` (`prepareSinger`, `preparedWords`) |
 | Moods and knobs → the controls of the voice. `controlsOf` by name: the way in for a player that sings by itself later | `express.js` (`MOODS`, `REACH`, `controlsInto`, `habitsOf`) |
 | Notes → commands with times (consonant before the beat, joins, ends, breaths) | `perform.js` (`Performer`, `renderLine` for tests) |

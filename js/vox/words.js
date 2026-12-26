@@ -20,11 +20,20 @@ export function readWords(text, { sung = true, say = null } = {}) {
 export async function prepareWords({ text, voice = 0, sung = true, artic = 0, say = null }) {
   const read = readWords(text, { sung, say }), mouth = await mouthOf(SINGERS[voice].sex);
   const pieces = piecesOf(mouth, read.syl, { artic: 0.6 + 0.4 * artic, loop: sung, sung, tidy: colour(mouth, voice, SINGERS[voice].hue * (sung ? 1 : 0.55), sung ? 0.8 : 0) });
+  if (sung) {
+    const { sustains } = await import('./sustain.js');
+    sustains(pieces, read.syl, voice);
+  }
   pieces.push({ start: breathOf(mouth) }); // the last one is a breath
   return { ...read, pieces };
 }
 /** The buffers inside, to hand them over instead of copying them. */
 export function buffersOf(pieces) {
   const out = new Set(); for (const l of pieces) for (const k of ['start', 'end', 'join', 'again']) if (l[k]) for (const x of [l[k].S, l[k].A, l[k].V, l[k].D, l[k].W]) out.add(x.buffer);
+  for (const l of pieces) if (l.sustain) out.add(l.sustain.buffer);
+  for (const l of pieces) if (l.model) {
+    out.add(l.model.pitch.buffer);
+    for (const r of l.model.registers) { out.add(r.power.buffer); out.add(r.data.buffer); }
+  }
   return [...out];
 }

@@ -90,42 +90,179 @@ const FINE = 4096, CIRCLE = 8192, FRACTION = Float64Array.from({ length: FINE },
 const exp = (x) => { const e = x * Math.LOG2E + 96; if (e < 0) return 0; const i = e | 0; return WHOLE[i > 127 ? 127 : i] * FRACTION[((e - i) * FINE) | 0]; };
 const turn = (t) => ((t * (CIRCLE / 2 / Math.PI) + 67108864.5) | 0) & (CIRCLE - 1);
 
+// A worklet has a single sample rate. Keep only the most recent read-only tables,
+// never a voice's FFT buffers, phase, or pitch history.
+let cached;
+function geometry(sr, N, Q) {
+  if (cached?.sr === sr) return cached;
+  const h = N / 2;
+  // points → folded cepstrum (a linear step): cubic interpolation to the bins, then cosine sums, all worked out beforehand
+  const toCep = new Float64Array(Q * BANDS); const M = h * 4;
+  for (let j = 0; j < BANDS; j++) {
+    const w = new Float64Array(M + 1);
+    for (let i = 0; i <= M; i++) {
+      const f = i * sr / 2 / M;
+      if (f >= TOP) { w[i] = j === BANDS - 1 ? 1 : 0; continue; }
+      const x = bandOf(f), k = Math.min(BANDS - 2, Math.floor(x)), t = x - k; let v = 0;
+      const c = [(-t + 2 * t * t - t * t * t) / 2, (2 - 5 * t * t + 3 * t * t * t) / 2, (t + 4 * t * t - 3 * t * t * t) / 2, (t * t * t - t * t) / 2];
+      for (let q = -1; q <= 2; q++) if (Math.min(BANDS - 1, Math.max(0, k + q)) === j) v += c[q + 1];
+      w[i] = v;
+    }
+    for (let q = 0; q < Q; q++) {
+      let s = 0; for (let i = 0; i <= M; i++) s += w[i] * Math.cos(Math.PI * q * i / M) * (i === 0 || i === M ? 0.5 : 1);
+      const lift = q < Q * 0.6 ? 1 : 0.5 + 0.5 * Math.cos(Math.PI * (q - Q * 0.6) / (Q * 0.4));
+      toCep[q * BANDS + j] = s / M * (q ? 2 : 1) * lift;
+    }
+  }
+  // above 11 kHz nothing was measured: it goes on falling as in studio recordings, about 1.3 dB a kHz, a hiss a little faster
+  const past = (fall) => Float64Array.from({ length: Q }, (_, q) => { let s = 0; for (let i = 0; i <= M; i++) { const f = i * sr / 2 / M; s += (f > TOP ? -(f - TOP) / fall : 0) * Math.cos(Math.PI * q * i / M) * (i === 0 || i === M ? 0.5 : 1); } return s / M * (q ? 2 : 1); });
+  const over = past(6500), overHiss = past(4000);
+  const fade = Float64Array.from({ length: N * 0.18 | 0 }, (_, i) => 0.5 + 0.5 * Math.cos(Math.PI * i / (N * 0.18)));
+  cached = { sr, toCep, over, overHiss, fade };
+  return cached;
+}
+
+// Neighbouring harmonics of the reference straddle this frequency. Interpolate
+// power, preserving broad formants as pitch bends between reference notes.
+function sample(reg, freq) {
+  const p = reg.power, x = Math.min(p.length - 1.001, Math.max(0, freq / reg.hz - 1));
+  const i = x | 0;
+  return p[i] + (p[i + 1] - p[i]) * (x - i);
+}
+
+// Bilinear lookup in the register's harmonic grid and performance clock.
+function movement(reg, freq, frame, field) {
+  const width = reg.power.length;
+  const x = Math.max(0, Math.min(width - 1.001, freq / reg.hz - 1));
+  const h = x | 0, t = Math.min(46, frame | 0);
+  const i = 2 * (t * width + h) + field, j = i + 2 * width, a = reg.data;
+  const lo = a[i] + (a[i+2] - a[i]) * (x-h);
+  const hi = a[j] + (a[j+2] - a[j]) * (x-h);
+  return lo + (hi-lo) * (frame-t);
+}
+
+// Work at the actual harmonics after the mouth AND glottal tilt. A resonant
+// peak that sits between two harmonics does not need to be suppressed.
+const LIMIT = 4800, COUNT = Math.floor(LIMIT / 45) + 2;
+const presence = freq => Math.max(0, Math.min(1, (freq - 1600) / 550, (LIMIT - freq) / 750));
+const focus = freq => 0.12 * Math.min(1, (LIMIT - freq) / 1100)
+  + 0.88 * Math.max(0, Math.min(1, (2150 - freq) / 800));
+function balance(tract, f0, line, step, count) {
+  const { la, power, target, gains, movingPower } = tract;
+  const regs = line.model.registers, lo = f0 > regs[1].hz ? 1 : 0;
+  const a = regs[lo], b = regs[lo + 1];
+  const u = Math.min(1, Math.max(0, (f0 - a.hz) / (b.hz - a.hz)));
+  const direct = line.affinity / 0.64;
+  let sum = 1e-14, ref = 1e-14;
+  for (let i = 1; i <= count; i++) {
+    const x = step * i, k = x | 0;
+    const y = la[k] + (la[k + 1] - la[k]) * (x - k);
+    const freq = i * f0;
+    sum += power[i] = y * y;
+    const frame = tract.frame;
+    const change = (1-u) * movement(a, freq, frame, 0) + u * movement(b, freq, frame, 0);
+    const phase = (1-u) * movement(a, freq, frame, 1) + u * movement(b, freq, frame, 1);
+    const fade = Math.min(1, (LIMIT-freq)/900);
+    tract.angle[i] = i === 1 ? 0 : 1.22 * phase * direct * fade;
+    tract.delta[i] = 1.14 * change * direct * fade;
+    ref += target[i] = (1 - u) * sample(a, freq) + u * sample(b, freq);
+  }
+  let predicted = 1e-14, moving = 1e-14;
+  for (let i = 1; i <= count; i++) {
+    const p = power[i] / sum, t = target[i] / ref;
+    const freq = i * f0;
+    const match = 0.5 * Math.log((t + 0.000035) / (p + 0.000035));
+    const taper = focus(freq) + 0.91 * tract.colour * (Math.min(1, (LIMIT-freq)/900) - focus(freq));
+    // Keep presence boosts modest. Large cuts at the fundamental already
+    // bring the high harmonics forward when level is restored below.
+    const headroom = 1.85 - 0.42 * Math.min(1, Math.max(0, (freq - 1450) / 650));
+    const colour = line.affinity * 1.45 * Math.max(-1.7, Math.min(headroom, match)) * taper;
+    const expressive = tract.expressionTilt * Math.min(1, Math.max(0, (freq - 1100) / 1000)) * Math.min(1, (LIMIT - freq) / 900);
+    // Estimate dominance against the moving reference, not its mean.
+    // The correction should allow natural exchanges between low harmonics.
+    const delta = tract.delta[i] * (1 + 0.30 * tract.hold * focus(freq));
+    gains[i] = Math.exp(colour + delta + expressive);
+    moving += movingPower[i] = tract.hold ? target[i] * Math.exp(2 * delta) : target[i];
+    predicted += power[i] * gains[i] ** 2;
+  }
+  // Estimate dominance AFTER matching. Otherwise reducing H1 can simply
+  // substitute a new drone on H2. Allow more body on naturally narrow vowels.
+  let after = 1e-14, upper = 0, wanted = 0;
+  for (let i = 1; i <= count; i++) {
+    const share = power[i] * gains[i] ** 2 / predicted;
+    const instantaneous = movingPower[i] / moving;
+    const base = target[i] / ref;
+    const knee = 0.16 + (0.25 + 0.29 * direct) * base
+      + tract.hold * Math.max(-0.12, Math.min(0.12, 0.86 * (instantaneous - base)));
+    const weight = Math.max(0, Math.min(1, (1800 - i * f0) / 750));
+    gains[i] *= Math.exp(-1.72 * weight * Math.max(0, share - knee));
+    const energy = power[i] * gains[i] ** 2;
+    after += energy;
+    const band = presence(i * f0);
+    upper += band * energy;
+    wanted += band * target[i];
+  }
+  // Recover part of the lost level without raising the air or the sibilants.
+  const norm = Math.min(2.2, (sum / after) ** 0.43);
+  // Low partials receive most of the restoration. Estimate the resulting
+  // presence deficit against the current vowel and register. Restore at most
+  // 2.2 dB to voiced partials only, leaving sibilants and air untouched.
+  const deficit = (wanted / ref + 0.001) / (upper / (after * norm * norm) + 0.001);
+  const lift = direct * tract.colour * Math.max(0, Math.min(0.29, deficit ** 0.31 - 1));
+  for (let i = 1; i <= count; i++) {
+    const freq = i * f0;
+    const band = presence(freq);
+    gains[i] *= (1 + (norm - 1) * focus(freq)) * (1 + lift * band);
+  }
+}
+
+// Smooth the correction over consecutive closures. Fade back to unity at
+// consonants without carrying a vowel model across silence.
+function applyBalance(tract, f0, line) {
+  const { la, lb, sr, N, gains, smooth, turns, angle } = tract;
+  const step = f0 * N / sr, count = Math.min(COUNT - 2, Math.floor(Math.min(LIMIT, sr / 2 - sr / N) / f0));
+  if (count < 1) return;
+  const model = line?.model;
+  if (model) balance(tract, f0, line, step, count);
+  const mix = 1 - Math.exp(-Math.max(0.0048, 1 / f0) / (model ? 0.016 : 0.005));
+  let delta = 0;
+  for (let i = 1; i <= count; i++) {
+    smooth[i] += mix * ((model ? gains[i] : 1) - smooth[i]);
+    turns[i] += mix * ((model ? angle[i] : 0) - turns[i]);
+    delta = Math.max(delta, Math.abs(smooth[i] - 1), Math.abs(turns[i]));
+  }
+  smooth.fill(1, count + 1); turns.fill(0, count + 1);
+  tract.balancing = delta > 0.001;
+  smooth[0] = smooth[1];
+  for (let k = 1; k < Math.min(la.length, (count + 1) * step); k++) {
+    const x = k / step, i = x | 0, v = x - i;
+    const w = v * v * (3 - 2 * v);
+    la[k] *= smooth[i] + (smooth[i + 1] - smooth[i]) * w;
+    lb[k] += turns[i] + (turns[i + 1] - turns[i]) * w;
+  }
+}
+
 /** Turns shapes into responses. `size` = samples of the voiced response, half of it for the noise. */
 export class Tract {
   constructor(sr) {
     this.sr = sr; const N = this.N = sr > 60000 ? 2048 : 1024; this.fft = new RealFft(N); this.nfft = new RealFft(N / 2);
     this.len = N; this.ring = 0.0165 * sr | 0; this.nlen = N / 4; this.Q = 150;
     const h = N / 2; this.a = new Float64Array(h + 1); this.b = new Float64Array(h + 1); this.la = new Float64Array(h + 1); this.lb = new Float64Array(h + 1); this.cep = new Float64Array(this.Q);
-    // points → folded cepstrum (a linear step): cubic interpolation to the bins, then cosine sums, all worked out beforehand
-    this.toCep = new Float64Array(this.Q * BANDS); const row = new Float64Array(h + 1), fine = 4, M = h * fine;
-    for (let j = 0; j < BANDS; j++) {
-      const w = new Float64Array(M + 1);
-      for (let i = 0; i <= M; i++) {
-        const f = i * sr / 2 / M;
-        if (f >= TOP) { w[i] = j === BANDS - 1 ? 1 : 0; continue; }
-        const x = bandOf(f), k = Math.min(BANDS - 2, Math.floor(x)), t = x - k; let v = 0;
-        const c = [(-t + 2 * t * t - t * t * t) / 2, (2 - 5 * t * t + 3 * t * t * t) / 2, (t + 4 * t * t - 3 * t * t * t) / 2, (t * t * t - t * t) / 2];
-        for (let q = -1; q <= 2; q++) if (Math.min(BANDS - 1, Math.max(0, k + q)) === j) v += c[q + 1];
-        w[i] = v;
-      }
-      for (let q = 0; q < this.Q; q++) {
-        let s = 0; for (let i = 0; i <= M; i++) s += w[i] * Math.cos(Math.PI * q * i / M) * (i === 0 || i === M ? 0.5 : 1);
-        const lift = q < this.Q * 0.6 ? 1 : 0.5 + 0.5 * Math.cos(Math.PI * (q - this.Q * 0.6) / (this.Q * 0.4));
-        this.toCep[q * BANDS + j] = s / M * (q ? 2 : 1) * lift;
-      }
-    }
-    // above 11 kHz nothing was measured: it goes on falling as in studio recordings, about 1.3 dB a kHz, a hiss a little faster
-const past = (fall) => Float64Array.from({ length: this.Q }, (_, q) => { let s = 0; for (let i = 0; i <= M; i++) { const f = i * sr / 2 / M; s += (f > TOP ? -(f - TOP) / fall : 0) * Math.cos(Math.PI * q * i / M) * (i === 0 || i === M ? 0.5 : 1); } return s / M * (q ? 2 : 1); });
-    this.over = past(6500); this.overHiss = past(4000);
-    this.fade = Float64Array.from({ length: N * 0.18 | 0 }, (_, i) => 0.5 + 0.5 * Math.cos(Math.PI * i / (N * 0.18)));
+    const tables = geometry(sr, N, this.Q);
+    this.toCep = tables.toCep; this.over = tables.over; this.overHiss = tables.overHiss; this.fade = tables.fade;
     this.p = pulses();
+    this.hold = 0; this.movingPower = new Float64Array(COUNT);
+    this.power = new Float64Array(COUNT); this.target = new Float64Array(COUNT); this.gains = new Float64Array(COUNT);
+    this.colour = 1; this.expressionTilt = 0; this.frame = 0; this.angle = new Float64Array(COUNT);
+    this.turns = new Float64Array(COUNT); this.delta = new Float64Array(COUNT);
+    this.smooth = new Float64Array(COUNT).fill(1); this.balancing = false;
   }
   cepstrum(shape, Q, over) { const { toCep, cep } = this; for (let q = 0, at = 0; q < Q; q++, at += BANDS) { let s = over[q]; for (let j = 0; j < BANDS; j++) s += toCep[at + j] * shape[j]; cep[q] = s; } }
   /**
    * The answer of the mouth to one closing of the vocal folds, which is `pre` samples into it: the flow swells before it.
    * f0 and rd bend the pulse from the measured one (rd 1.1). Returns how many samples it is long. `moved`: the shape is another one than for the pulse before.
    */
-  voiced(shape, f0, rd, pre, out, moved = true) {
+  voiced(shape, f0, rd, pre, out, moved = true, line = null) {
     const { a, b, la, lb, fft, N, p } = this, h = N / 2;
     if (moved) {
       this.cepstrum(shape, this.Q, this.over); fft.forward(this.cep, this.Q, la, lb);
@@ -135,6 +272,7 @@ const past = (fall) => Float64Array.from({ length: this.Q }, (_, q) => { let s =
         la[k] = exp(la[k] + mag[o0 + j] * w00 + mag[o0 + j + 1] * w01 + mag[o1 + j] * w10 + mag[o1 + j + 1] * w11 - mag[ref + j] * (1 - v) - mag[ref + j + 1] * v) * (y < 0.75 ? y * y * 1.78 : 1); // (nothing below the tone, no offset)
         lb[k] += pha[o0 + j] * w00 + pha[o0 + j + 1] * w01 + pha[o1 + j] * w10 + pha[o1 + j + 1] * w11;
       }
+      if (line?.model || this.balancing) applyBalance(this, f0, line);
     }
     const late = 2 * Math.PI * pre / N; for (let k = 0; k <= h; k++) { const t = turn(lb[k] - late * k); a[k] = la[k] * WAVE[t + CIRCLE / 4]; b[k] = la[k] * WAVE[t]; }
     b[0] = b[h] = 0; fft.inverse(a, b, out, this.len);
