@@ -38,7 +38,7 @@ export class SingerVoice {
     this.modVca.connect(this.sends[this.inst.p.route ?? 0] ?? this.sends[0]);
     this.node = null; const w = this.words;
     if (this.e.voxes && w) {
-      try { this.node = new AudioWorkletNode(ctx, 'gb-vox', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [1], processorOptions: { lines: w.pieces, seed: 1 + this.track * 97 + this.chordSlot * 13 } }); this.has = w; } catch { this.node = null; }
+      try { this.node = new AudioWorkletNode(ctx, 'gb-vox', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [1], processorOptions: { lines: w.pieces, seed: 1 + this.track * 97 + this.chordSlot * 13, singer: this.inst.p.voice } }); this.has = w; } catch { this.node = null; }
     } else {
       // the module, the voice or the words are still on their way: built again once they are there, with the notes that came meanwhile
       Promise.all([this.e.loadVox(), prepareSinger(this.inst, this.e.p?.say)]).then(() => {

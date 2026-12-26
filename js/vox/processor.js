@@ -15,7 +15,7 @@ class VoxProcessor extends AudioWorkletProcessor {
   }
   constructor({ processorOptions: o = {} } = {}) {
     super();
-    this.voice = new Voice(sampleRate, { seed: o.seed ?? 1 }); this.voice.words(o.lines ?? []); this.trig = 0; this.ended = false;
+    this.voice = new Voice(sampleRate, { seed: o.seed ?? 1, singer: o.singer ?? 0 }); this.voice.words(o.lines ?? []); this.trig = 0; this.ended = false;
     this.knob = new Float64Array(CONTROL_KEYS.length); this.now = new Float64Array(CONTROL_KEYS.length); this.breath = CONTROL_KEYS.indexOf('breath');
     this.port.onmessage = ({ data }) => { if (data === 'end') this.ended = true; else if (data.lines) this.voice.words(data.lines); };
   }
@@ -23,8 +23,8 @@ class VoxProcessor extends AudioWorkletProcessor {
     if (this.ended) return false;
     const { voice } = this, out = outputs[0][0]; if (!out) return true;
     if (p.trig[0] !== this.trig) { this.trig = p.trig[0]; if (this.trig > 0) voice.command(p.kind[0] | 0, p.syl[0] | 0, currentTime, p.beat[0], p.vel[0], p.room[0]); }
-    if (voice.idle) return true;
-    const c = voice.c, { knob, now } = this; for (let i = 0; i < knob.length; i++) knob[i] = p[CONTROL_KEYS[i]][0];
+    if (voice.idle && !(voice.tail > 0)) return true;
+    voice.singer = p.voice[0] | 0; const c = voice.c, { knob, now } = this; for (let i = 0; i < knob.length; i++) knob[i] = p[CONTROL_KEYS[i]][0];
     controlsInto(now, p.voice[0] | 0, p.mood[0] | 0, p.second[0] | 0, p.mix[0], p.much[0], knob); if (p.air[0] >= 0) now[this.breath] = p.air[0];
     for (let i = 0; i < now.length; i++) c[CONTROL_KEYS[i]] += (now[i] - c[CONTROL_KEYS[i]]) * 0.2;
     voice.process(out, out.length, currentTime, p.note[0], p.bend[0], p.accent[0]);

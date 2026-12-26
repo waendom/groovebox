@@ -1,7 +1,7 @@
 // How something is sung, apart from what and by whom: one set of continuous controls (core.js CONTROLS) that the singer's
 // habits, the mood, the knobs and later a virtual singer all add to. A mood is a direction, not a preset: it can be
 // dosed and mixed. Growl, runs, belting and the like would become further directions here.
-import { CONTROLS, CONTROL_KEYS } from './core.js';
+import { CONTROLS, CONTROL_KEYS } from './controls.js';
 import { SINGERS } from './singers.js';
 
 /** Changes to the controls at full strength; lag = seconds behind (+) or before (-) the beat, range = how much loud and soft differ, artic = consonants. */

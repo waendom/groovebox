@@ -1,6 +1,6 @@
 // Pixel graphics (2 px pixels) for module and voice screens. Each returns SVG markup.
 import { conv } from '../state/schema.js';
-import { CONTROL_KEYS } from '../vox/core.js';
+import { CONTROL_KEYS } from '../vox/controls.js';
 import { controlsInto } from '../vox/express.js';
 
 const px = (x, y, cls = 'px') => `<rect class="${cls}" x="${x}" y="${y}" width="2" height="2"/>`;

@@ -1,0 +1,62 @@
+"""the pitch of a person singing a written note, 200 values a second, each drawn from what came before: learned from the songs"""
+import sys,time
+from nn import *; from nn import load as load_; from f0lib import *; from perf import fillst
+CL={}; 
+for i,g in enumerate(['_ AP EX XX Q','VF','P T K B D G CH JH','Pc Tc Kc CHc','Bc Dc Gc JHc','F TH S SH HH','V DH Z ZH','M N NG','L R W Y DX','IY IH UW UH','EH EY ER AX AH','AE AA AO AW AY OW OY']): CL.update({t:i for t in g.split()})
+NC=12; PW,PE,PS=48,6,8; PD=[1,2,4,8,16,32]; NPX=1+2*PE+PS+9
+def target(d): # the written note under every frame: it changes a little before the vowel, as the player sends it
+    st,o=notes(d); n=d['n']; done=np.zeros(n,bool); 
+    for a,b,_ in o: done[a:b]=1
+    f=np.where(d['f']>0,69+12*np.log2(np.maximum(d['f'],1)/440),np.nan)
+    for t,a,b in d['tok']:
+        if t in VOW and not done[a:b].any():
+            s=f[a:b]; s=s[~np.isnan(s)]
+            if len(s)>=4: o.append((a,b,float(np.median(s))))
+    if d['spk'] not in('acv','aid'):
+        o=[(a,b,float(np.nanmedian(f[a+20:b-10]))) for t,a,b in d['tok'] if t in VOW and b-a>60]
+    o.sort(); T_=np.full(n,np.nan); since=np.full(n,400.); step=np.zeros(n); pv=None; pe=-999
+    for a,b,v in o:
+        s=max(pe if a-pe<14 else a-7,a-7) if a>pe+1 else a; T_[s:]=v; since[s:]=np.arange(n-s); step[s:]=np.clip(v-pv,-12,12) if pv is not None and a-pe<70 else 0; pv=v; pe=b
+    q=np.flatnonzero(~np.isnan(T_)); 
+    if not len(q): return None
+    T_[:q[0]]=T_[q[0]]; return T_,since,step
+def prep(d):
+    r=target(d); 
+    if r is None: return None
+    T_,since,step=r; f=d['f']; st=fillst(np.where(f>0,69+12*np.log2(np.maximum(f,1)/440),np.nan)); x=np.clip(st-T_,-5,5); c=np.array([CL.get(t,0) for t in TOK])[d['ph']]; nxt=np.zeros(d['n'],int); tk=d['tok']
+    for i,(t,a,b) in enumerate(tk): nxt[a:b]=CL.get(tk[i+1][0],0) if i+1<len(tk) else 0
+    ps=np.concatenate([np.arange(b-a) for t,a,b in tk]) if sum(b-a for _,a,b in tk)==d['n'] else np.zeros(d['n'])
+    k=since/200; X=np.column_stack([step/6*np.exp(-k/.12),np.exp(-k/.03),np.exp(-k/.1),np.exp(-k/.4),np.minimum(k,3)/3,(T_-60)/12,d['V'],np.exp(-ps/6),np.abs(step)/6*np.exp(-k/.2)]).astype(np.float32); w=(f>0)&(np.abs(st-T_)<4.5); return dict(x=x.astype(np.float32),c=c,nx=nxt,X=X,w=w.astype(np.float32),s=SID[d['spk']],n=d['n'],spk=d['spk'])
+def pmake(r):
+    p=dict(e=init(r,NC,PE,k=2.),e2=init(r,NC,PE,k=2.),sp=P(r.standard_normal((len(SPK),PS))*.2),i=init(r,NPX,PW),ib=P(np.zeros(PW)),o=init(r,PW,2,k=.1),ob=P(np.array([0.,-3.])))
+    for k in range(len(PD)): p[f'a{k}']=init(r,3,PW,PW,k=1.); p[f'b{k}']=P(np.zeros(PW)); p[f'v{k}']=init(r,PW,PW,k=.3); p[f'z{k}']=P(np.zeros(PW))
+    return p
+def pfwd(p,x,c,nx,s,X): # x: residual one step back
+    B,L=x.shape; h=lin(cat([C(x[...,None]),emb(p['e'],c),emb(p['e2'],nx),emb(p['sp'],np.repeat(s[:,None],L,1)),C(X)]),p['i'],p['ib'])
+    for k,d in enumerate(PD): h=h+lin(tanh(conv(h,p[f'a{k}'],p[f'b{k}'],d,causal=True)),p[f'v{k}'],p[f'z{k}'])
+    return lin(tanh(h),p['o'],p['ob'])
+def nll(o,x1,x,w,nu=4.): # the step from the last value; Student t: mostly small, sometimes a jump
+    mu=o[...,0]; ls=o[...,1]; e=(C(x-x1)-mu)*exp(ls*-1.); l=ls+log(e*e*(1/nu)+1.,0.)*((nu+1)/2); return (l*w).mean()*(1/max(w.mean(),.01))
+def draw(p,q,r,temp=1.,x0=0.): # one by one
+    n=q['n']; x=np.zeros(n); W={k:v.d for k,v in p.items()}; E=np.concatenate([W['e'][q['c']],W['e2'][q['nx']],np.repeat(W['sp'][q['s']][None],n,0),q['X']],1); H=[np.zeros((n+2*d,PW),np.float32) for d in PD]; pv=x0
+    base=E@W['i'][1:]+W['ib']; 
+    for t in range(n):
+        h=base[t]+pv*W['i'][0]
+        for k,d in enumerate(PD): b=H[k]; b[t+2*d]=h; y=np.tanh(b[t]@W[f'a{k}'][0]+b[t+d]@W[f'a{k}'][1]+h@W[f'a{k}'][2]+W[f'b{k}']); h=h+y@W[f'v{k}']+W[f'z{k}']
+        o=np.tanh(h)@W['o']+W['ob']; z=np.clip(r.standard_t(4),-4,4); pv=np.clip(pv+o[0]+np.exp(o[1])*z*temp,-5,5); x[t]=pv
+    return x
+if __name__=='__main__':
+    name=sys.argv[1]; steps=int(sys.argv[2]); r=np.random.default_rng(2); A=everything(); D=[q for q in (prep(d) for d in A if not istest(d,A)) if q]; Te=[q for q in (prep(d) for d in A if istest(d,A)) if q]; print(len(D),len(Te)); del A; import gc; gc.collect(); p=pmake(r); print('params',sum(v.d.size for v in p.values())); o=Adam(p,3e-3,b2=.99); B,L=24,400; t=time.time()
+    def batch(D,r):
+        G=[[q for q in D if q['spk']==s] for s in('acv','aid')]+[[q for q in D if q['spk'][0] in 'fm']]; o=[]
+        while len(o)<B:
+            g=G[r.choice(3,p=[.4,.35,.25])]; g=g or D; w=np.array([q['n'] for q in g],float); q=g[r.choice(len(g),p=w/w.sum())]; 
+            if q['n']<=L+1: continue
+            a=int(r.integers(1,q['n']-L)); 
+            if q['w'][a:a+L].mean()<.3: continue
+            o.append((q['x'][a:a+L],q['x'][a-1:a+L-1],q['c'][a:a+L],q['nx'][a:a+L],q['s'],q['X'][a:a+L],q['w'][a:a+L]))
+        return [np.array([z[i] for z in o]) for i in range(7)]
+    V=[batch(Te,np.random.default_rng(4)) for _ in range(3)]; m=0
+    for i in range(1,steps+1):
+        o.lr=3e-3*min(1,i/200)*(.5+.5*np.cos(np.pi*i/steps))+2e-5; x,x1,c,nx,s,X,w=batch(D,r); xn=x1+r.standard_normal(x1.shape).astype(np.float32)*.01; l=nll(pfwd(p,xn,c,nx,s,X),x1,x,w); l.backward(); o.step(); m=.98*m+.02*float(l.d)
+        if i%500==0 or i==steps: print(i,round(time.time()-t),round(m/(1-.98**i),4),'held-out',round(float(np.mean([nll(pfwd(p,x1,c,nx,s,X),x1,x,w).d for x,x1,c,nx,s,X,w in V])),4),flush=True); save(name,p)
