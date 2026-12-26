@@ -1,0 +1,3 @@
+import {bankOf} from '../say.mjs'; import {GRID,BANDS,Tract} from '../../../js/vox/tract.js';
+// bandwidth (-3 dB) of the first hills of the shapes, on a fine grid
+for(const v of ['f','m']){const b=await bankOf(v);const o=[];for(const id of ['AA','EH','IY','OW','UW','IH','AH']){const m=b.mid(id);const T=new Tract(48000);T.cepstrum(m,150,T.over);const a=new Float64Array(513),q=new Float64Array(513);T.fft.forward(T.cep,150,a,q);const f=(k)=>k*48000/1024;const w=[];for(let k=5;k<90;k++)if(a[k]>a[k-1]&&a[k]>=a[k+1]){let l=k,r=k;while(l>0&&a[l]>a[k]-.345)l--;while(r<512&&a[r]>a[k]-.345)r++;w.push(Math.round(f(k))+'/'+Math.round(f(r)-f(l)));}o.push(id+' '+w.slice(0,5).join(' '));}console.log(v,o.join('  |  '));}

@@ -1,6 +1,6 @@
 // The reference lines, always the same: node tools/voice/refset.mjs ROOT DIR. Every singer: held vowels, voiced and unvoiced
 // consonants, plosives, soft, loud, two feelings, fast, slow, low, high, a melody. Same texts, notes, controls and seeds for every
-// state of the engine; ROOT is the checkout to render (the state before 26.12.2026 is the tag vox-1). refset.py makes WAV files of
+// state of the engine; ROOT is the checkout to render (the state before 26.12.2026 is 33d8585). recordings.py runs both; refset.py makes WAV files of
 // equal loudness and a table of measures from two such folders.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { load } from './stages.mjs';

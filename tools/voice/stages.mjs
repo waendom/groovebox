@@ -2,7 +2,7 @@
 //   all    what the app plays        folds  only the tone (no hiss at all)      air   only what hisses
 //   pulse  the vocal folds without a mouth                       mouth  the mouth hit by single clicks instead of folds
 // ROOT is a checkout of this repository, so that two states can be laid side by side (the same text, notes and seeds): what
-// was before 26.12.2026 is the tag vox-1. Raw 32 bit samples at 48 kHz, for measuring and for listening.
+// was before 26.12.2026 is 33d8585. Raw 32 bit samples at 48 kHz, for measuring and for listening.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 export const LINES = { sung: ['Take me somewhere I have never been.', [0, 4, 7, 5, 4, 2, 4, 2, 0]], said: ['The world keeps moving, even when I stand still.'] };

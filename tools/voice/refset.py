@@ -18,11 +18,12 @@ def measures(d, s):
     v = rd(d, s, 'vowels'); r = [steady(v, near=440 * 2 ** ((HOME[s] - 69) / 12), a=.45 + 1.3 * k, b=1.25 + 1.3 * k) for k in range(3)]; r = [q for q in r if q]
     m = rd(d, s, 'melody'); F, _, Z = stft(m, SR, nperseg=4096); p = 10 * np.log10((abs(Z) ** 2).mean(1) + 1e-20); o = (F > 200) & (F < 5000); sib = rd(d, s, 'unvoiced'); lev = [lufs(rd(d, s, i)) for i in ITEMS]
     return dict(hnr=np.median([q['hnr'] for q in r], 0), cpp=np.median([q['cpp'] for q in r]), tilt=np.polyfit(np.log2(F[o]), p[o], 1)[0], dc=100 * abs(m.mean()) / np.sqrt((m ** 2).mean()), crest=20 * np.log10(np.abs(m).max() / np.sqrt((m ** 2).mean())), top=bands(m, [(11000, 20000)])[0], sib=bands(sib, [(5000, 10000)])[0], soft=lev[ITEMS.index('soft')], loud=lev[ITEMS.index('loud')], mel=lufs(m))
-if __name__ == '__main__':
-    out, old, new = sys.argv[1:4]; os.makedirs(out, exist_ok=True); gap = np.zeros(int(.25 * SR)); T = ['voice          tone over hiss in held vowels, dB: 0-1 1-2 2-4 4-8 8-11 11-16 kHz | cepstral peak | tilt dB/oct | offset % | crest dB | above 11 kHz dB | s 5-10 kHz dB | loudness soft / melody / loud']
+def make(out, old, new):
+    os.makedirs(out, exist_ok=True); gap = np.zeros(int(.25 * SR)); T = ['voice          tone over hiss in held vowels, dB: 0-1 1-2 2-4 4-8 8-11 11-16 kHz | cepstral peak | tilt dB/oct | offset % | crest dB | above 11 kHz dB | s 5-10 kHz dB | loudness soft / melody / loud']
     for s, n in enumerate(NAMES):
         f = n.replace(' ', '_'); A = {k: [even(rd(d, s, i)) for i in ITEMS] for k, d in (('old', old), ('new', new))}
         for k in A: wav(f'{out}/{f}_{k}.wav', np.concatenate([y for x in A[k] for y in (x, gap)]))
         wav(f'{out}/ab_{f}.wav', np.concatenate([y for a, b in zip(A['old'], A['new']) for y in (a, gap, b, gap, gap)]))
         for k, d in (('old', old), ('new', new)): m = measures(d, s); T.append(f"{n:9s}{k:4s} {' '.join(f'{q:5.1f}' for q in m['hnr'])} | {m['cpp']:4.1f} | {m['tilt']:5.1f} | {m['dc']:4.1f} | {m['crest']:4.1f} | {m['top']:5.1f} | {m['sib']:5.1f} | {m['soft']:5.1f} / {m['mel']:5.1f} / {m['loud']:5.1f}")
     open(f'{out}/measures.txt', 'w').write('\n'.join(T) + '\n'); print('\n'.join(T))
+if __name__ == '__main__': make(*sys.argv[1:4])

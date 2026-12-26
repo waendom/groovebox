@@ -1,9 +1,10 @@
 // A song to try the singer with, always the same: every voice, held syllables, speech, rap, moods, odd words, and a small
 // arrangement. Not part of the app. `node tools/voice/testsong.mjs FILE` writes a project file for PROJECT → TRANSFER → IMPORT;
-// examples.py renders the sections. sections(): [{ name, rows: [first, after last] }], song(): the project.
+// examples.py renders the sections. build(): { project, sections: [{ name, rows: [first, after last] }] }; compare(): the same for
+// VOCODER beside SINGER.
 import { emptyProject } from '../../js/state/demo.js';
 import { migrateProject } from '../../js/state/migrate.js';
-import { singerPresets } from '../../js/state/spoken.js';
+import { singerPresets, speechPresets } from '../../js/state/spoken.js';
 import { kitPreset, synthPreset } from '../../js/state/presets.js';
 
 const OFF = -1, KEEP = { SYL: 0 };
@@ -37,6 +38,13 @@ export function build() {
     line({ 0: top, 1: chain(beat, beat), 2: chain(bassLine), 3: chain(chords) }); line({ 0: top, 1: chain(beat, beat), 2: chain(bassLine), 3: chain(chords), 4: under });
   });
   return { project: migrateProject(p), sections };
+}
+/** One sentence by VOCODER and by SINGER, spoken and then sung. */
+export function compare() {
+  const p = emptyProject(), text = 'Take me somewhere I have never been.', tune = [[0, 0], [3, 4], [6, 7], [8, 5], [11, 4], [14, 2], [16, 4], [20, 2], [24, 0]].map(([k, n]) => [k, 60 + n]); p.name = 'VOCODER SINGER'; p.bpm = 96; p.phrases = {}; p.chains = {}; for (const row of p.song) row.fill(null);
+  const vocoder = speechPresets[0](), says = singerPresets[4](), sings = singerPresets[0](); for (const o of [vocoder, says, sings]) o.text = text; Object.assign(says.p, { mode: 0, mood: 0 }); p.instruments = { 0: vocoder, 1: says, 2: sings };
+  [[0, [[0, 60]]], [1, [[0, 47]]], [0, tune], [2, [...tune, [30, OFF]]]].forEach(([inst, notes], c) => { const x = Array.from({ length: 32 }, () => ({ n: null, v: null, i: null, fx: [null, null, null] })); for (const [k, n] of notes) x[k] = { n, v: n === OFF ? null : 100, i: n === OFF ? null : inst, fx: [null, null, null] }; p.phrases[c] = x; p.chains[c] = Array.from({ length: 16 }, (_, i) => ({ p: i ? null : c, t: 0 })); p.song[c][0] = c; });
+  return { project: migrateProject(p), sections: [{ name: 'vocoder', rows: [0, 4] }] };
 }
 if (globalThis.process?.argv?.[1]?.endsWith('testsong.mjs')) {
   const { writeFileSync } = await import('node:fs'), { makeProjectFile } = await import('../../js/state/transfer.js'), { project, sections } = build();

@@ -1,0 +1,3 @@
+import { play, migrateProject, setup } from './h.mjs';
+const { Band } = await import('../../js/ensemble/band.js');
+for (const id of ['FUNK', 'SOUL', 'AFRO']) for (const deep of [1, 2]) { const p = migrateProject(setup.bandSong(id)); p.band.mode = 'EVOLVE'; p.band.play = deep; const b = Band.prototype.before; let max = 0, sum = 0, n = 0, l = []; Band.prototype.before = function (pl) { const t = performance.now(), x = b.call(this, pl), d = performance.now() - t; if (this.bar > 8) { sum += d; n++; l.push(d); } return x; }; play(p, 600); Band.prototype.before = b; l.sort((a, b) => b - a); console.log(id, deep, 'mean per step', (sum / n * 1000).toFixed(1), 'us, 99.9%', (l[Math.floor(l.length / 1000)] * 1000).toFixed(0), 'us'); }

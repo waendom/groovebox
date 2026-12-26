@@ -1,0 +1,2 @@
+import { play, migrateProject, setup, NOTE_OFF } from './h.mjs';
+for (const s of setup.STYLES) { const p = migrateProject(setup.bandSong(s.id)); p.band.mode = process.argv[2] ?? 'EVOLVE'; p.band.play = 2; const t = performance.now(); const r = play(p, 64); const ms = performance.now() - t; const c = {}; for (const x of r.heard) if (x.st.n !== NOTE_OFF) c[x.role] = (c[x.role] ?? 0) + 1; console.log(s.id, ms.toFixed(0) + 'ms', JSON.stringify(c)); }

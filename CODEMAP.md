@@ -16,6 +16,8 @@ line numbers: they drift. Keep this file up to date when a file, view or concept
 | The band (musicians, takes, learning) | `node tests/ensemble-node.mjs` (≈6 s: what the players decide), `node tests/story-node.mjs` (≈6 s: LISTENING DEEP, measured over all bands; also the fingerprints of SIMPLE), `node tests/learn-node.mjs` (≈7 s: importers and estimates), `python3 tests/band.py` (≈25 s: pages, keys, touch, gamepad, take), `python3 tests/bandaudio.py [--wav DIR]` (≈95 s: live = WAV = single tracks, levels, cost, the A/B files) |
 | JAM, grains, groups, freeze, 16 tracks, long phrases | `node tests/jam-node.mjs`, `node tests/tracks-node.mjs`, `node tests/phrases-node.mjs` (what plays, without sound), `tests/grain.py`, `tests/mixer.py` (groups, FREEZE against the live sound), `tests/long.py` (banks, CAST, LENGTH: pages, touch, sound) |
 | SINGER | `node tests/voxtext-node.mjs` (words, sounds, syllables), `node tests/lyrics-node.mjs` (which syllable a note sings), `node tests/vox-node.mjs [--wav DIR]` (≈27 s: what the voice does, measured), `node tests/voxsound-node.mjs` (≈12 s: how it sounds, measured), `tests/singer.py` (pages, export, live) |
+| Reference recordings of SINGER | `python3 tools/voice/recordings.py OUT` (2 to 4 min; says whether everything is as it was), any tool on an earlier state: `bash tools/voice/at.sh REF DIR`; what else is there: `SINGER.md` |
+| Tools while working | `tools/dev/`: `shot.py STEPS.py OUT` (screenshots as on a Pixel 9), `one.py MODULE FUNCTION` (one browser check alone), `aside.sh OUT.txt [part …]` (tests on a copy). The band in numbers, without sound: `tools/band/*.mjs` (`h.mjs` plays a song in Node, `ROOT=` another checkout; `clash`, `dens`, `recall`, `sur`, `fuzz`, `cost`), as a picture `dump.mjs` then `roll.py`, as sound `wav.py` |
 | PROJECT and its pages | `tests/project.py`; in tests `app.pick('ROW', 'value')` puts the cursor on a row of a settings page, `app.press()` is EDIT |
 | Local server for ad-hoc scripts | `from run import serve` (sys.path tests/) → `httpd, base = serve()`; open `{base}/index.html?demo&test#song` |
 | App handle in the page | `window.groovebox` = `app` (`app.go(id)`, `app.goView(id)`, `app.screenInput(ev)`, `app.dirty()`, `app.heldKeys()`, `app.player`, `app.engine`, `app.project`, `app.ui`) |
@@ -225,8 +227,8 @@ called in `player.js` `trigger(`. Own pronunciations: `project.say` (`{ word: 'Z
 Parameters `SINGER_PARAMS` in `js/state/schema.js`, presets `singerPresets` in `js/state/spoken.js`, level in `js/state/levels.js`.
 Tests: `voxtext-node`, `lyrics-node`, `vox-node` (`--wav DIR` writes the test phrases), `voxsound-node` (tone against hiss, pulse,
 balance, aliasing), `singer.py`. Parts of the signal one by one: `tools/voice/stages.mjs`; the fixed lines for comparing two states:
-`refset.mjs`, `refset.py` (tag `vox-1` = the voice before 26.12.2026). How the numbers were
-made: `tools/voice/README.md`. A new character: a line in `SINGERS` and a shape in `singers-data.js`. Another language needs
+`refset.mjs`, `refset.py`; every reference recording again, compared with `reference.json`: `recordings.py` (`33d8585` = the voice before
+its second round). Overview and set-up: `SINGER.md`. How the numbers were made: `tools/voice/README.md`. A new character: a line in `SINGERS` and a shape in `singers-data.js`. Another language needs
 its own steps one to three and a speaker that has its sounds; everything after `syllables.js` only sees sounds.
 
 ## The band: `js/ensemble/*`

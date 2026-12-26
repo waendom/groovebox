@@ -1,6 +1,6 @@
-import sys,json,subprocess,numpy as np
+import os,sys,numpy as np
 from asr import *
-P=[l.strip().strip('`;').replace("export const PHRASES=`","").replace("`.split('\\n')","") for l in open('harvard.mjs')]; P=[p for p in P if p]
+P=[l.strip().strip('`;').replace("export const PHRASES=`","").replace("`.split('\\n')","") for l in open(os.path.join(os.path.dirname(os.path.abspath(__file__)),'harvard.mjs'))]; P=[p for p in P if p]
 for d in sys.argv[1:]:
     W=[];C=[];L=[];bad=[]
     for i,t in enumerate(P):

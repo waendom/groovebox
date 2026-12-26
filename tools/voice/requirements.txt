@@ -1,0 +1,9 @@
+# Python 3.13 (3.11 should do). The first four are enough for recordings.py; tests/ needs playwright and pillow.
+numpy==2.5.3
+scipy==1.18.1
+numba==0.68.1
+playwright==1.63.0
+pillow  # the spectrum of recordings.py, screenshots in tests/
+# only for training, the recogniser and lab/
+onnxruntime==1.29.0
+matplotlib==3.11.2

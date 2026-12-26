@@ -1,0 +1,9 @@
+import { play, migrateProject, setup, NOTE_OFF, harmony } from './h.mjs';
+const { chordsAt, chordOn, mod12 } = harmony; const tot = {};
+for (const s of setup.STYLES) for (const deep of [1, 2]) for (const seed of [7, 21, 33]) { const p = migrateProject(setup.bandSong(s.id)); p.band.mode = 'EVOLVE'; p.band.play = deep; p.band.seed = seed; const r = play(p, 48);
+  const T = tot[deep] ??= { n: 0, out: 0, clash: 0, pairs: 0, both: 0, beats: 0, strong: 0, strongIn: 0 };
+  const tune = r.heard.filter((x) => x.st.n !== NOTE_OFF && !['DRUMS', 'PERC'].includes(x.role)).flatMap((x) => [x.n, ...(x.st.notes ?? []).map((y) => y.n)].map((n) => ({ at: x.at, end: x.at + Math.min(16, (x.st.len ?? 32) / 16), n, role: x.role })));
+  for (const x of tune) { const c = chordsAt(p, 0, x.at >> 4, x.at & 15).now, ch = chordOn(c.r, c.n, p.key); T.n++; if (!ch.scale.includes(mod12(x.n)) && !ch.tones.includes(mod12(x.n))) T.out++; if (['LEAD', 'WINDS'].includes(x.role) && x.at % 4 === 0) { T.strong++; if (ch.tones.includes(mod12(x.n))) T.strongIn++; } }
+  for (let i = 0; i < tune.length; i++) for (let j = i + 1; j < tune.length && tune[j].at < tune[i].end; j++) if (tune[i].role !== tune[j].role) { T.pairs++; const d = Math.abs(tune[i].n - tune[j].n); if ((d === 1 || d === 13) && Math.min(tune[i].end, tune[j].end) - tune[j].at >= 1) T.clash++; }
+  for (let b = 0; b < 192; b++) { const on = (ro) => tune.some((x) => x.role === ro && x.at >> 2 === b); T.beats++; if (on('LEAD') && on('WINDS')) T.both++; } }
+for (const [d, T] of Object.entries(tot)) console.log(d, 'outside the scale', (T.out / T.n * 100).toFixed(2) + '%', 'rubbing', (T.clash / T.pairs * 100).toFixed(2) + '%', 'lead and winds at once', (T.both / T.beats * 100).toFixed(1) + '%', 'strong beats on chord notes', (T.strongIn / T.strong * 100).toFixed(0) + '%');

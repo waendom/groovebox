@@ -630,7 +630,7 @@ like a hiss of their own at the teeth and lips, while the folds go on under v an
   air a voice loses, for the phase of its pulses and for the balance of each voice up to 20 kHz; none of them is in the app.
 * Pronunciations: [CMUdict](https://github.com/cmusphinx/cmudict). The guesser for unknown words was trained on it; on words
   it had not seen it gets 7 of 100 sounds wrong.
-* How it was made and measured: `tools/voice/README.md`. The measuring was done with a speech recogniser, not by ear.
+* How it is built and how to make the reference recordings again: `SINGER.md`. How it was made and measured: `tools/voice/README.md`. The measuring was done with a speech recogniser, not by ear.
 
 ## Choir and vocoder instruments
 
