@@ -2,13 +2,13 @@
 // Two half-phones per diphone, with the original consonant release and
 // vowel approach intact. No network, native TTS, or work on the audio thread.
 import {lexicon,phoneCodes,diphones,lpcMin,lpcRange,offsets,predictors,excitation} from './english-data.js';
+import {sayWord} from '../vox/g2p.js';
 
 const clamp=(v,a,b)=>Math.max(a,Math.min(v,b));
 const supported=new Set(Object.values(phoneCodes).map(s=>s.replace(/[012]/,'')));
 const weak=new Set('a an the and but of to for in at on from or as is was are has have that can'.split(' '));
 const lengths={AA:146,AE:139,AH:103,AO:144,AW:181,AY:155,EH:115,ER:136,EY:154,IH:92,IY:131,OW:161,OY:183,UH:111,UW:151,
  B:69,CH:111,D:61,DH:54,F:92,G:72,HH:64,JH:98,K:82,L:72,M:80,N:70,NG:87,P:79,R:67,S:104,SH:115,T:73,TH:89,V:65,W:72,Y:72,Z:85,ZH:93};
-const spell=['EY1','B IY1','S IY1','D IY1','IY1','EH1 F','JH IY1','EY1 CH','AY1','JH EY1','K EY1','EH1 L','EH1 M','EH1 N','OW1','P IY1','K Y UW1','AA1 R','EH1 S','T IY1','Y UW1','V IY1','D AH1 B AH0 L Y UW0','EH1 K S','W AY1','Z IY1'];
 const digits='zero one two three four five six seven eight nine'.split(' ');
 function lookup(w) {
   const pos=lexicon.indexOf(' '+w+'=');
@@ -27,12 +27,14 @@ export function transcribe(text) {
     }
     const w=/^[0-9]$/.test(item)?digits[Number(item)]:item;
     if(!/^[a-z']+$/.test(w)||!/[a-z]/.test(w)) throw Error('Use English text or ARPAbet');
-    let phones=lookup(w);
-    if(!phones){
+    const phones=lookup(w);
+    if(phones)words.push({w,phones,punct:''});
+    else{
+      // Not in the dictionary: the pronunciation chain of the singer works it out (parts, noises, a learned guess).
       unknown.push(w);
-      phones=w.replaceAll("'","").split('').flatMap(c=>spell[c.charCodeAt(0)-97].split(' '));
+      const said=sayWord(w).phones.map(t=>t==='AX0'?'AH0':t);
+      words.push({w,phones:said,punct:''});
     }
-    words.push({w,phones,punct:''});
   }
   if(!words.length)throw Error('Enter some English words');
   return {words,unknown};
