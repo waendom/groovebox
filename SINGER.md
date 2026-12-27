@@ -70,7 +70,7 @@ flowchart TD
 | Held vowels: colour against the singer's own, eight octave bands, largest error (dB) | 0 | 8 to 12 | 3 to 4 |
 | One more track with a singer, of real time, Chrome on the test machine | | 2.8 % | 3.8 % |
 | Preparing 32 syllables, first time (ms) | | 968 | 787 |
-| Download of the voice when it is first used (MB, before compression) | | 0.6 | 2.8 |
+| Download of the voice when it is first used, compressed (MB) | | 0.4 | 1.5, and 0.6 more for speaking |
 
 ## F beside G
 
@@ -97,4 +97,4 @@ The app needs nothing but a browser: `python3 -m http.server`, no build step. Te
 - **Speaking is less clear than in F**: twice as many letters are misheard, although it learned from recorded readers now.
 - The six singers were only heard with held vowels; their consonants are those of the song singers, bent towards them.
 - Belting, growl, falsetto, whisper: no recordings of them could be reached. The moods and ROUGH turn knobs on the sound; nothing about them was learned.
-- Weights are three to four times larger than F's. The load on a phone has not been measured.
+- The download is about four times F's. The load on a phone has not been measured.
