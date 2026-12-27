@@ -18,7 +18,7 @@ const K = POINTS, LT = 1024, NVX = 165, VZ = 4, OUT = 244, MAXF = 2048, RING = 8
 const MEL = (f) => 1127 * Math.log(1 + f / 700), STEP = MEL(18000) / (K - 1), CLAMP = (x, a, b) => (x < a ? a : x > b ? b : x);
 /** Frequencies of the 80 places. */
 export const GRID = Float64Array.from({ length: K }, (_, i) => 700 * (Math.exp(i * STEP / 1127) - 1));
-const OCT = Float32Array.from(GRID, (f) => Math.log2((f + 200) / 700)), LOW = Float32Array.from(GRID, (f) => 1 / (1 + (f / 420) ** 4));
+const OCT = Float32Array.from(GRID, (f) => Math.log2((f + 200) / 700)), WIDTH = Float32Array.from(GRID, (_, j) => (GRID[Math.min(K - 1, j + 1)] - GRID[Math.max(0, j - 1)]) / 2), LOW = Float32Array.from(GRID, (f) => 1 / (1 + (f / 420) ** 4));
 // between the partials of a tone the analysis also counts what the tone's own movement spills there; this much of the hiss was not air (tools/voice/g/held.py)
 const SPILL = Float32Array.from(GRID, (_, j) => { const x = j * STEP, at = [0, MEL(1000), MEL(2500), MEL(5000), MEL(18000)], v = [-9, -9, -6, -3, -3]; let i = 1; while (at[i] < x) i++; return (v[i - 1] + (v[i] - v[i - 1]) * (x - at[i - 1]) / (at[i] - at[i - 1])) / 8.686; });
 // and below 250 Hz it is the rooms the recordings were made in
@@ -47,7 +47,7 @@ export class Voice {
     k.i32(this.p.seed, 1)[0] = (Math.imul(this.seed, 0x9e3779b1) | 0) || 1;
     this.view(); const B = () => new Float32Array(2 * K + 1); this.now = B(); this.last = B(); this.from = B(); this.warp = new Float64Array(MAXF); this.held = new Float32Array(11); this.slow = new Float32Array(8);
     this.piece = null; this.kind = 0; this.syl = -1; this.pieceN = 0; this.pos = 0; this.t0 = 0; this.blend = 1; this.blendS = 1; this.done = true; this.level = 0; this.count = 0; this.left = 0; this.at = 0; this.tick = 0; this.flip = 0;
-    this.goal = 60; this.st = 60; this.step = 0; this.since = 9; this.res = this.mid = 0; this.f0 = this.fa = 220; this.beatT = -9; this.onT = -9; this.sounding = false; this.vel = 0.8; this.gain = 1; this.fallA = 0; this.scoopA = 0; this.vibP = 0; this.vibA = 0; this.d = 0; this.take = 0; this.takeAt = 0; this.eff = 0; this.arc = -0.5; this.push = 0; this.sung = 0; this.kindNow = 0; this.kindNext = 0; this.kindAge = 0; this.fresh = true;
+    this.goal = 60; this.st = 60; this.step = 0; this.since = 9; this.res = this.mid = 0; this.f0 = this.fa = 220; this.beatT = -9; this.onT = -9; this.sounding = false; this.vel = 0.8; this.gain = 1; this.fallA = 0; this.scoopA = 0; this.vibP = 0; this.vibA = 0; this.d = 0; this.take = 0; this.takeAt = 0; this.eff = 0; this.arc = this.keep = this.mean = -0.5; this.flat = 0; this.flatNew = true; this.push = 0; this.sung = 0; this.kindNow = 0; this.kindNext = 0; this.kindAge = 0; this.fresh = true;
   }
   /** Views into the memory of the compiled part; new ones if it has grown. */
   view() { const { k } = this.m, { p } = this, buf = k.ex.memory.buffer; if (this.buf === buf) return; this.buf = buf; this.X = k.f32(p.x, NVX + VZ); this.Ering = k.f32(p.e, 16 * K); this.Oring = k.f32(p.o, OUT * 4); this.Hin = k.f32(p.h, this.m.W); this.Q = k.f32(p.q, 4); this.Mo = k.f32(p.mo, 2 * K + 1); this.Out = k.f32(p.out, 2048); this.Md = k.f32(p.md, 4); this.Tx = k.f32(p.tx, this.m.ntune); this.To = k.f32(p.to, 4); this.Ph = k.f64(p.ph, 1); }
@@ -123,19 +123,23 @@ export class Voice {
   frame(now, note, bend, gain) {
     const { m, c, p } = this, { ex } = m.k, n = this.count, s = SINGERS[this.singer]; this.view(); this.now_ = now;
     if (this.done) { this.level *= 0.6; if (this.level < 5e-3) { this.piece = null; this.level = 0; } }
-    this.gain += (gain - this.gain) * 0.3; const loud = Math.min(1.3, 0.5 + 0.5 * this.vel) * this.gain, want = CLAMP(2.4 * (c.power - 0.6) + 2.6 * (loud - 0.9), -2.4, 0.9); this.push = this.fresh ? want : this.push + (want - this.push) * 0.15; this.eff = CLAMP(this.push + (this.piece?.said ? 0.4 * this.arc + 0.3 : (this.arc + 0.45) * (1 - 0.5 * (this.hold ?? 0))), -2.5, 1.2); // (drawn step by step the arcs come out a little weak; who reads keeps the voice up)
+    this.gain += (gain - this.gain) * 0.3; const loud = Math.min(1.3, 0.5 + 0.5 * this.vel) * this.gain, want = CLAMP(2.4 * (c.power - 0.6) + 2.6 * (loud - 0.9), -2.4, 0.9); this.push = this.fresh ? want : this.push + (want - this.push) * 0.15; const h = this.hold ?? 0;
+    // drawn step by step the arcs come out a little weak; who reads keeps the voice up; and a tone that is held keeps the loudness it had, only what is quicker than a second still moves it
+    if (!h) this.keep = this.arc; this.mean += (this.arc - this.mean) * (h ? FRAME / 0.8 : 1); this.eff = CLAMP(this.push + (this.piece?.said ? 0.4 * this.arc + 0.3 : 0.45 + this.arc * (1 - h) + (this.keep + 0.6 * (this.arc - this.mean)) * h), -2.5, 1.2);
     if (this.piece) this.look(now + AHEAD); this.sing(note, bend);
     // knobs that bend the sound itself, on top of what people did
     const e = (n & 7) * 2 * K, E = this.Ering, x = this.X, a = this.now, size = (c.size - 0.5) * 14, V = a[2 * K], press = c.tension - 0.42, air = c.breath - 0.25, lift = s.gain;
     for (let j = 0; j < K; j++) {
       let y = j - size; y = y < 0 ? 0 : y > K - 1.001 ? K - 1.001 : y; const i = y | 0, u = y - i, tone = (a[i] + (a[i + 1] - a[i]) * u) * m.es[j] + m.em[j], hiss = (a[K + i] + (a[K + i + 1] - a[K + i]) * u) * m.ns[j] + m.nm[j], tilt = (c.bright - 0.5) * 0.7 * OCT[j];
       E[e + j] = tone + s.tone[j] + tilt + press * (0.8 * OCT[j] - 1.1 * LOW[j]) - Math.max(0, air) * 0.45 * (OCT[j] + 0.6) - c.register * (0.5 * OCT[j] - 0.4 * LOW[j]) - Math.max(0, (c.breath - 0.72) / 0.28) * 1.1;
-      E[e + K + j] = hiss + s.tone[j] + V * SPILL[j] + ROOM[j] + tilt * (0.4 + 0.6 * (1 - V)) + V * (2.6 * air - 0.8 * press + 0.5 * c.rough);
+      E[e + K + j] = hiss + s.tone[j] + V * SPILL[j] + ROOM[j] + tilt * (0.4 + 0.6 * (1 - V)) + V * ((air > 0 ? 4.2 : 2.6) * air - 0.8 * press + 0.5 * c.rough);
       x[j] = CLAMP((E[e + j] - m.em[j]) / m.es[j], -5, 5) * V; x[K + j] = CLAMP((E[e + K + j] - m.nm[j]) / m.ns[j], -5, 5);
     }
+    // some vowels are much louder than others at the same effort, and low tones softer: half of that is evened out, what the effort does is not touched
+    if (V > 0.6 && this.kindNow > 8) { let p2 = 0; for (let j = 8; j < 58; j++) p2 += WIDTH[j] * Math.exp(2 * (a[j] * m.es[j] + m.em[j])); this.loud = 0.5 * Math.log(p2 / 200 + 1e-9) - this.eff; this.flat += (CLAMP(0.5 * (s.even - this.loud), -0.8, 0.8) - this.flat) * (this.flatNew ? 1 : 0.08); this.flatNew = false; }
     const lf = Math.log2(this.f0 / 220); x[2 * K] = V; x[2 * K + 1] = lf; x[2 * K + 2] = lf * lf; x[2 * K + 3] = Math.sin(3 * lf); x[2 * K + 4] = Math.cos(3 * lf); for (let j = 0; j < VZ; j++) x[NVX + j] = this.gauss() * TONE.lively; this.Vs ??= new Float32Array(8); this.Vs[n & 7] = V;
     // the network answers for two frames ago; the hiss needs that at once, because its windows reach back, the tone two frames later
-    ex.net(p.net, p.x, p.o + 4 * OUT * (n & 3)); const hi = (n + 6) & 7, amp = lift * this.level; ex.hiss(p.e + 4 * (hi * 2 * K + K), p.o + 4 * (OUT * (n & 3) + 2 * K), amp, p.seed, p.ring, MASK, (this.at + 3 * m.hop - m.nf / 2) & MASK, m.bins);
+    ex.net(p.net, p.x, p.o + 4 * OUT * (n & 3)); const hi = (n + 6) & 7, amp = lift * this.level * Math.exp(this.flat); ex.hiss(p.e + 4 * (hi * 2 * K + K), p.o + 4 * (OUT * (n & 3) + 2 * K), amp, p.seed, p.ring, MASK, (this.at + 3 * m.hop - m.nf / 2) & MASK, m.bins);
     const to = (n + 4) & 7, on = (n + 2) & 3; this.flip ^= 1; ex.period(p.e + 4 * to * 2 * K, p.o + 4 * OUT * on, this.f0, amp * this.Vs[to], p.tab + 4 * (LT + 4) * this.flip);
     const md = this.Md; md[0] = md[2]; md[1] = md[3]; md[2] = CLAMP(this.Oring[OUT * on + 3 * K], -3, 3) * this.Vs[to]; md[3] = CLAMP(this.Oring[OUT * on + 3 * K + 1], -3, 3) * this.Vs[to]; this.count++; this.left = m.hop;
   }

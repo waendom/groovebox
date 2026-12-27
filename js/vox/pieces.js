@@ -33,7 +33,7 @@ function cut(row, H, width, a, b, beat) {
 
 /** All ways a line of syllables needs: start[i] out of silence, end[i] into silence, join[i] on to the next, again once more (a text of one syllable). */
 export function piecesOf(mouth, who, syl, { artic = 0.6, loop = false, sung = true, seed = 1 } = {}) {
-  const k = 0.85 + 0.25 * artic, w = mouth.v.W, n = syl.length, out = syl.map((_, i) => ({ start: null, end: null, join: null, next: i + 1 < n ? i + 1 : loop ? 0 : -1, again: null }));
+  const k = (sung ? 0.85 : 0.93) + 0.25 * artic, w = mouth.v.W, n = syl.length, out = syl.map((_, i) => ({ start: null, end: null, join: null, next: i + 1 < n ? i + 1 : loop ? 0 : -1, again: null }));
   const S = (i, where) => soundsOf(syl[i], sung, k, where), stand = (s, at) => at + (sung ? ARRIVE : Math.round(s.ms / 5 * 0.55)), run = (row, a, b) => mouth.frames(row.tok, who, seed + row.n * 7 + a);
   // a vowel that is held does not stand still: how the mouth goes on moving in it, once for every vowel of a singer
   const stayOf = (id) => {

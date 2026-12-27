@@ -102,7 +102,9 @@ def cat(xs,ax=-1):
     return T(np.concatenate([x.d for x in xs],ax),tuple(xs),f)
 def huber(x,d=.3): a=np.abs(x.d); y=np.where(a<d,a*a/(2*d),a-d/2); return T(y,(x,),lambda g:x.add(g*np.clip(x.d/d,-1,1)))
 import ctypes,os
-_cv=ctypes.CDLL(os.path.join(os.path.dirname(os.path.abspath(__file__)),'cv.so')); _fp=np.ctypeslib.ndpointer(np.float32,flags='C')
+_so=os.path.join(os.path.dirname(os.path.abspath(__file__)),'cv.so')
+if not os.path.exists(_so): import subprocess; subprocess.run(['clang','-O3','-march=native','-ffast-math','-shared','-fPIC',_so[:-2]+'c','-o',_so],check=True)
+_cv=ctypes.CDLL(_so); _fp=np.ctypeslib.ndpointer(np.float32,flags='C')
 for _n,_k in (('fwd',4),('gw',3),('gx',3)): getattr(_cv,_n).argtypes=[_fp]*_k+[ctypes.c_int]*11; getattr(_cv,_n).restype=None
 def conv2(x,W,b,st=(1,1)): # x [B,H,W,C], W [kh,kw,C,D], same padding; the work is in cv.c when D is 16, 32, 48 or 64
     if W.d.shape[3] not in(16,32,48,64): return conv2_(x,W,b,st)
