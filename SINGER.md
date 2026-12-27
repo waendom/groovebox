@@ -18,7 +18,8 @@ network that knows "singing" and "synthetic singing" from recordings of the worl
 | Everything (the recording) | 3.82 | 3.82 |
 | Everything measured, only the sound is made by the engine | 2.62 | 3.22 |
 | Sounds, times and pitch; the mouth is the engine's | 1.29 | 2.73 |
-| Only the text, the times of the vowels and the written notes | -0.22 | 1.44 |
+| Only the text, the times of the vowels and the written notes, breaths where the singers took them | -0.22 | 1.41 |
+| The same as one of the six voices of the app |  | 1.27 |
 
 So the pulse and its filter, on which most rounds had been spent, were the smaller part. The larger ones: a mouth that had learned
 from another synthesiser reading sentences and had never heard anyone sing; averaged movements (it moved a third as much as people do); a
@@ -53,6 +54,24 @@ flowchart TD
 - **Always the same.** Every chance comes from a seed; an export equals the live sound. Songs keep text and knobs, nothing to migrate.
 - **Older songs sound different.** The six voices have the same names, ranges and loudness as in F, but they are new voices.
 
+## What was measured, F against G
+
+| | People | F | G |
+| --- | ---: | ---: | ---: |
+| Rebuilt from measurements: distance of the spectrum (MCD, dB) | 0 | 5.4 | 2.6 |
+| Same sounds, times and pitch as a recording: the same distance | 0 | 13.6 | 7.8 |
+| Five new or known lines by six voices: judge | | 0.04 | 1.65 |
+| ... called "synthetic singing" | | 0.34 | 0.14 |
+| Sung sentences, six voices, 120 lines: letters a speech recogniser gets wrong | | 26.5 % | 13.0 % |
+| **Spoken** sentences, two voices, 56 lines: the same | 2 % | **3.6 %** | **8.0 %** |
+| Held vowels: pitch between 2 and 8 Hz moves by (cents) | 11.8 | 5.2 | 7.7 |
+| Held vowels: change of the spectrum from frame to frame (dB) | 0.60 | 0.15 | 0.37 |
+| Held vowels: tone over hiss below 1, to 2.5, to 5 kHz (dB) | 41 / 25 / 14 | 39 / 28 / 25 | 42 / 28 / 18 |
+| Held vowels: colour against the singer's own, eight octave bands, largest error (dB) | 0 | 8 to 12 | 3 to 4 |
+| One more track with a singer, of real time, Chrome on the test machine | | 2.8 % | 3.8 % |
+| Preparing 32 syllables, first time (ms) | | 968 | 787 |
+| Download of the voice when it is first used (MB, before compression) | | 0.6 | 2.8 |
+
 ## F beside G
 
 ```
@@ -71,4 +90,11 @@ The app needs nothing but a browser: `python3 -m http.server`, no build step. Te
 
 ## Known limits
 
-LIMITS
+- Nobody has listened while this was made. All judgements are measurements, and they know less than an ear.
+- **From written notes the voice still lies between F and a person, not beside the person.** Half of what is left is how pitch and
+  loudness are led through a phrase (with a real singer's the judge says 2.13 instead of 1.41), the other half the mouth: its movement is
+  still smoother than people's, most of all in fast lines and in SMOKE M.
+- **Speaking is less clear than in F**: twice as many letters are misheard, although it learned from recorded readers now.
+- The six singers were only heard with held vowels; their consonants are those of the song singers, bent towards them.
+- Belting, growl, falsetto, whisper: no recordings of them could be reached. The moods and ROUGH turn knobs on the sound; nothing about them was learned.
+- Weights are three to four times larger than F's. The load on a phone has not been measured.

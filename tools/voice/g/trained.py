@@ -8,10 +8,10 @@ def pack(d):
         w,o=pickle.load(open(f'{d}/{f}.pkl','rb')); a={'w_'+k:f16(v) for k,v in w.items()}
         if n in('sung','said'): a['w_sp']=a['w_sp'].copy(); a['w_sp'][[SPK.index('acv'),SPK.index('aid')]]=0
         for k,v in (o.get('S') or {}).items(): a['s_'+k]=f16(v)
-        a['lively']=np.float32(o.get('lively') or 0); np.savez_compressed(HERE+n+'.npz',**a)
-    P=pickle.load(open(d+'/perf.pkl','rb')); a={'PC':f16(P['PC']),'es':f16(P['S']['es']),'ns':f16(P['S']['ns'])}
+        a['lively']=np.float32(o.get('lively',1. if n=='tone' else 0.) or 0); np.savez_compressed(HERE+n+'.npz',**a)
+    P=pickle.load(open(d+'/perf.pkl','rb')); a={'PC':P['PC'],'es':P['S']['es'],'ns':P['S']['ns']}
     for s,l in P['H'].items():
-        for i,x in enumerate(sorted(l,key=lambda x:-len(x[0]))[:9]): a[f'h_{s}_{i}']=np.asarray(x[0][:900],np.float16)
+        for i,x in enumerate(sorted(l,key=lambda x:-len(x[0]))[:9]): a[f'h_{s}_{i}']=x[0][:900]
     np.savez_compressed(HERE+'holds.npz',**a); D,R=pickle.load(open(d+'/durs.pkl','rb')); json.dump(dict(lengths=[[*k,float(v[0]),int(v[1])] for k,v in D.items()],closed={k:float(v) for k,v in R.items()}),open(HERE+'lengths.json','w'))
 def unpack(d):
     for n,f in NETS.items():

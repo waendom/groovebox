@@ -35,7 +35,8 @@ full VocalSet with its techniques, which lies on a server that could not be reac
 
 `nn.py` is the learning library (numpy, gradients checked by `nntest.py`), `cv.c` its convolution
 (`clang -O3 -march=native -ffast-math -shared -fPIC cv.c -o cv.so`). No other framework, no graphics card: about five hours on two cores.
-`trained/` holds the results. Paths begin with `/home/claude`: `sed -i "s#/home/claude#$PWD#g" *.py *.mjs` after putting the
+`trained/` holds the results: `python3 trained.py unpack DIR`, then `export.py` in DIR writes the app's files again, the same to the byte
+(checked; only in `holds-data.js` one number is rounded the other way). Paths begin with `/home/claude`: `sed -i "s#/home/claude#$PWD#g" *.py *.mjs` after putting the
 recordings there.
 
 ```
