@@ -1,6 +1,6 @@
-"""export.py MOUTH.pkl TONE.pkl TUNE.pkl [ROOT]: the trained networks, the singers' long tones and the lengths of sung sounds → js/vox/*-data.js"""
+"""export.py SUNG.pkl SAID.pkl TONE.pkl TUNE.pkl [ROOT]: the trained networks, the singers' long tones and the lengths of sung sounds → js/vox/*-data.js"""
 import sys,os,base64,json,pickle,numpy as np
-from ac import *; from voc import MPH,VW,VB; import pn
+from ac import *; from voc import MPH,VW,VB; import pn4 as pn
 b64=lambda a:base64.b64encode(np.ascontiguousarray(a).tobytes()).decode()
 def net(items): # matrices as whole numbers with a scale for each column, the rest as they are
     parts=[];w=[];s=[]
@@ -14,16 +14,18 @@ HEAD='// Written by tools/voice/g/export.py. Learned from recordings of people, 
 def wr(root,f,**k):
     with open(f'{root}/js/vox/{f}','w') as h: h.write(HEAD); [h.write(f'export const {n} = {json.dumps(v,separators=(",",":"))};\n') for n,v in k.items()]
     print(f,os.path.getsize(f'{root}/js/vox/{f}')//1024,'KB')
-def main(mouth,tone,tune,root):
-    p,o=load_(mouth); S=o['S']; d={k:v.d for k,v in p.items()}; keep=[i for i,s in enumerate(SPK) if s in('acv','aid') or s[0] in 'fm']
-    it=[d['ph'],d['sp'][keep],d['i'],d['ib']]
-    for k in range(NB): it+=[d[f'd{k}'],d[f'g{k}'],d[f'c{k}'],d[f'u{k}'],d[f'ub{k}'],d[f'v{k}'],d[f'vb{k}']]
-    it+=[d['og'],d['oc']]; wr(root,'mouth-data.js',MOUTH=dict(W=W,H=H,EM=EM,SE=SE,NZ=NZ,dil=DIL,lively=float(o.get('lively',0.)),tokens=TOK,singers=[SPK[i] for i in keep],net=net(it)))
+LAB=bool(os.environ.get('LAB')) # LAB=1: also their voices, for tests against their recordings
+def main(mouth,said,tone,tune,root):
+    def mind(f,file): # the mouth without its last product, which the audio thread takes
+        p,o=load_(f); d={k:v.d for k,v in p.items()}; keep=[i for i,s in enumerate(SPK) if s[0] in 'fm' or (LAB and s in('acv','aid'))]; it=[d['ph'],d['sp'][keep],d['i'],d['ib']] # the two who sang the songs taught the network, but their own voices are not in the app
+        for k in range(NB): it+=[d[f'd{k}'],d[f'g{k}'],d[f'c{k}'],d[f'u{k}'],d[f'ub{k}'],d[f'v{k}'],d[f'vb{k}']]
+        it+=[d['og'],d['oc']]; wr(root,file,MOUTH=dict(W=W,H=H,EM=EM,SE=SE,NZ=NZ,dil=DIL,lively=float(o.get('lively',0.)),tokens=TOK,singers=[SPK[i] for i in keep],net=net(it))); return net([d['o'],d['ob']]),o['S']
+    out,S=mind(mouth,'mouth-data.js'); out2,S2=mind(said,'said-data.js'); assert all(np.abs(S[k]-S2[k]).max()<1e-4 for k in S)
     v,vo=load_(tone); q={k:x.d for k,x in v.items()}; t=[q['i'],q['ib']]
     for k in range(VB): t+=[q[f'd{k}'],q[f'g{k}'],q[f'c{k}'],q[f'u{k}'],q[f'ub{k}'],q[f'v{k}'],q[f'vb{k}']]
     t+=[q['og'],q['oc'],q['o'],q['ob']]; PF=pickle.load(open('perf.pkl','rb')); PC=PF['PC']
     # the long tones were measured in the scale of perf.py, the mouth speaks in its own
-    conv=(PF['S']['es']/S['es']).astype(np.float32); wr(root,'tone-data.js',TONE=dict(W=W,lively=float(vo.get('lively',1.)),net=net(t),out=net([d['o'],d['ob']]),norm=b64(np.concatenate([S['em'],S['es'],S['nm'],S['ns'],(PC*conv[:,None]).ravel()]).astype(np.float32)),phase=b64(MPH.astype(np.float32))))
+    conv=(PF['S']['es']/S['es']).astype(np.float32); wr(root,'tone-data.js',TONE=dict(W=W,lively=float(vo.get('lively',1.)),net=net(t),out=out,said=out2,norm=b64(np.concatenate([S['em'],S['es'],S['nm'],S['ns'],(PC*conv[:,None]).ravel()]).astype(np.float32)),phase=b64(MPH.astype(np.float32))))
     u,_=load_(tune); a={k:x.d for k,x in u.items()}; ks=[i for i,s in enumerate(SPK) if s in('acv','aid') or s[0] in 'fm']; t=[a['e'].ravel()[None][0],a['e2'].ravel(),a['sp'][ks].ravel(),a['i'],a['ib']]
     for k in range(len(pn.PD)): t+=[a[f'a{k}'],a[f'b{k}'],a[f'v{k}'],a[f'z{k}']]
     t+=[a['o'].ravel(),a['ob']]; t=[x if x.ndim>1 and x.size>400 else x.ravel() for x in t]; wr(root,'tune-data.js',TUNE=dict(PE=pn.PE,PS=pn.PS,kinds=pn.NC,singers=[SPK[i] for i in ks],net=net(t)),KIND={k:v for k,v in pn.CL.items()})
@@ -39,4 +41,4 @@ def main(mouth,tone,tune,root):
         for w in('mid','start','end'): b=DC.get((c,'mid',1),(.07,0)); r.append([round(1000*(DC[(c,w,n)][0] if (c,w,n) in DC and DC[(c,w,n)][1]>=8 else b[0])) for n in(1,2,3)])
         SU[c]=r
     wr(root,'sung-data.js',SUNG=SU,SHUT={k:round(DR.get(k,.6),2) for k in STOP})
-if __name__=='__main__': main(*sys.argv[1:4],sys.argv[4] if len(sys.argv)>4 else os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)),'../../..')))
+if __name__=='__main__': main(*sys.argv[1:5],sys.argv[5] if len(sys.argv)>5 else os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)),'../../..')))

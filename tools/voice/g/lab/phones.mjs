@@ -1,0 +1,3 @@
+import { readFileSync, writeFileSync } from 'node:fs'; import { readWords } from '/home/claude/singer-g/js/vox/words.js'; import { lengthsOf } from '/home/claude/singer-g/js/vox/lengths.js';
+const T = JSON.parse(readFileSync(process.argv[2])), out = T.map((t) => { const s = readWords(t, { sung: false }).syl, r = []; for (const x of s) { const l = lengthsOf(x); x.on.forEach((p, i) => r.push([p, Math.round(1000 * l.on[i])])); r.push([x.core, Math.round(1000 * l.core)]); x.off.forEach((p, i) => r.push([p, Math.round(1000 * l.off[i])])); if (x.punct) r.push(['_', 0]); } return r; });
+writeFileSync(process.argv[3], JSON.stringify(out)); console.log(out.length, JSON.stringify(out[0]).slice(0, 300));

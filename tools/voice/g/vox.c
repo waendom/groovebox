@@ -86,11 +86,11 @@ void EXPORT(play)(const float *a, const float *b, double *phase, float f0, float
 void EXPORT(mouthout)(const float *h, const float *w, const float *b, const float *q, float *out, int n, int no) { // w [n][4 * 160 + 1], b the same
   static float t[4 * 160 + 4]; mv(h, w, b, t, n, no); for (int j = 0; j < 160; j++) out[j] = t[j] + q[1] * t[160 + j] + q[2] * t[320 + j] + q[3] * t[480 + j]; out[160] = t[640];
 }
-/* the pitch net, one step of 5 ms. H: rings of its layers [6][64][48], w: weights in the order of pn.py; → mean step and log spread in out */
+/* the pitch net, one step of 5 ms. H: rings of its layers [6][64][48], w: weights in the order of pn.py; → mean step and log spread of the pitch, then of the effort, in out */
 void EXPORT(tune)(const float *x, int nx, const float *w, float *H, int at, float *out) {
   enum { PW = 48, R = 80 }; static float h[PW], y[PW], z[PW]; mv(x, w, w + nx * PW, h, nx, PW); w += nx * PW + PW;
   for (int k = 0; k < 6; k++) { float *r = H + k * R * PW; const int d = 1 << k; float *now = r + (at % R) * PW; for (int j = 0; j < PW; j++) now[j] = h[j]; const float *A = w, *b = A + 3 * PW * PW, *V = b + PW, *c = V + PW * PW; w = c + PW;
     static float zero[PW]; mv(r + ((at + R - 2 * d) % R) * PW, A, b, y, PW, PW); mv(r + ((at + R - d) % R) * PW, A + PW * PW, y, z, PW, PW); mv(now, A + 2 * PW * PW, z, y, PW, PW); (void)zero;
     for (int j = 0; j < PW; j++) { float e = expo(2.f * y[j]); y[j] = e > 1e8f ? 1.f : (e - 1.f) / (e + 1.f); } mv(y, V, c, z, PW, PW); for (int j = 0; j < PW; j++) h[j] += z[j]; }
-  for (int j = 0; j < PW; j++) { float e = expo(2.f * h[j]); h[j] = e > 1e8f ? 1.f : (e - 1.f) / (e + 1.f); } mv(h, w, w + PW * 2, out, PW, 2);
+  for (int j = 0; j < PW; j++) { float e = expo(2.f * h[j]); h[j] = e > 1e8f ? 1.f : (e - 1.f) / (e + 1.f); } mv(h, w, w + PW * 4, out, PW, 4);
 }

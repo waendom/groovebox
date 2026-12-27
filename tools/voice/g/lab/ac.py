@@ -21,16 +21,34 @@ def stats(D):
     Es/=w; Ns/=n; return dict(em=Es.astype(np.float32),es=np.sqrt(E2/w-Es**2).astype(np.float32),nm=Ns.astype(np.float32),ns=np.sqrt(N2/n-Ns**2).astype(np.float32))
 def znoise(r,B,L): 
     a=r.standard_normal((B,L,NZ//2)); b=r.standard_normal((B,L+24,NZ//2)); k=np.hanning(25); k/=np.sqrt((k*k).sum()); b=np.apply_along_axis(lambda q:np.convolve(q,k,'valid'),1,b); return np.concatenate([a,b],2).astype(np.float32)
+def stretched(d,r,L,sd=.28): # the same passage with other lengths for its sounds: a singer or a reader who takes his time elsewhere
+    tk=d['tok']; m=len(tk); i=int(r.integers(4,max(5,m-8))); s=max(0,i-4); o=[];ix=[];t=0;st=None; rate=np.exp(r.normal()*.18)
+    for j in range(s,m):
+        p,x,y=tk[j]; n=y-x; q=max(1,int(round(n*np.clip(np.exp(r.normal()*sd),.55,1.8)*rate))) if n<400 else n
+        if j==i: st=t
+        o.append((p,t,t+q)); ix.append(x+(np.arange(q)+.5)/q*n-.5); t+=q
+        if st is not None and t-st>L+60 and j>i+3: break
+    if st is None or t-st<=L: return None
+    ix=np.clip(np.concatenate(ix),tk[s][1],min(d['n'],tk[min(j,m-1)][2])-1.001); k=ix.astype(int); u=(ix-k).astype(np.float32); f=lambda A:(A[k].astype(np.float32).T*(1-u)+A[np.minimum(k+1,d['n']-1)].astype(np.float32).T*u).T
+    return dict(tok=o,g=f(d['g']),eff=f(d['eff']),E=f(d['E']),N=f(d['N']),V=f(d['V']),ph=d['ph'][np.minimum(k,len(d['ph'])-1)],spk=d['spk'],n=t),st
 class Batches:
-    def __init__(s,D,r,B=16,L=384,mix=None): s.D=D; s.r=r; s.B=B; s.L=L; g={}; [g.setdefault('voc' if d['spk'][0] in 'fm' else d['spk'],[]).append(d) for d in D]; s.g=g; m=mix or {'acv':.4,'aid':.4,'voc':.2,'kat':.2,'v':.2}; s.k=[k for k in g if len(g[k])]; q=np.array([m.get(k,.2) for k in s.k]); s.q=q/q.sum()
+    def __init__(s,D,r,B=16,L=384,mix=None,turn=None,stretch=0.): s.turn=turn; s.stretch=stretch; s.D=D; s.r=r; s.B=B; s.L=L; g={}; [g.setdefault('voc' if d['spk'][0] in 'fm' else 'v' if d['spk'] in('v0','v1') else d['spk'],[]).append(d) for d in D]; s.g=g; m=mix or {'acv':.4,'aid':.4,'voc':.2,'kat':.2,'v':.2}; s.k=[k for k in g if len(g[k])]; q=np.array([m.get(k,.2) for k in s.k]); s.q=q/q.sum()
     def next(s):
         c=[];x=[];sp=[];Y=[];w=[]
         while len(c)<s.B:
             G=s.g[s.k[s.r.choice(len(s.k),p=s.q)]]; n=np.array([d['n'] for d in G],float); d=G[s.r.choice(len(G),p=n/n.sum())]; 
             if d['n']<=s.L: continue
-            a=int(s.r.integers(0,d['n']-s.L)); b=a+s.L; ph=d['ph'][a:b]
+            a=int(s.r.integers(0,d['n']-s.L))
+            if s.r.random()<s.stretch:
+                z=stretched(d,s.r,s.L)
+                if z is None: continue
+                d,a=z
+            b=a+s.L; ph=d['ph'][a:b]
             if (ph==ID['_']).mean()>.6 or (ph==ID['XX']).mean()>.4: continue
-            ci,xi=frames(d['tok'],d['g'],d['eff'],a,b); c.append(ci); x.append(xi); sp.append(SID[d['spk']]); Y.append((d['E'][a:b],d['N'][a:b],d['V'][a:b])); w.append(ph!=ID['XX'])
+            ci,xi=frames(d['tok'],d['g'],d['eff'],a,b); c.append(ci); x.append(xi); si=d['spk']; ye,yn=d['E'][a:b].astype(np.float32),d['N'][a:b].astype(np.float32)
+            if s.turn and si in('acv','aid','kat','v0','v1') and s.r.random()<.5: # the same song in the voice of one of the singers who only held vowels
+                from conv import turned; own=s.r.random()<.8; own=own or si in('kat','v0','v1'); F_=[f'f{i}' for i in range(1,10)] if (si in('aid','kat'))==own else [f'm{i}' for i in range(1,12)]; W6=['f1','f8'] if F_[0][0]=='f' else ['m1','m5','m6','m11']; t=(W6 if s.r.random()<.7 else F_); t=t[int(s.r.integers(len(t)))]; ye,yn=turned(ye,yn,d['V'][a:b],s.turn[(si,t)]); si=t
+            sp.append(SID[si]); Y.append((ye.astype(np.float32),yn.astype(np.float32),d['V'][a:b])); w.append(ph!=ID['XX'])
         return np.stack(c),np.stack(x),np.array(sp),[np.stack([y[i] for y in Y]) for i in range(3)],np.stack(w).astype(np.float32)
 def loss(o,Y,w,S):
     E,N,V=Y; e=(E-S['em'])/S['es']; n=(N-S['nm'])/S['ns']; v=V[...,None]*w[...,None]; ww=w[...,None]

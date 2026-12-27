@@ -15,6 +15,6 @@ def put(R,k,i,y): y=np.nan_to_num(y); y=y/np.sqrt((y**2).mean()+1e-12)*.06; R.se
 if __name__=='__main__':
     R={}; W=sys.argv[1:] or ['G notes+breaths','G real effort','G real pitch+effort']
     for i,j in enumerate(jobs()):
-        d,fa,fb,s=j['_d']; P_=dict(f0=d['g'][fa:fb].tolist()); E_=dict(eff=d['eff'][fa:fb].tolist()); M_={'G notes+breaths':{},'G no breaths':dict(breaths=[]),'G real pitch':P_,'G real effort':E_,'G real pitch+effort':{**P_,**E_},'G as f1 m6':dict(who=[['f1' if s=='aid' else 'm6',1]],hold='f1' if s=='aid' else 'm6'),'G as f8 m1':dict(who=[['f8' if s=='aid' else 'm1',1]],hold='f8' if s=='aid' else 'm1')}
+        d,fa,fb,s=j['_d']; P_=dict(f0=d['g'][fa:fb].tolist()); E_=dict(eff=d['eff'][fa:fb].tolist()); tk=[dict(t=t,n=int(min(y,fb)-max(x,fa))) for t,x,y in d['tok'] if y>fa and x<fb]; M_={'real tokens':{**P_,**E_,'tok':tk},'real tokens no hold':{**P_,**E_,'tok':tk,'own':dict(vib=0)},'G notes+breaths':{},'G no breaths':dict(breaths=[]),'G real pitch':P_,'G real effort':E_,'G real pitch+effort':{**P_,**E_},'power .8':dict(own=dict(power=.8)),'power 1':dict(own=dict(power=1.)),'drift .6':dict(own=dict(drift=.6)),'drift .6 power .8':dict(own=dict(drift=.6,power=.8)),'vib .5':dict(own=dict(vib=.5)),'G as f1 m6':dict(who=[['f1' if s=='aid' else 'm6',1]],hold='f1' if s=='aid' else 'm6'),'G as f8 m1':dict(who=[['f8' if s=='aid' else 'm1',1]],hold='f8' if s=='aid' else 'm1')}
         for w in W: put(R,w,i,go(j,**M_[w]))
     table(R)

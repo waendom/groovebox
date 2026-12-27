@@ -6,8 +6,8 @@ import { layOut } from './syllables.js';
 import { breathOf, piecesOf } from './pieces.js';
 import { SINGERS } from './singers.js';
 
-let mouth = null;
-const mouthOf = () => (mouth ??= Promise.all([import('./mouth.js'), import('./mouth-data.js')]).then(([m, d]) => new m.Mouth(d.MOUTH)));
+// two mouths: one learned from songs, one from people who read as well (and only fetched when something is spoken)
+const mouths = [null, null], mouthOf = (sung) => (mouths[sung ? 0 : 1] ??= Promise.all([import('./mouth.js'), sung ? import('./mouth-data.js') : import('./said-data.js')]).then(([m, d]) => new m.Mouth(d.MOUTH)));
 
 /** Only the text: { words: [{ w, from, to, phones, how, … }], syl, lines: [[first, after last] …], lost, unsure }. */
 export function readWords(text, { sung = true, say = null } = {}) {
@@ -17,8 +17,8 @@ export function readWords(text, { sung = true, say = null } = {}) {
 }
 /** Everything the voice needs. voice: number of the singer, artic -1 to 1 (soft to sharp consonants). */
 export async function prepareWords({ text, voice = 0, sung = true, artic = 0, say = null }) {
-  const read = readWords(text, { sung, say }), m = await mouthOf(), { who } = SINGERS[voice], pieces = piecesOf(m, who, read.syl, { artic: 0.6 + 0.4 * artic, loop: sung, sung, seed: 1 + voice });
-  pieces.push({ start: breathOf(m, who, 5 + voice) }); // the last one is a breath
+  const read = readWords(text, { sung, say }), m = await mouthOf(sung), { who } = SINGERS[voice], pieces = piecesOf(m, who, read.syl, { artic: 0.6 + 0.4 * artic, loop: sung, sung, seed: 1 + voice });
+  pieces.push({ start: { ...breathOf(m, who, 5 + voice), said: !sung } }); // the last one is a breath
   return { ...read, pieces };
 }
 /** The buffers inside, to hand them over instead of copying them. */

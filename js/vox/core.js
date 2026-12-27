@@ -19,18 +19,22 @@ const MEL = (f) => 1127 * Math.log(1 + f / 700), STEP = MEL(18000) / (K - 1), CL
 /** Frequencies of the 80 places. */
 export const GRID = Float64Array.from({ length: K }, (_, i) => 700 * (Math.exp(i * STEP / 1127) - 1));
 const OCT = Float32Array.from(GRID, (f) => Math.log2((f + 200) / 700)), LOW = Float32Array.from(GRID, (f) => 1 / (1 + (f / 420) ** 4));
+// between the partials of a tone the analysis also counts what the tone's own movement spills there; this much of the hiss was not air (tools/voice/g/held.py)
+const SPILL = Float32Array.from(GRID, (_, j) => { const x = j * STEP, at = [0, MEL(1000), MEL(2500), MEL(5000), MEL(18000)], v = [-9, -9, -6, -3, -3]; let i = 1; while (at[i] < x) i++; return (v[i - 1] + (v[i] - v[i - 1]) * (x - at[i - 1]) / (at[i] - at[i - 1])) / 8.686; });
+// and below 250 Hz it is the rooms the recordings were made in
+const ROOM = Float32Array.from(GRID, (f) => -Math.max(0, 1 - f / 250) * 30 / 8.686);
 
 /** What all voices of one place share: the networks and tables in the compiled part's memory. */
 let shared = null;
 function model(sr) {
   if (shared?.sr === sr) return shared;
   const k = kernel(), nf = sr > 60000 ? 2048 : 1024, cs = (n) => k.floats(Float32Array.from({ length: n + 4 }, (_, i) => (i & 1 ? Math.sin : Math.cos)(2 * Math.PI * (i >> 1) / n)));
-  const m = { sr, k, nf, hop: Math.round(sr * FRAME) }, w = weights(TONE.net), o = weights(TONE.out), n = TONE.W, no = 8 * K + 1; m.last = k.floats(o.subarray(0, n * no)); m.lastB = k.floats(o.subarray(n * no)); m.W = n;
+  const m = { sr, k, nf, hop: Math.round(sr * FRAME) }, w = weights(TONE.net), n = TONE.W, no = 8 * K + 1; m.last = [TONE.out, TONE.said].map((x) => { const o = weights(x); return [k.floats(o.subarray(0, n * no)), k.floats(o.subarray(n * no))]; }); m.W = n;
   const s = new Float32Array(bytesOf(TONE.norm).buffer); [m.em, m.es, m.nm, m.ns] = [0, 1, 2, 3].map((i) => s.slice(i * K, i * K + K)); m.shapes = s.slice(4 * K, 12 * K); // K × 8
   const minimum = k.floats(new Float32Array(bytesOf(TONE.phase).buffer)), win = k.floats(Float32Array.from({ length: nf }, (_, i) => Math.sqrt(0.5 - 0.5 * Math.cos(2 * Math.PI * i / nf))));
   const place = k.floats(Float32Array.from({ length: 1026 }, (_, i) => Math.min(K - 1.001, MEL(i * 18000 / 1024) / STEP))); m.bins = k.floats(Float32Array.from({ length: nf / 2 + 1 }, (_, i) => Math.min(K - 1.001, MEL(Math.min(18000, i * sr / nf)) / STEP)));
   k.ex.setup(k.floats(w), minimum, cs(LT), cs(nf), win, nf, m.hop, sr, place, 1024 / 18000); m.wave = k.floats(Float32Array.from({ length: LT + LT / 4 + 2 }, (_, i) => Math.sin(2 * Math.PI * i / LT)));
-  const t = weights(TUNE.net), { PE, PS, kinds, singers } = TUNE; m.e1 = t.slice(0, kinds * PE); m.e2 = t.slice(kinds * PE, 2 * kinds * PE); m.sp = t.slice(2 * kinds * PE, 2 * kinds * PE + singers.length * PS); m.tune = k.floats(t.subarray(2 * kinds * PE + singers.length * PS)); m.ntune = 1 + 2 * PE + PS + 9;
+  const t = weights(TUNE.net), { PE, PS, kinds, singers } = TUNE; m.e1 = t.slice(0, kinds * PE); m.e2 = t.slice(kinds * PE, 2 * kinds * PE); m.sp = t.slice(2 * kinds * PE, 2 * kinds * PE + singers.length * PS); m.tune = k.floats(t.subarray(2 * kinds * PE + singers.length * PS)); m.ntune = 2 + 2 * PE + PS + 11;
   m.holds = Object.fromEntries(Object.entries(HOLDS.takes).map(([who, list]) => [who, list.map((x) => new Int8Array(bytesOf(x).buffer))])); return (shared = m);
 }
 
@@ -38,17 +42,19 @@ export class Voice {
   constructor(sr, { seed = 1, singer = 0 } = {}) {
     const m = this.m = model(sr), { k } = m; this.sr = sr; this.seed = seed >>> 0 || 1; this.singer = singer; this.c = { ...CONTROLS }; this.lines = [];
     // memory of its own: addresses in the compiled part
-    this.p = { net: k.room(k.ex.netsize()), x: k.room(4 * (NVX + VZ)), o: k.room(4 * OUT * 4), e: k.room(4 * 2 * K * 8), h: k.room(4 * m.W), q: k.room(16), mo: k.room(4 * (2 * K + 4)), tab: k.room(8 * (LT + 4)), ring: k.room(4 * RING), out: k.room(4 * 2048), ph: k.room(8), md: k.room(16), seed: k.room(4), tx: k.room(4 * m.ntune), th: k.room(4 * LAYERS), to: k.room(8) };
+    this.p = { net: k.room(k.ex.netsize()), x: k.room(4 * (NVX + VZ)), o: k.room(4 * OUT * 4), e: k.room(4 * 2 * K * 8), h: k.room(4 * m.W), q: k.room(16), mo: k.room(4 * (2 * K + 4)), tab: k.room(8 * (LT + 4)), ring: k.room(4 * RING), out: k.room(4 * 2048), ph: k.room(8), md: k.room(16), seed: k.room(4), tx: k.room(4 * m.ntune), th: k.room(4 * LAYERS), to: k.room(16) };
     k.ex.netclear(this.p.net); for (const [a, n] of [[this.p.o, OUT * 4], [this.p.e, 16 * K], [this.p.ring, RING], [this.p.tab, 2 * LT + 8], [this.p.th, LAYERS], [this.p.md, 4]]) k.f32(a, n).fill(0); k.f32(this.p.e, 16 * K).fill(-14); k.f64(this.p.ph, 1)[0] = 0; k.i32(this.p.seed, 1)[0] = (Math.imul(this.seed, 0x9e3779b1) | 0) || 1;
     this.view(); const B = () => new Float32Array(2 * K + 1); this.now = B(); this.last = B(); this.from = B(); this.warp = new Float64Array(MAXF); this.held = new Float32Array(11); this.slow = new Float32Array(8);
     this.piece = null; this.kind = 0; this.syl = -1; this.pieceN = 0; this.pos = 0; this.t0 = 0; this.blend = 1; this.blendS = 1; this.done = true; this.level = 0; this.count = 0; this.left = 0; this.at = 0; this.tick = 0; this.flip = 0;
-    this.goal = 60; this.st = 60; this.step = 0; this.since = 9; this.res = 0; this.f0 = this.fa = 220; this.beatT = -9; this.onT = -9; this.sounding = false; this.vel = 0.8; this.gain = 1; this.fallA = 0; this.scoopA = 0; this.vibP = 0; this.vibA = 0; this.d = 0; this.take = 0; this.takeAt = 0; this.eff = 0; this.kindNow = 0; this.kindNext = 0; this.kindAge = 0; this.fresh = true;
+    this.goal = 60; this.st = 60; this.step = 0; this.since = 9; this.res = this.mid = 0; this.f0 = this.fa = 220; this.beatT = -9; this.onT = -9; this.sounding = false; this.vel = 0.8; this.gain = 1; this.fallA = 0; this.scoopA = 0; this.vibP = 0; this.vibA = 0; this.d = 0; this.take = 0; this.takeAt = 0; this.eff = 0; this.arc = -0.5; this.push = 0; this.sung = 0; this.kindNow = 0; this.kindNext = 0; this.kindAge = 0; this.fresh = true;
   }
   /** Views into the memory of the compiled part; new ones if it has grown. */
-  view() { const { k } = this.m, { p } = this, buf = k.ex.memory.buffer; if (this.buf === buf) return; this.buf = buf; this.X = k.f32(p.x, NVX + VZ); this.Ering = k.f32(p.e, 16 * K); this.Oring = k.f32(p.o, OUT * 4); this.Hin = k.f32(p.h, this.m.W); this.Q = k.f32(p.q, 4); this.Mo = k.f32(p.mo, 2 * K + 1); this.Out = k.f32(p.out, 2048); this.Md = k.f32(p.md, 4); this.Tx = k.f32(p.tx, this.m.ntune); this.To = k.f32(p.to, 2); this.Ph = k.f64(p.ph, 1); }
+  view() { const { k } = this.m, { p } = this, buf = k.ex.memory.buffer; if (this.buf === buf) return; this.buf = buf; this.X = k.f32(p.x, NVX + VZ); this.Ering = k.f32(p.e, 16 * K); this.Oring = k.f32(p.o, OUT * 4); this.Hin = k.f32(p.h, this.m.W); this.Q = k.f32(p.q, 4); this.Mo = k.f32(p.mo, 2 * K + 1); this.Out = k.f32(p.out, 2048); this.Md = k.f32(p.md, 4); this.Tx = k.f32(p.tx, this.m.ntune); this.To = k.f32(p.to, 4); this.Ph = k.f64(p.ph, 1); }
   words(lines) { this.lines = lines; }
   get idle() { return !this.piece && this.level === 0; }
   rnd() { let x = this.seed; x ^= x << 13; x ^= x >>> 17; x ^= x << 5; this.seed = x >>> 0; return this.seed / 4294967296; }
+  /** Mostly small, sometimes a jump: Student's t with four degrees of freedom, as the pitch net was taught. */
+  leap() { const t = this.gauss() / Math.sqrt(-Math.log(this.rnd() * this.rnd() + 1e-12) / 2); return CLAMP(t, -4, 4); }
   gauss() { return Math.sqrt(-2 * Math.log(this.rnd() + 1e-9)) * Math.cos(2 * Math.PI * this.rnd()); }
 
   /**
@@ -75,14 +81,15 @@ export class Voice {
   look(t) {
     const p = this.piece, W = this.m.W, n = this.pieceN, x = t - this.t0; let f = this.pos; while (f < n - 1 && this.warp[f + 1] <= x) f++; this.pos = f;
     const g = Math.min(n - 1, f + 1), d = this.warp[g] - this.warp[f], u = g === f || x < 0 || !(d > 0) ? 0 : Math.min(1, (x - this.warp[f]) / d), a = f * W, b = g * W, { H } = p, h = this.Hin; for (let j = 0; j < W; j++) h[j] = H[a + j] + (H[b + j] - H[a + j]) * u;
+    if (f === n - 1 && p.stay && this.kind !== END) { const k = (x - this.warp[f]) / FRAME, len = p.stay.length / W, y = k % (2 * len - 2), z = y > len - 1 ? 2 * len - 2 - y : y, i = Math.min(len - 2, z | 0), v = z - i, w = Math.min(1, k / 16), q = i * W, r = p.stay; for (let j = 0; j < W; j++) h[j] += w * (r[q + j] + (r[q + W + j] - r[q + j]) * v); }
     this.kindNow = p.kind[f]; this.kindNext = p.next[f]; this.kindAge = p.since[f] + (f === n - 1 ? Math.max(0, (x - this.warp[f]) / FRAME) : 0);
-    const lf = CLAMP(Math.log2(this.f0 / 220), -1.6, 2), q = this.Q; q[0] = 1; q[1] = lf; q[2] = lf * lf - 0.5; q[3] = this.eff; const { ex } = this.m.k; ex.mouthout(this.p.h, this.m.last, this.m.lastB, this.p.q, this.p.mo, W, 8 * K + 1);
+    const lf = CLAMP(Math.log2(this.f0 / 220), -1.6, 2), q = this.Q; q[0] = 1; q[1] = lf; q[2] = lf * lf - 0.5; q[3] = this.eff; const { ex } = this.m.k; const [last, lastB] = this.m.last[p.said ? 1 : 0]; ex.mouthout(this.p.h, last, lastB, this.p.q, this.p.mo, W, 8 * K + 1);
     const o = this.now, mo = this.Mo; for (let j = 0; j <= 2 * K; j++) o[j] = mo[j]; o[2 * K] = CLAMP((o[2 * K] + 1) / 2, 0, 1);
     // a tone that is held: what the singer's own long tones did, from the same moment on in loudness, colour, breath and pitch
     const age = t - this.beatT - 0.3, w0 = this.sounding ? CLAMP(age / 0.25, 0, 1) : 0, w = w0 * w0 * (3 - 2 * w0), take = this.m.holds[SINGERS[this.singer].hold][this.take], len = take.length / 11; this.hold = w;
     if (w > 0) {
       const y = (this.takeAt + Math.max(0, age) * 100) % (2 * len - 2), z = y > len - 1 ? 2 * len - 2 - y : y, i = Math.min(len - 2, z | 0), v = z - i, r = this.held; for (let c = 0; c < 11; c++) r[c] = (take[i * 11 + c] + (take[(i + 1) * 11 + c] - take[i * 11 + c]) * v) * HOLDS.scale[c];
-      const s = this.m.shapes, deep = w * (0.4 + 1.5 * this.c.drift); for (let j = 0; j < K; j++) { let e = r[1]; for (let c = 0; c < 8; c++) e += s[j * 8 + c] * r[2 + c]; o[j] += deep * e; o[K + j] += deep * 0.7 * (r[1] + r[10]); }
+      const s = this.m.shapes, deep = w * (0.4 + 1.5 * this.c.drift); for (let j = 0; j < K; j++) { let e = 0.6 * r[1]; for (let c = 0; c < 8; c++) e += 1.4 * s[j * 8 + c] * r[2 + c]; o[j] += deep * e; o[K + j] += deep * 0.7 * (0.6 * r[1] + r[10]); }
     } else this.held[0] = 0;
     if (this.blend < 1) { this.blend = Math.min(1, this.blend + this.blendS * FRAME); const y = this.blend; for (let j = 0; j <= 2 * K; j++) o[j] = this.from[j] + (o[j] - this.from[j]) * y; }
     this.last.set(o); if (f >= n - 1 && this.kind === END) this.done = true;
@@ -91,15 +98,18 @@ export class Voice {
   /** The next value of the pitch: the written note, and what a throat makes of it. */
   sing(note, bend) {
     const { m, c } = this, { PE, PS, singers } = TUNE, x = this.Tx, who = singers.indexOf(SINGERS[this.singer].tune), dt = FRAME;
-    if (this.fresh) { this.goal = this.st = note; this.step = 0; this.since = 0; this.res = 0; this.fresh = false; this.tick = 0; m.k.f32(this.p.th, LAYERS).fill(0); } else if (Math.abs(note - this.goal) > 0.01) { this.step = CLAMP(note - this.goal, -12, 12); this.goal = note; this.since = 0; }
+    if (this.fresh) { this.goal = this.st = note; this.step = 0; this.since = 0; this.res = this.mid = 0; this.fresh = false; this.tick = 0; this.arc = -0.5; m.k.f32(this.p.th, LAYERS).fill(0); } else if (Math.abs(note - this.goal) > 0.01) { this.step = CLAMP(note - this.goal, -12, 12); this.goal = note; this.since = 0; }
     // PORT over its middle draws the way out: then the note itself slides
     const slide = Math.max(0, c.port - 0.4) * 0.22; this.st += (this.goal - this.st) * (slide > 0.004 ? Math.min(1, dt / slide) : 1);
-    const k = this.since; let o = 0; x[o++] = this.res; for (let e = 0; e < PE; e++) x[o++] = m.e1[this.kindNow * PE + e]; for (let e = 0; e < PE; e++) x[o++] = m.e2[this.kindNext * PE + e]; for (let e = 0; e < PS; e++) x[o++] = m.sp[who * PS + e];
-    x[o++] = this.step / 6 * Math.exp(-k / 0.12); x[o++] = Math.exp(-k / 0.03); x[o++] = Math.exp(-k / 0.1); x[o++] = Math.exp(-k / 0.4); x[o++] = Math.min(k, 3) / 3; x[o++] = (this.goal - 60) / 12; x[o++] = this.now[2 * K]; x[o++] = Math.exp(-this.kindAge / 6); x[o++] = Math.abs(this.step) / 6 * Math.exp(-k / 0.2);
+    const k = this.since; let o = 0; x[o++] = this.res; x[o++] = this.arc; for (let e = 0; e < PE; e++) x[o++] = m.e1[this.kindNow * PE + e]; for (let e = 0; e < PE; e++) x[o++] = m.e2[this.kindNext * PE + e]; for (let e = 0; e < PS; e++) x[o++] = m.sp[who * PS + e];
+    x[o++] = this.step / 6 * Math.exp(-k / 0.12); x[o++] = Math.exp(-k / 0.03); x[o++] = Math.exp(-k / 0.1); x[o++] = Math.exp(-k / 0.4); x[o++] = Math.min(k, 3) / 3; x[o++] = (this.goal - 60) / 12; x[o++] = this.now[2 * K]; x[o++] = Math.exp(-this.kindAge / 6); x[o++] = Math.abs(this.step) / 6 * Math.exp(-k / 0.2); this.sung = this.kindNow ? Math.min(10, this.sung + dt) : 0; x[o++] = Math.exp(-this.sung / 0.5); x[o++] = Math.exp(-this.sung / 2.5);
     m.k.ex.tune(this.p.tx, m.ntune, m.tune, this.p.th, this.tick, this.p.to); this.tick = (this.tick + 1) % 80; this.since += dt;
-    const t4 = this.gauss() / Math.sqrt(-Math.log(this.rnd() * this.rnd() + 1e-12) / 2), spread = Math.exp(this.To[1]) * (0.35 + 1.6 * c.drift); this.res = CLAMP(this.res + this.To[0] + spread * CLAMP(t4, -4, 4), -4, 4);
+    const free = 0.35 + 1.6 * c.drift; this.res = CLAMP(this.res + this.To[0] + Math.exp(this.To[1]) * free * this.leap(), -4, 4); this.arc = CLAMP(this.arc + this.To[2] + Math.exp(this.To[3]) * free * this.leap(), -2.5, 1.5);
     // a held tone: its own movement, more of it with VIB; over the middle a regular vibrato on top
-    const wide = c.vib < 0.35 ? 0.1 + 0.9 * c.vib / 0.35 : 1 + 0.6 * (c.vib - 0.35), w = this.hold ?? 0, own = this.held[0] * wide; let r = this.res * (1 - w) + own * w;
+    const wide = c.vib < 0.35 ? 0.1 + 0.9 * c.vib / 0.35 : 1 + 0.6 * (c.vib - 0.35), w = this.hold ?? 0, own = this.held[0] * wide;
+    // how exact: on the way to a note everything; on the note the small quick movements stay, being off by more than that is what DRIFT lets through
+    const near = Math.exp(-k / 0.1), slow = 0.06 + 1.4 * c.drift, quick = Math.min(1.3, 0.06 + 2.6 * c.drift); this.mid += (this.res - this.mid) * dt / 0.12;
+    let r = (this.mid * (slow + (1 - slow) * near) + (this.res - this.mid) * (quick + (1 - quick) * near)) * (1 - w) + own * 1.3 * Math.min(1, quick) * w;
     const wait = 0.05 + 0.9 * c.vibdelay, want = this.sounding && this.now_ - this.onT > wait ? 1 : 0; this.vibA += (want - this.vibA) * dt * 5; this.d += (this.gauss() - this.d) * dt * 4; this.vibP += dt * (4 + 3 * c.vibrate) * (1 + 0.5 * this.d); if (this.vibP > 1) this.vibP -= 1;
     r += Math.sin(2 * Math.PI * this.vibP) * this.vibA * Math.max(0, c.vib - 0.42) * 1.25; if (this.now_ > this.beatT) this.scoopA *= Math.exp(-dt / 0.08); if (!this.sounding) this.fallA -= c.fall * dt * 22;
     r += this.scoopA + this.fallA + c.rough * 0.5 * (this.rnd() - 0.5);
@@ -110,14 +120,14 @@ export class Voice {
   frame(now, note, bend, gain) {
     const { m, c, p } = this, { ex } = m.k, n = this.count, s = SINGERS[this.singer]; this.view(); this.now_ = now;
     if (this.done) { this.level *= 0.6; if (this.level < 5e-3) { this.piece = null; this.level = 0; } }
-    this.gain += (gain - this.gain) * 0.3; const loud = Math.min(1.3, 0.5 + 0.5 * this.vel) * this.gain, want = CLAMP(-0.15 + 2.4 * (c.power - 0.6) + 2.6 * (loud - 0.9), -2.4, 0.9); this.eff += (want - this.eff) * (this.fresh ? 1 : 0.15);
+    this.gain += (gain - this.gain) * 0.3; const loud = Math.min(1.3, 0.5 + 0.5 * this.vel) * this.gain, want = CLAMP(2.4 * (c.power - 0.6) + 2.6 * (loud - 0.9), -2.4, 0.9); this.push = this.fresh ? want : this.push + (want - this.push) * 0.15; this.eff = CLAMP(this.push + (this.piece?.said ? 0.4 * this.arc + 0.3 : this.arc), -2.5, 1.2); // (who reads keeps the voice up)
     if (this.piece) this.look(now + AHEAD); this.sing(note, bend);
     // knobs that bend the sound itself, on top of what people did
     const e = (n & 7) * 2 * K, E = this.Ering, x = this.X, a = this.now, size = (c.size - 0.5) * 14, V = a[2 * K], press = c.tension - 0.42, air = c.breath - 0.25, lift = s.gain;
     for (let j = 0; j < K; j++) {
       let y = j - size; y = y < 0 ? 0 : y > K - 1.001 ? K - 1.001 : y; const i = y | 0, u = y - i, tone = (a[i] + (a[i + 1] - a[i]) * u) * m.es[j] + m.em[j], hiss = (a[K + i] + (a[K + i + 1] - a[K + i]) * u) * m.ns[j] + m.nm[j], tilt = (c.bright - 0.5) * 0.7 * OCT[j];
       E[e + j] = tone + s.tone[j] + tilt + press * (0.8 * OCT[j] - 1.1 * LOW[j]) - Math.max(0, air) * 0.45 * (OCT[j] + 0.6) - c.register * (0.5 * OCT[j] - 0.4 * LOW[j]) - Math.max(0, (c.breath - 0.72) / 0.28) * 1.1;
-      E[e + K + j] = hiss + s.tone[j] + tilt * (0.4 + 0.6 * (1 - V)) + V * (2.6 * air - 0.8 * press + 0.5 * c.rough);
+      E[e + K + j] = hiss + s.tone[j] + V * SPILL[j] + ROOM[j] + tilt * (0.4 + 0.6 * (1 - V)) + V * (2.6 * air - 0.8 * press + 0.5 * c.rough);
       x[j] = CLAMP((E[e + j] - m.em[j]) / m.es[j], -5, 5) * V; x[K + j] = CLAMP((E[e + K + j] - m.nm[j]) / m.ns[j], -5, 5);
     }
     const lf = Math.log2(this.f0 / 220); x[2 * K] = V; x[2 * K + 1] = lf; x[2 * K + 2] = lf * lf; x[2 * K + 3] = Math.sin(3 * lf); x[2 * K + 4] = Math.cos(3 * lf); for (let j = 0; j < VZ; j++) x[NVX + j] = this.gauss() * TONE.lively; this.Vs ??= new Float32Array(8); this.Vs[n & 7] = V;

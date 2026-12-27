@@ -1,9 +1,11 @@
-// The voice itself, without an audio context: the pulse and the mouth against theory, vowels on the beat, tone, melisma,
+// The voice itself, without an audio context: the compiled part, the mouth's pieces, vowels on the beat, tone, melisma,
 // joins, rests, breath, moods, level, speed. Measured numbers, no judgement of beauty. --wav DIR writes the test phrases.
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { BANDS, GRID, PARTIALS, RD, Tract, pulses } from '../js/vox/tract.js';
-import { CONTROL_KEYS, Voice } from '../js/vox/core.js';
+import { PLAIN, SIMD } from '../js/vox/wasm.js';
+import { bytesOf, kernel, weights } from '../js/vox/kernel.js';
+import { CONTROL_KEYS, POINTS, Voice } from '../js/vox/core.js';
+import { TONE } from '../js/vox/tone-data.js';
 import { controlsOf } from '../js/vox/express.js';
 import { leadOf, renderLine } from '../js/vox/perform.js';
 import { prepareWords } from '../js/vox/words.js';
@@ -15,17 +17,16 @@ const sr = 48000, dir = process.argv.includes('--wav') ? process.argv[process.ar
 const rms = (x, a, b) => { let s = 0; for (let i = a * sr | 0; i < (b * sr | 0); i++) s += x[i] ** 2; return Math.sqrt(s / Math.max(1, (b - a) * sr)); }, db = (v) => 20 * Math.log10(v + 1e-9);
 /** Tone in semitones around time t: autocorrelation near what is expected. */
 function tone(x, t, near) { const f = 440 * 2 ** ((near - 69) / 12), lo = Math.floor(sr / f / 1.35), hi = Math.ceil(sr / f * 1.35), n = Math.round(sr * 0.03), at = Math.round(t * sr) - n / 2 | 0; let best = [-1, lo]; const r = (l) => { let s = 0, a = 0, b = 0; for (let i = 0; i < n; i++) { const p = x[at + i], q = x[at + i + l] ?? 0; s += p * q; a += p * p; b += q * q; } return s / Math.sqrt(a * b + 1e-12); }; for (let l = lo; l <= hi; l++) { const v = r(l); if (v > best[0]) best = [v, l]; } const l = best[1], a = r(l - 1), b = best[0], c = r(l + 1), d = (a - c) / (2 * (a - 2 * b + c) || 1); return 69 + 12 * Math.log2(sr / (l + (Math.abs(d) < 1 ? d : 0)) / 440); }
-const voiceOf = (singer, o = {}, own = {}, seed = 3) => { const v = new Voice(sr, { seed }); Object.assign(v.c, controlsOf(singer, o), own); return v; };
+const voiceOf = (singer, o = {}, own = {}, seed = 3) => { const v = new Voice(sr, { seed, singer }); Object.assign(v.c, controlsOf(singer, o), own); return v; };
 const wav = (name, x) => { if (!dir) return; mkdirSync(dir, { recursive: true }); let m = 0; for (const v of x) m = Math.max(m, Math.abs(v)); const b = Buffer.alloc(44 + 2 * x.length); b.write('RIFF'); b.writeUInt32LE(36 + 2 * x.length, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(sr, 24); b.writeUInt32LE(2 * sr, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(2 * x.length, 40); x.forEach((v, i) => b.writeInt16LE(Math.round(Math.max(-1, Math.min(1, v / m * 0.8)) * 32767), 44 + 2 * i)); writeFileSync(`${dir}/${name}.wav`, b); };
 
-// the glottal pulse: breathier = more first partial, steeper; the mouth's answer has the loudness it is told to have
-{ const { mag } = pulses(), at = (rd, h) => mag[RD.findIndex((r) => Math.abs(r - rd) < 0.01) * (PARTIALS + 1) + h]; assert.ok(at(2.3, 1) - at(2.3, 2) > at(0.5, 1) - at(0.5, 2) + 1); assert.ok(at(2.3, 32) < at(0.5, 32) - 0.8); }
-{ const T = new Tract(sr), shape = Float64Array.from(GRID, (f) => -2 - 0.4 * Math.log2((f + 200) / 200) + 1.4 * Math.exp(-(((f - 900) / 160) ** 2))), h = new Float64Array(T.len); T.voiced(shape, 200, 1.1, 230, h); for (const j of [4, 10, 16, 24, 34, 40]) { const w = 2 * Math.PI * GRID[j] / sr; let a = 0, b = 0; h.forEach((v, i) => { a += v * Math.cos(w * i); b += v * Math.sin(w * i); }); assert.ok(Math.abs(0.5 * Math.log(a * a + b * b) - shape[j]) < 0.12, `${GRID[j] | 0} Hz`); } }
+// the compiled part says the same with and without SIMD, and what it was taught fits the numbers that were written down
+{ const go = (code) => { const ex = new WebAssembly.Instance(new WebAssembly.Module(bytesOf(code))).exports, f = (p, n) => new Float32Array(ex.memory.buffer, p, n), put = (a) => { const p = ex.alloc(4 * a.length); f(p, a.length).set(a); return p; }, wave = (n, k) => Float32Array.from({ length: n }, (_, i) => Math.sin(i * k) * 0.4); const h = put(wave(16, 1.3)), w = put(wave(16 * 641, 0.37)), b = put(wave(641, 0.11)), q = put(Float32Array.of(1, 0.3, -0.4, 0.2)), o = ex.alloc(4 * 164); ex.mouthout(h, w, b, q, o, 16, 641); return f(o, 161).slice(); }, a = go(SIMD), b = go(PLAIN); assert.ok(a.every((v, i) => Number.isFinite(v) && Math.abs(v - b[i]) < 1e-4) && a.some((v) => Math.abs(v) > 0.1), 'SIMD and plain agree'); assert.equal(kernel(), kernel()); assert.equal(weights(TONE.out).length, (TONE.W + 1) * (8 * POINTS + 1)); }
 
 const line = 'Take me somewhere I have never been.', song = await prepareWords({ text: line, voice: 0 }), N = song.syl.length;
-// every piece is whole: finite, begins and ends where the next can take over, no gaps in the mouth's way
-for (const [i, p] of song.pieces.entries()) for (const k of ['start', 'end', 'join', 'again']) { const x = p[k]; if (!x) continue; assert.ok(x.S.every(Number.isFinite) && x.A.every((v) => v >= 0 && v <= 1) && x.V.every((v) => v >= 0 && v <= 1), `${i} ${k}`); assert.equal(x.S.length, x.n * BANDS); assert.ok(x.beat < x.n && (k === 'end' || i === N || x.beat >= 0)); }
-for (let i = 0; i + 1 < N; i++) { const a = song.pieces[i].join, b = song.pieces[i + 1].join ?? song.pieces[i + 1].end; let d = 0; for (let j = 0; j < BANDS; j++) d += Math.abs(a.S[(a.n - 1) * BANDS + j] - b.S[j]) / BANDS; assert.ok(d < (song.syl[i + 1].punct ? 0.6 : 0.3), `held vowel ${i} is the same from both sides: ${d}`); }
+// every piece is whole: finite, begins and ends where the next takes over, no gaps in the mouth's way, short enough to play live
+const WIDE = TONE.W; for (const [i, p] of song.pieces.entries()) for (const k of ['start', 'end', 'join', 'again']) { const x = p[k]; if (!x) continue; assert.ok(x.H.every(Number.isFinite), `${i} ${k}`); assert.equal(x.H.length, x.n * WIDE); assert.ok(x.D.length === x.n && x.W.length === x.n && x.kind.length === x.n); assert.ok(x.beat < x.n && (k === 'end' || i === N || x.beat >= 0)); if (k !== 'end' && i < N) assert.ok(x.stay.length > 200 * WIDE && x.stay.every(Number.isFinite), 'a held vowel goes on moving'); }
+for (let i = 0; i + 1 < N; i++) { const a = song.pieces[i].join, b = i + 2 < N ? song.pieces[i + 1].join : song.pieces[i + 1].end; for (let j = 0; j < WIDE; j++) assert.equal(a.H[(a.n - 1) * WIDE + j], b.H[j], `held vowel ${i} is the same from both sides`); }
 
 // a scale: the tone, the vowel on the beat, nothing between the notes, silence before and after, the same twice
 const beat = 0.5, scale = [60, 62, 64, 65, 67, 65, 64, 62, 60], notes = scale.map((note, i) => ({ t: 0.5 + i * beat, note, syl: i })); notes.at(-1).off = 0.5 + 9 * beat;
