@@ -42,6 +42,7 @@ function softClipCurve() {
 
 /** Seconds the skip back memory keeps (the SP-404MKII keeps 25 by default). */
 export const SKIP_SECONDS = 20;
+const REST_MS = 5 * 60000;
 
 // the voice class of each instrument type (anything else is the modular SYNTH)
 const VOICE_OF = { sampler: SamplerVoice, kit: KitVoice, macry: MacryVoice, fm: FmVoice, acoustic: PmVoice, choir: PmVoice, vocoder: VocoderVoice, grain: GrainVoice, singer: SingerVoice };
@@ -76,6 +77,10 @@ export class Engine {
       this.buffer = this.wantBuffer();
       this.ctx = new AC({ latencyHint: HINTS[this.buffer] });
       this.build();
+      // Never exactly nothing at the output: after 30 s of zeros Chrome puts the device away, and coming back is where the
+      // sound can stay broken (soundwatch.js). -160 dB, straight to the device; an export has none of it.
+      const hum = this.ctx.createConstantSource();
+      hum.offset.value = 1e-8; hum.connect(this.ctx.destination); hum.start();
     }
     return this.ctx;
   }
@@ -88,7 +93,9 @@ export class Engine {
 
   /** Must run inside a user gesture (tap or key). */
   unlock() {
-    if (this.ctx && this.needsRestart) this.restart();
+    this.usedAt = performance.now();
+    // (a tap in the 12 ms in which the sound goes to sleep: a new one at once, or the song would play into a closed gate)
+    if (this.ctx && (this.needsRestart || this.sleeping)) this.restart();
     this.ensure();
     if (!this.skipP || this.skipCtx !== this.ctx) this.startSkipBack();
     try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* not supported */ }
@@ -208,6 +215,8 @@ export class Engine {
     // an interruption (screen off, call) can leave a resumed context distorted on iOS:
     // remember it and start a fresh context on the next tap
     ctx.onstatechange = () => { if (ctx.state === 'interrupted') this.needsRestart = true; this.onState?.(ctx.state); };
+    // the audio device failed: the page would go on as if everything played
+    ctx.addEventListener?.('error', () => { if (ctx === this.ctx) { this.needsRestart = true; this.onState?.('error'); } });
   }
 
   /** True when the mix went over 0 dBFS (before the safety clipper) in the last ~40 ms. */
@@ -355,6 +364,9 @@ export class Engine {
       this.masterG.disconnect(this.clipPre);
       this.masterG.connect(node).connect(this.clipPre);
       this.limiter = node;
+      // every sound passes here: values that are no numbers would silence the whole song for good
+      node.port.onmessage = ({ data }) => { if (data === 'broken' && ctx === this.ctx) this.onState?.('broken'); };
+      node.onprocessorerror = () => { if (ctx === this.ctx) this.onState?.('broken'); };
     } catch { /* stays with the safety clipper alone */ }
   }
 
@@ -376,7 +388,7 @@ export class Engine {
     this.pm = this.drumsReady = this.grains = this.voxes = false;
     this.workletP = this.pmP = this.grainP = this.voxP = null;
     this.ears.clear();
-    this.needsRestart = false;
+    this.needsRestart = this.sleeping = false;
     this.ch = null;
     this.tracks = null;
     this.chokes.forEach((m) => m.clear());
@@ -395,8 +407,10 @@ export class Engine {
     const t = ctx.currentTime;
     const g = this.outGate?.gain;
     if (g) { g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.linearRampToValueAtTime(0, t + 0.012); }
-    setTimeout(() => { this.sleeping = false; if (this.ctx === ctx) this.restart(); }, 40);
+    setTimeout(() => { if (this.ctx === ctx) this.restart(); }, 40);
   }
+  /** Nothing played and nobody touched it for minutes: the audio device is given back, the next tap opens it again. */
+  rest(now = performance.now()) { if (this.ctx && !this.inputOpen && now - (this.usedAt ?? now) > REST_MS) this.sleep(); }
 
   /** After the project object was replaced in place (load, undo). */
   /** After undo or redo: only the instruments that changed lose their voices; effects keep running. */

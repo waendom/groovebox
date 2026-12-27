@@ -89,7 +89,8 @@ export class Voice {
     const lf = CLAMP(Math.log2(this.f0 / 220), -1.6, 2), q = this.Q; q[0] = 1; q[1] = lf; q[2] = lf * lf - 0.5; q[3] = this.eff; const { ex } = this.m.k; const [last, lastB] = this.m.last[p.said ? 1 : 0]; ex.mouthout(this.p.h, last, lastB, this.p.q, this.p.mo, W, 8 * K + 1);
     const o = this.now, mo = this.Mo; for (let j = 0; j <= 2 * K; j++) o[j] = mo[j]; o[2 * K] = CLAMP((o[2 * K] + 1) / 2, 0, 1);
     // a tone that is held: what the singer's own long tones did, from the same moment on in loudness, colour, breath and pitch
-    const age = t - this.beatT - 0.3, w0 = this.sounding ? CLAMP(age / 0.25, 0, 1) : 0, w = w0 * w0 * (3 - 2 * w0), take = this.m.holds[SINGERS[this.singer].hold][this.take], len = take.length / 11; this.hold = w;
+    // (another VOICE may be chosen in the middle of a note, and not every singer has as many long tones)
+    const age = t - this.beatT - 0.3, w0 = this.sounding ? CLAMP(age / 0.25, 0, 1) : 0, w = w0 * w0 * (3 - 2 * w0), takes = this.m.holds[SINGERS[this.singer].hold], take = takes[this.take % takes.length], len = take.length / 11; this.hold = w;
     if (w > 0) {
       const y = (this.takeAt + Math.max(0, age) * 100) % (2 * len - 2), z = y > len - 1 ? 2 * len - 2 - y : y, i = Math.min(len - 2, z | 0), v = z - i, r = this.held; for (let c = 0; c < 11; c++) r[c] = (take[i * 11 + c] + (take[(i + 1) * 11 + c] - take[i * 11 + c]) * v) * HOLDS.scale[c];
       const s = this.m.shapes, deep = w * (0.4 + 1.5 * this.c.drift); for (let j = 0; j < K; j++) { let e = 0.6 * r[1]; for (let c = 0; c < 8; c++) e += 0.5 * s[j * 8 + c] * r[2 + c]; o[j] += deep * e; o[K + j] += deep * 0.7 * (0.6 * r[1] + r[10]); }

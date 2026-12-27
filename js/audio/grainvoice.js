@@ -40,6 +40,7 @@ export class GrainVoice {
       try {
         this.node = new AudioWorkletNode(ctx, 'gb-grain', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2], processorOptions: from });
         this.source = from.key ?? from.track;
+        this.node.onprocessorerror = () => { if (this.alive) this.build(); };
       } catch { this.node = null; }
     } else {
       // the module or the sample is still loading: built again once it is there, with the notes that came meanwhile

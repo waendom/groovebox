@@ -105,8 +105,9 @@ class Limiter extends AudioWorkletProcessor {
     const cap = W + 1;
     let { w, qh, qn, bi, sum, env, n } = this;
     for (let k = 0; k < ol.length; k++, n++) {
-      const xl = il ? il[k] : 0, xr = ir ? ir[k] : 0;
-      const a = Math.max(Math.abs(xl), Math.abs(xr));
+      let xl = il ? il[k] : 0, xr = ir ? ir[k] : 0;
+      let a = Math.max(Math.abs(xl), Math.abs(xr));
+      if (!(a < 1e9)) { xl = xr = a = 0; if (!this.told) { this.told = true; this.port.postMessage('broken'); } } // no number: silence here, and the engine is told
       const req = a > ceil ? ceil / a : 1;
       // queue: drop larger values from the back, then the expired front
       while (qn && qv[(qh + qn - 1) % cap] >= req) qn--;

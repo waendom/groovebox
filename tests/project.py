@@ -80,6 +80,19 @@ def project_checks(browser, base, add=None):
       const small = a.bufferMs(); a.player.start({ mode: 'song', row: 0 }); await wait(() => e.running && a.player.stepIndex > 2 && e.hits.some((h) => h.level > 0)); out.push(e.buffer, e.ctx !== ctx, a.bufferMs() > small); a.player.stop();
       a.go('system'); a.pick('BUFFER'); a.screenInput({ type: 'edit', dir: 'right' }); a.player.start({ mode: 'song', row: 0 }); out.push(e.buffer); a.player.stop(); a.screenInput({ type: 'edit', dir: 'left' }); a.project.name = 'ANOTHER'; out.push(e.wantBuffer()); a.project.name = name; a.buffer.grown = {}; return out; }""")
     check('Ein Song mit Aussetzern bekommt ab dem nächsten PLAY einen längeren Puffer, nur er; SHORT von Hand', grows == [0, True, 0, True, True, 1, True, True, 0, 0], grows)
+    # the sound itself: what must never leave a song playing in silence (js/audio/soundwatch.js)
+    healed = js("""async () => { const e = a.engine, out = {}, wait = (f, why) => new Promise((ok, no) => { const t0 = performance.now(), look = () => (f() ? ok() : performance.now() - t0 > 9000 ? no(Error(why)) : setTimeout(look, 40)); look(); });
+      const f = new Float32Array(2048), heard = async (why) => { const an = e.ctx.createAnalyser(); an.fftSize = 2048; e.outGate.connect(an); await wait(() => { an.getFloatTimeDomainData(f); return f.some((v) => Math.abs(v) > 1e-3); }, why); return true; };
+      const play = () => { e.unlock(); return a.player.start({ mode: 'song', row: 0 }); };
+      a.player.stop(); e.sleep(); play(); out.asleep = await heard('stumm nach PLAY im Einschlafen') && e.ctx.currentTime < 8 && e.outGate.gain.value === 1;
+      const bad = e.ctx, s = bad.createConstantSource(), w = bad.createWaveShaper(); w.curve = new Float32Array([NaN, NaN, NaN]); s.connect(w).connect(e.masterIn); s.start();
+      await wait(() => e.ctx && e.ctx !== bad, 'kaputte Werte bleiben'); out.numbers = await heard('stumm nach kaputten Werten') && a.player.playing && /STARTED AGAIN/.test(a.ui.msg?.text);
+      const slow = e.ctx, at = slow.currentTime, real = Object.getOwnPropertyDescriptor(BaseAudioContext.prototype, 'currentTime').get; Object.defineProperty(slow, 'currentTime', { configurable: true, get() { return at + (real.call(slow) - at) / 2; } });
+      await wait(() => e.ctx && e.ctx !== slow, 'halbe Uhr bleibt'); out.clock = await heard('stumm nach halber Uhr') && a.player.playing;
+      const last = e.ctx; last.dispatchEvent(new Event('error')); out.enough = e.ctx === last && /RESTART ENGINE/.test(a.ui.msg?.text);
+      a.player.stop(); e.usedAt = performance.now() - 6 * 60000; await wait(() => !e.ctx, 'Gerät nicht zurückgegeben'); e.unlock(); out.rest = !!e.ctx; return out; }""")
+    check('Der Ton kommt wieder: PLAY im Einschlafen, kaputte Werte, eine Uhr mit halbem Tempo; höchstens zweimal in der Minute; nach fünf Minuten Ruhe gibt er das Gerät zurück',
+          healed == {'asleep': True, 'numbers': True, 'clock': True, 'enough': True, 'rest': True}, healed)
     js("async () => { a.project.name = 'SUMME'; a.go('prec'); a.pick('QUANTIZE'); }")
     for _ in range(10):
         key('ArrowDown', 'KeyX')

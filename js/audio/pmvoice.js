@@ -67,6 +67,7 @@ export class PmVoice {
           numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [p.model === VOCAL_MODEL ? 2 : 1],
           processorOptions: { choir: this.inst.type === 'choir', model: ACOUSTIC_MODEL_IDS[p.model] ?? 'test', pool: POOL },
         });
+        this.node.onprocessorerror = () => { if (this.alive) this.build(); };
       } catch { this.node = null; }
     } else {
       // the module is still loading (the first tap) or failed: build again once it is there

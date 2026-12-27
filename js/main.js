@@ -1,5 +1,6 @@
 import { syncSpeechEditor, vocalTap } from './screens/vocal-pages.js';
 import { SoundBuffer } from './state/buffer.js';
+import { SoundWatch } from './audio/soundwatch.js';
 import { prepareProject } from './audio/vocoder.js';
 import { prepareSingers } from './vox/prepare.js';
 import { bySyllable, isSinger } from './sequencer/lyrics.js';
@@ -1352,11 +1353,23 @@ function pianoKeyFor(n) {
   return n >= base && n < base + 12 ? n : base + ((((n - base) % 12) + 12) % 12);
 }
 let bufferAt = 0;
+const sound = new SoundWatch();
+/** Nothing right comes out any more (j./audio/soundwatch.js): a new audio context, and the song goes on from the row it is in. */
+function healSound() {
+  if (!sound.mayHeal(performance.now())) { app.msg('NO SOUND? PROJECT: AUDIO, RESTART ENGINE'); return; }
+  const on = player.playing && { ...player.mode, row: player.pos.row, live: player.live.map((x) => x && { ...x }) };
+  player.stop();
+  engine.restart();
+  engine.unlock();
+  if (on) player.start(on);
+  app.msg('THE SOUND HAD STOPPED. STARTED AGAIN');
+}
 /** Twice a second while a song plays: does it drop out on this device? Then its next PLAY gets a longer buffer. */
 function watchBuffer(now) {
   if (now - bufferAt < 500) return;
   bufferAt = now;
-  if (!player.playing) { buffer.seen = null; return; }
+  if (sound.look(now, engine.now, engine.ctx, player.playing && !document.hidden)) healSound();
+  if (!player.playing) { buffer.seen = null; if (!taken.playing && !preview.playing) engine.rest(now); return; }
   if (buffer.watch(now, engine.dropouts(), project.name, engine.buffer, engine.ctx)) app.msg('SOUND DROPPED OUT. STEADIER ON NEXT PLAY');
 }
 let frameId;
@@ -2199,6 +2212,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && han
 window.addEventListener('pagehide', goToSleep);
 document.addEventListener('freeze', goToSleep);
 engine.onState = (state) => {
+  if (state === 'error' || state === 'broken') healSound();
   if (state === 'interrupted' && player.playing) { player.stop(); app.msg('STOPPED: THE SOUND WAS INTERRUPTED'); }
   needsDraw = true;
 };
