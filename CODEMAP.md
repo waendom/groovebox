@@ -223,7 +223,7 @@ In the order it happens. Nothing here knows the DOM or the project; only `proces
 | All of that together, in a worker, kept per text, voice and mode | `words.js` (`prepareWords`), `worker.js`, `prepare.js` (`prepareSinger`, `preparedWords`) |
 | Moods and knobs → the controls of the voice. `controlsOf` by name: the way in for a player that sings by itself later | `express.js` (`MOODS`, `REACH`, `controlsInto`, `habitsOf`) |
 | Notes → commands with times (consonant before the beat, joins, ends, breaths) | `perform.js` (`Performer`, `renderLine` for tests) |
-| The voice, 200 frames a second: where the mouth is (`look`), the next value of pitch and effort (`sing`), knobs into tone and hiss (`frame`), playback (`process`) | `core.js` (`Voice`); `CONTROLS` in `controls.js` (light, also for the page); weights `tone-data.js`, `tune-data.js`; the singers' own long tones `holds-data.js` |
+| The voice, 200 frames a second: where the mouth is (`look`), the next value of pitch and effort (`sing`), knobs into tone and hiss (`frame`), playback (`process`) | `core.js` (`Voice`); `CONTROLS` and the commands in `controls.js` (light: the page may import that, never `core.js` or a `*-data.js`; `vox-node` watches it); weights `tone-data.js`, `tune-data.js`; the singers' own long tones `holds-data.js` |
 | The worklet `gb-vox` | `processor.js` (everything arrives as AudioParams, so an export equals live) |
 
 Which syllable a note sings: `js/sequencer/lyrics.js` (`Lyrics` while playing, `phraseWords` for the pages; `SYL` and `GLD`),

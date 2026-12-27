@@ -93,6 +93,19 @@ python3 tools/voice/examples.py /tmp/songG song; python3 ../singer-f/tools/voice
 `listen.py` puts them side by side at one loudness (for the human examples it needs the recordings, see `tools/voice/g/README.md`). The first reference
 recordings (`33d8585` against `9ff6f4d`): `tools/voice/recordings.py` in a checkout of `singer-development`.
 
+## What is fetched when
+
+Everything comes from the app's own address, nothing from anywhere else, and nobody has to install or confirm anything. Compressed sizes, watched in Chrome:
+
+| When | What | MB |
+| --- | --- | ---: |
+| The app opens | nothing of the voice | 0 |
+| A song has its first SINGER, or one is chosen | mouth, sound, pitch, long tones | 1.5 |
+| ... with it, if VOCODER has not fetched it already | dictionary and guesser of pronunciation | 1.1 |
+| Something is spoken for the first time | the mouth that speaks | 0.6 |
+
+After that it sings without a connection as long as the page is open. Like the rest of the app it is not kept for a start without one: there is no service worker.
+
 ## Setting up
 
 The app needs nothing but a browser: `python3 -m http.server`, no build step. Tests: Node 22, Python 3 with `tools/voice/requirements.txt`, Chrome;

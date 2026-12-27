@@ -1,7 +1,7 @@
 // The voice itself, without an audio context: the compiled part, the mouth's pieces, vowels on the beat, tone, melisma,
 // joins, rests, breath, moods, level, speed. Measured numbers, no judgement of beauty. --wav DIR writes the test phrases.
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { PLAIN, SIMD } from '../js/vox/wasm.js';
 import { bytesOf, kernel, weights } from '../js/vox/kernel.js';
 import { CONTROL_KEYS, POINTS, Voice } from '../js/vox/core.js';
@@ -22,6 +22,9 @@ const wav = (name, x) => { if (!dir) return; mkdirSync(dir, { recursive: true })
 
 // the compiled part says the same with and without SIMD, and what it was taught fits the numbers that were written down
 { const go = (code) => { const ex = new WebAssembly.Instance(new WebAssembly.Module(bytesOf(code))).exports, f = (p, n) => new Float32Array(ex.memory.buffer, p, n), put = (a) => { const p = ex.alloc(4 * a.length); f(p, a.length).set(a); return p; }, wave = (n, k) => Float32Array.from({ length: n }, (_, i) => Math.sin(i * k) * 0.4); const h = put(wave(16, 1.3)), w = put(wave(16 * 641, 0.37)), b = put(wave(641, 0.11)), q = put(Float32Array.of(1, 0.3, -0.4, 0.2)), o = ex.alloc(4 * 164); ex.mouthout(h, w, b, q, o, 16, 641); return f(o, 161).slice(); }, a = go(SIMD), b = go(PLAIN); assert.ok(a.every((v, i) => Number.isFinite(v) && Math.abs(v - b[i]) < 1e-4) && a.some((v) => Math.abs(v) > 0.1), 'SIMD and plain agree'); assert.equal(kernel(), kernel()); assert.equal(weights(TONE.out).length, (TONE.W + 1) * (8 * POINTS + 1)); }
+
+// opening the app fetches none of the voice: that comes with the first SINGER in a song
+{ const seen = new Set(), walk = (u) => { if (seen.has(u.href)) return; seen.add(u.href); for (const m of readFileSync(u, 'utf8').matchAll(/^\s*(?:import|export)\b[^;'"]*?from\s*['"](\.[^'"]+)['"]|^\s*import\s*['"](\.[^'"]+)['"]/gm)) walk(new URL(m[1] ?? m[2], u)); }; walk(new URL('../js/main.js', import.meta.url)); const vox = [...seen].filter((u) => u.includes('/js/vox/')); assert.ok(seen.size > 80 && vox.length > 3); assert.deepEqual(vox.filter((u) => /-data\.js|wasm\.js|core\.js/.test(u)), [], 'the page fetches the voice at the start'); }
 
 const line = 'Take me somewhere I have never been.', song = await prepareWords({ text: line, voice: 0 }), N = song.syl.length;
 // every piece is whole: finite, begins and ends where the next takes over, no gaps in the mouth's way, short enough to play live

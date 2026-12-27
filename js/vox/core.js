@@ -5,15 +5,15 @@
 // tone and a stretch of coloured hiss. The pitch is drawn step by step by a third network that has seen how people get to a
 // written note, and long tones move the way the singer's own long tones did (holds-data.js).
 // Everything is allocated once: this runs in the audio thread and, the same to the last bit, in tests and exports.
-import { CONTROLS } from './controls.js';
+import { AGAIN, CONTROLS, END, JOIN, START, TIED } from './controls.js';
 import { kernel, bytesOf, weights } from './kernel.js';
 import { TONE } from './tone-data.js';
 import { TUNE } from './tune-data.js';
 import { HOLDS } from './holds-data.js';
 import { SINGERS } from './singers.js';
-export { CONTROLS, CONTROL_KEYS } from './controls.js';
+export { AGAIN, CONTROLS, CONTROL_KEYS, END, JOIN, START, TIED } from './controls.js';
 
-export const START = 1, JOIN = 2, END = 3, AGAIN = 4, TIED = 5, POINTS = 80, FRAME = 0.005;
+export const POINTS = 80, FRAME = 0.005;
 const K = POINTS, LT = 1024, NVX = 165, VZ = 4, OUT = 244, MAXF = 2048, RING = 8192, MASK = RING - 1, AHEAD = 0.025, LAYERS = 6 * 80 * 48;
 const MEL = (f) => 1127 * Math.log(1 + f / 700), STEP = MEL(18000) / (K - 1), CLAMP = (x, a, b) => (x < a ? a : x > b ? b : x);
 /** Frequencies of the 80 places. */

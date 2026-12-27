@@ -28,7 +28,7 @@ def main(mouth,said,tone,tune,root):
     conv=(PF['S']['es']/S['es']).astype(np.float32); wr(root,'tone-data.js',TONE=dict(W=W,lively=float(vo.get('lively',1.)),net=net(t),out=out,said=out2,norm=b64(np.concatenate([S['em'],S['es'],S['nm'],S['ns'],(PC*conv[:,None]).ravel()]).astype(np.float32)),phase=b64(MPH.astype(np.float32))))
     u,_=load_(tune); a={k:x.d for k,x in u.items()}; ks=[i for i,s in enumerate(SPK) if s in('acv','aid') or s[0] in 'fm']; t=[a['e'].ravel()[None][0],a['e2'].ravel(),a['sp'][ks].ravel(),a['i'],a['ib']]
     for k in range(len(pn.PD)): t+=[a[f'a{k}'],a[f'b{k}'],a[f'v{k}'],a[f'z{k}']]
-    t+=[a['o'].ravel(),a['ob']]; t=[x if x.ndim>1 and x.size>400 else x.ravel() for x in t]; wr(root,'tune-data.js',TUNE=dict(PE=pn.PE,PS=pn.PS,kinds=pn.NC,singers=[SPK[i] for i in ks],net=net(t)),KIND={k:v for k,v in pn.CL.items()})
+    t+=[a['o'].ravel(),a['ob']]; t=[x if x.ndim>1 and x.size>400 else x.ravel() for x in t]; wr(root,'tune-data.js',TUNE=dict(PE=pn.PE,PS=pn.PS,kinds=pn.NC,singers=[SPK[i] for i in ks],net=net(t)))
     HO=PF['H']; sc=np.zeros(11); T_={}
     for s in ('f1','f8','m1','m5','m6','m11','acv','aid'):
         L=sorted(HO.get(s,[]),key=lambda x:-len(x[0]))[:9]; T_[s]=[x[0][:900:2] for x in L]
@@ -41,5 +41,5 @@ def main(mouth,said,tone,tune,root):
         r=[]
         for w in('mid','start','end'): b=DC.get((c,'mid',1),(.07,0)); r.append([round(1000*(DC[(c,w,n)][0] if (c,w,n) in DC and DC[(c,w,n)][1]>=8 else b[0])) for n in(1,2,3)])
         SU[c]=r
-    wr(root,'sung-data.js',SUNG=SU,SHUT={k:round(DR.get(k,.6),2) for k in STOP})
+    wr(root,'sung-data.js',SUNG=SU,SHUT={k:round(DR.get(k,.6),2) for k in STOP},KIND={k:v for k,v in pn.CL.items()})
 if __name__=='__main__': main(*sys.argv[1:5],sys.argv[5] if len(sys.argv)>5 else os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)),'../../..')))

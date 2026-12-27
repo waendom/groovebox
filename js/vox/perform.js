@@ -1,7 +1,7 @@
 // From notes to what the voice has to do when: a consonant begins before the beat so that the vowel is on it, a note
 // that follows directly is joined to the one before, a note on its own begins and ends in silence. Knows nothing about
 // audio: it hands out commands with times (`send`) and takes back those that have not happened yet (`cancel`).
-import { AGAIN, END, JOIN, START, TIED } from './core.js';
+import { AGAIN, END, JOIN, START, TIED } from './controls.js';
 
 const GAP = 0.09, CLOSE = 0.03;   // rests shorter than this are sung through; a last consonant starts this much early
 export const leadOf = (p) => { let s = 0; const b = p.beat >= 0 ? p.beat : p.n - 1; for (let f = 0; f < b; f++) s += p.D[f]; return s; };

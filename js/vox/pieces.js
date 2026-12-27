@@ -4,8 +4,7 @@
 // the vowels. Runs beside the audio thread; the voice only gets finished numbers.
 import { PHONES, isVowel } from './phones.js';
 import { lengthsOf } from './lengths.js';
-import { SUNG, SHUT } from './sung-data.js';
-import { KIND } from './tune-data.js';
+import { KIND, SHUT, SUNG } from './sung-data.js';
 
 export const FRAME = 0.005;
 const ARRIVE = 40, LEAVE = 24, STAY = 240, QUIET = 40, OUT = 100, STOPS = new Set(Object.keys(SHUT)), LIKE = { Q: 'Q', AX: 'AX' }; // frames a vowel takes from its onset to where a note stands on it, and from there to its end
