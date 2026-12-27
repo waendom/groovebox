@@ -8,7 +8,7 @@ import { kernel, weights } from './kernel.js';
 const TAU = [1, 3, 8, 20, 60], CTX = 3;
 export class Mouth {
   constructor(v) {
-    this.v = v; this.k = kernel(); const { W, EM, SE, NZ, tokens, singers } = v, w = weights(v.net), T = tokens.length, S = singers.length;
+    this.v = v; this.k = kernel(); this.stays = new Map(); const { W, EM, SE, NZ, tokens, singers } = v, w = weights(v.net), T = tokens.length, S = singers.length;
     this.no = new Map(tokens.map((t, i) => [t, i])); this.em = w.slice(0, T * EM); this.sp = w.slice(T * EM, T * EM + S * SE); this.w = this.k.floats(w.subarray(T * EM + S * SE)); this.dil = this.k.room(4 * v.dil.length); this.k.i32(this.dil, v.dil.length).set(v.dil);
     this.nin = EM * (2 * CTX + 1) + 2 * TAU.length + 6 + SE + NZ;
   }

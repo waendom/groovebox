@@ -8,7 +8,7 @@ import { SUNG, SHUT } from './sung-data.js';
 import { KIND } from './tune-data.js';
 
 export const FRAME = 0.005;
-const ARRIVE = 40, LEAVE = 24, STAY = 300, QUIET = 40, OUT = 100, STOPS = new Set(Object.keys(SHUT)), LIKE = { Q: 'Q', AX: 'AX' }; // frames a vowel takes from its onset to where a note stands on it, and from there to its end
+const ARRIVE = 40, LEAVE = 24, STAY = 240, QUIET = 40, OUT = 100, STOPS = new Set(Object.keys(SHUT)), LIKE = { Q: 'Q', AX: 'AX' }; // frames a vowel takes from its onset to where a note stands on it, and from there to its end
 const willing = (id) => { const p = PHONES[id], t = p?.type; return t === 'vowel' || t === 'diph' ? 1.6 : t === 'stop' || t === 'affr' ? (p.voiced ? 1 : 0.7) : t === 'fric' ? 1.2 : 1; };
 const sungMs = (id, where, n) => { const x = SUNG[id]; if (!x) return PHONES[id]?.ms ?? 60; const r = x[{ mid: 0, start: 1, end: 2 }[where]] ?? x[0]; return r[Math.min(n, 3) - 1] ?? r[0]; };
 
@@ -35,8 +35,11 @@ function cut(row, H, width, a, b, beat) {
 export function piecesOf(mouth, who, syl, { artic = 0.6, loop = false, sung = true, seed = 1 } = {}) {
   const k = 0.85 + 0.25 * artic, w = mouth.v.W, n = syl.length, out = syl.map((_, i) => ({ start: null, end: null, join: null, next: i + 1 < n ? i + 1 : loop ? 0 : -1, again: null }));
   const S = (i, where) => soundsOf(syl[i], sung, k, where), stand = (s, at) => at + (sung ? ARRIVE : Math.round(s.ms / 5 * 0.55)), run = (row, a, b) => mouth.frames(row.tok, who, seed + row.n * 7 + a);
-  // a vowel that is held does not stand still: how the mouth goes on moving in it, once for every vowel of the line
-  const stays = new Map(), stayOf = (id) => { if (!sung || !isVowel(id)) return null; if (!stays.has(id)) { const row = new Row(), a = 90; row.add('_', 100); row.add(id, 5 * (STAY + 120)); row.add('_', 100); const H = mouth.frames(row.tok, who, seed + stays.size * 31 + 5, a, a + STAY); for (let j = 0; j < w; j++) { let m = 0; for (let f = 0; f < STAY; f++) m += H[f * w + j] / STAY; for (let f = 0; f < STAY; f++) H[f * w + j] -= m; } stays.set(id, H); } return stays.get(id); };
+  // a vowel that is held does not stand still: how the mouth goes on moving in it, once for every vowel of a singer
+  const stayOf = (id) => {
+    if (!sung || !isVowel(id)) return null; const key = `${who} ${id}`; let H = mouth.stays.get(key); if (H) return H; const row = new Row(), a = 70; row.add('_', 50); row.add(id, 5 * (STAY + 90)); row.add('_', 50); H = mouth.frames(row.tok, who, [...key].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 1e6, 7), a, a + STAY);
+    for (let j = 0; j < w; j++) { let m = 0; for (let f = 0; f < STAY; f++) m += H[f * w + j] / STAY; for (let f = 0; f < STAY; f++) H[f * w + j] -= m; } mouth.stays.set(key, H); return H;
+  };
   const vowel = (row, s) => row.add(s.core, s.held ? s.ms : 200);
   // phrases: everything that is sung on without a pause
   for (let a = 0; a < n;) {

@@ -615,22 +615,25 @@ which words were guessed; what you write there (`zor-a-VEL-ian` or real sounds, 
 
 ### The voice
 
-No recording is stored or played, and nothing leaves the browser. A small network per speaker (200 KB) has learned how the
-mouth moves from sound to sound and gives a shape every five milliseconds. The voice itself is made pulse by pulse: a model of
-the vocal folds (Liljencrants and Fant) from pressed to breathy, sent through that shape. So tone, length and expression are
-free, and a vowel can be held for as long as a note lasts. Noise comes from where it comes from in a mouth: a little air between
-the folds, far below the tone in the low range and reaching it only at the top, more with BREATH; and for s, f, v, z and their
-like a hiss of their own at the teeth and lips, while the folds go on under v and z.
+No recording is stored or played, and nothing leaves the browser. Three networks have learned from people what happens between
+the letters and the sound, and work it out on the device. The first knows how a mouth goes from sound to sound: every five
+milliseconds it says what the tone and the hiss are like up to 18 kHz, from the sounds before and after, how long they last and
+who sings. The second makes the sound from that, period by period, at any pitch. The third draws how a voice gets to a written
+note, how exactly it stays there and how the loudness swells through a phrase, never twice the same; DRIFT says how much of it
+is let through. Tone, length and expression stay free, and a held vowel goes on living for as long as the note lasts.
 
-* The mouths were trained on speech of a [VITS](https://github.com/jaywalnut310/vits) model (Jaehyeon Kim and others, MIT)
-  for the [VCTK corpus](https://datashare.ed.ac.uk/handle/10283/3443) (Yamagishi, Veaux, MacDonald, University of Edinburgh,
-  CC BY 4.0), two of its speakers. What was learned are numbers of this project; no sentence of the corpus is in them.
-* The colour of the six voices comes from vowels of [VocalSet](https://doi.org/10.5281/zenodo.1442513) (CC BY 4.0), the same
-  measurements the VOCAL instrument uses, see below. The singers' studio recordings themselves were the yardstick for how much
-  air a voice loses, for the phase of its pulses and for the balance of each voice up to 20 kHz; none of them is in the app.
+* The mouth that sings learned from four hours of people singing English:
+  [ACV-001](https://github.com/Archivoice/ACV-001) (YiChen “Jonathan” Huang, CC BY-SA 4.0) and the
+  [Project AI❤dol Public English Dataset](https://github.com/lottev1991/project-aidol-public-english-dataset) (Lotte V,
+  @lottev1991, CC BY-SA 4.0). Neither of these two voices is in the app: they taught the others how English is sung.
+* The six voices are named after six singers of [VocalSet](https://doi.org/10.5281/zenodo.1442513) (Wilkins, Seetharaman, Wahl,
+  Pardo, CC BY 4.0) and learned from their held notes.
+* The mouth that speaks also learned from people who read: [Kathleen](https://github.com/rhasspy/dataset-voice-kathleen) (CC0) and
+  two speakers of the [VCTK corpus](https://datashare.ed.ac.uk/handle/10283/3443) (Yamagishi, Veaux, MacDonald, University of
+  Edinburgh, CC BY 4.0).
 * Pronunciations: [CMUdict](https://github.com/cmusphinx/cmudict). The guesser for unknown words was trained on it; on words
   it had not seen it gets 7 of 100 sounds wrong.
-* How it is built and how to make the reference recordings again: `SINGER.md`. How it was made and measured: `tools/voice/README.md`. The measuring was done with a speech recogniser, not by ear.
+* How it is built and how to compare it with earlier versions: `SINGER.md`. How it was taught and measured: `tools/voice/g/README.md`. All measuring was done with programs, not by ear.
 
 ## Choir and vocoder instruments
 

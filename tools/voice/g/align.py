@@ -51,7 +51,7 @@ def align(p,S,d,ph,spk,rounds=3,lam=.25):
         o[-1]=(o[-1][0],o[-1][1]-ex) if ex<0 else o[-1]; tk=[(q,m) for q,m in o if m>0] if r==rounds-1 else [(q,max(m,2)) for q,m in o]
     return lay(tk)[0],float(cost)
 if __name__=='__main__':
-    p,o=load_('acg2.pkl'); S=o['S']
+    p,o=load_('acr1.pkl'); S=o['S']
     if 'check' in sys.argv: # songs whose sounds are marked by hand: stretches of 6 s, told only the order and spoken lengths
         from evalac import tests; r=np.random.default_rng(0); er=[]; LEN=json.load(open('/tmp/par/phones.json')); ml={}; [ml.setdefault(a,[]).append(b) for s in LEN for a,b in s]; ml={k:np.median(v) for k,v in ml.items()}
         for d,a,b in tests():

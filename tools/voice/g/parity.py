@@ -1,6 +1,6 @@
 """Does the compiled part say the same as the training code? parity.py SUNG.pkl TONE.pkl TUNE.pkl (after export.py): writes inputs, runs parity.mjs, compares."""
 import sys,os,json,subprocess
-from ac import *; from voc import *; import pn4 as pn
+from ac import *; from voc import *; import pn
 from evalac import tests
 T0='/tmp/par'; os.makedirs(T0,exist_ok=True); here=os.path.dirname(os.path.abspath(__file__)); p,o=load_(sys.argv[1]); v,vo=load_(sys.argv[2]); u,_=load_(sys.argv[3]); S=o['S']; d,a,b=tests()[1]
 toks=[(t,int(x),int(y)) for t,x,y in d['tok'] if y>a and x<a+800]; s0,s1=toks[0][1],toks[-1][2]; n=s1-s0; sub=dict(d,tok=[(t,x-s0,y-s0) for t,x,y in toks]); c,x=frames(sub['tok'],d['g'][s0:s1],d['eff'][s0:s1],0,n); y=fwd(p,c[None],x[None],np.array([SID['f1']]),np.zeros((1,n,NZ),np.float32)).d[0]

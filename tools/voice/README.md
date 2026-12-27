@@ -1,4 +1,7 @@
-# How the singer's numbers were made
+# How the singer's numbers were made, up to version F
+
+Since version G the voice is learned from recordings of people: `g/README.md`. What follows describes the engine before that
+(commit `c1094f6`, where these scripts run); pronunciation, syllables and lengths of spoken sounds are still from here.
 
 What the app needs is in `js/vox/` and `js/audio/english-words.js`; nothing in this folder is loaded by it. The way through the
 whole engine, and how to make the reference recordings again: `SINGER.md`. These are the scripts the numbers came from, as they

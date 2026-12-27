@@ -34,8 +34,9 @@ const quiet = { vib: 0, scoop: 0, drift: 0, fall: 0 }, sing = (own = quiet, o = 
 wav('scale', x); assert.deepEqual(x, sing(), 'the same notes give the same samples');
 assert.ok(rms(x, 0, 0.2) < 1e-6 && rms(x, notes.at(-1).off + 0.55, notes.at(-1).off + 0.75) < 1e-5, 'silence around it'); assert.ok(x.every((v) => Number.isFinite(v) && Math.abs(v) < 2));
 notes.forEach((q, i) => { const st = tone(x, q.t + 0.27, q.note); assert.ok(Math.abs(st - q.note) < 0.12, `note ${i}: ${st.toFixed(2)} for ${q.note}`); });
-{ // where the loudness of a vowel arrives, measured on syllables that begin with a stop or a hiss
-  const onset = (t) => { const e = (a) => rms(x, a, a + 0.012), top = Math.max(...[0.08, 0.12, 0.16].map((d) => e(t + d))); for (let d = -0.09; d < 0.12; d += 0.003) if ([0, 1, 2, 3].every((k) => e(t + d + k * 0.012) > 0.5 * top)) return d; return 1; };
+{ // where the loudness of a vowel arrives, measured below 1 kHz on syllables that begin with a stop or a hiss
+  const low = x.slice(); for (let k = 0; k < 3; k++) for (let i = 1; i < low.length; i++) low[i] = low[i - 1] + 0.12 * (low[i] - low[i - 1]);
+  const onset = (t) => { const e = (a) => rms(low, a, a + 0.012), top = Math.max(...[0.08, 0.12, 0.16].map((d) => e(t + d))); for (let d = -0.09; d < 0.12; d += 0.003) if ([0, 1, 2, 3].every((k) => e(t + d + k * 0.012) > 0.5 * top)) return d; return 1; };
   const s = song.syl, late = notes.filter((q) => ['T', 'S'].includes(s[q.syl].on[0])).map((q) => onset(q.t)); assert.ok(late.length >= 2 && late.every((d) => Math.abs(d) < 0.035), `vowel on the beat: ${late.map((d) => Math.round(d * 1000))} ms`); }
 assert.ok(song.pieces.slice(0, N).every((p) => leadOf(p.start) < 0.3), 'no syllable needs to begin more than 0.3 s before its beat');
 
@@ -65,6 +66,8 @@ for (const [s, who] of SINGERS.entries()) for (const [i, text] of PHRASES.entrie
   for (const [k, y] of Object.entries({ spoken, rap, sung })) { const l = db(rms(y, 0.3, y.length / sr - 0.4)); assert.ok(y.every(Number.isFinite) && l > -50 && l < -6, `${who.name} ${k} "${text}" ${l.toFixed(1)} dB`); if (k === 'sung') levels.push(l); made += y.length / sr; wav(`${who.name.replace(' ', '')}_${String(i).padStart(2, '0')}_${k}`, y); }
 }
 assert.ok(Math.max(...levels) - Math.min(...levels) < 14, `levels of the singers: ${Math.min(...levels).toFixed(1)} to ${Math.max(...levels).toFixed(1)} dB`);
+// a voice that is given up leaves its memory to the next one, which then sings as if it had its own
+{ const a = voiceOf(0), b = renderLine(a, song.pieces, notes, { sr, end: 2 }); a.free(); a.free(); const c = voiceOf(0); assert.equal(c.p, a.p); assert.deepEqual(renderLine(c, song.pieces, notes, { sr, end: 2 }), b); assert.notEqual(voiceOf(0).p, c.p); }
 // many times faster than it sounds, and no garbage: the audio thread must never wait
 { const v = voiceOf(0), out = new Float32Array(128); v.words(song.pieces); v.command(1, 0, 0, 0.1, 0.8); for (let i = 0; i < 400; i++) v.process(out, 128, i * 128 / sr, 60); const a = performance.now(); for (let i = 400; i < 400 + 3 * 375; i++) v.process(out, 128, i * 128 / sr, 60); const ms = performance.now() - a; assert.ok(ms < 900, `3 s of voice in ${ms.toFixed(0)} ms`); console.log(`One voice: ${(100 * ms / 3000).toFixed(1)} % of real time on one core here`); }
 console.log(`Pulse, mouth, beat, tone, melisma, joins, moods and ${made.toFixed(0)} s of the test phrases passed in ${((performance.now() - t0) / 1000).toFixed(1)} s`);

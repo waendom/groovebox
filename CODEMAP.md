@@ -200,17 +200,12 @@ mini map, letters at `mx(c)`; `.s-m` in screen.css; `info` line 19, `hints` line
 
 ## The singer: `js/vox/*` (text to voice)
 
-Acoustic listening branch: `python3 tools/voice/listening.py OUT` compares D to E on the same scores and with VocalSet.
-See `SINGER.md` for the order. The optional register fit in `tools/voice/acoustic/registers.mjs` only runs offline.
-`node tests/sustain-node.mjs` checks motion, ties, transfer and sample rates.
-`node tests/resonance-node.mjs` checks sung partials, level and pitch.
-`node tests/texture-node.mjs` checks voiced holds, transfer, neural correction and phase movement.
-`node tests/holdmotion-node.mjs` checks long holds and separation of singer motion.
-Use `tools/voice/holds/` for the motion fit, real vowel comparisons and blind player (see `SINGER.md`).
-Offline training and PCM evaluation: `tools/voice/neural/` (commands in `SINGER.md`).
+Version G: three networks learned from people, compiled arithmetic. How they were taught, from whom, licences: `tools/voice/g/README.md`.
+What changed since F and how to put F beside it: `SINGER.md`. `node tests/vox-node.mjs` checks what the voice does, `voxsound-node.mjs` how it
+sounds, in numbers.
 
 In the order it happens. Nothing here knows the DOM or the project; only `processor.js` runs in the audio thread, and only
-`prepare.js` knows that there is a worker. No recording is stored or played: the voice is made pulse by pulse.
+`prepare.js` knows that there is a worker. No recording is stored or played: the voice is made period by period.
 
 | Step | File, search for |
 | --- | --- |
@@ -220,28 +215,24 @@ In the order it happens. Nothing here knows the DOM or the project; only `proces
 | Sounds → syllables, stress, weak words, tapped T, linking | `syllables.js` (`layOut`) |
 | How long each sound lasts; when a spoken sentence says what, and its melody | `lengths.js`, `speech.js` (`speak`) |
 | Rap: syllables on the grid | `flow.js` (`flowOf`, `FLOWS`) |
-| How the mouth moves: a small learned network per speaker, a shape every 5 ms | `mouth.js` (`Mouth.frames`), numbers `voice-f.js`, `voice-m.js` |
-| What the network cannot know: where a sound hisses and where the folds go on, the top above 10 kHz | `clean.js` (`clean`, `open`, tables `HISS`, `TEETH`) |
-| Ways from syllable to syllable (`start`, `end`, `join`, `again`), a breath | `pieces.js` (`piecesOf`, `breathOf`) |
-| The six voices, how their vowels colour the mouth, and the balance of each (`tone`, `CRISP`) | `singers.js` (`SINGERS`, `colour`), measured shapes `singers-data.js` |
-| Held vowels, measured level and spectral variation from VOCAL | `sustain.js` (`sustains`, `contour`), continued by `Voice.look` in `core.js` |
-| Learned per-harmonic gain and measured motion | `texture.js`, `texture-data.js` (worker only) |
-| Joint pitch and level variation on held notes | `motion.js`, `motion-data.js` (seeded autoregression), `texture.js` (coupling) |
-| Sung vowel balance and pitch contours | `sustain.js` (registers, pitch), `core.js` (timing, nasals), `tract.js` (harmonic balance) |
+| How the mouth moves: a learned network, its last hidden numbers every 5 ms | `mouth.js` (`Mouth.frames`), weights `mouth-data.js` (sung), `said-data.js` (spoken, only fetched for SPEAK and RHYTHM) |
+| How long sung consonants last, share of the closure of a stop | `sung-data.js` (`SUNG`, `SHUT`) |
+| Ways from syllable to syllable (`start`, `end`, `join`, `again`), a breath, how a held vowel goes on moving (`stay`) | `pieces.js` (`piecesOf`, `breathOf`, `stayOf`) |
+| The six voices: which singer, colour (`db`) and loudness (`level`), both written by `tools/voice/g/calibrate.py` | `singers.js` (`SINGERS`) |
+| The compiled arithmetic: both networks, pitch net, FFT, one period, hiss, playback | `tools/voice/g/vox.c` → `build.sh` → `wasm.js`; the door to it, weights unpacked: `kernel.js` (`kernel`, `weights`) |
 | All of that together, in a worker, kept per text, voice and mode | `words.js` (`prepareWords`), `worker.js`, `prepare.js` (`prepareSinger`, `preparedWords`) |
 | Moods and knobs → the controls of the voice. `controlsOf` by name: the way in for a player that sings by itself later | `express.js` (`MOODS`, `REACH`, `controlsInto`, `habitsOf`) |
 | Notes → commands with times (consonant before the beat, joins, ends, breaths) | `perform.js` (`Performer`, `renderLine` for tests) |
-| Folds and mouth, sample by sample: tone, scoop, fall, vibrato, breath, grit | `core.js` (`Voice`, `CONTROLS`; air between the folds `CLEAR`, `leak`), pulse with its phase and filter `tract.js` (`Tract`, `pulses`) |
+| The voice, 200 frames a second: where the mouth is (`look`), the next value of pitch and effort (`sing`), knobs into tone and hiss (`frame`), playback (`process`) | `core.js` (`Voice`); `CONTROLS` in `controls.js` (light, also for the page); weights `tone-data.js`, `tune-data.js`; the singers' own long tones `holds-data.js` |
 | The worklet `gb-vox` | `processor.js` (everything arrives as AudioParams, so an export equals live) |
 
 Which syllable a note sings: `js/sequencer/lyrics.js` (`Lyrics` while playing, `phraseWords` for the pages; `SYL` and `GLD`),
 called in `player.js` `trigger(`. Own pronunciations: `project.say` (`{ word: 'Z AO1 R …' }`). Pages: `js/screens/singer.js`
 (INST: TEXT, VOICE, EXPR, PERF; `vsounds` = SOUNDS). Text field of VOCODER and SINGER: `js/ui/textfield.js`.
 Parameters `SINGER_PARAMS` in `js/state/schema.js`, presets `singerPresets` in `js/state/spoken.js`, level in `js/state/levels.js`.
-Tests: `voxtext-node`, `lyrics-node`, `vox-node` (`--wav DIR` writes the test phrases), `voxsound-node` (tone against hiss, pulse,
-balance, aliasing), `singer.py`. Parts of the signal one by one: `tools/voice/stages.mjs`; the fixed lines for comparing two states:
-`refset.mjs`, `refset.py`; every reference recording again, compared with `reference.json`: `recordings.py` (`33d8585` = the voice before
-its second round). Overview and set-up: `SINGER.md`. How the numbers were made: `tools/voice/README.md`. A new character: a line in `SINGERS` and a shape in `singers-data.js`. Another language needs
+Tests: `voxtext-node`, `lyrics-node`, `vox-node` (`--wav DIR` writes the test phrases), `voxsound-node` (balance, tone against
+hiss, life of a held vowel, aliasing), `singer.py`. Two versions side by side: `tools/voice/g/listen.mjs`, `listen.py`. Overview: `SINGER.md`. A new character: a line in
+`SINGERS` with another of the network's singers or a mix of them, then `calibrate.py`. Another language needs
 its own steps one to three and a speaker that has its sounds; everything after `syllables.js` only sees sounds.
 
 ## The band: `js/ensemble/*`

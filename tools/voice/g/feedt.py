@@ -1,6 +1,6 @@
 import json,subprocess,os,re
 from ladder import *
-VOW=set('aa ae ah ao aw ax ay eh er ey ih iy ow oy uh uw'.split()); F_='/home/claude/singer-g'
+VOW=set('aa ae ah ao aw ax ay eh er ey ih iy ow oy uh uw'.split()); F_='/home/claude/singer-f'
 def lab(f): return [(int(a)/1e7,int(b)/1e7,c) for a,b,c in (l.split() for l in open(f) if len(l.split())==3)]
 def norm(p): p=p.split('/')[-1]; return {'cl':'_','vf':'_','AP':'_','SP':'_','EP':'_','exh':'_','GS':'_','mlem':'_','hx':'HH','axh':'_','en':'N','MM':'M','Th':'TH'}.get(p,p.upper())
 def units(L,a,b):

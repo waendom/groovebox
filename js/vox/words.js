@@ -21,8 +21,8 @@ export async function prepareWords({ text, voice = 0, sung = true, artic = 0, sa
   pieces.push({ start: { ...breathOf(m, who, 5 + voice), said: !sung } }); // the last one is a breath
   return { ...read, pieces };
 }
-/** The buffers inside, to hand them over instead of copying them. */
+/** The buffers inside, to hand them over instead of copying them (not `stay`: the mouth keeps that for the next text). */
 export function buffersOf(pieces) {
-  const out = new Set(); for (const l of pieces) for (const k of ['start', 'end', 'join', 'again']) if (l[k]) for (const x of Object.values(l[k])) if (ArrayBuffer.isView(x)) out.add(x.buffer);
+  const out = new Set(); for (const l of pieces) for (const k of ['start', 'end', 'join', 'again']) if (l[k]) for (const [n, x] of Object.entries(l[k])) if (n !== 'stay' && ArrayBuffer.isView(x)) out.add(x.buffer);
   return [...out];
 }

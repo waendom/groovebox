@@ -17,7 +17,7 @@ class VoxProcessor extends AudioWorkletProcessor {
     super();
     this.voice = new Voice(sampleRate, { seed: o.seed ?? 1, singer: o.singer ?? 0 }); this.voice.words(o.lines ?? []); this.trig = 0; this.ended = false;
     this.knob = new Float64Array(CONTROL_KEYS.length); this.now = new Float64Array(CONTROL_KEYS.length); this.breath = CONTROL_KEYS.indexOf('breath');
-    this.port.onmessage = ({ data }) => { if (data === 'end') this.ended = true; else if (data.lines) this.voice.words(data.lines); };
+    this.port.onmessage = ({ data }) => { if (data === 'end') { this.ended = true; this.voice.free(); } else if (data.lines) this.voice.words(data.lines); };
   }
   process(_, outputs, p) {
     if (this.ended) return false;

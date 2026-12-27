@@ -8,7 +8,7 @@ def listing():
         t=open(f[:-4]+'.txt',encoding='utf8',errors='replace').read().strip(); b=os.path.basename(f)[:-4]; k=b.rsplit('_',1)[0]
         if k in seen or not 20<len(t)<120 or any(c.isdigit() for c in t): continue
         seen.add(k); J.append((f,'kat_'+b,t,120,400)); 
-        if len(seen)>=460: break
+        if len(seen)>=1050: break
     V='/home/claude/milletyann/vctk-corpus-0.92/VCTK-Corpus-0.92/'
     for i,p in enumerate(('p311','p345')):
         for f in sorted(glob.glob(f'{V}wav48_silence_trimmed/{p}/*_mic1.flac')):

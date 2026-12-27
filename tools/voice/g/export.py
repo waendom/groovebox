@@ -1,6 +1,6 @@
 """export.py SUNG.pkl SAID.pkl TONE.pkl TUNE.pkl [ROOT]: the trained networks, the singers' long tones and the lengths of sung sounds → js/vox/*-data.js"""
 import sys,os,base64,json,pickle,numpy as np
-from ac import *; from voc import MPH,VW,VB; import pn4 as pn
+from ac import *; from voc import MPH,VW,VB; import pn
 b64=lambda a:base64.b64encode(np.ascontiguousarray(a).tobytes()).decode()
 def net(items): # matrices as whole numbers with a scale for each column, the rest as they are
     parts=[];w=[];s=[]
@@ -34,6 +34,7 @@ def main(mouth,said,tone,tune,root):
         L=sorted(HO.get(s,[]),key=lambda x:-len(x[0]))[:9]; T_[s]=[x[0][:900:2] for x in L]
     for s in list(T_):
         if len(T_[s])<4: T_[s]+=[x[0][:900:2] for x in sorted(HO[{'m5':'m4','m1':'m3'}.get(s,'acv')],key=lambda x:-len(x[0]))[:5]]
+    T_={s:[(x-x.mean(0))*np.r_[min(1,.13/x[:,0].std()),np.ones(10)] for x in l] for s,l in T_.items()} # what moves; where it moves around is the mouth's business. No more than a calm singer's 13 cents: a vibrato is up to VIB
     sc=np.max([np.percentile(np.abs(x),99.7,axis=0) for l in T_.values() for x in l],0); wr(root,'holds-data.js',HOLDS=dict(scale=[round(float(x/127),6) for x in sc],takes={s:[b64(np.clip(np.round(x/sc*127),-127,127).astype(np.int8)) for x in l] for s,l in T_.items()}))
     DC,DR=pickle.load(open('durs.pkl','rb')); SU={}
     for c in CON:

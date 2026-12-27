@@ -6,7 +6,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 export const LINES = { sung: ['Take me somewhere I have never been.', [0, 4, 7, 5, 4, 2, 4, 2, 0]], said: ['The world keeps moving, even when I stand still.'] };
-export async function load(root) { const at = (f) => import(`${resolve(root)}/js/vox/${f}.js`), all = {}; for (const f of ['core', 'express', 'perform', 'words', 'singers', 'speech', 'tract']) Object.assign(all, await at(f)); return all; }
+export async function load(root) { const at = (f) => import(`${resolve(root)}/js/vox/${f}.js`), all = {}; for (const f of ['core', 'express', 'perform', 'words', 'singers', 'speech', 'tract']) Object.assign(all, await at(f).catch((e) => { if (f !== 'tract') throw e; return {}; })); return all; } // (no tract since version G: `stage` is for the versions before)
 /** stage of a line by a singer → samples. o: { text, tune (semitones from home, one a syllable) | none = spoken, step (s), stage, seed, own (controls), up } */
 export async function render(vox, singer, { text, tune = null, step = 0.45, stage = 'all', seed = 3, mood = 0, own = {}, up = 0 }) {
   const words = await vox.prepareWords({ text, voice: singer, sung: !!tune }), v = new vox.Voice(48000, { seed }), home = vox.SINGERS[singer].note + up; Object.assign(v.c, vox.controlsOf(singer, { mood }), own);

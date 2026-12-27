@@ -35,15 +35,16 @@ function model(sr) {
   const place = k.floats(Float32Array.from({ length: 1026 }, (_, i) => Math.min(K - 1.001, MEL(i * 18000 / 1024) / STEP))); m.bins = k.floats(Float32Array.from({ length: nf / 2 + 1 }, (_, i) => Math.min(K - 1.001, MEL(Math.min(18000, i * sr / nf)) / STEP)));
   k.ex.setup(k.floats(w), minimum, cs(LT), cs(nf), win, nf, m.hop, sr, place, 1024 / 18000); m.wave = k.floats(Float32Array.from({ length: LT + LT / 4 + 2 }, (_, i) => Math.sin(2 * Math.PI * i / LT)));
   const t = weights(TUNE.net), { PE, PS, kinds, singers } = TUNE; m.e1 = t.slice(0, kinds * PE); m.e2 = t.slice(kinds * PE, 2 * kinds * PE); m.sp = t.slice(2 * kinds * PE, 2 * kinds * PE + singers.length * PS); m.tune = k.floats(t.subarray(2 * kinds * PE + singers.length * PS)); m.ntune = 2 + 2 * PE + PS + 11;
-  m.holds = Object.fromEntries(Object.entries(HOLDS.takes).map(([who, list]) => [who, list.map((x) => new Int8Array(bytesOf(x).buffer))])); return (shared = m);
+  m.holds = Object.fromEntries(Object.entries(HOLDS.takes).map(([who, list]) => [who, list.map((x) => new Int8Array(bytesOf(x).buffer))])); m.pool = []; return (shared = m);
 }
 
 export class Voice {
   constructor(sr, { seed = 1, singer = 0 } = {}) {
     const m = this.m = model(sr), { k } = m; this.sr = sr; this.seed = seed >>> 0 || 1; this.singer = singer; this.c = { ...CONTROLS }; this.lines = [];
-    // memory of its own: addresses in the compiled part
-    this.p = { net: k.room(k.ex.netsize()), x: k.room(4 * (NVX + VZ)), o: k.room(4 * OUT * 4), e: k.room(4 * 2 * K * 8), h: k.room(4 * m.W), q: k.room(16), mo: k.room(4 * (2 * K + 4)), tab: k.room(8 * (LT + 4)), ring: k.room(4 * RING), out: k.room(4 * 2048), ph: k.room(8), md: k.room(16), seed: k.room(4), tx: k.room(4 * m.ntune), th: k.room(4 * LAYERS), to: k.room(16) };
-    k.ex.netclear(this.p.net); for (const [a, n] of [[this.p.o, OUT * 4], [this.p.e, 16 * K], [this.p.ring, RING], [this.p.tab, 2 * LT + 8], [this.p.th, LAYERS], [this.p.md, 4]]) k.f32(a, n).fill(0); k.f32(this.p.e, 16 * K).fill(-14); k.f64(this.p.ph, 1)[0] = 0; k.i32(this.p.seed, 1)[0] = (Math.imul(this.seed, 0x9e3779b1) | 0) || 1;
+    // memory of its own: addresses in the compiled part, handed on when a voice is given up
+    this.p = m.pool.pop() ?? { net: k.room(k.ex.netsize()), x: k.room(4 * (NVX + VZ)), o: k.room(4 * OUT * 4), e: k.room(4 * 2 * K * 8), h: k.room(4 * m.W), q: k.room(16), mo: k.room(4 * (2 * K + 4)), tab: k.room(8 * (LT + 4)), ring: k.room(4 * RING), out: k.room(4 * 2048), ph: k.room(8), md: k.room(16), seed: k.room(4), tx: k.room(4 * m.ntune), th: k.room(4 * LAYERS), to: k.room(16) };
+    k.ex.netclear(this.p.net); for (const [a, n] of [[this.p.o, OUT * 4], [this.p.e, 16 * K], [this.p.ring, RING], [this.p.tab, 2 * LT + 8], [this.p.th, LAYERS], [this.p.md, 4]]) k.f32(a, n).fill(0); k.f32(this.p.e, 16 * K).fill(-14); k.f64(this.p.ph, 1)[0] = (this.seed * 0.618034) % 1; // (two voices do not begin in step)
+    k.i32(this.p.seed, 1)[0] = (Math.imul(this.seed, 0x9e3779b1) | 0) || 1;
     this.view(); const B = () => new Float32Array(2 * K + 1); this.now = B(); this.last = B(); this.from = B(); this.warp = new Float64Array(MAXF); this.held = new Float32Array(11); this.slow = new Float32Array(8);
     this.piece = null; this.kind = 0; this.syl = -1; this.pieceN = 0; this.pos = 0; this.t0 = 0; this.blend = 1; this.blendS = 1; this.done = true; this.level = 0; this.count = 0; this.left = 0; this.at = 0; this.tick = 0; this.flip = 0;
     this.goal = 60; this.st = 60; this.step = 0; this.since = 9; this.res = this.mid = 0; this.f0 = this.fa = 220; this.beatT = -9; this.onT = -9; this.sounding = false; this.vel = 0.8; this.gain = 1; this.fallA = 0; this.scoopA = 0; this.vibP = 0; this.vibA = 0; this.d = 0; this.take = 0; this.takeAt = 0; this.eff = 0; this.arc = -0.5; this.push = 0; this.sung = 0; this.kindNow = 0; this.kindNext = 0; this.kindAge = 0; this.fresh = true;
@@ -51,6 +52,8 @@ export class Voice {
   /** Views into the memory of the compiled part; new ones if it has grown. */
   view() { const { k } = this.m, { p } = this, buf = k.ex.memory.buffer; if (this.buf === buf) return; this.buf = buf; this.X = k.f32(p.x, NVX + VZ); this.Ering = k.f32(p.e, 16 * K); this.Oring = k.f32(p.o, OUT * 4); this.Hin = k.f32(p.h, this.m.W); this.Q = k.f32(p.q, 4); this.Mo = k.f32(p.mo, 2 * K + 1); this.Out = k.f32(p.out, 2048); this.Md = k.f32(p.md, 4); this.Tx = k.f32(p.tx, this.m.ntune); this.To = k.f32(p.to, 4); this.Ph = k.f64(p.ph, 1); }
   words(lines) { this.lines = lines; }
+  /** This voice will not sing again: another one gets its memory. */
+  free() { if (!this.gone) { this.gone = true; this.piece = null; this.m.pool.push(this.p); } }
   get idle() { return !this.piece && this.level === 0; }
   rnd() { let x = this.seed; x ^= x << 13; x ^= x >>> 17; x ^= x << 5; this.seed = x >>> 0; return this.seed / 4294967296; }
   /** Mostly small, sometimes a jump: Student's t with four degrees of freedom, as the pitch net was taught. */
@@ -73,7 +76,7 @@ export class Voice {
     if (quiet) { this.fresh = true; this.level = 1; this.fallA = 0; }
     if (kind === END) { this.sounding = false; return; }
     this.syl = kind === JOIN ? line.next : syl; this.vel = vel; this.beatT = beat; this.onT = beat; this.sounding = true; this.fallA = 0; this.vibA = 0;
-    if (kind === START) this.scoopA = -Math.max(0, this.c.scoop - 0.2) * (2 + 1.6 * this.rnd());
+    if (kind !== AGAIN || this.c.scoop > 0.3) this.scoopA = -Math.max(0, this.c.scoop - 0.2) * (2 + 1.6 * this.rnd()) * (kind === START ? 1 : 0.6);
     const list = this.m.holds[SINGERS[this.singer].hold]; this.take = this.rnd() * list.length | 0; this.takeAt = this.rnd() * Math.max(0, list[this.take].length / 11 - 220) | 0;
   }
 
@@ -89,7 +92,7 @@ export class Voice {
     const age = t - this.beatT - 0.3, w0 = this.sounding ? CLAMP(age / 0.25, 0, 1) : 0, w = w0 * w0 * (3 - 2 * w0), take = this.m.holds[SINGERS[this.singer].hold][this.take], len = take.length / 11; this.hold = w;
     if (w > 0) {
       const y = (this.takeAt + Math.max(0, age) * 100) % (2 * len - 2), z = y > len - 1 ? 2 * len - 2 - y : y, i = Math.min(len - 2, z | 0), v = z - i, r = this.held; for (let c = 0; c < 11; c++) r[c] = (take[i * 11 + c] + (take[(i + 1) * 11 + c] - take[i * 11 + c]) * v) * HOLDS.scale[c];
-      const s = this.m.shapes, deep = w * (0.4 + 1.5 * this.c.drift); for (let j = 0; j < K; j++) { let e = 0.6 * r[1]; for (let c = 0; c < 8; c++) e += 1.4 * s[j * 8 + c] * r[2 + c]; o[j] += deep * e; o[K + j] += deep * 0.7 * (0.6 * r[1] + r[10]); }
+      const s = this.m.shapes, deep = w * (0.4 + 1.5 * this.c.drift); for (let j = 0; j < K; j++) { let e = 0.6 * r[1]; for (let c = 0; c < 8; c++) e += 0.5 * s[j * 8 + c] * r[2 + c]; o[j] += deep * e; o[K + j] += deep * 0.7 * (0.6 * r[1] + r[10]); }
     } else this.held[0] = 0;
     if (this.blend < 1) { this.blend = Math.min(1, this.blend + this.blendS * FRAME); const y = this.blend; for (let j = 0; j <= 2 * K; j++) o[j] = this.from[j] + (o[j] - this.from[j]) * y; }
     this.last.set(o); if (f >= n - 1 && this.kind === END) this.done = true;
@@ -108,8 +111,8 @@ export class Voice {
     // a held tone: its own movement, more of it with VIB; over the middle a regular vibrato on top
     const wide = c.vib < 0.35 ? 0.1 + 0.9 * c.vib / 0.35 : 1 + 0.6 * (c.vib - 0.35), w = this.hold ?? 0, own = this.held[0] * wide;
     // how exact: on the way to a note everything; on the note the small quick movements stay, being off by more than that is what DRIFT lets through
-    const near = Math.exp(-k / 0.1), slow = 0.06 + 1.4 * c.drift, quick = Math.min(1.3, 0.06 + 2.6 * c.drift); this.mid += (this.res - this.mid) * dt / 0.12;
-    let r = (this.mid * (slow + (1 - slow) * near) + (this.res - this.mid) * (quick + (1 - quick) * near)) * (1 - w) + own * 1.3 * Math.min(1, quick) * w;
+    const near = Math.exp(-k / 0.075), slow = 0.06 + 0.9 * c.drift, quick = Math.min(1.3, 0.06 + 2.6 * c.drift); this.mid += (this.res - this.mid) * dt / CLAMP(0.3 * k, dt, 0.045);
+    let r = (this.mid * (slow + (1 - slow) * near) + (this.res - this.mid) * (quick + (1 - quick) * near)) * (1 - w) + own * 1.2 * Math.min(1, quick) * w;
     const wait = 0.05 + 0.9 * c.vibdelay, want = this.sounding && this.now_ - this.onT > wait ? 1 : 0; this.vibA += (want - this.vibA) * dt * 5; this.d += (this.gauss() - this.d) * dt * 4; this.vibP += dt * (4 + 3 * c.vibrate) * (1 + 0.5 * this.d); if (this.vibP > 1) this.vibP -= 1;
     r += Math.sin(2 * Math.PI * this.vibP) * this.vibA * Math.max(0, c.vib - 0.42) * 1.25; if (this.now_ > this.beatT) this.scoopA *= Math.exp(-dt / 0.08); if (!this.sounding) this.fallA -= c.fall * dt * 22;
     r += this.scoopA + this.fallA + c.rough * 0.5 * (this.rnd() - 0.5);
@@ -120,7 +123,7 @@ export class Voice {
   frame(now, note, bend, gain) {
     const { m, c, p } = this, { ex } = m.k, n = this.count, s = SINGERS[this.singer]; this.view(); this.now_ = now;
     if (this.done) { this.level *= 0.6; if (this.level < 5e-3) { this.piece = null; this.level = 0; } }
-    this.gain += (gain - this.gain) * 0.3; const loud = Math.min(1.3, 0.5 + 0.5 * this.vel) * this.gain, want = CLAMP(2.4 * (c.power - 0.6) + 2.6 * (loud - 0.9), -2.4, 0.9); this.push = this.fresh ? want : this.push + (want - this.push) * 0.15; this.eff = CLAMP(this.push + (this.piece?.said ? 0.4 * this.arc + 0.3 : this.arc), -2.5, 1.2); // (who reads keeps the voice up)
+    this.gain += (gain - this.gain) * 0.3; const loud = Math.min(1.3, 0.5 + 0.5 * this.vel) * this.gain, want = CLAMP(2.4 * (c.power - 0.6) + 2.6 * (loud - 0.9), -2.4, 0.9); this.push = this.fresh ? want : this.push + (want - this.push) * 0.15; this.eff = CLAMP(this.push + (this.piece?.said ? 0.4 * this.arc + 0.3 : (this.arc + 0.45) * (1 - 0.5 * (this.hold ?? 0))), -2.5, 1.2); // (drawn step by step the arcs come out a little weak; who reads keeps the voice up)
     if (this.piece) this.look(now + AHEAD); this.sing(note, bend);
     // knobs that bend the sound itself, on top of what people did
     const e = (n & 7) * 2 * K, E = this.Ering, x = this.X, a = this.now, size = (c.size - 0.5) * 14, V = a[2 * K], press = c.tension - 0.42, air = c.breath - 0.25, lift = s.gain;
