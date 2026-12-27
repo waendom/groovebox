@@ -12,10 +12,10 @@ const ARRIVE = 40, LEAVE = 24, STAY = 240, QUIET = 40, OUT = 100, STOPS = new Se
 const willing = (id) => { const p = PHONES[id], t = p?.type; return t === 'vowel' || t === 'diph' ? 1.6 : t === 'stop' || t === 'affr' ? (p.voiced ? 1 : 0.7) : t === 'fric' ? 1.2 : 1; };
 const sungMs = (id, where, n) => { const x = SUNG[id]; if (!x) return PHONES[id]?.ms ?? 60; const r = x[{ mid: 0, start: 1, end: 2 }[where]] ?? x[0]; return r[Math.min(n, 3) - 1] ?? r[0]; };
 
-/** The sounds of a syllable with their lengths in ms. sung: as people sing them, else as they speak (lengths.js); k: how carefully. */
-function soundsOf(s, sung, k, where) {
-  const len = lengthsOf(s), ms = (list, w, l) => list.map((id, i) => ({ id, ms: Math.max(15, k * (sung ? sungMs(id, w, list.length) : 1000 * l[i])) }));
-  return { on: ms(s.on, where, len.on), core: s.core, held: isVowel(s.core), ms: sung ? 5 * (ARRIVE + LEAVE) : Math.max(5 * 16, Math.min(260, 1000 * len.core)), off: ms(s.off, where === 'mid' ? 'mid' : 'end', len.off) };
+/** The sounds of a syllable with their lengths in ms. sung: as people sing them, else as they speak (lengths.js); k: how carefully; before, after: consonants of the neighbours that stand together with these (some-where: an m and a w between two vowels are both shorter). */
+function soundsOf(s, sung, k, where, before = 0, after = 0) {
+  const len = lengthsOf(s), ms = (list, w, l, more) => list.map((id, i) => ({ id, ms: Math.max(15, k * (sung ? sungMs(id, w, list.length + more) : 1000 * l[i])) }));
+  return { on: ms(s.on, where, len.on, before), core: s.core, held: isVowel(s.core), ms: sung ? 5 * (ARRIVE + LEAVE) : Math.max(5 * 16, Math.min(260, 1000 * len.core)), off: ms(s.off, where === 'mid' ? 'mid' : 'end', len.off, after) };
 }
 
 /** A row of sounds as the network wants them, and where each unit begins. */
@@ -34,7 +34,7 @@ function cut(row, H, width, a, b, beat) {
 /** All ways a line of syllables needs: start[i] out of silence, end[i] into silence, join[i] on to the next, again once more (a text of one syllable). */
 export function piecesOf(mouth, who, syl, { artic = 0.6, loop = false, sung = true, seed = 1 } = {}) {
   const k = (sung ? 0.85 : 0.93) + 0.25 * artic, w = mouth.v.W, n = syl.length, out = syl.map((_, i) => ({ start: null, end: null, join: null, next: i + 1 < n ? i + 1 : loop ? 0 : -1, again: null }));
-  const S = (i, where) => soundsOf(syl[i], sung, k, where), stand = (s, at) => at + (sung ? ARRIVE : Math.round(s.ms / 5 * 0.55)), run = (row, a, b) => mouth.frames(row.tok, who, seed + row.n * 7 + a);
+  const S = (i, where, before = 0, after = 0) => soundsOf(syl[i], sung, k, where, before, after), stand = (s, at) => at + (sung ? ARRIVE : Math.round(s.ms / 5 * 0.55)), run = (row, a, b) => mouth.frames(row.tok, who, seed + row.n * 7 + a);
   // a vowel that is held does not stand still: how the mouth goes on moving in it, once for every vowel of a singer
   const stayOf = (id) => {
     if (!sung || !isVowel(id)) return null; const key = `${who} ${id}`; let H = mouth.stays.get(key); if (H) return H; const row = new Row(), a = 70; row.add('_', 50); row.add(id, 5 * (STAY + 90)); row.add('_', 50); H = mouth.frames(row.tok, who, [...key].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 1e6, 7), a, a + STAY);
@@ -44,18 +44,18 @@ export function piecesOf(mouth, who, syl, { artic = 0.6, loop = false, sung = tr
   // phrases: everything that is sung on without a pause
   for (let a = 0; a < n;) {
     let b = a; while (b + 1 < n && !syl[b].punct) b++; const row = new Row(), at = []; row.add('_', 5 * QUIET);
-    for (let i = a; i <= b; i++) { const s = S(i, i === a ? 'start' : 'mid'); s.on.forEach((x) => row.add(x.id, x.ms)); at[i] = vowel(row, s); s.at = at[i]; at[i] = [at[i], stand(s, at[i])]; const off = i === b ? S(i, 'end').off : s.off; off.forEach((x) => row.add(x.id, x.ms)); }
+    for (let i = a; i <= b; i++) { const s = S(i, i === a ? 'start' : 'mid', i > a ? syl[i - 1].off.length : 0, i < b ? syl[i + 1].on.length : 0); s.on.forEach((x) => row.add(x.id, x.ms)); at[i] = vowel(row, s); s.at = at[i]; at[i] = [at[i], stand(s, at[i])]; const off = i === b ? S(i, 'end').off : s.off; off.forEach((x) => row.add(x.id, x.ms)); }
     row.add('_', 5 * OUT); const H = run(row); out[a].start = cut(row, H, w, QUIET - 6, at[a][1] + 1, at[a][0]); out[b].end = cut(row, H, w, at[b][1], row.n - OUT + 44, -1); for (let i = a; i < b; i++) out[i].join = cut(row, H, w, at[i][1], at[i + 1][1] + 1, at[i + 1][0]);
     a = b + 1;
   }
   for (let i = 0; i < n; i++) {
     if (!out[i].start || !out[i].end) { const row = new Row(), s = S(i, 'start'); row.add('_', 5 * QUIET); s.on.forEach((x) => row.add(x.id, x.ms)); const at = vowel(row, s), m = stand(s, at); S(i, 'end').off.forEach((x) => row.add(x.id, x.ms)); row.add('_', 5 * OUT); const H = run(row); out[i].start ??= cut(row, H, w, QUIET - 6, m + 1, at); out[i].end ??= cut(row, H, w, m, row.n - OUT + 44, -1); }
     // over a pause, and from the last syllable back to the first
-    const j = out[i].next, over = (x, y) => { const row = new Row(), s = S(x, 'mid'), t = S(y, 'mid'); row.add('_', 20); s.on.forEach((q) => row.add(q.id, q.ms)); const m = stand(s, vowel(row, s)); s.off.forEach((q) => row.add(q.id, q.ms)); t.on.forEach((q) => row.add(q.id, q.ms)); const at = vowel(row, t); t.off.forEach((q) => row.add(q.id, q.ms)); row.add('_', 40); return cut(row, run(row), w, m, stand(t, at) + 1, at); };
+    const j = out[i].next, over = (x, y) => { const row = new Row(), s = S(x, 'mid', 0, syl[y].on.length), t = S(y, 'mid', syl[x].off.length); row.add('_', 20); s.on.forEach((q) => row.add(q.id, q.ms)); const m = stand(s, vowel(row, s)); s.off.forEach((q) => row.add(q.id, q.ms)); t.on.forEach((q) => row.add(q.id, q.ms)); const at = vowel(row, t); t.off.forEach((q) => row.add(q.id, q.ms)); row.add('_', 40); return cut(row, run(row), w, m, stand(t, at) + 1, at); };
     if (j >= 0 && !out[i].join) out[i].join = over(i, j); if (n === 1 && (syl[i].on.length || syl[i].off.length)) out[i].again = over(i, i);
   }
   for (let i = 0; i < n; i++) { const o = out[i], here = stayOf(syl[i].core); if (o.start) o.start.stay = here; if (o.again) o.again.stay = here; if (o.join) o.join.stay = stayOf(syl[o.next].core); for (const k of ['start', 'end', 'join', 'again']) if (o[k]) o[k].said = !sung; }
   return out;
 }
 /** A breath taken in: it ends at its beat. */
-export function breathOf(mouth, who, seed = 1) { const row = new Row(); row.add('_', 30); row.add('AP', 330); const end = row.n; row.add('_', 60); const p = cut(row, mouth.frames(row.tok, who, seed), mouth.v.W, 0, row.n, end); return p; }
+export function breathOf(mouth, who, seed = 1) { const row = new Row(); row.add('_', 30); row.add('AP', 270); const end = row.n; row.add('_', 60); const p = cut(row, mouth.frames(row.tok, who, seed), mouth.v.W, 0, row.n, end); p.air = true; return p; }

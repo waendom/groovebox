@@ -47,10 +47,10 @@ SONGS=1 python3 acg.py ac2.pkl acs1.pkl 2400 .15 3e-4; SONGS=1 STRETCH=.4 python
 python3 align.py; python3 acg.py ac2.pkl acg3.pkl 7000 .15 6e-4        # with the readers
 READ=1 STRETCH=.6 python3 acg.py acg3.pkl acr1.pkl 5000 .12 4e-4; READ=1 STRETCH=.5 python3 acg.py acr1.pkl acr2.pkl 5500 .08 5e-4
 python3 vt.py voc1.pkl 3000 0; python3 vt.py voc3.pkl 3500 1.0 voc1.pkl  # the sound, first without, then with judges
-python3 pn.py pn4.pkl 5000
-bash build.sh; python3 export.py acs2.pkl acr2.pkl voc3.pkl pn4.pkl     # → js/vox
-python3 parity.py acs2.pkl voc3.pkl pn4.pkl                             # the compiled part says the same as the training code
-python3 calibrate.py ROOT_OF_F 3                                        # colour and loudness of the six voices
+python3 pn.py pn5.pkl 5000
+bash build.sh; python3 export.py acs2.pkl acr2.pkl voc3.pkl pn5.pkl     # → js/vox
+python3 parity.py acs2.pkl voc3.pkl pn5.pkl                             # the compiled part says the same as the training code
+python3 calibrate.py ROOT_OF_F 3                                        # loudness of the six voices
 ```
 
 ## Measuring and listening
@@ -60,6 +60,8 @@ python3 calibrate.py ROOT_OF_F 3                                        # colour
 | Which stage loses the human? | `evalvoc.py`, `ev2.py`, `evalac.py`, `metrics.py`; `ladder.py` and `feedt.py` for version F |
 | The whole engine sings what a held-back recording sang | `gtest.py` with `feedg.mjs` |
 | Held vowels against the same singers' | `held.py`, `balance.py` |
+| The colour of whole lines, soft to loud, against people who sing songs | `colour.mjs`, `colour.py` |
+| How the pitch moves inside a note; nasals and w | `wiggle.mjs`, `wiggle.py`; `nasal.py` |
 | Are the words understood? | `cer.py` with `sayg.mjs`, `spc.py`, `clear.py` (Whisper) |
 | Files to listen to | `listen.mjs ROOT DIR` for F and G, `listing_v6.py`, `listen.py` |
 

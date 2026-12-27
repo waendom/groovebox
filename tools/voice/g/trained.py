@@ -1,7 +1,7 @@
 """trained.py pack DIR | unpack DIR: the results of the training as plain arrays (trained/*.npz) and back into the files the scripts read (DIR/*.pkl). The two song singers' places are empty: their voices are not given away"""
 import sys,os,pickle,json,numpy as np
 from data import SPK
-HERE=os.path.dirname(os.path.abspath(__file__))+'/trained/'; NETS=dict(sung='acs2',said='acr2',tone='voc3',tune='pn4'); f16=lambda a:np.asarray(a,np.float32)
+HERE=os.path.dirname(os.path.abspath(__file__))+'/trained/'; NETS=dict(sung='acs2',said='acr2',tone='voc3',tune='pn5'); f16=lambda a:np.asarray(a,np.float32)
 def pack(d):
     os.makedirs(HERE,exist_ok=True)
     for n,f in NETS.items():

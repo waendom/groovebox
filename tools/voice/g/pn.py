@@ -23,14 +23,14 @@ def target(d): # the written note under every frame: it changes a little before 
 def prep(d):
     r=target(d); 
     if r is None: return None
-    T_,since,step=r; f=d['f']; st=fillst(np.where(f>0,69+12*np.log2(np.maximum(f,1)/440),np.nan)); x=np.clip(st-T_,-5,5); c=np.array([CL.get(t,0) for t in TOK])[d['ph']]; nxt=np.zeros(d['n'],int); tk=d['tok']
+    T_,since,step=r; f=d['f']; st=fillst(np.where(f>0,69+12*np.log2(np.maximum(f,1)/440),np.nan)); x=np.clip(st-T_,-7,7); xp=np.clip(np.r_[st[0]-T_[0],st[:-1]-T_[1:]],-7,7); c=np.array([CL.get(t,0) for t in TOK])[d['ph']]; nxt=np.zeros(d['n'],int); tk=d['tok']
     for i,(t,a,b) in enumerate(tk): nxt[a:b]=CL.get(tk[i+1][0],0) if i+1<len(tk) else 0
     ps=np.concatenate([np.arange(b-a) for t,a,b in tk]) if sum(b-a for _,a,b in tk)==d['n'] else np.zeros(d['n'])
-    k=since/200; X=np.column_stack([step/6*np.exp(-k/.12),np.exp(-k/.03),np.exp(-k/.1),np.exp(-k/.4),np.minimum(k,3)/3,(T_-60)/12,d['V'],np.exp(-ps/6),np.abs(step)/6*np.exp(-k/.2)]).astype(np.float32); w=(f>0)&(np.abs(st-T_)<4.5); rs=st-T_; k_=since/200; bad=np.zeros(d['n'],bool); cut_=np.flatnonzero(np.diff(since)<0)+1; ed=[0,*cut_,d['n']]
+    k=since/200; X=np.column_stack([step/6*np.exp(-k/.12),np.exp(-k/.03),np.exp(-k/.1),np.exp(-k/.4),np.minimum(k,3)/3,(T_-60)/12,d['V'],np.exp(-ps/6),np.abs(step)/6*np.exp(-k/.2)]).astype(np.float32); leap=np.abs(np.r_[0,np.diff(st)]); w=(f>0)&(np.abs(st-T_)<np.where(k<.25,7.,4.5))&(leap<1.); rs=st-T_; k_=since/200; bad=np.zeros(d['n'],bool); cut_=np.flatnonzero(np.diff(since)<0)+1; ed=[0,*cut_,d['n']]
     for a,b in zip(ed[:-1],ed[1:]): # a note that is sung elsewhere than written (a run, a wrong mark) teaches nothing
         if b-a>=34 and abs(np.median(rs[a+30:min(b,a+90)]))>.55: bad[a:b]=1
         elif b-a<34 and abs(rs[b-1])>1.2: bad[a:b]=1
-    w=w&~bad&((k_<.25)|(np.abs(rs)<1.3)); sil=np.isin(d['ph'],[ID['_'],ID['AP'],ID['XX']]); la=np.maximum.accumulate(np.where(sil,np.arange(d['n']),-999)); u=np.minimum(np.arange(d['n'])-la,2000)/200; X=np.column_stack([X,np.exp(-u/.5),np.exp(-u/2.5)]).astype(np.float32); ef=np.clip(d['eff'],-3,3); we=(~sil)|(np.abs(np.gradient(ef))<.05); return dict(y=ef.astype(np.float32),we=we.astype(np.float32),x=x.astype(np.float32),c=c,nx=nxt,X=X,w=w.astype(np.float32),s=SID[d['spk']],n=d['n'],spk=d['spk'])
+    w=w&~bad&((k_<.25)|(np.abs(rs)<1.3)); sil=np.isin(d['ph'],[ID['_'],ID['AP'],ID['XX']]); la=np.maximum.accumulate(np.where(sil,np.arange(d['n']),-999)); u=np.minimum(np.arange(d['n'])-la,2000)/200; X=np.column_stack([X,np.exp(-u/.5),np.exp(-u/2.5)]).astype(np.float32); ef=np.clip(d['eff'],-3,3); we=(~sil)|(np.abs(np.gradient(ef))<.05); return dict(T=T_.astype(np.float32),y=ef.astype(np.float32),we=we.astype(np.float32),x=x.astype(np.float32),xp=xp.astype(np.float32),c=c,nx=nxt,X=X,w=w.astype(np.float32),s=SID[d['spk']],n=d['n'],spk=d['spk'])
 def pmake(r):
     p=dict(e=init(r,NC,PE,k=2.),e2=init(r,NC,PE,k=2.),sp=P(r.standard_normal((len(SPK),PS))*.2),i=init(r,NPX,PW),ib=P(np.zeros(PW)),o=init(r,PW,4,k=.1),ob=P(np.array([0.,-3.,0.,-5.])))
     for k in range(len(PD)): p[f'a{k}']=init(r,3,PW,PW,k=1.); p[f'b{k}']=P(np.zeros(PW)); p[f'v{k}']=init(r,PW,PW,k=.3); p[f'z{k}']=P(np.zeros(PW))
@@ -45,9 +45,10 @@ def draw(p,q,r,temp=1.,x0=0.,y0=-.5): # one by one
     n=q['n']; x=np.zeros(n); yy=np.zeros(n); py=y0; W={k:v.d for k,v in p.items()}; E=np.concatenate([W['e'][q['c']],W['e2'][q['nx']],np.repeat(W['sp'][q['s']][None],n,0),q['X']],1); H=[np.zeros((n+2*d,PW),np.float32) for d in PD]; pv=x0
     base=E@W['i'][2:]+W['ib']; 
     for t in range(n):
+        if t: pv=np.clip(pv-(q['T'][t]-q['T'][t-1]),-7,7) # a new note
         h=base[t]+pv*W['i'][0]+py*W['i'][1]
         for k,d in enumerate(PD): b=H[k]; b[t+2*d]=h; y=np.tanh(b[t]@W[f'a{k}'][0]+b[t+d]@W[f'a{k}'][1]+h@W[f'a{k}'][2]+W[f'b{k}']); h=h+y@W[f'v{k}']+W[f'z{k}']
-        o=np.tanh(h)@W['o']+W['ob']; z=np.clip(r.standard_t(4),-4,4); pv=np.clip(pv+o[0]+np.exp(o[1])*z*temp,-5,5); x[t]=pv; z=np.clip(r.standard_t(4),-4,4); py=np.clip(py+o[2]+np.exp(o[3])*z*temp,-3,2); yy[t]=py
+        o=np.tanh(h)@W['o']+W['ob']; z=np.clip(r.standard_t(4),-4,4); pv=np.clip(pv+o[0]+np.exp(o[1])*z*temp,-7,7); x[t]=pv; z=np.clip(r.standard_t(4),-4,4); py=np.clip(py+o[2]+np.exp(o[3])*z*temp,-3,2); yy[t]=py
     return x,yy
 if __name__=='__main__':
     name=sys.argv[1]; steps=int(sys.argv[2]); r=np.random.default_rng(2); A=everything(); D=[q for q in (prep(d) for d in A if not istest(d,A)) if q]; Te=[q for q in (prep(d) for d in A if istest(d,A)) if q]; print(len(D),len(Te)); del A; import gc; gc.collect(); p=pmake(r); print('params',sum(v.d.size for v in p.values())); o=Adam(p,3e-3,b2=.99); B,L=24,400; t=time.time()
@@ -64,7 +65,7 @@ if __name__=='__main__':
             if q['n']<=L+1: continue
             a=int(r.integers(1,q['n']-L)); 
             if q['w'][a:a+L].mean()<.3: continue
-            o.append((q['x'][a:a+L],q['x'][a-1:a+L-1],q['c'][a:a+L],q['nx'][a:a+L],q['s'],q['X'][a:a+L],q['w'][a:a+L],q['y'][a:a+L],q['y'][a-1:a+L-1],q['we'][a:a+L]))
+            o.append((q['x'][a:a+L],q['xp'][a:a+L],q['c'][a:a+L],q['nx'][a:a+L],q['s'],q['X'][a:a+L],q['w'][a:a+L],q['y'][a:a+L],q['y'][a-1:a+L-1],q['we'][a:a+L]))
         return [np.array([z[i] for z in o]) for i in range(10)]
     V=[batch(Te,np.random.default_rng(4)) for _ in range(3)]; m=me=0
     for i in range(1,steps+1):

@@ -18,8 +18,8 @@ network that knows "singing" and "synthetic singing" from recordings of the worl
 | Everything (the recording) | 3.82 | 3.82 |
 | Everything measured, only the sound is made by the engine | 2.62 | 3.22 |
 | Sounds, times and pitch; the mouth is the engine's | 1.29 | 2.73 |
-| Only the text, the times of the vowels and the written notes, breaths where the singers took them | -0.22 | 1.41 |
-| The same as one of the six voices of the app |  | 1.27 |
+| Only the text, the times of the vowels and the written notes, breaths where the singers took them | -0.22 | 1.67 |
+| The same as one of the six voices of the app |  | 1.5 |
 
 So the pulse and its filter, on which most rounds had been spent, were the smaller part. The larger ones: a mouth that had learned
 from another synthesiser reading sentences and had never heard anyone sing; averaged movements (it moved a third as much as people do); a
@@ -60,17 +60,27 @@ flowchart TD
 | --- | ---: | ---: | ---: |
 | Rebuilt from measurements: distance of the spectrum (MCD, dB) | 0 | 5.4 | 2.6 |
 | Same sounds, times and pitch as a recording: the same distance | 0 | 13.6 | 7.8 |
-| Five new or known lines by six voices: judge | | 0.04 | 1.65 |
-| ... called "synthetic singing" | | 0.34 | 0.14 |
-| Sung sentences, six voices, 120 lines: letters a speech recogniser gets wrong | | 26.5 % | 13.0 % |
-| **Spoken** sentences, two voices, 56 lines: the same | 2 % | **3.6 %** | **8.0 %** |
+| Five new or known lines by six voices: judge | | 0.04 | 1.56 |
+| ... called "synthetic singing" | | 0.34 | 0.13 |
+| Sung sentences, six voices, 120 lines: letters a speech recogniser gets wrong | | 26.5 % | 14.5 % |
+| **Spoken** sentences, two voices, 56 lines: the same | 2 % | **3.6 %** | **8.5 %** |
 | Held vowels: pitch between 2 and 8 Hz moves by (cents) | 11.8 | 5.2 | 7.7 |
 | Held vowels: change of the spectrum from frame to frame (dB) | 0.60 | 0.15 | 0.37 |
 | Held vowels: tone over hiss below 1, to 2.5, to 5 kHz (dB) | 41 / 25 / 14 | 39 / 28 / 25 | 42 / 28 / 18 |
-| Held vowels: colour against the singer's own, eight octave bands, largest error (dB) | 0 | 8 to 12 | 3 to 4 |
+| Pitch: steps of more than a semitone within 5 ms, share of all | 0.13 % | | 0.00 % |
+| How far the pitch wanders inside a note, median (semitones) | 1.2 to 1.4 | | 1.3 |
+| SOUL F, whole lines, D4 to A#4: 1.4 to 2.6 and 2.6 to 4.5 kHz against 0.2 to 0.7 kHz (dB) | -9 / -10 | -6 / -14 | -11 / -11 |
 | One more track with a singer, of real time, Chrome on the test machine | | 2.8 % | 3.8 % |
 | Preparing 32 syllables, first time (ms) | | 968 | 787 |
 | Download of the voice when it is first used, compressed (MB) | | 0.4 | 1.5, and 0.6 more for speaking |
+
+## What the first listening found (27.12.2026, `eaab7a9` → the commit after it)
+
+| Heard | Was | Now |
+| --- | --- | --- |
+| The female voice is nasal and pushes, more so when it gets louder | A colour correction, fitted on held notes alone, had made SOUL F about 8 dB too strong between 1.4 and 4.5 kHz and 6 dB too weak at 400 Hz | Taken out; the colour is what the network learned. `colour.py` compares whole lines with people who sing songs, `voxsound-node` watches it |
+| ... with an extra shift in pitch | The pitch net had never learned that a new note does not move the voice: at every change of note it jumped, by up to 3.5 semitones in 5 ms. A dip for SCOOP came on top at the start of every syllable, and long tone and vibrato stopped dead | A new note moves the goal, the pitch goes on from where it is (`pn.py`, `sing` in `core.js`); what a syllable did with pitch and effort goes over into the next. `vox-node` watches it |
+| Every voice stumbles over "some-where", as if a filter opened late | That jump lay exactly between the w and the vowel. And m and w were each as long as if they stood alone: 175 ms with a closed mouth, people need about 150 | Consonants are counted across the border of the syllables: 135 ms. How dark and how quiet m and w are was right before and is unchanged (`nasal.py`) |
 
 ## F beside G
 
@@ -92,7 +102,7 @@ The app needs nothing but a browser: `python3 -m http.server`, no build step. Te
 
 - Nobody has listened while this was made. All judgements are measurements, and they know less than an ear.
 - **From written notes the voice still lies between F and a person, not beside the person.** Half of what is left is how pitch and
-  loudness are led through a phrase (with a real singer's the judge says 2.13 instead of 1.41), the other half the mouth: its movement is
+  loudness are led through a phrase (with a real singer's the judge says 2.19 instead of 1.67), the other half the mouth: its movement is
   still smoother than people's, most of all in fast lines and in SMOKE M.
 - **Speaking is less clear than in F**: twice as many letters are misheard, although it learned from recorded readers now.
 - The six singers were only heard with held vowels; their consonants are those of the song singers, bent towards them.
