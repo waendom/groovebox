@@ -4,9 +4,9 @@
 | --- | --- | --- |
 | A | `14de0c5`, branch `singer-development` | Mouth learned from synthetic speech, pulse model, two rounds of refinement |
 | B to F | in `c1094f6` (one patch) | Held notes shaped after measured singers: balance, long tones, movement of pitch and level. Its own `SINGER.md` describes each step |
-| G | this branch, `singer-g` | Three networks learned from people; new way to make the sound |
+| G | `main` since 27.12.2026, developed on `singer-g` | Three networks learned from people; new way to make the sound |
 
-Nothing of this is on groovebox.waendom.com: that is the branch `main`.
+groovebox.waendom.com is the branch `main`: G is the first SINGER there. A to F were never published.
 
 ## Why F still sounded like a machine
 
