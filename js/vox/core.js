@@ -50,7 +50,7 @@ export class Voice {
     this.goal = 60; this.slow = this.slip = this.own = this.scoopB = 0; this.hand = false; this.step = 0; this.since = 9; this.res = this.mid = 0; this.f0 = this.fa = 220; this.beatT = -9; this.onT = -9; this.sounding = false; this.vel = 0.8; this.gain = 1; this.fallA = 0; this.scoopA = 0; this.vibP = 0; this.vibA = 0; this.d = 0; this.take = 0; this.takeAt = 0; this.eff = 0; this.arc = this.keep = -0.5; this.flat = 0; this.flatNew = true; this.push = 0; this.sung = 0; this.kindNow = 0; this.kindNext = 0; this.kindAge = 0; this.fresh = true;
   }
   /** Views into the memory of the compiled part; new ones if it has grown. */
-  view() { const { k } = this.m, { p } = this, buf = k.ex.memory.buffer; if (this.buf === buf) return; this.buf = buf; this.X = k.f32(p.x, NVX + VZ); this.Ering = k.f32(p.e, 16 * K); this.Oring = k.f32(p.o, OUT * 4); this.Hin = k.f32(p.h, this.m.W); this.Q = k.f32(p.q, 4); this.Mo = k.f32(p.mo, 2 * K + 1); this.Out = k.f32(p.out, 2048); this.Md = k.f32(p.md, 4); this.Tx = k.f32(p.tx, this.m.ntune); this.To = k.f32(p.to, 4); this.Ph = k.f64(p.ph, 1); }
+  view() { const { k } = this.m, { p } = this, buf = k.ex.memory.buffer; if (this.buf === buf) return; this.buf = buf; this.X = k.f32(p.x, NVX + VZ); this.Ering = k.f32(p.e, 16 * K); this.Oring = k.f32(p.o, OUT * 4); this.Hin = k.f32(p.h, this.m.W); this.Q = k.f32(p.q, 4); this.Mo = k.f32(p.mo, 2 * K + 1); this.Out = k.f32(p.out, 2048); this.Md = k.f32(p.md, 4); this.Tx = k.f32(p.tx, this.m.ntune); this.To = k.f32(p.to, 4); this.Ph = k.f64(p.ph, 1); this.Ring = k.f32(p.ring, RING); }
   words(lines) { this.lines = lines; }
   /** This voice will not sing again: another one gets its memory. */
   free() { if (!this.gone) { this.gone = true; this.piece = null; this.m.pool.push(this.p); } }
@@ -155,8 +155,9 @@ export class Voice {
   /** note: the tone to reach (semitones), bend: what is added at once (cents), gain: loudness of the syllable. Fills out. */
   process(out, len, now, note, bend = 0, gain = 1) {
     const { m, p } = this, { ex } = m.k; if (this.idle && this.tail <= 0) { out.fill(0, 0, len); return; }
+    this.view(); // another voice may have been made since the last block, and the memory has grown: the old views read nothing any more
     for (let o = 0; o < len;) {
-      if (!this.left) this.frame(now + o / this.sr, note, bend, gain); const n = Math.min(this.left, len - o), u = 1 - this.left / m.hop, v = u + n / m.hop, r = m.k.f32(p.ring, RING), y = this.Out, a = p.tab + 4 * (LT + 4) * (this.flip ^ 1), b = p.tab + 4 * (LT + 4) * this.flip, f = (this.fa + (this.f0 - this.fa) * u) / this.sr, g = (this.fa + (this.f0 - this.fa) * v) / this.sr;
+      if (!this.left) this.frame(now + o / this.sr, note, bend, gain); const n = Math.min(this.left, len - o), u = 1 - this.left / m.hop, v = u + n / m.hop, r = this.Ring, y = this.Out, a = p.tab + 4 * (LT + 4) * (this.flip ^ 1), b = p.tab + 4 * (LT + 4) * this.flip, f = (this.fa + (this.f0 - this.fa) * u) / this.sr, g = (this.fa + (this.f0 - this.fa) * v) / this.sr;
       for (let i = 0; i < n; i++) y[i] = 0; const c = this.Md, d0 = c[0], d1 = c[1], d2 = c[2], d3 = c[3]; c[0] = d0 + (d2 - d0) * u; c[1] = d1 + (d3 - d1) * u; const e2 = d0 + (d2 - d0) * v, e3 = d1 + (d3 - d1) * v; c[2] = e2; c[3] = e3;
       ex.play(a, b, p.ph, f, g, u, v, p.md, p.ring, MASK, this.at, p.out, n, m.wave); c[0] = d0; c[1] = d1; c[2] = d2; c[3] = d3;
       for (let i = 0; i < n; i++) { out[o + i] = y[i]; r[(this.at + i) & MASK] = 0; } this.at = (this.at + n) & MASK; this.left -= n; o += n;

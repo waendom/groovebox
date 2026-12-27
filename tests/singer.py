@@ -139,5 +139,10 @@ def singer_checks(browser, base, add=None):
       const x = await V.sound(two), one = V.cp(two); one.song[0][1] = null; const y = await V.sound(one), ratio = V.rms(x, 0, 90000) / V.rms(y, 0, 90000);
       a.player.start({ mode: 'song', row: 0 }); await a.openBand(two); a.player.stop(); a.player.start({ mode: 'song', row: 0 }); const plays = await until(() => level() > 0.01), n = e.voices.size; a.player.stop(); return { ratio, plays, n, quiet: await until(() => level() < 1e-4) }; }""")
     check('Ein neuer Song mit zwei Singern übernimmt sauber; zwei gleiche Stimmen klingen wie zwei Menschen, nicht wie eine doppelt so laute', 1.1 < r['ratio'] < 1.85 and r['plays'] and r['quiet'] and not errors, f'{r} {errors[:1]}')
+    # a third voice that comes in while others sing: its memory once broke them, the tracker went on and nothing was heard any more
+    r = js("""async () => { const e = a.engine, ctx = e.ctx, q = V.song('We are the light of the morning.', { mode: 2 }, [[0, 52], [2, 55], [4, 57], [6, 59], [8, 57], [10, 55], [12, 52], [14, 50]]), first = q.phrases[0]; q.bpm = 160;
+      for (const [k, from] of [[1, 4], [2, 6], [3, 8], [4, 10]]) { q.phrases[k] = V.cp(first); q.phrases[k].forEach((s, i) => { if (s.n !== null) { if (i < from) Object.assign(s, { n: null, v: null, i: null }); else s.i = k; } }); q.instruments[k] = V.cp(q.instruments[0]); q.chains[k] = V.cp(q.chains[0]); q.chains[k][0].p = k; q.song[0][k] = k; }
+      await a.openBand(q); a.player.start({ mode: 'song', row: 0 }); const all = await until(() => [...e.voices.values()].filter((v) => v.node).length >= 5), at = a.player.stepIndex, on = await until(() => a.player.stepIndex >= at + 8), heard = await until(() => level() > 0.01, 1500); a.player.stop(); return { all, on, heard, same: e.ctx === ctx, quiet: await until(() => level() < 1e-4) }; }""")
+    check('Kommen beim Singen weitere Stimmen dazu, klingt der Song weiter', all(r.values()) and not errors, f'{r} {errors[:1]}')
     ctx.close()
     return res

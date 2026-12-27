@@ -219,7 +219,7 @@ In the order it happens. Nothing here knows the DOM or the project; only `proces
 | How long sung consonants last, share of the closure of a stop | `sung-data.js` (`SUNG`, `SHUT`) |
 | Ways from syllable to syllable (`start`, `end`, `join`, `again`), a breath, how a held vowel goes on moving (`stay`) | `pieces.js` (`piecesOf`, `breathOf`, `stayOf`) |
 | The six voices: which singer, colour on top (`db`, almost always 0: check with `tools/voice/g/colour.py`), loudness (`level`, written by `calibrate.py`; `even` by `even.mjs`) | `singers.js` (`SINGERS`) |
-| The compiled arithmetic: both networks, pitch net, FFT, one period, hiss, playback | `tools/voice/g/vox.c` → `build.sh` → `wasm.js`; the door to it, weights unpacked: `kernel.js` (`kernel`, `weights`) |
+| The compiled arithmetic: both networks, pitch net, FFT, one period, hiss, playback | `tools/voice/g/vox.c` → `build.sh` → `wasm.js`; the door to it, weights unpacked: `kernel.js` (`kernel`, `weights`). All voices share one memory; it grows with every few new ones, so `Voice.view()` comes first in every block |
 | All of that together, in a worker, kept per text, voice and mode | `words.js` (`prepareWords`), `worker.js`, `prepare.js` (`prepareSinger`, `preparedWords`) |
 | Moods and knobs → the controls of the voice. `controlsOf` by name: the way in for a player that sings by itself later | `express.js` (`MOODS`, `REACH`, `controlsInto`, `habitsOf`) |
 | Notes → commands with times (consonant before the beat, joins, ends, breaths) | `perform.js` (`Performer`, `renderLine` for tests) |
