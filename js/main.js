@@ -2075,7 +2075,7 @@ screenEl.addEventListener('pointerdown', (e) => {
   else if (d.exrow !== undefined) { SCREENS.export.input(app, { type: 'tapRow', key: d.exrow }); }
   else if (d.toreal !== undefined) { app.snapshot(); SCREENS.inst.acoustic(app); }
   else if (d.lanes !== undefined) { SCREENS.lanes.tapLane(app, d.lanes); }
-  else if (d.instview !== undefined) { SCREENS.inst.input(app, { type: 'instView', what: d.instview }); }
+  else if (d.instview !== undefined) { SCREENS.inst.input(app, { type: 'instView' }); }
   else if (d.exch !== undefined) { SCREENS.export.input(app, { type: 'tapCh', t: +d.exch }); }
   else if (d.groovetrack !== undefined) { SCREENS.groove.input(app, { type: 'tapTrack', track: +d.groovetrack }); }
   else if (d.smprow !== undefined) { app.snapshot(); SCREENS.smpedit.input(app, { type: 'tapRow', row: +d.smprow }); }

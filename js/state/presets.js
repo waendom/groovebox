@@ -448,11 +448,21 @@ export const CLASSIC_PRESETS = [
 
 /** The presets of the type SYNTH by the kind of sound, whichever of its engines makes them: [kind, names]. EMPTY: to begin from. */
 export const SYNTH_SHELVES = [
+  ['LEAD', ['SUPERSAW', 'HOOVER', 'SQR LEAD', 'DETUNE', 'TALKER']],
   ['BASS', ['REESE', 'SUB BASS', 'ACID BASS', 'FAT BASS', 'WOBBLE', 'FM BASS', 'FOLDBASS', 'UPRIGHT', 'FINGER', 'PICKED', 'FRETLESS']],
-  ['LEAD', ['SUPERSAW', 'HOOVER', 'SQR LEAD', 'DETUNE', 'TALKER']], ['KEYS', ['E.PIANO', 'DIGIKEYS', 'ORGAN', 'DRAWBAR', 'PLUCK', 'CHD STAB']],
+  ['KEYS', ['E.PIANO', 'DIGIKEYS', 'ORGAN', 'DRAWBAR', 'PLUCK', 'CHD STAB']],
   ['PADS', ['WARM PAD', 'SWARM', 'ENSEMBLE']], ['BELLS', ['FM BELL', 'GLASS', 'MARIMBA']], ['GUITAR', ['NYLON', 'ACOUSTIC', 'JAZZ GTR', 'MUTE GTR']],
   ['STRINGS', ['STRINGS', 'VIOLIN', 'CELLO', 'PIZZ']], ['WINDS', ['FLUTE', 'CLARINET', 'OBOE', 'SAX']], ['BRASS', ['BRASS', 'TRUMPET', 'TROMBONE', 'FR.HORN', 'TUBA']],
   ['FX', ['RISER', 'WIND']], ['EMPTY', ['INIT']],
+];
+/** Those of ACOUSTIC, the kinds in the same order; HARP and SITAR have a place of their own. */
+export const ACOUSTIC_SHELVES = [
+  ['BASS', ['UPRIGHT', 'WALKING', 'BASS RUB']], ['KEYS', ['PIANO', 'FELT', 'GRAND', 'CELESTA', 'CEL FELT', 'STAR BOX']],
+  ['BELLS', ['MARIMBA', 'MAR SOFT', 'MAR HARD', 'VIBES', 'VIB SLOW', 'VIB DRY', 'KALIMBA', 'THUMB', 'TINES', 'HANDPAN', 'DING', 'SLAP PAN', 'GONG', 'TEMPLE', 'RIM GONG']],
+  ['GUITAR', ['NYLON', 'NYL SOFT', 'NYL MUTE', 'STEEL', 'STEEL BR', 'FINGER']], ['PLUCKED', ['HARP', 'HARP AIR', 'HARPNAIL', 'SITAR', 'TARAF', 'JAWARI']],
+  ['STRINGS', ['VIOLIN', 'VL LEG', 'VL SHORT', 'CELLO', 'VC LEG', 'VC SHORT']],
+  ['WINDS', ['FLUTE', 'FL AIR', 'FL CLEAR', 'CLARINET', 'CL DARK', 'CL AIR', 'SAX', 'SUBTONE', 'SAX LEAD', 'DUDUK', 'DUD SOFT', 'DUD CALL', 'BLUES HP', 'CUPPED', 'OPEN HP']],
+  ['BRASS', ['TRUMPET', 'TP SOFT', 'TP LEAD']],
 ];
 export function macryPreset(name) { return clone(MACRY_PRESETS.map((f) => f()).find((x) => x.name === name)); }
 export function fmPreset(name) { return clone(FM_PRESETS.map((f) => f()).find((x) => x.name === name)); }

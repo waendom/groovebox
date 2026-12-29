@@ -6,7 +6,7 @@ import { REGISTERS } from '../js/state/acoustic.js';
 import { envelopesOf } from '../js/screens/envelope.js';
 import { emptyPhrase } from '../js/state/demo.js';
 import { phrase } from '../js/screens/tracker.js';
-import { ACOUSTIC_PRESETS, ACOUSTIC_DEFAULTS } from '../js/state/presets.js';
+import { ACOUSTIC_PRESETS, ACOUSTIC_SHELVES, ACOUSTIC_DEFAULTS } from '../js/state/presets.js';
 import { ACOUSTIC_MODEL_IDS, ACOUSTIC_KNOBS, acousticParams } from '../js/state/schema.js';
 let Processor;
 globalThis.sampleRate=44100;
@@ -88,10 +88,11 @@ const app = {
   engine: { paramChanged() {}, instrumentReplaced() {}, preview(id,n) {this.note=n}, audition(x,kind,n) {this.heard=n}, hits: Array(8).fill({time:-1}) },
   go(screen) { this.ui.screen = screen; }, msg() {},
 };
+const placeOf = (i) => { const name = ACOUSTIC_PRESETS[i]().name, shelf = ACOUSTIC_SHELVES.findIndex(([, n]) => n.includes(name)); return { shelf, row: ACOUSTIC_SHELVES[shelf][1].indexOf(name), side: 1 }; };
 setInstType(app, 1, 'acoustic');
 let uiPass = TYPES.includes('acoustic') && app.project.instruments[1].p.model === 1;
 for (let row = 0; row < ACOUSTIC_PRESETS.length; row++) {
-  app.ui.presets.row = row;
+  Object.assign(app.ui.presets, placeOf(row));
   presets.input(app, { type: 'a' });
   const inst = app.project.instruments[1];
   uiPass &&= inst.type === 'acoustic' && inst.p.model === ACOUSTIC_PRESETS[row]().p.model && inst.mods.length === 4 &&
@@ -106,7 +107,7 @@ assert.equal(ACOUSTIC_PRESETS.length, 60);
 assert.equal(new Set(ACOUSTIC_PRESETS.map(make=>make().name)).size,60);
 assert.equal(keyRange(migrateInst({type:'acoustic',p:{model:5}})), null);
 for (let row=0; row<60; row++) {
-  app.ui.presets.row = row;
+  Object.assign(app.ui.presets, placeOf(row));
   presets.input(app, {type:'a'});
   const x = app.project.instruments[1], [lo, hi, mid] = REGISTERS[x.p.model];
   assert.equal(app.engine.note,mid);
@@ -154,7 +155,7 @@ for (let row=0; row<60; row++) {
   editor.input(app,{type:'a'});
   x.p.hard=254;
   const users=JSON.parse(memory.get('groovebox.presets.v1')).acoustic;
-  app.ui.presets.row=60+users.findIndex(y=>y.name===x.name);
+  Object.assign(app.ui.presets,{shelf:ACOUSTIC_SHELVES.length,row:users.findIndex(y=>y.name===x.name)}); // YOURS
   presets.input(app,{type:'a'});
   assert.equal(JSON.stringify(app.project.instruments[1]),saved);
 }

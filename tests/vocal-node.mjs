@@ -57,7 +57,7 @@ const app = {
 // VOCAL is in older songs only: LOAD there shows what SINGER has; ACOUSTIC has instruments alone
 editor.input(app,{type:'a'});
 presets.input(app,{type:'move',dir:'right'});
-assert.deepEqual([app.ui.presets.cat,app.ui.presets.tab],['acoustic','own']);
+assert.equal(app.ui.presets.cat,'acoustic');
 app.project.instruments[1]=migrateInst(choirPresets[0]());
 editor.input(app,{type:'a'});
 assert.deepEqual([app.ui.presets.cat,app.ui.presets.tab],['singer','own']);

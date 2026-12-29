@@ -24,12 +24,12 @@ import { openSampleEdit } from './smpedit.js';
 import { hex, clamp } from '../state/notes.js';
 import {
   MODULES, WAVES, FILTER_MODES, ROUTES, DRUM_NAMES, DRUM_PARAMS, drumLayout, drumParam, drumTitle, nextDrum, isRealDrum, SAMPLER_PARAMS, GRAIN_PARAMS, grainParams, grainSize, grainGrab, SLICE_COUNTS, SLICE_FREE, DRUM_SAMPLE, padSemis, portType,
-  MACRY_PARAMS, MACRY_ABOUT, FM_PARAMS, VOCAL_MODEL, VOICES, VOWELS, acousticParams, ACOUSTIC_ABOUT, FM_ALGOS, FM_WIRING, KIT_FILTER, defaults,
+  MACRY_PARAMS, MACRY_ABOUT, FM_PARAMS, VOCAL_MODEL, VOICES, VOWELS, acousticParams, ACOUSTIC_ABOUT, ACOUSTIC_MODELS, FM_ALGOS, FM_WIRING, KIT_FILTER, defaults,
 } from '../state/schema.js';
 import { encoder } from '../ui/knob.js';
 import { drumPicture, grabHandle, pullHandle, idleKnob, viewOf, GRAPH_W, GRAPH_H } from './drumgraph.js';
 import {
-  SYNTH_PRESETS, SYNTH_SHELVES, KIT_PRESETS, VOICE_PRESETS, SAMPLER_PRESETS, MACRY_PRESETS, FM_PRESETS, VOCAL_PRESETS, ACOUSTIC_PRESETS, GRAIN_PRESETS, acousticDefault, CLASSIC_PRESETS, clone, synthPreset, kitPreset,
+  SYNTH_PRESETS, SYNTH_SHELVES, ACOUSTIC_SHELVES, KIT_PRESETS, VOICE_PRESETS, SAMPLER_PRESETS, MACRY_PRESETS, FM_PRESETS, VOCAL_PRESETS, ACOUSTIC_PRESETS, GRAIN_PRESETS, acousticDefault, CLASSIC_PRESETS, clone, synthPreset, kitPreset,
   samplerPreset, macryPreset, fmPreset, acousticPreset,
 } from '../state/presets.js';
 import { toReal, realStart, takeMake, isMachine, cleaned } from '../state/realdrums.js';
@@ -41,10 +41,11 @@ import { wrap, STEP } from './common.js';
 const TYPE_CLS = { audio: '', mod: 'a', gate: 'r' };
 const CHARS = ' ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.#';
 const ROUTE_SHORT = ['FX', 'DR'];
-export const TYPES = ['synth', 'kit', 'sampler', 'grain', 'acoustic', 'singer'];
-/** SYNTH is one type with three ways to make its sound; in the song each keeps its own name (`type`), so old songs are as they were. */
+export const TYPES = ['kit', 'synth', 'acoustic', 'singer', 'grain', 'sampler'];
+/** SYNTH is one type with three ways to make its sound: a preset brings its own, EMPTY on the list has each of them bare.
+ * In the song each keeps its own name (`type`), so old songs are as they were. */
 export const ENGINES = { synth: 'MODULAR', fm: 'FM', macry: 'MODELS' };
-const ENGINE_ABOUT = { synth: 'MODULES AND CABLES', fm: 'FOUR OPERATORS', macry: 'EIGHT READY MODELS' };
+const ENGINE_ABOUT = { synth: 'MODULES AND CABLES', fm: 'FOUR TONES THAT BEND EACH OTHER', macry: 'EIGHT MODELS, FEW KNOBS' };
 /** The types that play a sample: they share a page. */
 export const plays = (obj) => obj?.type === 'sampler' || obj?.type === 'grain';
 const smpParams = (obj) => (obj.type === 'grain' ? grainParams(obj) : SAMPLER_PARAMS);
@@ -162,16 +163,9 @@ function typeRow(g, y, obj, active, tcol = 0) {
   if (!obj) { g.put(9, y, '-------', active ? 'i c' : 'd'); return; }
   const onType = active && tcol === 0;
   g.put(9, y, typeName(obj), onType ? 'i c' : 'h');
-  const eng = ENGINES[obj.type], table = hasTable(obj);
-  if (eng) {
-    const x = table ? 15 : 18, on = active && tcol === 1;
-    g.put(x, y, eng, on ? 'i c' : 'a').zone(x, y, eng.length, 1, 'Engine', 'data-instview="engine"');
-    if (on && !table) g.put(x + eng.length + 1, y, '◀▶', 'a');
-    if (table) { const at = active && tcol === 2; g.put(23, y, 'TBL', at ? 'h b' : 'd').put(26, y, hex(obj.tic ?? 1), at ? 'i c' : 'a').put(28, y, '▸', 'a'); if (onType) return; }
-  }
   if (onType) g.put(9 + typeName(obj).length + 1, y, '◀▶', 'a');
   // an older song's instrument with a table: how fast it runs, EDIT opens it
-  if (table && !eng) g.put(20, y, 'TABLE', active && tcol === 1 ? 'h b' : 'd').put(26, y, hex(obj.tic ?? 1), active && tcol === 1 ? 'i c' : 'a').put(28, y, '▸', 'a');
+  if (hasTable(obj)) g.put(20, y, 'TABLE', active && tcol === 1 ? 'h b' : 'd').put(26, y, hex(obj.tic ?? 1), active && tcol === 1 ? 'i c' : 'a').put(28, y, '▸', 'a');
 }
 function nameRow(g, y, name, cursorChar, active) {
   g.put(0, y, 'NAME', active ? 'h b' : 'd');
@@ -196,7 +190,8 @@ const electricPads = (obj) => (obj?.type === 'kit' ? obj.pads.filter((x) => x.mo
 
 /* ---------- preset browser ---------- */
 const FACTORY = { synth: SYNTH_PRESETS, kit: KIT_PRESETS, voice: VOICE_PRESETS, sampler: SAMPLER_PRESETS, macry: MACRY_PRESETS, fm: FM_PRESETS, acoustic: ACOUSTIC_PRESETS, singer: singerPresets, grain: GRAIN_PRESETS };
-// (the presets of SYNTH stand on shelves instead: `shelves`)
+/** The types whose presets stand on shelves by the kind of sound (`shelves`): SYNTH, whichever engine, and ACOUSTIC. */
+const shelfCat = (cat) => (ENGINES[cat] ? 'synth' : cat === 'acoustic' ? cat : null);
 /** The second tab of a preset list, or null. */
 const altTab = (cat) => (cat === 'kit' || cat === 'voice' ? 'electric' : null);
 function presetList(cat, tab = null) {
@@ -211,14 +206,14 @@ function presetList(cat, tab = null) {
   ];
 }
 export function previewInstrument(s) {
-  return s.cat === 'acoustic' ? presetList(s.cat, s.tab)[s.row]?.make() : null;
+  return s.cat === 'acoustic' ? shelves(s.cat)[s.shelf ?? 0]?.[1][s.row]?.make() : null;
 }
 // (saved drums carry the version since v7; those without one are from before)
 function migrateVoice(pad, v = 6) { migratePad(pad); return v < 7 ? cleaned(pad) : pad; }
 function migrateKit(inst, v = 6) { migrateInst(inst); if (v < 7) inst.pads.forEach(cleaned); return inst; }
 function openPresets(app, cat) {
   const o = currentInst(app), old = cat === 'choir' || (cat === 'acoustic' && o?.p?.model === VOCAL_MODEL); // an old VOCAL finds its like at SINGER
-  app.ui.presets = ENGINES[cat] ? { cat: 'synth', top: 0, ...shelfOf(o), back: app.ui.screen } : { cat: old ? 'singer' : cat, tab: 'own', row: 0, top: 0, back: app.ui.screen };
+  app.ui.presets = shelfCat(cat) && !old ? { cat: shelfCat(cat), top: 0, ...shelfOf(shelfCat(cat), o), back: app.ui.screen } : { cat: old ? 'singer' : cat, tab: 'own', row: 0, top: 0, back: app.ui.screen };
   app.go('presets');
 }
 function savePreset(app, cat, obj) {
@@ -245,7 +240,7 @@ function sampleState(app, id) {
 export const inst = {
   help: {
     about: 'THE SOUND OF THIS TRACK. LOAD A PRESET, OR CHANGE THE TYPE ON THE TOP LINE AND TURN ITS KNOBS.',
-    keys: [['A ON LOAD/SAVE', 'PRESETS'], ['A+LEFT/RIGHT ON TYPE', 'CHANGE THE TYPE'], ['RIGHT ON TYPE', 'SYNTH: CHOOSE ITS ENGINE'], ['A+ARROWS', 'CHANGE A VALUE'], ['SHIFT+UP', 'MODS (LFOS, ENVELOPES)'],
+    keys: [['A ON LOAD/SAVE', 'PRESETS'], ['A+LEFT/RIGHT ON TYPE', 'CHANGE THE TYPE'], ['A+ARROWS', 'CHANGE A VALUE'], ['SHIFT+UP', 'MODS (LFOS, ENVELOPES)'],
       ['A ON TYPE', 'MAIN KNOBS / PARAMETERS'], ['OPT', 'ENVELOPES AS CURVES'], ['A ON SAMPLE', 'SAMPLE LIST, IMPORT'], ['A ON MODULE', 'OPEN ITS KNOBS (SYNTH)'], ['A ON PATCH', 'THE CABLES (SYNTH)'],
       ['B+LEFT/RIGHT', 'PREV/NEXT INSTRUMENT'], ['SHIFT+B / SHIFT+A', 'COPY / PASTE'], ['SHIFT+LEFT', 'PHRASE']],
   },
@@ -304,7 +299,7 @@ export const inst = {
       g.oy = 1;
       typeRow(g, 1, null, true);
       g.put(0, 3, 'NO INSTRUMENT HERE YET.', 'd');
-      g.put(0, 4, 'SYNTH, DRUMS, SAMPLER, GRAIN,', 'd').put(0, 5, 'ACOUSTIC, SINGER.', 'd');
+      g.put(0, 4, 'DRUMS, SYNTH, ACOUSTIC,', 'd').put(0, 5, 'SINGER, GRAIN, SAMPLER.', 'd');
       rightPanel(g, app, 'inst');
       info(g, app, [['EDIT MAKES A SYNTH, EDIT+←→ OTHER TYPES', 'd']]);
       hints(g, [['A+←→', 'TYPE'], ['A', 'SYNTH'], ['B+←→', 'INST']]);
@@ -321,7 +316,7 @@ export const inst = {
     const knobs = knobView(app, obj);
     if (!knobs && isVocalPage(obj.type)) c.col = clamp(c.col ?? 0, 0, 1);
     if (macrosOf(obj)) g.put(18, 2, knobs ? 'PARAMS' : 'KNOBS', 'a').zone(17, 2, 7, 1, knobs ? 'Show the parameters' : 'Show the knobs', 'data-instview="1"');
-    typeRow(g, 1, obj, c.row === 0, clamp(c.tcol ?? 0, 0, (ENGINES[obj.type] ? 1 : 0) + (hasTable(obj) ? 1 : 0)));
+    typeRow(g, 1, obj, c.row === 0, clamp(c.tcol ?? 0, 0, hasTable(obj) ? 1 : 0));
     nameRow(g, 2, obj.name, c.char, c.row === 1);
     presetRow(g, 3, c.row === 2, c.col, 'PRESET', obj.type === 'synth' ? ' PATCH▸' : electricPads(obj) ? ' ACOUST' : false);
     if (electricPads(obj)) g.zone(22, 3, 7, 1, 'Electric pads become acoustic drums', 'data-toreal="1"');
@@ -414,7 +409,7 @@ export const inst = {
     if (ev.type === 'opt') { ui.instId = clamp(ui.instId + (ev.dir === 'up' ? -16 : 16), 1, 255); c.row = Math.min(c.row, 2); return true; }
     if (!obj) {
       if (ev.type === 'edit' && (ev.dir === 'left' || ev.dir === 'right')) {
-        const type = ev.dir === 'right' ? 'synth' : 'sampler';
+        const type = TYPES.at(ev.dir === 'right' ? 0 : -1);
         setInstType(app, ui.instId, type);
         app.msg(`${TYPE_NAMES[type]} CREATED. EDIT+←→ CHANGES THE TYPE`);
         return true;
@@ -422,7 +417,7 @@ export const inst = {
       if (ev.type === 'a') { setInstType(app, ui.instId, 'synth'); app.msg('SYNTH CREATED. EDIT+←→ CHANGES THE TYPE'); return true; }
       return false;
     }
-    if (ev.type === 'instView') { if (ev.what === 'engine') { if (c.row === 0 && c.tcol === 1) openPresets(app, 'synth'); else Object.assign(c, { row: 0, tcol: 1 }); } else if (macrosOf(obj)) toggleView(app, obj); return true; }
+    if (ev.type === 'instView') { if (macrosOf(obj)) toggleView(app, obj); return true; }
     c.row = clamp(c.row, 0, rowCount(obj, app) - 1);
     // an OPT tap (not part of a combination) opens the envelopes of this instrument
     if (ev.type === 'b') { if (obj.type === 'kit' && c.row >= 4) { ui.pad = c.row - 4; ui.pads.i = ui.pad; } app.goView('env'); return true; }
@@ -439,14 +434,9 @@ export const inst = {
     if (c.row === 0) {
       if (ev.type === 'move' && (ev.dir === 'up' || ev.dir === 'down')) { c.row = ev.dir === 'down' ? 1 : rowCount(obj, app) - 1; return true; }
       // TABLE TIC, right of the type: 00 one row per note, 01-FE ticks per row
-      const cols = (ENGINES[obj.type] ? 1 : 0) + (hasTable(obj) ? 1 : 0);
+      const cols = hasTable(obj) ? 1 : 0;
       if (ev.type === 'move') { c.tcol = clamp((c.tcol ?? 0) + (ev.dir === 'right' ? 1 : -1), 0, cols); return true; }
       c.tcol = clamp(c.tcol ?? 0, 0, cols);
-      if (c.tcol === 1 && ENGINES[obj.type]) {
-        if (ev.type === 'edit') { const all = Object.keys(ENGINES); setInstType(app, ui.instId, all[wrap(all.indexOf(obj.type) + (ev.dir === 'left' || ev.dir === 'down' ? -1 : 1), all.length)]); return true; }
-        if (ev.type === 'a') { openPresets(app, 'synth'); return true; }
-        return true;
-      }
       if (c.tcol > 0) {
         if (ev.type === 'edit') { obj.tic = clamp((obj.tic ?? 1) + STEP[ev.dir], 0, 0xfe); return true; }
         if (ev.type === 'del') { obj.tic = 1; return true; }
@@ -455,8 +445,8 @@ export const inst = {
       }
       if (ev.type === 'edit' && (ev.dir === 'left' || ev.dir === 'right')) {
         const type = TYPES[wrap(TYPES.indexOf(familyOf(obj)) + (ev.dir === 'left' ? -1 : 1), TYPES.length)];
-        setInstType(app, ui.instId, type === 'synth' ? typeCache.get(ui.instId)?.engine ?? type : type); // the engine it had
-        c.tcol = 0;
+        setInstType(app, ui.instId, type === 'synth' ? typeCache.get(ui.instId)?.engine ?? type : type); // what it was before
+        c.tcol = 0; ui.msg = null; // (EDIT alone had switched knobs and parameters: that message is over)
         return true;
       }
       if (ev.type === 'a' && macrosOf(obj)) { toggleView(app, obj); return true; }
@@ -546,10 +536,7 @@ function rowCount(obj, app = null) {
 function headerInfo(app, g, obj) {
   const c = app.ui.inst;
   const cat = typeOf(obj);
-  if (c.row === 0 && c.tcol === 1 && ENGINES[obj.type]) {
-    info(g, app, [[ENGINE_ABOUT[obj.type], 'h'], ['. EDIT+←→ CHANGES IT', 'd']]);
-    hints(g, [['A+←→', 'ENGINE'], ['A', 'PRESETS'], ['B+←→', 'INST']]);
-  } else if (c.row === 0 && c.tcol > 0 && hasTable(obj)) {
+  if (c.row === 0 && c.tcol > 0 && hasTable(obj)) {
     const tic = obj.tic ?? 1;
     info(g, app, [['TABLE TIC ', 'd'], [hex(tic), 'h'], [tic === 0 ? ': EACH NOTE PLAYS THE NEXT ROW' : `: A NEW ROW EVERY ${tic}/6 STEP`, 'd']]);
     hints(g, [['A+←→', '±1'], ['A+↑↓', '±16'], ['A', 'TABLE']]);
@@ -559,7 +546,7 @@ function headerInfo(app, g, obj) {
     hints(g, [['A+←→', 'TYPE'], ['A', knobs ? 'PARAMS' : 'KNOBS'], ['B+←→', 'INST']]);
   } else if (c.row === 0) {
     info(g, app, [[typeName(obj), 'h'], ['. EDIT+←→ CHANGES THE TYPE', 'd']]);
-    hints(g, [['A+←→', 'TYPE'], ENGINES[obj.type] ? ['→', 'ENGINE'] : ['B+←→', 'INST'], ['SHIFT+←', 'PHRASE']]);
+    hints(g, [['A+←→', 'TYPE'], ['B+←→', 'INST'], ['SHIFT+←', 'PHRASE']]);
   } else if (c.row === 1) {
     info(g, app, [['NAME: EDIT+ARROWS CHANGE A LETTER', 'd']]);
     hints(g, [['A+←→', 'LETTER'], ['B+←→', 'INSTRUMENT']]);
@@ -1358,39 +1345,48 @@ export const voice = {
 };
 
 /* ================= PRESETS (sub-view) ================= */
-/* SYNTH: what kind of sound on the left, the presets of that kind on the right, whichever engine makes them. */
-function shelves() {
+/* SYNTH and ACOUSTIC: what kind of sound on the left, the presets of that kind on the right; beside them the engine that makes them, or
+ * which instrument it is when the name does not say so. */
+function shelves(cat) {
+  if (cat === 'acoustic') {
+    const list = presetList(cat).map((x) => ({ ...x, kind: cat })), rows = (names) => names.flatMap((n) => list.filter((x) => x.src === 'F' && x.name === n));
+    return [...ACOUSTIC_SHELVES.map(([name, names]) => [name, rows(names)]), ['YOURS', list.filter((x) => x.src === 'U')]];
+  }
   const item = (kind) => (f) => { const x = f(); return { src: 'F', name: x.name, kind, note: x.note, classic: !!x.group, make: () => clone(x) }; };
   const all = [...Object.keys(ENGINES).flatMap((cat) => FACTORY[cat].map(item(cat))), ...CLASSIC_PRESETS.map((f) => item(f().type)(f))];
   const yours = Object.keys(ENGINES).flatMap((cat) => storage.presets(cat).map((x) => ({ src: 'U', name: x.name, kind: cat, make: () => migrateInst(clone(x.data)) })));
   return [...SYNTH_SHELVES.map(([name, names]) => [name, names.flatMap((n) => all.filter((x) => x.name === n))]), ['YOURS', yours]];
 }
-/** The place of an instrument on the shelves: where its preset stands, else the first kind. */
-function shelfOf(obj) {
-  const list = shelves();
-  for (const [k, [, rows]] of list.entries()) { const row = rows.findIndex((x) => x.name === obj?.name && x.kind === obj?.type); if (row >= 0) return { shelf: k, row, side: 1 }; }
-  return { shelf: 0, row: 0, side: 0 };
+/** Where the list opens: on the preset this instrument has. One without (INIT) begins at the first, SUPERSAW; an ACOUSTIC of another name at its instrument. */
+function shelfOf(cat, obj) {
+  const list = shelves(cat), find = (ok) => { for (const [k, [name, rows]] of list.entries()) { const row = name === 'EMPTY' ? -1 : rows.findIndex(ok); if (row >= 0) return { shelf: k, row, side: 1 }; } return null; };
+  return find((x) => x.name === obj?.name && x.kind === obj?.type) ?? (cat === 'acoustic' ? find((x) => x.make().p.model === obj?.p?.model) : null) ?? { shelf: 0, row: 0, side: 1 };
 }
+/** What stands beside a preset. */
+const beside = (x) => { if (x.kind !== 'acoustic') return ENGINES[x.kind]; const m = ACOUSTIC_MODELS[x.make().p?.model] ?? ''; return m === x.name || m.length + x.name.length > 16 ? '' : m; };
 function renderShelves(app, s) {
-  const g = new Grid(), list = shelves(); s.shelf = clamp(s.shelf ?? 0, 0, list.length - 1);
+  const g = new Grid(), list = shelves(s.cat); s.shelf = clamp(s.shelf ?? 0, 0, list.length - 1);
   const rows = list[s.shelf][1]; s.row = clamp(s.row, 0, Math.max(0, rows.length - 1)); if (!rows.length) s.side = 0;
   s.top = clamp(s.top ?? 0, Math.max(0, s.row - 15), s.row);
-  title(g, 'INST/PRESETS', 'SYNTH'); who(g, app, { inst: app.ui.instId });
+  title(g, 'INST/PRESETS', TYPE_NAMES[s.cat]); who(g, app, { inst: app.ui.instId });
   g.put(0, 2, 'SOUND', s.side ? 'd' : 'h b').put(12, 2, 'PRESET', s.side ? 'h b' : 'd');
   list.forEach(([name, x], i) => { g.put(0, 3 + i, name, i === s.shelf ? (s.side ? 'i' : 'i c') : 'h').zone(0, 3 + i, 10, 1, name, `data-ptab="k${i}"`); if (x.length) g.put(9 - String(x.length).length + 1, 3 + i, String(x.length), 'd'); });
   g.gfx(10, 2, 1, 17, '<rect class="px-e" x="6" y="2" width="2" height="282"/>');
-  rows.slice(s.top, s.top + 16).forEach((x, i) => { const r = s.top + i, e = ENGINES[x.kind]; g.put(12, 3 + i, x.name, r === s.row && s.side ? 'i c' : 'h').put(29 - e.length, 3 + i, e, 'd').zone(11, 3 + i, 18, 1, x.name, `data-ptab="r${r}"`); });
+  rows.slice(s.top, s.top + 16).forEach((x, i) => { const r = s.top + i, e = beside(x); g.put(12, 3 + i, x.name, r === s.row && s.side ? 'i c' : 'h').put(29 - e.length, 3 + i, e, 'd').zone(11, 3 + i, 18, 1, x.name, `data-ptab="r${r}"`); });
   if (!rows.length) g.put(12, 3, 'NONE YET. SAVE', 'd').put(12, 4, 'ON PAGE I MAKES', 'd').put(12, 5, 'ONE OF YOURS.', 'd');
   if (s.top + 16 < rows.length) g.put(28, 18, '▼', 'd');
   rightPanel(g, app, 'presets');
-  info(g, app, [[s.side ? 'PLAY LISTENS, EDIT LOADS' : 'WHAT KIND OF SOUND', 'd']]);
+  const it = s.side ? rows[s.row] : null;
+  if (it && s.cat === 'acoustic') info(g, app, [['KEYS ' + rangeLabel(it.make()), 'h'], ['   PLAY LISTENS, EDIT LOADS', 'd']]);
+  else if (it && list[s.shelf][0] === 'EMPTY') info(g, app, [['BARE: ', 'd'], [ENGINE_ABOUT[it.kind], 'h']]);
+  else info(g, app, [[it ? 'PLAY LISTENS, EDIT LOADS' : list[s.shelf][0] === 'EMPTY' ? 'BARE SOUNDS TO BUILD YOUR OWN FROM' : 'WHAT KIND OF SOUND', 'd']]);
   if (s.side && rows[s.row]?.src === 'U') hints(g, [['PLAY', 'LISTEN'], ['A', 'LOAD'], ['A+B', 'DEL USER']]);
   else hints(g, s.side ? [['PLAY', 'LISTEN'], ['A', 'LOAD'], ['←', 'SOUND']] : [['↑↓', 'SOUND'], ['→', 'ITS PRESETS']]);
   return g;
 }
 /** Keys that only move about on the shelves; true = done here. */
 function shelfMove(s, ev) {
-  const list = shelves(), pick = (k) => Object.assign(s, { shelf: wrap(k, list.length), row: 0, top: 0 }), rows = list[s.shelf][1];
+  const list = shelves(s.cat), pick = (k) => Object.assign(s, { shelf: wrap(k, list.length), row: 0, top: 0 }), rows = list[s.shelf][1];
   if (ev.type === 'tapTab') { const n = +ev.tab.slice(1); if (ev.tab[0] === 'k') { pick(n); s.side = 0; } else Object.assign(s, { row: n, side: 1 }); return true; }
   if (ev.type === 'move' && (ev.dir === 'left' || ev.dir === 'right')) { s.side = ev.dir === 'right' && rows.length ? 1 : 0; return true; }
   if (!s.side) {
@@ -1407,14 +1403,14 @@ export const presets = {
   },
   render(app) {
     const s = app.ui.presets;
-    if (ENGINES[s.cat]) return renderShelves(app, s);
+    if (shelfCat(s.cat)) return renderShelves(app, s);
     const alt = altTab(s.cat);
     const list = presetList(s.cat, s.tab);
     s.row = clamp(s.row, 0, list.length - 1);
     if (s.row < s.top) s.top = s.row;
     if (s.row > s.top + 15) s.top = s.row - 15;
     const g = new Grid();
-    title(g, `${s.back === 'voice' ? 'DRUM SYNTH' : 'INST'}/PRESETS`, { kit: 'DRUM KIT', voice: `PAD ${hex(app.ui.pad + 1)}`, sampler: 'SAMPLER', acoustic: 'ACOUSTIC', singer: 'SINGER' }[s.cat]);
+    title(g, `${s.back === 'voice' ? 'DRUM SYNTH' : 'INST'}/PRESETS`, { kit: 'DRUM KIT', voice: `PAD ${hex(app.ui.pad + 1)}`, sampler: 'SAMPLER', singer: 'SINGER' }[s.cat]);
     who(g, app, { inst: s.cat === 'voice' ? voiceKitId(app) : app.ui.instId });
     if (alt) {
       const selected = s.tab === alt;
@@ -1431,7 +1427,6 @@ export const presets = {
     rightPanel(g, app, 'presets');
     const it = list[s.row];
     if (s.cat === 'singer') info(g, app, [[castOf(it.make().p?.voice) ? 'FOUR AT ONCE. THEY SING CHORDS TOO' : it.kind ? 'A RECORDED VOICE FROM BEFORE. VOWELS' : 'PLAY LISTENS, EDIT LOADS', 'd']]);
-    else if (s.cat === 'acoustic') info(g, app, [['KEYS ' + rangeLabel(it.make()), 'h'], ['   PLAY LISTENS, EDIT LOADS', 'd']]);
     else info(g, app, [[`${list.length} PRESETS. `, 'd'], ['PLAY LISTENS, EDIT LOADS', '']]);
     hints(g, [['PLAY', 'LISTEN'], ['A', 'LOAD'], ...(alt ? [['←→', 'CATEGORY']] : []), ['A+B', 'DEL USER']]);
     return g;
@@ -1440,8 +1435,8 @@ export const presets = {
     const { ui, project: p, engine } = app;
     const s = ui.presets;
     if (ev.type === 'b') { app.go(s.back ?? 'inst'); return true; }
-    if (ENGINES[s.cat] && shelfMove(s, ev)) return true;
-    const list = ENGINES[s.cat] ? shelves()[s.shelf][1] : presetList(s.cat, s.tab);
+    if (shelfCat(s.cat) && shelfMove(s, ev)) return true;
+    const list = shelfCat(s.cat) ? shelves(s.cat)[s.shelf][1] : presetList(s.cat, s.tab);
     const it = list[s.row], classic = !!it?.classic;
     if (!it) return true;
     const kind = it.kind ?? s.cat; // a preset of SYNTH plays and loads as its own engine
