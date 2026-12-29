@@ -1503,6 +1503,7 @@ async function previewAfterStopTest() {
     Object.assign(p.instruments[6], { sample: 'T2' });
     Object.assign(p.instruments[6].p, { slice: 0, play: 0, a: 0, d: 255, s: 255, fmode: 0 });
     e.fxTransport(true);
+    e.unlock = () => {}; // (it wakes a sleeping device: here the render would run on before the sound is there)
     off.suspend(0.2).then(() => { if (stop) e.fxTransport(false); e.preview(6, 60); off.resume(); });
     const d = (await off.startRendering()).getChannelData(0);
     return rmsOf(d, 0.3, 0.5);

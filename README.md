@@ -178,6 +178,19 @@ machine or the band, U, T or B stays on every page. The menu always shows all pa
 TABLE left the map on 22.12.2026. Instruments of older songs that bring a
 table still play it. TABLE on the first row of INST opens it there.
 
+## A sound: knobs first, everything behind them
+
+INST opens with what matters most, and the line under PRESET leads on: KNOBS, then PARAMS (MODULES on a modular sound) with every
+value, and ENVELOPE. The arrows go through that line, or tap it.
+
+- KNOBS are the front of an instrument: a modular sound has wave switches, a filter and an LFO beside each other as on an analog
+  synth, FM has the wiring of its four operators with a ratio knob and a level fader each, MODELS eight lamps and three large
+  knobs. CLASSIC and ACOUSTIC sounds have six knobs of their own.
+- Under every page of knobs stands the envelope, on faders, with its curve. ENVELOPE gives it the whole page, also for the
+  filter, the pitch, each drum pad and the envelopes of page M (an OPT tap goes there and back).
+- PLAY listens on every page of a sound, for as long as you hold it. EDIT only changes things. While a song plays, PLAY stops it;
+  EDIT+PLAY listens even then.
+
 ## Drum synth
 
 Page D shapes one pad of a kit. A pad is a simulated drum or a sample; EDIT +
@@ -595,14 +608,16 @@ tracker playback uses the live pitch, phrasing, gain and vowel controls.
 
 ## SINGER: your own text, spoken, rapped or sung
 
-INST → TYPE → SINGER. Four areas under the preset line, each with only what belongs to it:
+INST → TYPE → SINGER. Five areas under the preset line, each with only what belongs to it (PLAY says or sings the
+text once, for as long as you hold it):
 
 | Area | What is there |
 | --- | --- |
-| TEXT | The text (English, a new line is a new verse line), SOUNDS (every word as sounds, to correct one) and HEAR: SPEAK or SING. |
+| TEXT | The text (English, a new line is a new verse line), SOUNDS (every word as sounds, to correct one). |
 | VOICE | Six voices: SOUL F, EDGE F, SOUL M, VELVET M, CLEAR M, SMOKE M. Breath, tension, brightness, power, grit, size, chest to head. |
 | EXPR | Six moods, two of them can be mixed: NEUTRAL, SOULFUL, MELANCHOLIC, INTIMATE, AGGRESSIVE, EUPHORIC. Scoop, fall, glide, vibrato and when it begins. |
 | PERF | How text and notes come together: SPEAK, RHYTHM or SING. |
+| ENV | How a note starts, holds and fades. |
 
 * **SPEAK**: a note says a line the way people speak it, from the pitch of the note.
 * **RHYTHM**: a note says a line on the grid. FLOW puts the stressed syllables on the beat, between the beats, in threes,
@@ -670,6 +685,7 @@ line creates a new sample. Text does not leave the browser
   profile using normalized ERB-band amplitudes. Use listening tests to assess
   intelligibility and naturalness.
 - `node tests/airway-node.mjs` checks resonances, articulation, ranges and gesture automation.
+- `python3 tests/front.py` draws every sound of the app in every view, turns every control and holds PLAY.
 - `node tests/voxtext-node.mjs`, `lyrics-node.mjs`, `vox-node.mjs` and `voxsound-node.mjs` check the SINGER: words and sounds,
   which syllable a note sings, what the voice does (`--wav DIR` writes the test phrases) and how it sounds, in numbers. `tests/singer.py` checks its pages, export and live playing.
   `node tools/voice/testsong.mjs FILE` writes a song that shows every voice, mood and mode, for listening.

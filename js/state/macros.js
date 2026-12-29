@@ -166,23 +166,6 @@ export function macroText(inst, i) {
   return m.zero && get(r) === m.lo ? m.zero : String(r.def.fmt(get(r)));
 }
 
-/** The parameters this knob moves, with their values (from>to where a bi/uni knob moved them). */
-export function macroInfo(inst, i) {
-  const m = macrosOf(inst)?.[i];
-  if (!m) return '';
-  if (m.kind === 'val') { const r = ref(inst, m.path); return r ? `${r.name} ${r.def.fmt(get(r))}` : ''; }
-  if (m.kind === 'vib') {
-    const x = vibrato(inst, m);
-    return x ? `MODS ${m.lfo + 1} AMT ${amtFmt(x.lfo.amt)}  MODS ${m.env + 1} SUS ${hex(x.env.p.s)}` : 'MODS CHANGED: NO VIBRATO SLOTS';
-  }
-  return m.targets.map(([path]) => {
-    const r = ref(inst, path);
-    if (!r) return '';
-    const from = inst.macros.base[path], now = get(r);
-    return from !== undefined && from !== now ? `${r.name} ${hex(from)}>${hex(now)}` : `${r.name} ${hex(now)}`;
-  }).filter(Boolean).join('  ');
-}
-
 /**
  * Turn knob i to v (0..255). Returns what changed, for the engine: { params, mods, modules: [ids], cables }.
  */

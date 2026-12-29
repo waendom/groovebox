@@ -583,7 +583,7 @@ export class Engine {
     if (on) return;
     setTimeout(() => {
       if (token !== this.fxFadeToken || !this.ctx || !this.ch) return;
-      this.refreshSlots(slots);
+      this.refreshSlots(this.fading ?? []); // (not those a sound has woken meanwhile: they would change once more while it plays)
       this.fading = null;
     }, FX_FADE_MS);
   }

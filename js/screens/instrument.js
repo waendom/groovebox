@@ -37,7 +37,7 @@ import {
 import { toReal, realStart, takeMake, isMachine, cleaned } from '../state/realdrums.js';
 import { migrateInst, migratePad, VERSION } from '../state/migrate.js';
 import { storage } from '../state/storage.js';
-import { macrosOf, macroValue, macroText, macroInfo, macroUsable, setMacro, initMacros } from '../state/macros.js';
+import { macrosOf, macroValue, macroText, macroUsable, setMacro, initMacros } from '../state/macros.js';
 import { wrap, STEP } from './common.js';
 
 const TYPE_CLS = { audio: '', mod: 'a', gate: 'r' };

@@ -61,7 +61,7 @@ def singer_checks(browser, base, add=None):
     ready()
     first = screen()
     seen = {}
-    for i, name in enumerate(['TEXT', 'VOICE', 'EXPR', 'PERF']):
+    for i, name in enumerate(['TEXT', 'VOICE', 'EXPR', 'PERF', 'ENV']):
         tap(f'area{i}')
         seen[name] = screen()
     key('ArrowRight')
@@ -70,8 +70,8 @@ def singer_checks(browser, base, add=None):
     key('ArrowDown')
     key('ArrowRight', 'KeyX')
     voice = js('() => a.project.instruments[u.instId].p.voice')
-    check('Vier Bereiche durch Tippen und mit Pfeilen: Text, Stimme, Ausdruck, Vortrag, jeder zeigt nur das Seine',
-          'SYLLABLES' in first and 'HEAR' in seen['TEXT'] and 'BREATH' in seen['VOICE'] and 'MOOD' in seen['EXPR'] and 'MODE' in seen['PERF'] and 'MOOD' not in seen['VOICE'] and by_key == 0 and voice == 1 and not errors,
+    check('Fünf Bereiche durch Tippen und mit Pfeilen: Text, Stimme, Ausdruck, Vortrag, Hüllkurve, jeder zeigt nur das Seine',
+          'SYLLABLES' in first and 'HEAR' not in seen['TEXT'] and 'AHD ENV' in seen['ENV'] and 'AMOUNT' in seen['ENV'] and 'BREATH' in seen['VOICE'] and 'MOOD' in seen['EXPR'] and 'MODE' in seen['PERF'] and 'MOOD' not in seen['VOICE'] and by_key == 0 and voice == 1 and not errors,
           f'{by_key} {voice} {errors[:1]}')
     tap('area0')
     tap('text')

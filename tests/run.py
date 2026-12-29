@@ -439,7 +439,7 @@ def app_checks(browser, base):
       const inst = a.project.instruments[id], t0 = document.getElementById('screen').innerText;
       const shows = ['PRESSURE', 'BOW SPD', 'VIBRATO', 'VIB DLY', 'BOW POS', 'LEGATO'].every((w) => t0.includes(w)) && !t0.includes('ALGO');
       const fb0 = inst.p.fb; a.screenInput({ type: 'edit', dir: 'up' }); await draw();
-      const turned = inst.p.fb > fb0 && inst.p.l2 > 95, said = document.getElementById('screen').innerText.includes('FEEDBACK D2>');
+      const turned = inst.p.fb > fb0 && inst.p.l2 > 95, said = document.getElementById('screen').innerText.includes('PRESSURE +13');
       a.screenInput({ type: 'del' }); const reset = inst.p.fb === fb0 && inst.p.l2 === 95;
       u.inst.row = 0; u.inst.tcol = 0; a.screenInput({ type: 'a' }); a.dirty(); await draw();
       const params = document.getElementById('screen').innerText.includes('ALGO');
@@ -1239,7 +1239,7 @@ def app_more_checks(browser, base):
       const pad = u.pad, opened = u.screen === 'inst' && u.inst.view === 'env', txt = text(), v = p.instruments[kit].pads[pad].p, a0 = v.attack;
       while (u.inst.row > 3) I('move', 'up'); const k0 = u.env.k; 
       const seen = []; for (let n = 0; n < 8; n++) { seen.push(u.inst.row); I('move', 'down'); if (u.inst.row === 3) break; }
-      u.inst.row = 5; let edited = false; for (let r = 4; r < 9 && !edited; r++) { u.inst.row = r; I('edit', 'right'); edited = v.attack === a0 + 1; } v.attack = a0;
+      let edited = false; for (let r = 5; r < 9 && !edited; r++) { u.inst.row = r; I('edit', 'right'); edited = v.attack === a0 + 1; } v.attack = a0;
       u.inst.row = 3; I('move', 'right'); const cycled = u.env.k !== k0; I('b'); const back = u.inst.view !== 'env' && u.screen === 'inst';
       const syn = Number(Object.keys(p.instruments).find((k) => p.instruments[k].type === 'synth' && !p.instruments[k].macros)); u.instId = syn; u.inst.row = 0; a.dirty(); await frame();
       const way = [0]; for (let n = 0; n < 9; n++) { I('move', 'down'); way.push(u.inst.row); if (!u.inst.row) break; }
