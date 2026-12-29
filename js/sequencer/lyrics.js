@@ -5,8 +5,11 @@
 import { NOTE_OFF } from '../state/notes.js';
 import { PAGE, chainAt, rowBars } from '../state/phrases.js';
 import { lastWords, preparedWords } from '../vox/prepare.js';
+import { castOf } from '../vox/singers.js';
 
 export const isSinger = (inst) => inst?.type === 'singer';
+/** One singer has one mouth: keys held together are one after the other. A choir sings chords. */
+export const oneMouth = (inst) => isSinger(inst) && !castOf(inst.p.voice);
 /** One note = one syllable (true) or one line (false). */
 export const bySyllable = (inst) => inst.p.mode === 2 || (inst.p.mode === 1 && inst.p.flow === 0);
 export const wordsFor = (p, inst) => preparedWords(inst, p.say) ?? lastWords(inst);

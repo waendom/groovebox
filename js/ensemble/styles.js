@@ -1,14 +1,16 @@
 // Ready-made bands: who plays, with which profile and sound, who listens to whom, and a chord progression.
 // All tunes come from the players; there is no arrangement in here. Progressions are written for the tonic
 // `key` and move with the song's key. Links: [listener hears, listener, how (listen.js HOWS), amount, window].
-import { kitPreset, synthPreset, fmPreset, ACOUSTIC_PRESETS, CLASSIC_PRESETS, VOCAL_PRESETS, SAMPLER_PRESETS, GRAIN_PRESETS } from '../state/presets.js';
+import { kitPreset, synthPreset, fmPreset, ACOUSTIC_PRESETS, CLASSIC_PRESETS, SAMPLER_PRESETS, GRAIN_PRESETS } from '../state/presets.js';
+import { singerPresets } from '../state/spoken.js';
 
 import { LEARNED } from './learned.js';
 
 const WITH = 0, ROOM = 1, ANSWER = 2, LOUD = 3, AGAINST = 4;
 const find = (list, name) => () => list.map((f) => f()).find((x) => x.name === name);
 const ac = (name) => find(ACOUSTIC_PRESETS, name), fm = (name) => () => fmPreset(name), sy = (name) => () => synthPreset(name), cl = (name) => find(CLASSIC_PRESETS, name);
-const vo = (name) => find(VOCAL_PRESETS, name), sm = (name) => find(SAMPLER_PRESETS, name), gr = (name) => find(GRAIN_PRESETS, name), kit = (name) => () => kitPreset(name);
+/** A SINGER without words: she takes the sounds in turn. */
+const si = (name, text) => () => ({ ...find(singerPresets, name)(), text }), sm = (name) => find(SAMPLER_PRESETS, name), gr = (name) => find(GRAIN_PRESETS, name), kit = (name) => () => kitPreset(name);
 
 export const STYLES = [
   { id: 'JAZZ', about: 'SWING, WALKING BASS, ROOM FOR THE SOLO', bpm: 138, key: { root: 0, scale: 0 }, tonic: 0,
@@ -53,14 +55,14 @@ export const STYLES = [
     chords: { len: 4, list: ['0 MAJ', '9 MIN7', '5 MAJ7', '7 SUS4'] },
     players: [
       { role: 'DRUMS', prof: 'pocket', sound: kit('STUDIO'), vol: 0xba }, { role: 'BASS', prof: 'melodic', sound: cl('FINGER'), vol: 0xb2 }, { role: 'KEYS', prof: 'soul', sound: ac('PIANO'), vol: 0x9c },
-      { role: 'GUITAR', prof: 'backbeat', sound: ac('STEEL'), vol: 0x8c }, { role: 'LEAD', prof: 'singer', sound: vo('SOLO F A'), vol: 0xff }, { role: 'STRINGS', prof: 'answers', sound: cl('ENSEMBLE'), vol: 0x80 },
+      { role: 'GUITAR', prof: 'backbeat', sound: ac('STEEL'), vol: 0x8c }, { role: 'LEAD', prof: 'singer', sound: si('SOUL F', 'Ooh ah ooh.'), vol: 0xff }, { role: 'STRINGS', prof: 'answers', sound: cl('ENSEMBLE'), vol: 0x80 },
     ],
     links: [['LEAD', 'KEYS', ROOM, 60, 0], ['LEAD', 'BASS', ROOM, 20, 0], ['DRUMS', 'BASS', WITH, 40, 0], ['LEAD', 'STRINGS', ROOM, 90, 0], ['LEAD', 'DRUMS', ROOM, 60, 0], ['DRUMS', 'GUITAR', WITH, 70, 0], ['LEAD', 'KEYS', LOUD, 40, 1]] },
   { id: 'GOSPEL', about: 'A SHUFFLE THAT GROWS WITH THE LEAD', bpm: 92, key: { root: 5, scale: 1 }, tonic: 5,
     chords: { len: 8, list: ['5 MAJ', '5 DOM7', '10 MAJ', '10 6TH', '5 MAJ', '2 MIN7', '7 DOM7', '0 DOM7'] },
     players: [
       { role: 'DRUMS', prof: 'church', sound: kit('STUDIO'), vol: 0xa4 }, { role: 'BASS', prof: 'walker', sound: cl('FINGER'), vol: 0xb6 }, { role: 'KEYS', prof: 'testify', sound: fm('ORGAN'), vol: 0x88 },
-      { role: 'LEAD', prof: 'singer', sound: vo('SOLO F A'), vol: 0xf8 }, { role: 'WINDS', prof: 'reply', sound: vo('CHOR F A'), vol: 0xc0 },
+      { role: 'LEAD', prof: 'singer', sound: si('SOUL F', 'Ooh ah ooh.'), vol: 0xf8 }, { role: 'WINDS', prof: 'reply', sound: si('CHOIR F', 'Ah.'), vol: 0xc0 },
     ],
     links: [['LEAD', 'KEYS', ROOM, 55, 0], ['LEAD', 'KEYS', ANSWER, 70, 1], ['LEAD', 'WINDS', ANSWER, 95, 1], ['LEAD', 'WINDS', ROOM, 95, 0], ['LEAD', 'DRUMS', LOUD, 80, 1], ['LEAD', 'KEYS', LOUD, 80, 1], ['LEAD', 'DRUMS', ROOM, 50, 0], ['WINDS', 'LEAD', ROOM, 50, 0]] },
   { id: 'DUB', about: 'NOTHING ON BEAT ONE, MELODY IN THE BASS', bpm: 142, key: { root: 9, scale: 2 }, tonic: 9,
@@ -88,7 +90,7 @@ export const STYLES = [
     chords: { len: 8, list: ['0 MIN9', '', '8 MAJ9', '', '5 MIN9', '', '10 SUS4', '10 DOM7'] },
     players: [
       { role: 'DRUMS', prof: 'loose', sound: kit('JAZZ'), vol: 0xd6, knobs: { energy: 40 } }, { role: 'BASS', prof: 'talker', sound: ac('WALKING'), vol: 0xb4 }, { role: 'KEYS', prof: 'blocks', sound: fm('E.PIANO'), vol: 0x98, knobs: { energy: 42 } },
-      { role: 'LEAD', prof: 'singer', sound: vo('SOLO F A'), vol: 0xf4 }, { role: 'TEXTURE', prof: 'afterglow', sound: gr('ECHO OF'), vol: 0x8c },
+      { role: 'LEAD', prof: 'singer', sound: si('SOUL F', 'Ooh ah ooh.'), vol: 0xf4 }, { role: 'TEXTURE', prof: 'afterglow', sound: gr('ECHO OF'), vol: 0x8c },
     ],
     links: [['LEAD', 'KEYS', ROOM, 70, 0], ['LEAD', 'BASS', ROOM, 25, 0], ['TEXTURE', 'KEYS', ROOM, 35, 1], ['LEAD', 'DRUMS', ROOM, 45, 0], ['LEAD', 'KEYS', LOUD, 30, 1]] },
 ];

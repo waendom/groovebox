@@ -1,5 +1,5 @@
 // One native text field over the grid, for the words of a voice. Transport and meter repaints replace the picture below,
-// never the focused field or an IME composition in progress. Used by the VOCODER and the SINGER.
+// never the focused field or an IME composition in progress. Used by the SINGER.
 import { PAGE_X } from './panel.js';
 
 const edits = new WeakMap();
@@ -18,7 +18,6 @@ export function openText(app, { value, max, box, label, still, done, lines = fal
   field.enterKeyHint = lines ? 'enter' : 'done';
   field.autocomplete = 'off';
   field.lang = 'en';
-  field.setAttribute('data-vocoder-text', '');
   field.setAttribute('aria-label', label);
   field.style.cssText = 'position:absolute;z-index:4;resize:none;overflow:auto;touch-action:pan-y;' +
     `left:calc(${box.x + PAGE_X} * var(--cw));top:calc(${box.y + 1} * var(--lh));` +

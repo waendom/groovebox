@@ -8,12 +8,13 @@ import { FLOWS, flowOf } from '../js/vox/flow.js';
 import { speak } from '../js/vox/speech.js';
 import { controlsOf, controlsInto, MOODS, REACH } from '../js/vox/express.js';
 import { CONTROL_KEYS } from '../js/vox/core.js';
-import { SINGERS } from '../js/vox/singers.js';
+import { CHOIRS, SINGERS, castOf, homeOf } from '../js/vox/singers.js';
 import { emptyProject } from '../js/state/demo.js';
+import { auditionKey } from '../js/state/acoustic.js';
 import { migrateProject } from '../js/state/migrate.js';
 import { SINGER_NAMES, SINGER_FLOWS, SINGER_MOODS, SINGER_PARAMS, defaults } from '../js/state/schema.js';
 
-assert.deepEqual(SINGERS.map((s) => s.name), SINGER_NAMES); assert.deepEqual(FLOWS.map((f) => f.name), SINGER_FLOWS); assert.deepEqual(MOODS.map((m) => m.name), SINGER_MOODS);
+assert.deepEqual([...SINGERS, ...CHOIRS].map((s) => s.name), SINGER_NAMES); assert.ok(SINGER_NAMES.every((_, i) => auditionKey({ type: 'singer', p: { voice: i } }) === homeOf(i)) && CHOIRS.every((_, i) => castOf(SINGERS.length + i).every((x) => SINGERS[x.voice])) && castOf(5) === null); assert.deepEqual(FLOWS.map((f) => f.name), SINGER_FLOWS); assert.deepEqual(MOODS.map((m) => m.name), SINGER_MOODS);
 const singer = (text, p = {}) => ({ type: 'singer', name: 'S', text, p: { ...defaults(SINGER_PARAMS), ...p } });
 const song = (inst) => { const p = emptyProject(); p.instruments[0] = inst; return p; };
 const step = (n, fx = null, i = 0) => ({ n, v: null, i, fx: [fx, null, null] });

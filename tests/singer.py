@@ -14,7 +14,7 @@ HELP = """async () => {
     q.phrases[0] = ph; q.chains[0] = Array.from({ length: 16 }, (_, i) => (i ? { p: null, t: 0 } : { p: 0, t: 0 })); q.song[0][0] = 0; return M.migrateProject(q); };
   const sound = async (q, o) => { const r = await R.renderAudio(cp(q), { sampleRate: 48000, raw: true, ...o }); if (r.error) throw Error(r.error); return r.channels[0]; };
   const tone = (x, t, near) => { const f = 440 * 2 ** ((near - 69) / 12), lo = Math.floor(48000 / f / 1.3), hi = Math.ceil(48000 / f * 1.3), at = t * 48000 | 0, n = 2400; let best = -2, l = lo; for (let g = lo; g <= hi; g++) { let s = 0, p = 0, q = 0; for (let i = 0; i < n; i++) { const c = x[at + i], d = x[at + i + g]; s += c * d; p += c * c; q += d * d; } s /= Math.sqrt(p * q + 1e-12); if (s > best) { best = s; l = g; } } return 69 + 12 * Math.log2(48000 / l / 440); };
-  window.V = { cp, rms, song, sound, tone, P, N, L, S, M }; }"""
+  window.V = { cp, rms, song, sound, tone, P, N, L, S, M, R }; }"""
 
 
 def singer_checks(browser, base, add=None):
@@ -144,5 +144,22 @@ def singer_checks(browser, base, add=None):
       for (const [k, from] of [[1, 4], [2, 6], [3, 8], [4, 10]]) { q.phrases[k] = V.cp(first); q.phrases[k].forEach((s, i) => { if (s.n !== null) { if (i < from) Object.assign(s, { n: null, v: null, i: null }); else s.i = k; } }); q.instruments[k] = V.cp(q.instruments[0]); q.chains[k] = V.cp(q.chains[0]); q.chains[k][0].p = k; q.song[0][k] = k; }
       await a.openBand(q); a.player.start({ mode: 'song', row: 0 }); const all = await until(() => [...e.voices.values()].filter((v) => v.node).length >= 5), at = a.player.stepIndex, on = await until(() => a.player.stepIndex >= at + 8), heard = await until(() => level() > 0.01, 1500); a.player.stop(); return { all, on, heard, same: e.ctx === ctx, quiet: await until(() => level() < 1e-4) }; }""")
     check('Kommen beim Singen weitere Stimmen dazu, klingt der Song weiter', all(r.values()) and not errors, f'{r} {errors[:1]}')
+    # ---------- the choir: four at once, a chord, keys held together, from one singer to a choir while it sounds ----------
+    r = js("""async () => { const T = 'We are the light.', n = [[0, 52], [4, 55], [8, 57]], both = async (q) => { const x = await V.R.renderAudio(V.cp(q), { sampleRate: 48000 }); if (x.error) throw Error(x.error); return x.channels; }, out = {};
+      const q = V.song(T, { mode: 2, drift: 90 }, n, { preset: 6 }), [l, r] = await both(q), [l2] = await both(q), one = await both(V.song(T, { mode: 2, drift: 90 }, n, { preset: 4 })); let wide = 0, off = 0, all = 0, fine = true; for (let i = 0; i < 90000; i++) { wide = Math.max(wide, Math.abs(l[i] - r[i])); off += (l[i] - l2[i]) ** 2; all += l[i] ** 2; fine &&= Number.isFinite(l[i]) && Math.abs(l[i]) < 1; }
+      const band = (x, f) => { let a = 0, b = 0; for (let i = 24000; i < 40000; i++) { const p = 2 * Math.PI * f * i / 48000; a += x[i] * Math.cos(p); b += x[i] * Math.sin(p); } return Math.hypot(a, b); };
+      out.wide = wide > 0.02; out.same = Math.sqrt(off / all) < 0.1; /* (reverb and tape are noise, new each time) */ out.fine = fine; out.louder = V.rms(l, 0, 90000) / V.rms(one[0], 0, 90000);
+      const c = V.cp(q); for (const s of c.phrases[0]) if (s.n !== null) { s.len = 60; s.notes = [{ n: s.n + 4, v: 100, len: 60 }, { n: s.n + 7, v: 100, len: 60 }]; } const chord = (await both(c))[0]; out.chord = V.rms(chord, 0, 90000) > 0.6 * V.rms(l, 0, 90000) && chord.every(Number.isFinite); return out; }""")
+    check('Der Chor klingt als vier Stimmen im Raum, ist beim Export jedes Mal gleich und singt Akkorde', r['wide'] and r['same'] and r['fine'] and r['chord'] and 0.7 < r['louder'] < 2, r)
+    r = js("""async () => { const e = a.engine, o = V.song('Take me home tonight.', { mode: 2 }, [[0, 52]], { preset: 6 }).instruments[0]; a.player.stop(); a.project.instruments[0] = o; e.instrumentReplaced(0); u.instId = 0; a.go('inst'); await V.P.prepareSinger(o, a.project.say); await e.loadVox(); u.rec = false;
+      for (const n of [52, 55, 59]) a.pianoDown(n); const v = [...e.voices.values()].filter((x) => x.instId === 0 && x.cast), chord = { voices: v.length, syl: new Set(v.map((x) => x.perform.syl)).size, many: v.map((x) => x.many) }, heard = await until(() => level() > 0.01);
+      o.p.voice = 0; e.paramChanged(0); const solo = v.every((x) => !x.cast); o.p.voice = 7; await V.P.prepareSinger(o, a.project.say); e.paramChanged(0); const back = v.every((x) => x.cast); for (const n of [52, 55, 59]) a.pianoUp(n); const quiet = await until(() => level() < 1e-4); return { ...chord, heard, solo, back, quiet }; }""")
+    check('Tasten spielen den Chor mehrstimmig auf derselben Silbe; VOICE wechselt zwischen Einzelstimme und Chor', r['voices'] == 3 and r['syl'] == 1 and r['many'] == [9, 2, 2] and r['heard'] and r['solo'] and r['back'] and r['quiet'] and not errors, f'{r} {errors[:1]}')
+    # what used to be VOCODER's voice, and what only older songs fetch
+    r = js("""async () => { const { speechSample } = await import('/js/audio/speechsample.js'), out = [], e = a.engine; for (const t of ['I owe you.', '/AY1 | OW1 | Y UW1']) { const x = await speechSample(t); let p = 0; for (const v of x.samples) p = Math.max(p, Math.abs(v)); out.push(x.samples.length / x.sr, p, Math.abs(x.samples[0]) + Math.abs(x.samples.at(-1))); }
+      let no = null; try { await speechSample('/QQ XX'); } catch (x) { no = x.message; }
+      const P = await import('/js/state/presets.js'), put = (x) => { for (const k of ['label', 'note', 'group']) delete x[k]; a.project.instruments[0] = V.M.migrateInst(x); e.instrumentReplaced(0); e.preview(0, 52); }; put(P.ACOUSTIC_PRESETS[0]()); const guitar = await until(() => e.pm && level() > 1e-3), spared = !e.vocals && !e.vocalP;
+      put(V.S.voicePresets[0]()); return { out, no, guitar, spared, choir: await until(() => e.vocals && level() > 1e-3, 20000) }; }""")
+    check('SPEECH macht aus Text und aus Lauten ein Sample; die Aufnahmen alter Stimmen lädt nur, wer sie spielt', all(0.6 < s < 4 and 0.7 < p < 0.85 and z == 0 for s, p, z in (r['out'][:3], r['out'][3:])) and r['no'] and r['guitar'] and r['spared'] and r['choir'] and not errors, f'{r} {errors[:1]}')
     ctx.close()
     return res

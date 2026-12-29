@@ -51,7 +51,7 @@ export function envelopesOf(app, obj) {
         shape: (v) => adsr(T(v.a), T(v.d), v.s / 255, T(v.r)), changed: (e) => e.paramChanged(id, m.id), about: 'AN ENVELOPE MODULE OF THIS SYNTH',
       });
     });
-  } else if (['sampler', 'vocoder', 'grain'].includes(obj.type)) amp(obj.p, ['a', 'd', 's', 'r'], 'FADES EACH NOTE IN AND OUT');
+  } else if (['sampler', 'grain'].includes(obj.type)) amp(obj.p, ['a', 'd', 's', 'r'], 'FADES EACH NOTE IN AND OUT');
   else if (obj.type === 'fm') {
     amp(obj.p, ['a', 'd', 's', 'r'], 'FADES EACH NOTE IN AND OUT');
     list.push({

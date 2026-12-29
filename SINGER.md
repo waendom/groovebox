@@ -101,10 +101,18 @@ Everything comes from the app's own address, nothing from anywhere else, and nob
 | --- | --- | ---: |
 | The app opens | nothing of the voice | 0 |
 | A song has its first SINGER, or one is chosen | mouth, sound, pitch, long tones | 1.5 |
-| ... with it, if VOCODER has not fetched it already | dictionary and guesser of pronunciation | 1.1 |
+| ... with it | dictionary and guesser of pronunciation | 1.1 |
 | Something is spoken for the first time | the mouth that speaks | 0.6 |
 
 After that it sings without a connection as long as the page is open. Like the rest of the app it is not kept for a start without one: there is no service worker.
+
+## Choirs
+
+VOICE 6 to 8 (`CHOIRS` in `js/vox/singers.js`): four voices in one node, no trained data of their own. Everybody gets the orders of
+one singer, 10 to 30 ms later than the one before, some cents off, at another place, two with a slightly other head. Cost: a melody
+about three times one singer (measured in an offline render here, not on a phone), a chord of three (two voices each) about as much
+as the old recorded choir. Judged by a sound classifier (CED) on one line, "choir" got 0.09 against 0.01 for the old one: both low,
+no proof. Nobody has compared them by ear for this file.
 
 ## Setting up
 

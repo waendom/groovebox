@@ -106,7 +106,7 @@ def app_checks(browser, base):
         for menu in (False, True):
             before = len(errors)
             n = page.evaluate("""([sid, menu]) => { const a = window.groovebox;
-              if (sid === 'presets') a.ui.presets = { cat: 'synth', row: 0, top: 0, back: 'inst' };
+              if (sid === 'presets') a.ui.presets = { cat: 'synth', shelf: 0, side: 1, row: 0, top: 0, back: 'inst' };
               if (sid === 'fxlist') a.ui.fxlist = { slot: 0, row: 0, top: 0, back: 'fx' };
               if (sid === 'cables' || sid === 'module') a.ui.instId = 2;
               a.go(sid); a.ui.menu.open = menu; a.dirty();
@@ -260,8 +260,8 @@ def app_checks(browser, base):
     chap = page.evaluate("""async () => { const { chapterOf } = await import('./js/screens/menu.js'), { MANUAL } = await import('./js/screens/manual.js'), { SCREENS } = await import('./js/screens/index.js'), a = groovebox;
       const known = new Set(MANUAL.flatMap((c) => c.on)), none = Object.keys(SCREENS).filter((k) => !known.has(k));
       const at = (screen, type, perf) => MANUAL[chapterOf({ ui: { screen, perf, instId: 1 }, project: { instruments: { 1: { type } } } })].title;
-      return { none, far: [...known].filter((k) => k !== 'perform' && !SCREENS[k.replace(/:.*/, '')]), at: [at('song'), at('song', '', true), at('inst', 'kit'), at('inst', 'choir'), at('jam')] }; }""")
-    nsteps.append(('MANUAL öffnet beim Kapitel der Seite, jede Seite hat eines', not chap['none'] and not chap['far'] and chap['at'] == ['SONG (S)', 'PERFORM (F)', 'DRUMS', 'VOICES', 'JAM (J)'], chap))
+      return { none, far: [...known].filter((k) => k !== 'perform' && !SCREENS[k.replace(/:.*/, '')]), at: [at('song'), at('song', '', true), at('inst', 'kit'), at('inst', 'choir'), at('inst', 'singer'), at('jam')] }; }""")
+    nsteps.append(('MANUAL öffnet beim Kapitel der Seite, jede Seite hat eines', not chap['none'] and not chap['far'] and chap['at'] == ['SONG (S)', 'PERFORM (F)', 'DRUMS', 'SINGER', 'SINGER', 'JAM (J)'], chap))
     page.locator(f"[data-item=man{man['at']}]").click(); time.sleep(0.15)
     txt = page.inner_text('#screen'); nsteps.append(('Kategorie COMMANDS erklärt die Gruppen und Befehle', all(w in txt for w in ['THREE LETTERS', 'SEQUENCER', 'PAGE 1/'])))
     press('[data-key=right]'); nsteps.append(('Pfeil blättert', 'PAGE 2/' in page.inner_text('#screen')))
@@ -408,39 +408,33 @@ def app_checks(browser, base):
       const keep = [e.auditionSample, e.audition];
       e.auditionSample = (id, n) => calls.push(['S', id, n]); e.audition = (o, k, n) => calls.push(['P', k, n]);
       a.go('samples'); a.ui.samples.row = 3; a.pianoDown(64); a.pianoUp(64);
-      a.ui.presets = { cat: 'synth', row: 1, top: 0, back: 'inst' }; a.go('presets'); const hadPresets = a.ui.screen === 'presets';
+      a.ui.presets = { cat: 'synth', shelf: 0, side: 1, row: 1, top: 0, back: 'inst' }; a.go('presets'); const hadPresets = a.ui.screen === 'presets';
       if (hadPresets) { a.pianoDown(55); a.pianoUp(55); }
       [e.auditionSample, e.audition] = keep; a.go('song'); a.dirty(); return { calls, hadPresets }; }""")
     ok = any(c[0] == 'S' and c[2] == 64 for c in au['calls']) and (not au['hadPresets'] or any(c[0] == 'P' and c[2] == 55 for c in au['calls']))
     add(res, 'App', 'Piano hört Samples und Presets auf seiner Note vor', ok, str(au))
 
-    # presets of a synth type: a second category CLASSIC (→ or a tap on its tab); a preset there plays at its own
-    # note and loads as its own type (FM SYNTH or SYNTH), with its modulators, without the list's group and note
-    cl = page.evaluate("""async () => { const a = groovebox, e = a.engine; const { CLASSIC_PRESETS } = await import('./js/state/presets.js');
-      const names = CLASSIC_PRESETS.map((f) => f().name); const id = a.ui.instId, keep = JSON.stringify(a.project.instruments[id]);
-      const calls = [], aud = e.audition; e.audition = (o, k, n) => calls.push([k, n]);
-      a.ui.presets = { cat: 'fm', tab: 'own', row: 0, top: 0, back: 'inst' }; a.go('presets'); a.screenInput({ type: 'move', dir: 'right' }); a.dirty();
-      await new Promise((r) => requestAnimationFrame(r));
-      const txt = document.getElementById('screen').innerText, tabbed = a.ui.presets.tab === 'classic';
-      a.ui.presets.row = names.indexOf('VIOLIN'); a.screenInput({ type: 'play' }); a.screenInput({ type: 'a' });
+    # presets of SYNTH: kinds of sound on the left (a tap or ↑↓), their presets on the right (→); a preset plays at its own
+    # note and loads with the engine it is made for, with its modulators, without the list's group and note
+    cl = page.evaluate("""async () => { const a = groovebox, e = a.engine, id = a.ui.instId, keep = JSON.stringify(a.project.instruments[id]), draw = () => new Promise((r) => { a.dirty(); requestAnimationFrame(() => requestAnimationFrame(r)); });
+      const calls = [], aud = e.audition; e.audition = (o, k, n) => calls.push([k, n]); const tap = async (k) => { document.querySelector(`[data-ptab="${k}"]`).dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 9 })); await draw(); }, text = () => document.getElementById('screen').innerText;
+      a.ui.presets = { cat: 'synth', shelf: 0, row: 0, side: 0, top: 0, back: 'inst' }; a.go('presets'); await draw(); const kinds = ['BASS', 'KEYS', 'STRINGS', 'YOURS', 'REESE', 'FM BASS', 'MODELS'].every((w) => text().includes(w));
+      await tap('k6'); const shelf = text().includes('VIOLIN') && !text().includes('REESE'); await tap('r1'); a.screenInput({ type: 'play' }); a.screenInput({ type: 'a' });
       const v = a.project.instruments[id], violin = { type: v.type, name: v.name, lfo: v.mods?.[1]?.type === 'lfo' && v.mods[1].dest === 'pitch', extra: 'group' in v || 'note' in v, back: a.ui.screen };
-      a.ui.presets = { cat: 'fm', tab: 'classic', row: names.indexOf('ENSEMBLE'), top: 0, back: 'inst' }; a.go('presets'); a.screenInput({ type: 'a' });
+      a.ui.presets = { cat: 'synth', shelf: 3, row: 2, side: 1, top: 0, back: 'inst' }; a.go('presets'); a.screenInput({ type: 'a' });
       const ens = { type: a.project.instruments[id].type, name: a.project.instruments[id].name };
-      a.ui.presets = { cat: 'synth', tab: 'classic', row: 0, top: 0, back: 'inst' }; a.go('presets'); document.querySelector('[data-ptab="own"]').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 9 }));
-      const tapped = a.ui.presets.tab === 'own';
       e.audition = aud; a.project.instruments[id] = JSON.parse(keep); e.instrumentReplaced(id); a.go('song'); a.dirty();
-      return { tabbed, shows: txt.includes('CLASSIC') && txt.includes('GUITAR') && txt.includes('NYLON'), calls, violin, ens, tapped }; }""")
-    ok = (cl['tabbed'] and cl['shows'] and ['fm', 69] in cl['calls'] and cl['violin'] == {'type': 'fm', 'name': 'VIOLIN', 'lfo': True, 'extra': False, 'back': 'inst'}
-          and cl['ens'] == {'type': 'synth', 'name': 'ENSEMBLE'} and cl['tapped'])
-    add(res, 'App', 'Presets: Kategorie CLASSIC (→ oder Tipp), Vorhören auf eigener Note, Laden setzt den Typ', ok, str(cl))
+      return { kinds, shelf, calls, violin, ens }; }""")
+    ok = (cl['kinds'] and cl['shelf'] and ['fm', 69] in cl['calls'] and cl['violin'] == {'type': 'fm', 'name': 'VIOLIN', 'lfo': True, 'extra': False, 'back': 'inst'} and cl['ens'] == {'type': 'synth', 'name': 'ENSEMBLE'})
+    add(res, 'App', 'Presets von SYNTH: links die Art des Klangs, rechts ihre Presets, Vorhören auf eigener Note, Laden setzt die Engine', ok, str(cl))
 
     # KNOBS: a CLASSIC preset loads with its own six knobs on the INST page; EDIT+→ turns one (the parameters move,
     # the info line says which), DEL puts it back, A on TYPE and a tap on PARAMS/KNOBS switch to the engine's
     # parameter list and back; an instrument without knobs keeps its page
-    kn = page.evaluate("""async () => { const a = groovebox, u = a.ui; const { CLASSIC_PRESETS } = await import('./js/state/presets.js');
-      const names = CLASSIC_PRESETS.map((f) => f().name); const id = u.instId, keep = JSON.stringify(a.project.instruments[id]);
+    kn = page.evaluate("""async () => { const a = groovebox, u = a.ui;
+      const id = u.instId, keep = JSON.stringify(a.project.instruments[id]);
       const draw = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-      u.presets = { cat: 'fm', tab: 'classic', row: names.indexOf('VIOLIN'), top: 0, back: 'inst' }; a.go('presets'); a.screenInput({ type: 'a' });
+      u.presets = { cat: 'synth', shelf: 6, side: 1, row: 1, top: 0, back: 'inst' }; a.go('presets'); a.screenInput({ type: 'a' });
       a.go('inst'); u.inst.row = 3; u.inst.kcol = 0; u.msg = null; a.dirty(); await draw();
       const inst = a.project.instruments[id], t0 = document.getElementById('screen').innerText;
       const shows = ['PRESSURE', 'BOW SPD', 'VIBRATO', 'VIB DLY', 'BOW POS', 'LEGATO'].every((w) => t0.includes(w)) && !t0.includes('ALGO');
@@ -449,10 +443,10 @@ def app_checks(browser, base):
       a.screenInput({ type: 'del' }); const reset = inst.p.fb === fb0 && inst.p.l2 === 95;
       u.inst.row = 0; u.inst.tcol = 0; a.screenInput({ type: 'a' }); a.dirty(); await draw();
       const params = document.getElementById('screen').innerText.includes('ALGO');
-      document.querySelector('[data-instview]').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 9 })); a.dirty(); await draw();
+      document.querySelector('[data-instview="1"]').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 9 })); a.dirty(); await draw();
       const back = document.getElementById('screen').innerText.includes('PRESSURE');
       a.project.instruments[id] = JSON.parse(keep); a.engine.instrumentReplaced(id); a.dirty(); await draw();
-      const plain = !document.getElementById('screen').innerText.includes('PRESSURE') && !document.querySelector('[data-instview]');
+      const plain = !document.getElementById('screen').innerText.includes('PRESSURE') && !document.querySelector('[data-instview="1"]');
       u.inst.row = 3; a.go('song');
       return { shows, turned, said, reset, params, back, plain }; }""")
     add(res, 'App', 'Regler: CLASSIC-Preset lädt mit 6 eigenen Reglern, EDIT+→ dreht, DEL zurück, A auf TYPE / Tipp wechselt zu den Parametern', all(kn.values()), str(kn))
@@ -482,27 +476,23 @@ def app_checks(browser, base):
       const list = u.screen === 'presets' && !!u.presets && document.getElementById('screen').innerText.includes('NYLON');
       a.screenInput({ type: 'a' }); await draw();
       const loaded = a.project.instruments[id].type === 'acoustic' && a.project.instruments[id].p.model === 1;
-      const newParams = document.getElementById('screen').innerText.includes('PLUCK POS');
-      u.inst.row = 0; u.inst.tcol = 0; a.screenInput({ type: 'a' }); await draw();
-      const knobPage = u.inst.view === 'acKnobs' && document.getElementById('screen').innerText.includes('PICK');
-      a.screenInput({ type: 'a' }); u.inst.row = 2; u.inst.col = 0; a.screenInput({ type: 'a' });
+      const text = () => document.getElementById('screen').innerText, top = async () => { u.inst.row = 0; u.inst.tcol = 0; a.screenInput({ type: 'a' }); await draw(); };
+      const knobPage = text().includes('PICK') && !text().includes('PLUCK POS'); await top(); // it opens with its knobs; EDIT on the first line shows every value
+      const newParams = text().includes('PLUCK POS'); await top();
+      u.inst.row = 2; u.inst.col = 0; a.screenInput({ type: 'a' });
       u.presets.row = 4; a.screenInput({ type: 'a' }); await draw();
-      const violin = a.project.instruments[id].p.model === 5 && u.kbdBase === 72;
+      const violin = a.project.instruments[id].p.model === 5 && u.kbdBase === 72; await top();
       u.inst.row = 4; a.screenInput({type:'edit',dir:'left'});
       const free = a.project.instruments[id].p.range === 0;
       const plain = (() => { u.inst.row = 2; u.inst.col = 0; a.screenInput({type:'a'}); a.screenInput({type:'move',dir:'right'}); const t = u.presets.tab; a.screenInput({type:'b'}); return t !== 'solo' && t !== 'vocal'; })();
-      u.inst.row = 0; while (a.project.instruments[id].type !== 'choir') a.screenInput({type:'edit',dir:'right'});
-      u.inst.row = 2; u.inst.col = 0; a.screenInput({type:'a'});
-      await draw();
-      const vtext = document.getElementById('screen').innerText;
-      const vocalTab = ['PRESETS VOCAL', 'CHOIR', 'SOLO MALE', 'SOLO FEMALE'].every((x) => vtext.includes(x));
-      u.presets.row = 2; a.screenInput({type:'a'}); await draw();
-      const vknobs = document.getElementById('screen').innerText.includes('VOWEL'); a.screenInput({type:'edit',dir:'right'});
-      const vocalLevel = await level(()=>a.pianoDown(52)); a.pianoUp(52);
-      const vocal = a.project.instruments[id].p.voice === 1 && a.project.instruments[id].p.vowel === 1 && vknobs && vocalLevel > .001;
+      // the types go round; none of the old ones is among them, and the choir is a preset of SINGER
+      u.inst.row = 0; u.inst.tcol = 0; const kinds = []; for (let k = 0; k < 9 && a.project.instruments[id].type !== 'singer'; k++) { a.screenInput({type:'edit',dir:'right'}); kinds.push(a.project.instruments[id].type); }
+      const vocalTab = kinds.at(-1) === 'singer' && !kinds.some((x) => x === 'choir' || x === 'vocoder');
+      u.inst.row = 2; u.inst.col = 0; a.screenInput({type:'a'}); await draw();
+      const vtext = document.getElementById('screen').innerText, vocal = ['CHOIR', 'CHOIR F', 'CHOIR M'].every((x) => vtext.includes(x)) && !vtext.includes('SOLO MALE'); a.screenInput({type:'b'});
       a.project.instruments[id] = keep; e.instrumentReplaced(id); u.instId = keepId; a.go('song');
       return { shown, pm: !!e.pm, running: e.ctx.state, piano, preview, list, loaded, newParams, knobPage, violin, free, plain, vocalTab, vocal }; }""")
-    add(res, 'App', 'ACOUSTIC: INST-Seite, Mini-Piano, Vorhören und Presets laden; Typ VOCAL mit CHOIR, SOLO MALE und SOLO FEMALE', ac['shown'] and ac['pm'] and ac['piano'] > 0.001 and ac['preview'] > 0.001 and ac['list'] and ac['loaded'] and ac['newParams'] and ac['knobPage'] and ac['violin'] and ac['free'] and ac['plain'] and ac['vocalTab'] and ac['vocal'], str(ac))
+    add(res, 'App', 'ACOUSTIC: INST-Seite, Mini-Piano, Vorhören und Presets laden; der Chor ist ein Preset von SINGER, kein eigener Typ', ac['shown'] and ac['pm'] and ac['piano'] > 0.001 and ac['preview'] > 0.001 and ac['list'] and ac['loaded'] and ac['newParams'] and ac['knobPage'] and ac['violin'] and ac['free'] and ac['plain'] and ac['vocalTab'] and ac['vocal'], str(ac))
 
     # the export windows (PROJECT > TRANSFER, WAV MIX and WAV STEMS): their rows, EXPERT opens and closes, channels
     # toggle (only those with chains), and the exports themselves: names, files, bit depth, rate, loops
@@ -1140,9 +1130,9 @@ def app_more_checks(browser, base):
     # the COMMANDS list writes into the table row; it shows every command, group by group (accordion)
     tb = page.evaluate("""async () => { const a = groovebox, p = a.project, I = (ev) => a.screenInput(ev); const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       const inst = p.instruments[2]; const keep = JSON.stringify({ tic: inst.tic, table: inst.table ?? null });
-      a.ui.instId = 2; a.go('inst'); a.ui.inst.row = 0; I({ type: 'move', dir: 'right' }); const noTable = a.ui.inst.tcol === 0;
+      a.ui.instId = 2; a.go('inst'); a.ui.inst.row = 0; for (let k = 0; k < 3; k++) I({ type: 'move', dir: 'right' }); const last = a.ui.inst.tcol;
       inst.table = { rows: Array.from({ length: 16 }, (_, k) => ({ n: k === 5 ? 7 : 0, v: null, fx: [null, null, null] })) }; inst.tic = 1;
-      I({ type: 'move', dir: 'right' }); I({ type: 'edit', dir: 'right' }); I({ type: 'edit', dir: 'right' });
+      I({ type: 'move', dir: 'right' }); const noTable = a.ui.inst.tcol === last + 1; I({ type: 'edit', dir: 'right' }); I({ type: 'edit', dir: 'right' });
       const tic = inst.tic; a.dirty(); await frame(); const instTxt = document.querySelector('#screen').innerText.split('\\n')[2];
       I({ type: 'a' }); const here = a.ui.screen;
       a.ui.table = { row: 1, col: 0 }; I({ type: 'edit', dir: 'up' }); const n = inst.table.rows[1].n;
@@ -1156,7 +1146,7 @@ def app_more_checks(browser, base):
       a.dirty(); await frame(); const row = document.querySelector('#screen').innerText.split('\\n')[4];
       const { COMMAND_ORDER } = await import('./js/sequencer/commands.js'); const missing = COMMAND_ORDER.filter((c) => !seen.has(c));
       const r = JSON.parse(keep); inst.tic = r.tic; if (r.table) inst.table = r.table; else delete inst.table; a.go('song');
-      return { tic, instTic: noTable && instTxt.includes('TABLE 03'), here, n, list, all: COMMAND_ORDER.length, missing: missing.join(' '), open: openCount, back, cmd, row }; }""")
+      return { tic, instTic: noTable && /TABLE 03|TBL03/.test(instTxt), here, n, list, all: COMMAND_ORDER.length, missing: missing.join(' '), open: openCount, back, cmd, row }; }""")
     ok = tb['tic'] == 3 and tb['instTic'] and tb['here'] == 'table' and tb['n'] == 12 and tb['list'] == 'fxhelp' and tb['all'] >= 34 and not tb['missing'] and tb['open'] == 'mods' and tb['back'] == 'table' and tb['cmd'] == 'MR2' and 'MR2' in tb['row']
     add(res, 'App', 'TABLE pro Instrument, TABLE TIC im INST, COMMANDS gruppiert (alle sichtbar, Akkordeon)', ok, str(tb))
 

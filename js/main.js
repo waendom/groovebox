@@ -1,9 +1,9 @@
-import { syncSpeechEditor, vocalTap } from './screens/vocal-pages.js';
+import { vocalTap } from './screens/vocal-pages.js';
+import { syncText } from './ui/textfield.js';
 import { SoundBuffer } from './state/buffer.js';
 import { SoundWatch } from './audio/soundwatch.js';
-import { prepareProject } from './audio/vocoder.js';
 import { prepareSingers } from './vox/prepare.js';
-import { bySyllable, isSinger } from './sequencer/lyrics.js';
+import { bySyllable, isSinger, oneMouth } from './sequencer/lyrics.js';
 import { singerTap } from './screens/singer.js';
 import { auditionKey, pianoBase, limitKey, rangeLabel } from './state/acoustic.js';
 // Boot: project state, audio, sequencer, buttons, piano and live recording, menu, autosave,
@@ -801,9 +801,9 @@ const app = {
     ui.makingSpeech = true;
     app.msg('MAKING SPEECH...');
     try {
-      const { speakEnglish } = await import('./audio/english.js');
+      const { speechSample } = await import('./audio/speechsample.js');
       const phones = line.startsWith('/');
-      const { samples, sr, unknown } = speakEnglish(phones ? line.slice(1) : line, { phones });
+      const { samples, sr, unknown } = await speechSample(line);
       if (project !== speechProject) return;
       const name = phones ? 'PHONES' : line.toUpperCase().slice(0, 12);
       const r = await engine.samples.add(name, [samples], sr, 60);
@@ -814,7 +814,7 @@ const app = {
         engine.paramChanged(id);
         scheduleAutosave();
       } else app.msg('SPEECH SAVED AS ' + r.id);
-      if (unknown.length) app.msg('SPELLED LETTER BY LETTER: ' + unknown[0].toUpperCase().slice(0, 16));
+      if (unknown.length) app.msg('NEW WORD, SAID AS IT LOOKS: ' + unknown[0].toUpperCase().slice(0, 13));
     } catch (e) {
       app.msg(String(e.message || e).toUpperCase().slice(0, 38));
     } finally { ui.makingSpeech = false; needsDraw = true; }
@@ -931,7 +931,6 @@ player.clickOn = () => project.rec.click === 2 || (project.rec.click === 1 && ui
 
 engine.onSpeechError = e => app.msg(String(e.message || e).toUpperCase().slice(0,41));
 function preloadSamples() {
-  prepareProject(project).catch(engine.onSpeechError);
   prepareSingers(project).catch(engine.onSpeechError);
   for (const inst of Object.values(project.instruments)) if (plays(inst)) engine.samples.ensure(inst.sample);
 }
@@ -1325,7 +1324,7 @@ function syncKeyRange() {
   }
 }
 function draw() {
-  syncSpeechEditor(app);
+  syncText(app);
   syncKeyRange();
   engine.setPreviewTarget(ui.track);
   const screen = SCREENS[ui.screen];
@@ -1697,7 +1696,7 @@ let lastTouchEnd = 0;
 document.addEventListener('touchend', (e) => {
   const now = performance.now();
   // Keep the activation click and native text selection on quick taps.
-  if (now - lastTouchEnd < 350 && !e.target.closest?.('[data-vkey="text"], [data-vocoder-text]')) e.preventDefault();
+  if (now - lastTouchEnd < 350 && !e.target.closest?.('[data-vkey="text"]')) e.preventDefault();
   lastTouchEnd = now;
 }, { passive: false });
 document.addEventListener('touchmove', (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
@@ -1826,7 +1825,7 @@ function pianoDown(n) {
     if (i >= 0 && i < 16) app.hitPad(id, i, null, false, true);
   } else if (inst) {
     let slot = 0;
-    const mouth = isSinger(inst); // one voice: a key played while another is held goes on with the same syllable
+    const mouth = oneMouth(inst); // one voice: a key played while another is held goes on with the same syllable
     if (!mouth) while (pianoHeld.some(key => key.slot === slot)) slot++;
     const v = engine.voice(PREVIEW_TRACK, id, slot);
     const vel = ui.last.vol / 0x7f;
@@ -1850,7 +1849,7 @@ function pianoUp(n) {
   const i = pianoHeld.findIndex((x) => x.n === n);
   if (i < 0) return;
   const [{ v, rec, log }] = pianoHeld.splice(i, 1);
-  const under = isSinger(v.inst) && pianoHeld.findLast((x) => x.v === v);
+  const under = oneMouth(v.inst) && pianoHeld.findLast((x) => x.v === v);
   if (!under) v.noteOff(engine.now + 0.005);
   else if (i === pianoHeld.length && bySyllable(v.inst)) v.noteOn(under.n, ui.last.vol / 0x7f, engine.now + 0.005, { glide: 0, tied: true }); // back to the key still held
   if (!pianoHeld.length) player.liveRelease(engine.now + 0.005, v.releaseTime?.() ?? 0.5);
@@ -2076,7 +2075,7 @@ screenEl.addEventListener('pointerdown', (e) => {
   else if (d.exrow !== undefined) { SCREENS.export.input(app, { type: 'tapRow', key: d.exrow }); }
   else if (d.toreal !== undefined) { app.snapshot(); SCREENS.inst.acoustic(app); }
   else if (d.lanes !== undefined) { SCREENS.lanes.tapLane(app, d.lanes); }
-  else if (d.instview !== undefined) { SCREENS.inst.input(app, { type: 'instView' }); }
+  else if (d.instview !== undefined) { SCREENS.inst.input(app, { type: 'instView', what: d.instview }); }
   else if (d.exch !== undefined) { SCREENS.export.input(app, { type: 'tapCh', t: +d.exch }); }
   else if (d.groovetrack !== undefined) { SCREENS.groove.input(app, { type: 'tapTrack', track: +d.groovetrack }); }
   else if (d.smprow !== undefined) { app.snapshot(); SCREENS.smpedit.input(app, { type: 'tapRow', row: +d.smprow }); }
@@ -2115,7 +2114,7 @@ screenEl.addEventListener('pointerdown', (e) => {
 });
 screenEl.addEventListener('click', (e) => {
   if (e.target.closest('.zone[data-vkey="text"]')) {
-    if (isSinger(project.instruments[ui.instId])) singerTap(app, 'text'); else vocalTap(app,'text');
+    singerTap(app, 'text');
     return;
   }
   if (e.target.closest('.zone[data-speech]')) {

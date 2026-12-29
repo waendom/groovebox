@@ -1,19 +1,15 @@
+// The page of the old choir (type 'choir' in songs from before 12/2026): the mix of women and men, and the vowel.
 import { VOWELS } from '../state/schema.js';
 import { clamp } from '../state/notes.js';
 import { auditionKey } from '../state/acoustic.js';
-import { prepareSpeech, prepared } from '../audio/vocoder.js';
 import { info, hints } from '../ui/panel.js';
-import { editingText, openText, syncText } from '../ui/textfield.js';
 import { STEP, wrap } from './common.js';
 
 // Match the drum pads. Every frame, label and touch target uses the same
 // cell coordinates. The page starts at line 2 (g.oy), one cell from the frame (g.ox).
 const WIDTH = 23;
 const BOX = { x: 3, y: 6, w: WIDTH, h: 6 };
-const TEXT = { x: BOX.x + 2, y: BOX.y + 1, w: BOX.w - 4, h: BOX.h - 2 };
 const PAD_Y = BOX.y + BOX.h + 1;
-const actions = ['SPEAK', 'STOP'];
-
 function frame(g, {x, y, w, h}, focused, title) {
   const [tl, tr, bl, br, hz, vt] = focused
     ? ['╔', '╗', '╚', '╝', '═', '║'] : ['┌', '┐', '└', '┘', '─', '│'];
@@ -23,15 +19,6 @@ function frame(g, {x, y, w, h}, focused, title) {
     g.put(x, y + i, vt, ink).put(x + w - 1, y + i, vt, ink);
   }
   if (title) g.put(x + 2, y, ' ' + title + ' ', focused ? 'h' : '');
-}
-
-function pad(g, x, w, label, key, focused) {
-  frame(g, {x, y: PAD_Y, w, h: 3}, focused);
-  // .s-o is the screen's half-cell correction for even labels like STOP.
-  const inset = (w - label.length) / 2;
-  const ink = 'h';
-  g.put(x + Math.ceil(inset), PAD_Y + 1, label, Number.isInteger(inset) ? ink : ink + ' o');
-  g.zone(x, PAD_Y, w, 3, label, 'data-vkey="' + key + '"');
 }
 
 function vowels(g, selected, focused) {
@@ -84,87 +71,11 @@ export function renderChoir(g, app, o) {
   }
 }
 
-const submissions = new WeakMap();
-
-export const editingSpeech = editingText, syncSpeechEditor = syncText;
-
-function submit(app, o, line, tone = o.tone, hear = false) {
-  const { engine, ui } = app, id = ui.instId;
-  const text = line.replace(/\s+/g, ' ').trim();
-  if (!text) { app.msg('TYPE AN ENGLISH TEXT'); return; }
-  const ticket = { text, tone };
-  submissions.set(o, ticket);
-  const current = () => app.project.instruments[id] === o && submissions.get(o) === ticket;
-  if (hear) engine.stopSpeech();
-  const version = engine.speechVersion;
-  if (!prepared(o) || text !== o.text || tone !== o.tone) app.msg('PREPARING SPEECH...');
-  return prepareSpeech(ticket).then(async clip => {
-    if (!current()) return;
-    if (o.text !== text || o.tone !== tone) {
-      app.snapshot();
-      if (o.name === (o.tone ? 'CARRIER' : 'SPEECH')) o.name = tone ? 'CARRIER' : 'SPEECH';
-      o.text = text;
-      o.tone = tone;
-      app.saveSpeechEdit();
-    }
-    await prepareSpeech(o);
-    if (!current()) return;
-    submissions.delete(o);
-    if (ui.instId !== id || ui.screen !== 'inst') return;
-    if (clip.unknown.length) app.msg('NEW WORD, SAID AS IT LOOKS: ' + clip.unknown[0].toUpperCase().slice(0,13));
-    else if (!hear) app.msg('TEXT READY. C-4 PLAYS AT NORMAL SPEED');
-    if (hear && engine.speechVersion === version) engine.audition(o, 'vocoder', 60);
-  }).catch(e => {
-    if (!current()) return;
-    submissions.delete(o);
-    app.msg(String(e.message || e).toUpperCase().slice(0,41));
-  });
-}
-
-function beginText(app, o) {
-  const { ui } = app, id = ui.instId;
-  const here = () => ui.screen === 'inst' && !ui.menu?.open && ui.inst.view !== 'vocalKnobs' && ui.instId === id && app.project.instruments[id] === o;
-  if (o.type !== 'vocoder' || !here() || editingText(app)) return;
-  ui.inst.row = 3;
-  openText(app, { value: submissions.get(o)?.text ?? o.text, max: 220, box: TEXT, label: 'Vocoder text', still: here,
-    done: (text) => submit(app, o, text, submissions.get(o)?.tone ?? o.tone) });
-}
-
-export function renderSpeechPage(g,app,o) {
-  const c = app.ui.inst, pending = submissions.get(o), active = c.row === 3;
-  const tone = (pending?.tone ?? o.tone) ? 'CARRIER' : 'SPEECH';
-  g.put(0, 4, 'TONE', 'd').put(9, 4, tone, 'h').put(17, 4, '◀▶', 'a').put(21, 4, 'ROOT C-4', 'd');
-  g.zone(9, 4, 10, 1, 'Switch speech or carrier', 'data-vkey="tone"');
-  frame(g, BOX, active, 'TEXT');
-  let line = editingSpeech(app) ? '' : pending?.text ?? o.text;
-  for (let i = 0; i < TEXT.h && line; i++) {
-    let len = line.length > TEXT.w ? line.lastIndexOf(' ', TEXT.w) : line.length;
-    if (len <= 0) len = TEXT.w;
-    const more = i === TEXT.h - 1 && line.length > TEXT.w;
-    g.put(TEXT.x, TEXT.y + i, more ? line.slice(0, TEXT.w - 3) + '...' : line.slice(0, len), 'h');
-    line = line.slice(len).trimStart();
-  }
-  g.zone(BOX.x, BOX.y, BOX.w, BOX.h, 'Edit English text', 'data-vkey="text"');
-  actions.forEach((label, i) => pad(g, BOX.x + i * 12, 11, label, label, c.row === 4 && i === c.col));
-  if (c.row >= 3) {
-    info(g,app,[[editingSpeech(app) ? 'DONE SAVES / ESC CANCELS' : 'C-4: NORMAL SPEED. C-5: DOUBLE, C-3: HALF','h']]);
-    hints(g,[['A',active?'TEXT':actions[c.col||0]],['B','ENV'],active?['A+←→','TONE']:['SHIFT+←','PHRASE']]);
-  }
-}
 export function vocalTap(app,k){
-  const c=app.ui.inst,o=app.project.instruments[app.ui.instId];
-  if(o?.type==='choir'){
-    app.snapshot({type:'edit'});
-    if(k.startsWith('mix'))blend(app,o,+k.slice(3));else vowel(app,o,+k.slice(1));
-  }else if(o?.type==='vocoder'){
-
-    if (k === 'text') return beginText(app,o);
-    const pending = submissions.get(o), line = pending?.text ?? o.text, tone = pending?.tone ?? o.tone;
-    if (k === 'tone') { c.row=3; return submit(app,o,line,1-tone); }
-    c.row=4; c.col=+(k === 'STOP');
-    if (k === 'STOP') app.engine.stopSpeech();
-    if (k === 'SPEAK') return submit(app,o,line,tone,true);
-  }
+  const o=app.project.instruments[app.ui.instId];
+  if(o?.type!=='choir')return;
+  app.snapshot({type:'edit'});
+  if(k.startsWith('mix'))blend(app,o,+k.slice(3));else vowel(app,o,+k.slice(1));
 }
 export function pageInput(app,ev,o) {
   const c = app.ui.inst;
@@ -172,22 +83,12 @@ export function pageInput(app,ev,o) {
   if(ev.type==='move' && (ev.dir==='up'||ev.dir==='down')){
     c.row=wrap(c.row+(ev.dir==='down'?1:-1),5);c.col=0;return true;
   }
-  if(o.type==='choir'){
-    if(ev.type==='edit'||ev.type==='del'||ev.type==='move'){
-      if(ev.type==='move')app.snapshot({type:'edit'});
-      if(c.row===3)blend(app,o,ev.type==='del'?128:o.p.balance+STEP[ev.dir]*(ev.type==='move'?16:1));
-      else vowel(app,o,ev.type==='del'?0:wrap(o.p.vowel+Math.sign(STEP[ev.dir]),5));
-      return true;
-    }
-    if(ev.type==='a'){app.engine.preview(app.ui.instId,auditionKey(o));return true;}
-  }else{
-    if(c.row===3 && ev.type==='edit' && ['left','right'].includes(ev.dir)){vocalTap(app,'tone');return true;}
-    if(ev.type==='move'){c.col=ev.dir==='left'?0:1;return true;}
-    if (c.row === 3 && ev.type === 'aUp' && ev.tap) { beginText(app,o); return true; }
-    if (ev.type === 'a') {
-      if (c.row === 4) vocalTap(app,actions[c.col||0]);
-      return true;
-    }
+  if(ev.type==='edit'||ev.type==='del'||ev.type==='move'){
+    if(ev.type==='move')app.snapshot({type:'edit'});
+    if(c.row===3)blend(app,o,ev.type==='del'?128:o.p.balance+STEP[ev.dir]*(ev.type==='move'?16:1));
+    else vowel(app,o,ev.type==='del'?0:wrap(o.p.vowel+Math.sign(STEP[ev.dir]),5));
+    return true;
   }
+  if(ev.type==='a'){app.engine.preview(app.ui.instId,auditionKey(o));return true;}
   return false;
 }

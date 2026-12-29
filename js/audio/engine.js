@@ -1,5 +1,4 @@
 import { HINTS } from '../state/buffer.js';
-import { VocoderVoice, prepareSpeech } from './vocoder.js';
 // Audio graph:
 //   voices -> track (FX in | DRY in) -> slot A -> slot B -> track volume -> master
 //   master -> master slot A -> slot B -> compressor -> (+ reverb send) -> output
@@ -14,7 +13,8 @@ import { FmVoice } from './fmvoice.js';
 import { PmVoice } from './pmvoice.js';
 import { SingerVoice } from './singer.js';
 import { prepareSinger } from '../vox/prepare.js';
-import { SINGERS } from '../vox/singers.js';
+import { homeOf } from '../vox/singers.js';
+import { isRecorded } from '../state/spoken.js';
 import { GrainVoice } from './grainvoice.js';
 import { SampleLibrary } from './samples.js';
 import { createFx, FX_TRIGGERED } from './fx.js';
@@ -45,7 +45,7 @@ export const SKIP_SECONDS = 20;
 const REST_MS = 5 * 60000;
 
 // the voice class of each instrument type (anything else is the modular SYNTH)
-const VOICE_OF = { sampler: SamplerVoice, kit: KitVoice, macry: MacryVoice, fm: FmVoice, acoustic: PmVoice, choir: PmVoice, vocoder: VocoderVoice, grain: GrainVoice, singer: SingerVoice };
+const VOICE_OF = { sampler: SamplerVoice, kit: KitVoice, macry: MacryVoice, fm: FmVoice, acoustic: PmVoice, choir: PmVoice, grain: GrainVoice, singer: SingerVoice };
 // stop: effects fade with this time constant (-40 dB after about 1.2 s), then start clean
 const FX_FADE_TAU = 0.25, FX_FADE_MS = 1400;
 // master limiter: peaks stay at or under -1 dBFS; the output comes 3 ms later
@@ -64,6 +64,7 @@ export class Engine {
     this.worklet = false;
     this.grains = false;      // the granular module (loadGrain)
     this.voxes = false;       // the singer's module (loadVox)
+    this.vocals = false;      // the recorded voices of older songs (loadVocal)
     this.ears = new Map();    // track -> the node that keeps its last seconds for GRAIN instruments
     this.onFxChange = () => {};
     this.buffer = 0;          // the level of the open context (HINTS)
@@ -272,13 +273,23 @@ export class Engine {
     return this.workletP;
   }
 
-  // Compiling the large vocal bank on every new audio clock can stall the
-  // first bar. Only projects that play these voices need it. A first audition
-  // can also request it directly without an instrument in the project yet.
+  // Only what a song plays is loaded. A first audition can also request it
+  // directly without an instrument in the project yet.
   loadWorklet(acoustic = Object.values(this.p.instruments ?? {}).some(i => i?.type === 'acoustic' || i?.type === 'choir')) {
     const main = this.loadMain(acoustic);
-    const more = [...(this.usesGrains() ? [this.loadGrain()] : []), ...(Object.values(this.p.instruments ?? {}).some((i) => i?.type === 'singer') ? [this.loadVox()] : [])];
+    const more = [...(Object.values(this.p.instruments ?? {}).some(isRecorded) ? [this.loadVocal()] : []), ...(this.usesGrains() ? [this.loadGrain()] : []), ...(Object.values(this.p.instruments ?? {}).some((i) => i?.type === 'singer') ? [this.loadVox()] : [])];
     return more.length ? Promise.all([main, ...more]).then(([ready]) => ready) : main;
+  }
+  /** The choir and the solo voices of older songs: 10 MB of recordings, only for a song that has one. */
+  loadVocal() {
+    if (this.vocalP) return this.vocalP;
+    const ctx = this.ctx;
+    this.vocalP = this.loadMain(true).then(async () => {
+      if (ctx !== this.ctx || !this.pm) return false;
+      try { await ctx.audioWorklet.addModule(new URL('./pm/vocal-module.js', import.meta.url).href); if (ctx === this.ctx) this.vocals = true; } catch { /* that voice stays silent, everything else plays */ }
+      return this.vocals;
+    });
+    return this.vocalP;
   }
   /** The SINGER's module (js/vox/processor.js), loaded when a song has a singer. */
   loadVox() {
@@ -385,8 +396,8 @@ export class Engine {
     const old = this.ctx;
     this.ctx = null;
     this.worklet = false;
-    this.pm = this.drumsReady = this.grains = this.voxes = false;
-    this.workletP = this.pmP = this.grainP = this.voxP = null;
+    this.pm = this.drumsReady = this.grains = this.voxes = this.vocals = false;
+    this.workletP = this.pmP = this.grainP = this.voxP = this.vocalP = null;
     this.ears.clear();
     this.needsRestart = this.sleeping = false;
     this.ch = null;
@@ -445,7 +456,6 @@ export class Engine {
   }
 
   reload() {
-    this.stopSpeech();
     for (const v of this.voices.values()) v.dispose();
     this.voices.clear();
     this.cmdUse = null;
@@ -894,26 +904,14 @@ export class Engine {
   instrumentReplaced(instId) {
     const obj = this.p.instruments[instId];
     if (obj?.type === 'singer') prepareSinger(obj, this.p.say).catch(e => this.onSpeechError?.(e));
-    if (obj?.type === 'vocoder') prepareSpeech(obj).catch(e => this.onSpeechError?.(e));
-    if (this.auditionVoice instanceof VocoderVoice && !Object.values(this.p.instruments).includes(this.auditionVoice.inst)) this.stopSpeech();
     for (const [k, v] of this.voices) if (v.instId === instId) { v.dispose(); this.voices.delete(k); }
-  }
-
-  stopSpeech() {
-    this.speechVersion = (this.speechVersion ?? 0) + 1;
-    if (this.auditionVoice instanceof VocoderVoice) {
-      this.auditionVoice.noteOff(this.now);
-      const old = this.auditionVoice;
-      this.auditionVoice = null;
-      setTimeout(() => old.dispose(), 45);
-    }
   }
 
   /**
    * The words of a singer to listen to, whatever mode it is in: spoken, or on notes, a syllable each. text: other words.
    * The voice is one of its own, so what plays goes on.
    */
-  async hearSinger(obj, { notes = null, text = obj.text, note = SINGERS[obj.p.voice].note } = {}) {
+  async hearSinger(obj, { notes = null, text = obj.text, note = homeOf(obj.p.voice) } = {}) {
     this.unlock(); this.wakeFx();
     const inst = { ...obj, text: notes ? text : text.replace(/\n/g, ', '), p: { ...obj.p, mode: notes ? 2 : 0 } }, turn = this.hearTurn = (this.hearTurn ?? 0) + 1;
     try { await Promise.all([this.loadVox(), prepareSinger(inst, this.p.say)]); } catch (e) { this.onSpeechError?.(e); return; }
@@ -927,8 +925,8 @@ export class Engine {
   sayChanged() { for (const v of this.voices.values()) if (v instanceof SingerVoice) v.refresh(); }
 
   /** Listen to a preset without loading it: a synth patch, a sampler, a kit or one drum voice. */
-  audition(obj, kind, note = kind === 'sampler' || kind === 'vocoder' || kind === 'grain' ? 60 : 45) {
-    if (kind === 'singer') { this.hearSinger(obj, { notes: obj.p.mode === 2 ? [0, 4, 7, 5, 4, 2, 0].map((n) => SINGERS[obj.p.voice].note + n) : null }); return; }
+  audition(obj, kind, note = kind === 'sampler' || kind === 'grain' ? 60 : 45) {
+    if (kind === 'singer') { this.hearSinger(obj, { notes: obj.p.mode === 2 ? [0, 4, 7, 5, 4, 2, 0].map((n) => homeOf(obj.p.voice) + n) : null }); return; }
     this.unlock();
     this.wakeFx();
     const t = this.ctx.currentTime + 0.02;
@@ -945,17 +943,6 @@ export class Engine {
     this.auditionVoice?.dispose();
     const v = new (VOICE_OF[kind] ?? SynthVoice)(this, obj, out);
     this.auditionVoice = v;
-    if (kind === 'vocoder') {
-      prepareSpeech(obj).then(clip => {
-        if (this.auditionVoice !== v) return;
-        const t0 = this.now + .01;
-        const length = clip.samples.length / clip.sr * 2 ** ((60 - note - obj.p.tune + 24) / 12);
-        v.noteOn(note, .9, t0);
-        v.noteOff(t0 + length);
-        setTimeout(() => { if (this.auditionVoice === v) this.stopSpeech(); }, 1000 * length + 150);
-      }).catch(e => { if (this.auditionVoice === v) this.stopSpeech(); this.onSpeechError?.(e); });
-      return;
-    }
     const play = () => {
       const t1 = this.ctx.currentTime + 0.02;
       v.noteOn(note, 0.9, t1, { glide: 0 });
@@ -1014,7 +1001,7 @@ export class Engine {
     }
     const v = this.voice(track, instId, slot);
     v.noteOn(note, vel, t, { glide: 0 });
-    v.noteOff(t + (inst.type === 'singer' ? v.long ?? 1.2 : inst.type === 'vocoder' ? 1.6 : (inst.type === 'acoustic' || inst.type === 'choir') && inst.p.model === VOCAL_MODEL ? 1.2 : 0.32));
+    v.noteOff(t + (inst.type === 'singer' ? v.long ?? 1.2 : (inst.type === 'acoustic' || inst.type === 'choir') && inst.p.model === VOCAL_MODEL ? 1.2 : 0.32));
     this.hit(track, t, vel);
   }
 

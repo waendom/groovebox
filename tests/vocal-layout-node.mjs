@@ -1,7 +1,7 @@
 // Test the actual 44 × 21 screen buffers and their overlaid hit areas. The page starts at column 1, line 2 (its
 // own column 0, line 1): X, Y; the status panel at column 32.
 import assert from 'node:assert/strict';
-import { inst, defaultOf, presets, previewInstrument } from '../js/screens/instrument.js';
+import { inst, defaultOf, presets } from '../js/screens/instrument.js';
 import { emptyProject } from '../js/state/demo.js';
 import { migrateInst, migrateProject } from '../js/state/migrate.js';
 import { VOCAL_PRESETS } from '../js/state/presets.js';
@@ -21,13 +21,12 @@ const status = panel(render());
 delete project.instruments[2];
 assert.deepEqual(panel(render()), status);
 
-for (const type of ['choir', 'vocoder']) {
+for (const type of ['choir']) {
   const o = project.instruments[2] = migrateInst(defaultOf(type));
-  const labels = type === 'choir' ? VOWELS : ['SPEAK','STOP'];
+  const labels = VOWELS;
   for (const row of [0, 3, 4]) for (let choice = 0; choice < labels.length; choice++) {
     ui.inst.row = row;
-    if (type === 'choir') o.p.vowel = choice;
-    else ui.inst.col = choice;
+    o.p.vowel = choice;
     const g = render();
     assert.deepEqual(panel(g), status);
     assert.ok(g.rows.slice(4, 19).every(r => r[30][0] === ' ' && r[31][0] === ' ' && r[0][0] === ' '));
@@ -39,9 +38,9 @@ for (const type of ['choir', 'vocoder']) {
       for (const [l,t,b,d] of areas.slice(i+1)) assert.ok(x+w <= l || l+b <= x || y+h <= t || t+d <= y);
     }
     labels.forEach((label, i) => {
-      const [x,y,w,h] = zone(g, type === 'choir' ? 'v'+i : label);
-      assert.deepEqual([x,y,w,h], type === 'choir' ? [X+4.5+4*i,Y+13,4,3] : [X+3+12*i,Y+13,11,3]);
-      const margin = type === 'choir' ? -.5 : 0;
+      const [x,y,w,h] = zone(g, 'v'+i);
+      assert.deepEqual([x,y,w,h], [X+4.5+4*i,Y+13,4,3]);
+      const margin = -.5;
       const focused = row === 4 && choice === i;
       if (focused) {
         assert.equal(g.rows[y][x+margin][0], '╔');
@@ -53,7 +52,7 @@ for (const type of ['choir', 'vocoder']) {
       assert.equal(start + shift + label.length/2, x+w/2);
     });
   }
-  if (type === 'choir') {
+  {
     for (const [n,name] of [[0,'FEMALE'],[128,'MIXED'],[255,'MALE']]) {
       render().encs[0].set(n);
       const g = render(), [x,,w] = zone(g,'mix'+n);
@@ -64,24 +63,18 @@ for (const type of ['choir', 'vocoder']) {
       const shift = g.rows[7 + Y][labelX][1].includes('o') ? -.5 : 0;
       assert.equal(labelX + shift + name.length/2, x+w/2);
     }
-  } else {
-    o.text = 'x'.repeat(220);
-    const g = render();
-    assert.deepEqual(zone(g,'text'), [X+3,Y+6,23,6]);
-    assert.equal(text(g.rows[10 + Y]).slice(X+3,X+26), '│ ' + 'x'.repeat(16) + '... │');
-    assert.equal(o.text.length, 220);
   }
 }
 
-// One preset for each voice of the type VOCAL, and only solos in the VOICE selector of a solo voice.
-// Existing songs retain their original voice IDs, as exercised by vocal-node.mjs.
-ui.presets = { cat:'choir', tab:'own', row:0, top:0 };
+// LOAD of an old voice shows what SINGER has: VOCAL is not offered any more. Existing songs retain their original voice IDs, as
+// exercised by vocal-node.mjs.
+ui.presets = { cat:'singer', tab:'own', row:0, top:0 };
 const voices = presets.render(app).rows.map(text);
-assert.match(voices[0], /PRESETS VOCAL/);
-assert.deepEqual(voices.slice(3, 6).map(l => l.slice(3, 16).trim()), ['CHOIR', 'SOLO MALE', 'SOLO FEMALE']);
-assert.equal(previewInstrument({...ui.presets, row:3}), undefined);
+assert.match(voices[0], /PRESETS SINGER/);
+assert.deepEqual(voices.slice(3, 12).map(l => l.slice(3, 16).trim()), ['SOUL F', 'EDGE F', 'SOUL M', 'VELVET M', 'CLEAR M', 'SMOKE M', 'CHOIR', 'CHOIR F', 'CHOIR M']);
 const solo = project.instruments[2] = migrateInst(VOCAL_PRESETS[0]());
+Object.assign(ui.inst, { view: 'params', viewId: 2 });
 ui.inst.row = 3 + acousticParams(VOCAL_MODEL).filter(d => d.k !== 'model').findIndex(d => d.k === 'voice'); // (MODEL is not offered: TYPE says VOCAL)
 for (let i=0; i<5; i++) inst.input(app, {type:'edit', dir:'right'});
 assert.equal(solo.p.voice, 1);
-console.log('Vocal layout, focus, hit areas, status panel, long text and solo selection passed');
+console.log('Vocal layout, focus, hit areas, status panel and solo selection passed');

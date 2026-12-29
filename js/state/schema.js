@@ -234,7 +234,7 @@ export const grainParams = (inst) => GRAIN_PARAMS.filter((d) => d.k !== (inst.p.
    A knob in the middle is "as this singer does it"; ROUGH, FALL and HEAD (head voice) begin at nothing. The processor has the
    knobs under the same names (SINGER_KNOBS, 0..1), so curves, macros and modulators reach them. */
 export const TEXT_MAX = 480; // letters of a singer's text
-export const SINGER_NAMES = ['SOUL F', 'EDGE F', 'SOUL M', 'VELVET M', 'CLEAR M', 'SMOKE M'];
+export const SINGER_NAMES = ['SOUL F', 'EDGE F', 'SOUL M', 'VELVET M', 'CLEAR M', 'SMOKE M', 'CHOIR', 'CHOIR F', 'CHOIR M']; // (the choirs: js/vox/singers.js CHOIRS)
 export const SINGER_MODES = ['SPEAK', 'RHYTHM', 'SING'];
 export const SINGER_MOODS = ['NEUTRAL', 'SOULFUL', 'MELANCHOLIC', 'INTIMATE', 'AGGRESSIVE', 'EUPHORIC'];
 export const SINGER_FLOWS = ['NOTES', 'STRAIGHT', 'OFFBEAT', 'TRIPLET', 'DOUBLE', 'SYNCOPE', 'LAZY'];

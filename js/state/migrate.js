@@ -3,7 +3,7 @@ import { sanitizeStep } from './steps.js';
 import { sanitizeMorphs } from './morph.js';
 import { sanitizePreset, trimEffects } from './macropresets.js';
 import { pinLevel } from './levels.js';
-import {restoreVocalPage} from './spoken.js';
+import {fromVocoder, restoreVocalPage} from './spoken.js';
 import { ARTICULATORS } from '../audio/pm/articulators.js';
 import { defaultTuring, sanitizeMachines, bindMachines } from './turing.js';
 import { sanitizeBand } from './band.js';
@@ -58,6 +58,7 @@ export function migrateInst(inst) {
     for (const d of GRAIN_PARAMS) if (!Number.isInteger(inst.p[d.k]) || inst.p[d.k] < 0 || inst.p[d.k] > d.max) inst.p[d.k] = d.def;
     if (typeof inst.sample !== 'string') inst.sample = 'F04';
   }
+  if (inst.type === 'vocoder') fromVocoder(inst);
   if (inst.type === 'singer') {
     inst.p = { ...defaults(SINGER_PARAMS), ...(inst.p ?? {}) };
     for (const d of SINGER_PARAMS) if (!Number.isInteger(inst.p[d.k]) || inst.p[d.k] < 0 || inst.p[d.k] > d.max) inst.p[d.k] = d.def;

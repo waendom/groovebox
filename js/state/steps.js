@@ -129,7 +129,7 @@ export function targets(p, tr, id, pads = []) {
     add('pan', 'PAN', out.pan, 255, side, 128);
     add('pitch', 'TUNE', 24, 48, v => (v > 24 ? '+' : '') + (v - 24), 24);
     if ((inst.type !== 'synth' || filter.cutoff != null) &&
-        !(['sampler','vocoder'].includes(inst.type) && !b.fmode)) {
+        !(inst.type === 'sampler' && !b.fmode)) {
       add('cutoff', 'CUTOFF', filter.cutoff ?? 255, 255, freq);
       add('reso', 'RESO', filter.reso, 255, pct);
       // MACRYSYN closes its low pass with COLOR: only a curve can bend these two, there is no knob to set

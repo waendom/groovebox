@@ -1,4 +1,3 @@
-import { prepareProject } from './vocoder.js';
 import { prepareSingers } from '../vox/prepare.js';
 // Offline rendering for WAV export: a copy of the project plays through its own Engine and Player
 // on an OfflineAudioContext, faster than real time and without touching what you hear.
@@ -123,7 +122,7 @@ export async function renderAudio(project, { loops = 1, end = 'ring', stem = nul
     e.samples = samples;
   }
   e.unlock = () => {}; // no skip back memory, no audio session here
-  await Promise.all([e.loadWorklet(), prepareProject(p), prepareSingers(p)]);
+  await Promise.all([e.loadWorklet(), prepareSingers(p)]);
   e.insertLimiter();
   // the effects' own timers (stutter) run with the render, not with the wall clock
   const timers = new Set();

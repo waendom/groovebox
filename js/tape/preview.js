@@ -3,7 +3,7 @@
 // or its undo. If it is playing it plays on without being heard, and comes back when the preview ends.
 import { Engine } from '../audio/engine.js';
 import { Player } from '../sequencer/player.js';
-import { prepareProject } from '../audio/vocoder.js';
+import { prepareSingers } from '../vox/prepare.js';
 
 export class Preview {
   constructor(engine, player, { stopped = () => {} } = {}) { Object.assign(this, { live: engine, main: player, stopped, now: null, ask: 0 }); }
@@ -23,7 +23,7 @@ export class Preview {
     e.unlock = () => {};
     e.wantBuffer = () => e.buffer;
     const x = { e, ctx, bars, pl: null };
-    try { await Promise.all([e.loadWorklet(), prepareProject(song)]); } catch { /* what cannot be loaded stays silent */ }
+    try { await Promise.all([e.loadWorklet(), prepareSingers(song)]); } catch { /* what cannot be loaded stays silent */ }
     if (ask !== this.ask || live.ctx !== ctx) { this.close(x); return false; }
     e.insertLimiter();
     x.pl = new Player(song, e);

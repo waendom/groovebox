@@ -16,6 +16,7 @@ import { bySyllable, isSinger, phraseWords, wordsFor } from '../sequencer/lyrics
 import { flowOf } from '../vox/flow.js';
 import { ipaOf, phonesFrom } from '../vox/phones.js';
 import { tonePicture, flowPicture } from '../ui/graphs.js';
+import { castOf } from '../vox/singers.js';
 
 const AREAS = ['TEXT', 'VOICE', 'EXPR', 'PERF'], TOP = 4;                      // the first row below the areas
 const BOX = { x: 1, y: 7, w: 27, h: 6 }, INNER = { x: BOX.x + 2, y: BOX.y + 1, w: BOX.w - 4, h: BOX.h - 2 };
@@ -90,7 +91,7 @@ function renderList(app, g, o, c, a, curveOn) {
   if (c.top + vis < defs.length) g.put(28, 17, '▼', 'd'); if (c.top > 0) g.put(28, y0, '▲', 'd');
   if (notes) noteReport(app, g, o, y0 + defs.length + 1);
   if (sel < 0) return;
-  const d = defs[sel], about = d.k === 'mode' ? MODE_ABOUT[o.p.mode] : d.k === 'flow' ? FLOW_ABOUT[o.p.flow] : c.tight && a === 3 && d.k === 'density' ? `${c.tight} SYLLABLE${c.tight > 1 ? 'S' : ''} TOO FAST TO UNDERSTAND` : ABOUT[d.k] ?? '';
+  const d = defs[sel], about = d.k === 'voice' && castOf(o.p.voice) ? 'FOUR AT ONCE. THEY SING CHORDS TOO' : d.k === 'mode' ? MODE_ABOUT[o.p.mode] : d.k === 'flow' ? FLOW_ABOUT[o.p.flow] : c.tight && a === 3 && d.k === 'density' ? `${c.tight} SYLLABLE${c.tight > 1 ? 'S' : ''} TOO FAST TO UNDERSTAND` : ABOUT[d.k] ?? '';
   info(g, app, [[about || d.label, 'd']]); hints(g, [...PARAM_HINTS, ['A', 'HEAR']]);
 }
 /** How the notes of the phrase and the syllables of the text go together: said here instead of swallowing words. */

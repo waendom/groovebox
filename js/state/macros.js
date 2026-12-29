@@ -41,7 +41,7 @@ const hex = (n) => n.toString(16).toUpperCase().padStart(2, '0');
 function ref(inst, path) {
   const [head, ...rest] = path.split('.');
   if (head === 'p') {
-    const defs = inst.type === 'vocoder' ? SAMPLER_PARAMS : (inst.type === 'acoustic' || inst.type === 'choir') ? acousticParams(inst.p.model) : inst.type === 'fm' ? FM_PARAMS : inst.type === 'grain' ? GRAIN_PARAMS : inst.type === 'singer' ? SINGER_PARAMS : inst.type === 'macry' ? MACRY_PARAMS : null;
+    const defs = (inst.type === 'acoustic' || inst.type === 'choir') ? acousticParams(inst.p.model) : inst.type === 'fm' ? FM_PARAMS : inst.type === 'grain' ? GRAIN_PARAMS : inst.type === 'singer' ? SINGER_PARAMS : inst.type === 'macry' ? MACRY_PARAMS : null;
     const def = inst.type === 'choir' && rest[0] === 'balance'
       ? { label: 'VOICE', max: 255, fmt: v => v === 128 ? 'MIXED' : v === 0 ? 'FEMALE' : v === 255 ? 'MALE' : Math.round(v * 100 / 255) + '% M' }
       : defs?.find((d) => d.k === rest[0]);
@@ -106,14 +106,6 @@ const vocalPanels = {
     val('VOWEL','A E I O U','p.vowel',0,4),
     val('VIBRATO','PITCH MOVEMENT','p.air',0,255),
     val('EXPR','HOW MUCH A LINE RISES AND FALLS','p.expression',0,255),
-    val('VOLUME','VOLUME','p.vol',0,255),
-    val('PAN','STEREO POSITION','p.pan',0,255),
-  ],
-  vocoder: [
-    val('TUNE','PITCH AND READING SPEED','p.tune',0,48),
-    val('CUTOFF','LOWER: DARKER','p.cutoff',0,255),
-    val('RESO','FILTER RESONANCE','p.reso',0,255),
-    val('DRIVE','SATURATION','p.drive',0,255),
     val('VOLUME','VOLUME','p.vol',0,255),
     val('PAN','STEREO POSITION','p.pan',0,255),
   ],

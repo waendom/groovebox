@@ -15,3 +15,16 @@ export const SINGERS = [
   const M = (f) => 1127 * Math.log(1 + f / 700), tone = Float32Array.from({ length: 80 }, (_, j) => { const f = 700 * (Math.exp(j * M(18000) / 79 / 1127) - 1); let i = 1; while (i < AT.length - 1 && AT[i] < f) i++; const u = Math.min(1, Math.max(0, Math.log(Math.max(f, 1) / AT[i - 1]) / Math.log(AT[i] / AT[i - 1]))); return (s.db[i - 1] + (s.db[i] - s.db[i - 1]) * u) / 8.686; });
   return { ...s, tone, gain: 10 ** (s.level / 20) };
 });
+/* Choirs: several of the six at once, one instrument, the same words. up: semitones above the played key (in the mixed choir
+   that is the men's note, the women sing one octave higher), late: how far behind the first one, cents, size and pan: no two
+   alike. Where a chord is sung each of its notes has the first two. Their VOICE numbers go on behind the six. */
+const part = (voice, late, cents, pan, up = 0, size = 0) => ({ voice, late, cents, pan, up, size });
+export const CHOIRS = [
+  { name: 'CHOIR', note: 52, cast: [part(0, 0, -4, -0.6, 12), part(4, 0.011, 4, -0.25), part(1, 0.019, 5, 0.55, 12), part(3, 0.027, -5, 0.7)] },
+  { name: 'CHOIR F', note: 62, cast: [part(0, 0, -5, -0.6), part(1, 0.013, 5, 0.5), part(0, 0.024, 7, 0.2, 0, 0.05), part(1, 0.032, -8, -0.3, 0, -0.05)] },
+  { name: 'CHOIR M', note: 50, cast: [part(4, 0, -4, -0.5), part(2, 0.012, 5, 0.45), part(3, 0.021, -6, 0.7), part(5, 0.03, 6, -0.75)] },
+];
+/** Who sings when VOICE says a choir, or null for one singer. */
+export const castOf = (voice) => CHOIRS[voice - SINGERS.length]?.cast ?? null;
+/** The note a voice or a choir is at home on. */
+export const homeOf = (voice) => (SINGERS[voice] ?? CHOIRS[voice - SINGERS.length] ?? SINGERS[0]).note;

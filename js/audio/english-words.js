@@ -1,4 +1,4 @@
-/* The English dictionary of the voices (vocoder and singer), in a file of its own. Modified for Groovebox.
+/* The English dictionary of the SINGER, in a file of its own. Modified for Groovebox.
 CMUdict, Carnegie Mellon University. First pronunciation per alphabetic entry,
 stress retained, encoded with one symbol per phone. https://github.com/cmusphinx/cmudict
 Copyright (C) 1993-2015 Carnegie Mellon University. All rights reserved.

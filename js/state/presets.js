@@ -212,7 +212,18 @@ export const GRAIN_PRESETS = [
 
 /* ---------------- MacrySyn and FM SYNTH (parameter lists, no modules) ---------------- */
 const mcr = (name, values = {}) => ({ type: 'macry', name, p: { ...defaults(MACRY_PARAMS), ...values } });
-export const MACRY_PRESETS = [() => mcr('INIT')];
+// one for each model, so that every way of making a sound is heard once
+export const MACRY_PRESETS = [
+  () => mcr('INIT'),
+  () => mcr('DETUNE', { vol: 140, model: 0, harm: 150, timbre: 110, morph: 40, color: 90, decay: 255 }),
+  () => mcr('FOLDBASS', { model: 1, harm: 60, timbre: 150, morph: 90, color: 150, decay: 170 }),
+  () => mcr('DIGIKEYS', { model: 2, harm: 120, timbre: 90, morph: 0, color: 120, decay: 190 }),
+  () => mcr('TALKER', { vol: 160, model: 3, harm: 110, timbre: 90, morph: 90, color: 40, decay: 255, glide: 10 }),
+  () => mcr('DRAWBAR', { model: 4, harm: 60, timbre: 150, morph: 0, color: 0, decay: 255 }),
+  () => mcr('CHD STAB', { model: 5, harm: 140, timbre: 0, morph: 30, color: 170, decay: 150 }),
+  () => mcr('SWARM', { vol: 140, model: 6, harm: 120, timbre: 128, morph: 40, color: 0, decay: 255 }),
+  () => mcr('WIND', { model: 7, harm: 170, timbre: 110, morph: 0, color: 0, decay: 255 }),
+];
 const R = (x) => FM_RATIOS.indexOf(x);
 // ratio and level per operator: [r1, l1, r2, l2, r3, l3, r4, l4]
 const fm = (name, algo, ops, env = {}) => {
@@ -435,6 +446,14 @@ export const CLASSIC_PRESETS = [
     { mdec: 220, msus: 200, a: B(40), d: 200, s: 235, r: B(110), cutoff: 125, vol: 215 }), () => slots(blare(35, 50, 400, 140))),
 ];
 
+/** The presets of the type SYNTH by the kind of sound, whichever of its engines makes them: [kind, names]. EMPTY: to begin from. */
+export const SYNTH_SHELVES = [
+  ['BASS', ['REESE', 'SUB BASS', 'ACID BASS', 'FAT BASS', 'WOBBLE', 'FM BASS', 'FOLDBASS', 'UPRIGHT', 'FINGER', 'PICKED', 'FRETLESS']],
+  ['LEAD', ['SUPERSAW', 'HOOVER', 'SQR LEAD', 'DETUNE', 'TALKER']], ['KEYS', ['E.PIANO', 'DIGIKEYS', 'ORGAN', 'DRAWBAR', 'PLUCK', 'CHD STAB']],
+  ['PADS', ['WARM PAD', 'SWARM', 'ENSEMBLE']], ['BELLS', ['FM BELL', 'GLASS', 'MARIMBA']], ['GUITAR', ['NYLON', 'ACOUSTIC', 'JAZZ GTR', 'MUTE GTR']],
+  ['STRINGS', ['STRINGS', 'VIOLIN', 'CELLO', 'PIZZ']], ['WINDS', ['FLUTE', 'CLARINET', 'OBOE', 'SAX']], ['BRASS', ['BRASS', 'TRUMPET', 'TROMBONE', 'FR.HORN', 'TUBA']],
+  ['FX', ['RISER', 'WIND']], ['EMPTY', ['INIT']],
+];
 export function macryPreset(name) { return clone(MACRY_PRESETS.map((f) => f()).find((x) => x.name === name)); }
 export function fmPreset(name) { return clone(FM_PRESETS.map((f) => f()).find((x) => x.name === name)); }
 

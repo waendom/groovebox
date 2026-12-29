@@ -7,7 +7,7 @@ import { registerOf, keyRange, auditionKey } from '../js/state/acoustic.js';
 import { presets, inst as editor, previewInstrument, typeName } from '../js/screens/instrument.js';
 import { migrateInst, migrateProject } from '../js/state/migrate.js';
 import { emptyProject } from '../js/state/demo.js';
-import { choirPresets } from '../js/state/spoken.js';
+import { choirPresets, singerPresets, voicePresets } from '../js/state/spoken.js';
 import { envelopesOf } from '../js/screens/envelope.js';
 
 const rms = (x, start, end) => {
@@ -54,19 +54,19 @@ const app = {
   engine:{preview(id,n){this.key=n},instrumentReplaced(){},paramChanged(){},audition(x){this.heard=x},hits:Array(8).fill({time:-1})},
   go(screen){this.ui.screen=screen}, msg(){},
 };
-// the type VOCAL: CHOIR, SOLO MALE and SOLO FEMALE in one list, no tabs; ACOUSTIC has instruments alone
+// VOCAL is in older songs only: LOAD there shows what SINGER has; ACOUSTIC has instruments alone
 editor.input(app,{type:'a'});
 presets.input(app,{type:'move',dir:'right'});
 assert.deepEqual([app.ui.presets.cat,app.ui.presets.tab],['acoustic','own']);
 app.project.instruments[1]=migrateInst(choirPresets[0]());
 editor.input(app,{type:'a'});
-assert.deepEqual([app.ui.presets.cat,app.ui.presets.tab],['choir','own']);
+assert.deepEqual([app.ui.presets.cat,app.ui.presets.tab],['singer','own']);
 assert.equal(typeName(app.project.instruments[1]),'VOCAL');
 presets.input(app,{type:'move',dir:'right'});
 assert.equal(app.ui.presets.tab,'own');
-const voices=[0,1,2,3].map(row=>previewInstrument({...app.ui.presets,row}));
+const voices=voicePresets.map(f=>f());
 assert.deepEqual(voices.map(x=>x && [x.label,x.type,x.p.model,x.p.voice,x.p.vowel]),
-  [['CHOIR','choir',VOCAL_MODEL,4,0],['SOLO MALE','acoustic',VOCAL_MODEL,0,0],['SOLO FEMALE','acoustic',VOCAL_MODEL,1,0],undefined]);
+  [['CHOIR','choir',VOCAL_MODEL,4,0],['SOLO MALE','acoustic',VOCAL_MODEL,0,0],['SOLO FEMALE','acoustic',VOCAL_MODEL,1,0]]);
 const results=[];
 for (const [row, make] of VOCAL_PRESETS.entries()) {
   const x = make(), {voice, vowel} = x.p;
@@ -74,26 +74,12 @@ for (const [row, make] of VOCAL_PRESETS.entries()) {
   assert.equal(voice*5+vowel,row);
   assert.deepEqual(keyRange(x),[lo,hi]);
   assert.equal(auditionKey(x),mid);
-  if (voice < 2 && !vowel) {
-    app.ui.presets = {cat:'choir',tab:'own',row:1+voice,top:0};
-    presets.render(app);
-    presets.input(app,{type:'play'});
-    assert.deepEqual(app.engine.heard.p,x.p);
-    presets.input(app,{type:'a'});
-    assert.equal(app.engine.key,mid);
-    // it opens on its knobs, VOWEL first
-    assert.deepEqual([app.ui.inst.view,app.ui.inst.row,app.ui.inst.kcol],['acKnobs',3,0]);
-    assert.equal(typeName(app.project.instruments[1]),'VOCAL');
-    app.project.instruments[1].name = x.name;
-    app.ui.inst.view = 'params';
-  } else {
-    // These are now historical ACOUSTIC instruments. Load one from a
-    // serialized song, then exercise the same UI and audio checks.
-    const {type,name,p} = x;
-    app.project.instruments[1] = migrateInst(JSON.parse(JSON.stringify({type,name,p})));
-    app.ui.screen = 'inst';
-    app.ui.inst.view = 'params';
-  }
+  // These are now historical ACOUSTIC instruments. Load one from a
+  // serialized song, then exercise the same UI and audio checks.
+  const {type,name,p} = x;
+  app.project.instruments[1] = migrateInst(JSON.parse(JSON.stringify({type,name,p})));
+  app.ui.screen = 'inst';
+  Object.assign(app.ui.inst,{view:'params',viewId:1});
   const loaded = app.project.instruments[1];
   assert.deepEqual(loaded.p,x.p);
   assert.deepEqual(envelopesOf(app,loaded)[0].defs.map(d=>d.k),['attack','damp']);
@@ -115,10 +101,9 @@ for (const [row, make] of VOCAL_PRESETS.entries()) {
   loaded.p.position=0;
   app.ui.inst.col=0;
   editor.input(app,{type:'a'});
-  assert.deepEqual([app.ui.presets.cat,app.ui.presets.tab],['choir','own']);
-  assert.equal(app.ui.presets.row,voice < 2 ? 1+voice : 0);
+  assert.deepEqual([app.ui.presets.cat,app.ui.presets.tab,app.ui.presets.row],['singer','own',0]);
   const users=JSON.parse(memory.get('groovebox.presets.v1')).acoustic;
-  app.ui.presets.row=3+users.findIndex(p=>p.name===x.name);
+  app.ui.presets.row=singerPresets.length+users.filter(p=>p.data.p.model===VOCAL_MODEL).findIndex(p=>p.name===x.name);
   presets.input(app,{type:'a'});
   assert.equal(JSON.stringify(app.project.instruments[1]),saved);
   for (const sr of [44100,48000]) {

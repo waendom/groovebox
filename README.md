@@ -440,7 +440,7 @@ can still sustain notes. NTH keeps counting passes.
 
 ### Singing
 
-TYPE → VOCAL holds the voices. LOAD has CHOIR, SOLO MALE and SOLO FEMALE;
+(Since 27.12.2026 only in older songs: SINGER took its place.) VOCAL holds the voices CHOIR, SOLO MALE and SOLO FEMALE;
 vowel, voice, cast, breath and the rest are knobs (KNOBS) and sliders (PARAMS)
 once a voice is loaded. Hold a key or use a tracker note followed later by OFF.
 VOWEL moves between sustained German vowels during a note. VOICE switches a
@@ -635,25 +635,15 @@ is let through. Tone, length and expression stay free, and a held vowel goes on 
   it had not seen it gets 7 of 100 sounds wrong.
 * How it is built and how to compare it with earlier versions: `SINGER.md`. How it was taught and measured: `tools/voice/g/README.md`. All measuring was done with programs, not by ear.
 
-## Choir and vocoder instruments
+## Choir, and the voices of older songs
 
-On INST, select TYPE with EDIT + LEFT/RIGHT. VOCAL and VOCODER follow ACOUSTIC.
-Each has its own page, presets, six KNOBS and an envelope. Projects with an
-older ACOUSTIC choir retain their saved voices and settings.
-
-* CHOIR (type VOCAL) plays in Direct mode. Drag VOICE or tap FEMALE, MIXED or MALE.
-  Tap A, E, I, O or U to change the vowel while holding a note.
-* VOCODER stores a line of English per instrument. PRESET → LOAD offers
-  SPEECH (spoken) and CARRIER (16-band vocoder). Tap the TONE value
-  to switch between the two while keeping your text.
-  Tap TEXT or confirm it with EDIT to open the device keyboard. Done or
-  Enter applies the line. Escape cancels. SPEAK and STOP control the preview.
-* Each tracker note starts the line again. C-4 plays at original speed,
-  C-3 at half speed and C-5 at double speed. OFF releases the voice.
-  Separate slots can play different lines or individual words.
-  The text is synthesized locally and cached in memory. It travels with
-  the preset and song. WAV export prepares the lines before rendering.
-  Run `node tests/vocal-pages-node.mjs` to check the integration.
+* SINGER has three choirs under VOICE (CHOIR, CHOIR F, CHOIR M; presets of the same names): four of its six singers at once,
+  each a little later, higher or lower and at another place, with the same text. In CHOIR the played key is the men's note and
+  the women sing an octave higher. In a chord every note has two singers. No other data is fetched than for one singer.
+* VOCAL (a choir and two solo voices on vowels, made from recordings) is not offered any more. Songs that have it play it as
+  before; only such a song fetches its 10 MB (`js/audio/pm/vocal-module.js`). Before, every ACOUSTIC instrument did.
+* VOCODER is gone, with its diphone voice (3 MB). In older songs it becomes a SINGER in mode SPEAK with the same text and mix;
+  its robot sound (TONE CARRIER) and the change of speed with the key are gone.
 
 ## English speech samples
 
@@ -661,31 +651,12 @@ Open INST → SAMPLER → SAMPLE. Tap SPEECH beside IMPORT FILE, or move to
 the first row, press RIGHT and EDIT. Enter English text or start with
 a slash for ARPAbet, for example `/AY1 | OW1 | Y UW1.`. A vertical bar
 separates words. Vowels take 0, 1 or 2 for unstressed, primary or secondary
-stress. The resulting mono sample can be trimmed, sliced and sequenced.
-Generating another line creates a new sample. The original remains in the
-sample library. Text does not leave the browser. The speech modules load
-on demand (about 7.3 MB) and do not run on the audio thread.
-
-`js/audio/english.js` schedules half-phones with a variable excitation
-period and a 16-pole LPC filter. It supports 39 North American English
-phonemes, unstressed schwa, accents, punctuation and the first listed
-pronunciation of 124,926 entries. Digits are spoken one by one. Unknown
-words are guessed (`js/vox/g2p.js`). Use manual phones for homographs.
-Text is limited to 220 characters and output to 29.5 seconds. Speech
-uses a single separate English voice, independent of singing CAST.
-The optional bright register shifts the pitch and resonances of this
-same voice. Singing still uses the five existing vowels.
-
-Speech data and licences are embedded in `js/audio/english-data.js`.
-The diphone bank is a repackaged CMU US KAL16 voice from
-[Flite](https://github.com/festvox/flite), Alan W Black, Kevin A. Lenzo
-and contributors, Carnegie Mellon University. Pronunciations are adapted
-from [CMUdict](https://github.com/cmusphinx/cmudict). Keep both notices.
-The JS renderer and prosody rules are written for this project.
+stress. The SINGER says it (voice CLEAR M, mode SPEAK), up to 72 syllables;
+the mono sample can be trimmed, sliced and sequenced. Generating another
+line creates a new sample. Text does not leave the browser
+(`js/audio/speechsample.js`).
 
 ## Tests
-
-- `node tests/english-node.mjs` checks text and phoneme synthesis and sampler routing.
 
 - `node tests/reference-node.mjs` checks pulse seams and both resynthesis paths.
 

@@ -11,7 +11,7 @@ import { watch, turned, learn, followKnobs, morphOf, editMorph } from '../js/sta
 import { presetsFor, plan, loadPreset, clearMacro } from '../js/state/macropresets.js';
 import { FX_DEFS } from '../js/state/fxdefs.js';
 import { Audition } from '../js/sequencer/audition.js';
-import { choirPresets, speechPresets } from '../js/state/spoken.js';
+import { choirPresets, singerPresets } from '../js/state/spoken.js';
 import { ACOUSTIC_PRESETS, SAMPLER_PRESETS, fmPreset, macryPreset } from '../js/state/presets.js';
 
 const close = (x,y) => assert.ok(Math.abs(x-y)<1e-7, x+' != '+y);
@@ -96,7 +96,7 @@ function setup() {
 {
   const p=emptyProject();
   for(const o of [p.instruments[2],fmPreset('INIT'),macryPreset('INIT'),SAMPLER_PRESETS[0](),
-    ACOUSTIC_PRESETS[0](),choirPresets[0](),speechPresets[0]()]) {
+    ACOUSTIC_PRESETS[0](),choirPresets[0](),singerPresets[6]()]) {
     p.instruments[4]=o;
     const keys=targets(p,0,4).map(x=>x.key);
     for(const k of ['pan','vol','pitch','fx.0.filterdrive.0'])assert.ok(keys.includes(k));

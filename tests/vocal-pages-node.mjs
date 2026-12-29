@@ -1,127 +1,78 @@
 import assert from 'node:assert/strict';
-import {Player} from '../js/sequencer/player.js';
 import {inst, TYPES, defaultOf, setInstType} from '../js/screens/instrument.js';
-import {vocalTap,syncSpeechEditor,editingSpeech} from '../js/screens/vocal-pages.js';
+import {vocalTap} from '../js/screens/vocal-pages.js';
 import {makeProjectFile,readProjectFile} from '../js/state/transfer.js';
 import {emptyProject} from '../js/state/demo.js';
 import {migrateProject,migrateInst} from '../js/state/migrate.js';
 import {macrosOf,macroText,setMacro} from '../js/state/macros.js';
-import {prepareSpeech,prepared,VocoderVoice} from '../js/audio/vocoder.js';
-import {speechPresets} from '../js/state/spoken.js';
+import {samples,presets,ENGINES} from '../js/screens/instrument.js';
+import {SYNTH_SHELVES,SYNTH_PRESETS,FM_PRESETS,MACRY_PRESETS,CLASSIC_PRESETS,VOCAL_PRESETS} from '../js/state/presets.js';
+import {isRecorded,singerPresets} from '../js/state/spoken.js';
 import {render} from './vocal-render.mjs';
 
 const project=migrateProject(emptyProject());
 const ui={instId:1,track:0,screen:'inst',menu:{open:false},inst:{row:0,col:0,top:0,char:0},mon:[],last:{}};
-const app={project,ui,player:{},engine:{hits:project.tracks.map(()=>({time:-1})),instrumentReplaced(){},paramChanged(){},unlock(){},preview(){},samples:{ensure(){}}},
+const app={project,ui,player:{},engine:{hits:project.tracks.map(()=>({time:-1})),instrumentReplaced(){},paramChanged(){},unlock(){},preview(){},samples:{ensure(){},info:()=>null,list:()=>[],seconds:()=>0,buffer:()=>null}},
  dirty(){},snapshot(){},saveSpeechEdit(){},msg(){},go(id){ui.screen=id;}};
 const obj=()=>project.instruments[1],page=()=>inst.render(app),lines=()=>page().rows.map(row=>row.map(cell=>cell[0]).join(''));
-const original=obj();
-setInstType(app,1,'acoustic');
-const panel=lines().slice(0,19).map(x=>x.slice(32));
 const event=(type,dir)=>inst.input(app,{type,dir});
-for(const type of TYPES){
-  setInstType(app,1,type);
-  assert.equal(obj().type,type);
-  if(!['choir','vocoder'].includes(type))continue;
-  assert.deepEqual(lines().slice(0,19).map(x=>x.slice(32)),panel);
-  assert.equal(macrosOf(obj()).length,6);
-  assert.ok(!page().html().includes('DIRECT'));
-  for(let i=0;i<6;i++)assert.notEqual(macroText(obj(),i),'---');
-  event('instView');assert.equal(page().encs.length,6);
-  event('instView');
-  if(type==='choir'){
-    assert.equal(obj().p.direct,255);
-    assert.ok(lines()[8].includes('MIXED'));
-    for(const n of [0,128,255]){vocalTap(app,'mix'+n);assert.equal(obj().p.balance,n);}
-    for(let i=0;i<5;i++){vocalTap(app,'v'+i);assert.equal(obj().p.vowel,i);}
-    const {out}=render(obj(),{note:52});
-    assert.ok(out.every(v=>Number.isFinite(v)&&Math.abs(v)<1)&&out.some(v=>Math.abs(v)>.01));
-    ui.inst.row=0;
-  }
-}
-event('edit','right');assert.equal(obj().type,'synth');
-setInstType(app,1,'kit');assert.equal(obj(),original);
-setInstType(app,1,'vocoder');
-// Emulate the native field to verify when focus is requested. Real device
-// keyboard visibility is decided by the browser and the user's OS.
-let field,focuses=0;
-globalThis.document=Object.assign(new EventTarget(),{
-  createElement(tag){
-    assert.equal(tag,'textarea');
-    field=Object.assign(new EventTarget(),{style:{},setAttribute(){},focus(){focuses++;},
-      setSelectionRange(){},remove(){this.removed=true;}});
-    return field;
-  },
-  getElementById(id){assert.equal(id,'screen');return {appendChild(){}};}
-});
-const key=k=>field.dispatchEvent(Object.assign(new Event('keydown',{cancelable:true}),{key:k}));
-ui.inst.row=3;
-assert.ok(!page().html().includes('QWERTY'));
-assert.ok(!page().html().includes('data-vkey="0-0"'));
-assert.equal(focuses,0);
-event('a');inst.input(app,{type:'aUp',tap:false});assert.equal(focuses,0);
-vocalTap(app,'text');assert.ok(editingSpeech(app));assert.equal(focuses,1);
-for (const rule of ['left:calc(6 * var(--cw))', 'top:calc(8 * var(--lh))',
-  'width:calc(19 * var(--cw))', 'height:calc(4 * var(--lh))']) assert.ok(field.style.cssText.includes(rule));
-assert.ok(!lines().join('').includes(obj().text)); // no ghost text behind the native editor
-field.value='Say hello.';page();syncSpeechEditor(app);assert.equal(focuses,1);
-assert.equal(obj().text,'I owe you.');
-key('Escape');assert.equal(obj().text,'I owe you.');assert.ok(field.removed);
-inst.input(app,{type:'aUp',tap:true});assert.equal(focuses,2);
-field.value='Every little sound feels different.';
-key('Enter');
-await prepareSpeech({text:field.value,tone:0});
-await new Promise(r=>setImmediate(r));
-assert.equal(obj().text,field.value);
-assert.ok(!editingSpeech(app));
-for(const tone of [1,0]){
-  await vocalTap(app,'tone');
-  assert.equal(obj().tone,tone);
-  assert.equal(obj().text,'Every little sound feels different.');
-}
-assert.equal(focuses,2);
-delete globalThis.document;
-const copy=migrateProject(readProjectFile(makeProjectFile(project,[])).project).instruments[1];
-assert.equal(copy.text,obj().text);
-assert.equal(prepared(copy),null);
-const dry=await prepareSpeech(copy), wet=await prepareSpeech({...copy,tone:1});
-assert.ok(dry.samples.length===wet.samples.length&&dry.samples.some((x,i)=>Math.abs(x-wet.samples[i])>.05));
-assert.ok(wet.samples.every(v=>Number.isFinite(v)&&Math.abs(v)<1));
-const voice=Object.create(VocoderVoice.prototype);voice.inst=copy;
-for(const [midi,rate] of [[48,.5],[60,1],[72,2]])assert.equal(voice.region({duration:2},midi).rate,rate);
-const x=migrateInst(defaultOf('choir'));
-const section = [0,128,255].map(balance=>{
-  x.p.balance=balance;
-  const {out}=render(x,{note:52,duration:.6});
-  assert.ok(out.every(a=>Number.isFinite(a)&&Math.abs(a)<1)&&out.some(a=>Math.abs(a)>.01));
-  return out;
-});
-assert.ok(section[0].some((a,i)=>Math.abs(a-section[2][i])>.03));
-setMacro(x,0,42);assert.equal(x.p.balance,42);assert.equal(x.p.direct,255);
-for(const make of speechPresets)assert.ok((await prepareSpeech(make())).samples.length>1000);
-console.log('Types, original panel, knobs, choir, speech, cancel, storage and C3/C4/C5 passed');
+app.goView=app.go;app.engine.audition=(...x)=>{app.heard=x;};app.focusAcoustic=()=>{};
 
-// Exercise the actual sampler trigger, including delayed OFF and buffer reuse.
-const hits=[],stops=[],releases=[];
-const param={value:0,setValueAtTime(v){this.value=v;}};
-const mockNode=()=>({connect(to){return to;},gain:{...param}});
-Object.assign(voice,{
-  ctx:{createBuffer(c,n,sr){return {duration:n/sr,getChannelData:()=>new Float32Array(n)};},
-    createBufferSource(){return {...mockNode(),playbackRate:{...param},
-      start(t,start,length){hits.push([this.playbackRate.value,t,start,length]);},
-      stop(t){stops.push(t);}};},createGain:mockNode},
-  rate:1,envP:{at:()=>0,attack(){},release(t){releases.push(t);}},velP:{set(){}}
-});
-assert.equal(voice.buffer(),voice.buffer());
-const player=new Player({instruments:{1:copy}},{voice:()=>voice,hit(){}});
-for (const n of [48,60,72]) {
-  voice.cur=null;
-  const step={n:60,v:100,i:1,fx:[{c:'OFS',a:64},null,null]};
-  assert.equal(player.trigger(0,step,n-60,1,.125).n,n);
-  player.trigger(0,{n:-1,i:null,v:null,fx:[null,null,null]},0,2,.125);
-}
-assert.deepEqual(hits.map(h=>h[0]),[.5,1,2]);
-assert.ok(hits.every(h=>h[1]===1&&h[2]===voice.buffer().duration/4));
-assert.deepEqual(releases,[2,2,2]);
-assert.ok(stops.length===3&&stops.every(t=>t>2));
-console.log('Real sampler trigger, buffer reuse, offset and OFF passed');
+// TYPE: six, round and round; what one had comes back
+const original=obj(), seen=[];
+for(let i=0;i<TYPES.length;i++){event('edit','right');seen.push(obj().type);assert.equal(ui.inst.row,0);assert.ok(lines().length);}
+assert.deepEqual(TYPES,['synth','kit','sampler','grain','acoustic','singer']);
+assert.equal(new Set(seen).size,6);assert.equal(obj(),original);
+
+// SYNTH: the engine beside it; TYPE comes back to the engine it had, each engine to its settings
+setInstType(app,1,'synth');const first=obj();
+assert.match(lines()[2],/SYNTH.*MODULAR/);
+event('move','right');assert.equal(ui.inst.tcol,1);
+event('edit','right');assert.equal(obj().type,'fm');assert.match(lines()[2],/SYNTH.*FM/);obj().p.fb=77;const fm=obj();
+event('edit','right');assert.equal(obj().type,'macry');assert.match(lines()[2],/SYNTH.*MODELS/);
+event('edit','left');assert.equal(obj(),fm);
+event('move','left');event('edit','right');assert.equal(obj().type,'kit');event('edit','left');assert.equal(obj(),fm);
+setInstType(app,1,'synth');assert.equal(obj(),first);
+
+// its presets: every one on a shelf, once; the kinds on the left, what they hold on the right
+const names=[SYNTH_PRESETS,FM_PRESETS,MACRY_PRESETS,CLASSIC_PRESETS].flat().map(f=>f().name), shelved=SYNTH_SHELVES.flatMap(([,n])=>n);
+assert.deepEqual(names.filter(n=>!shelved.includes(n)),[]);assert.deepEqual(shelved.filter((n,i)=>!names.includes(n)||shelved.indexOf(n)!==i),[]);
+const list=()=>presets.render(app).rows.map(r=>r.map(c=>c[0]).join('')), press=(type,x={})=>presets.input(app,{type,...x});
+ui.inst.row=0;ui.inst.tcol=1;obj().name='WOBBLE';event('a');assert.equal(ui.screen,'presets');
+assert.match(list()[7],/WOBBLE +MODULAR/);assert.equal(ui.presets.side,1); // opens where the sound of now stands
+press('move',{dir:'left'});press('move',{dir:'down'});assert.match(list()[3],/BASS.*SUPERSAW/);
+press('tapTab',{tab:'k6'});press('move',{dir:'right'});press('move',{dir:'down'});press('play');assert.equal(app.heard[1],'fm');assert.equal(app.heard[0].name,'VIOLIN');
+press('a');assert.equal(ui.screen,'inst');assert.equal(obj().type,'fm');assert.equal(obj().name,'VIOLIN');assert.ok(macrosOf(obj()));assert.ok(!('group' in obj())&&!('note' in obj()));
+ui.presets={cat:'synth',shelf:SYNTH_SHELVES.length,row:0,top:0,side:0,back:'inst'};ui.screen='presets';assert.match(list().join(' '),/NONE YET/);press('move',{dir:'right'});press('play');press('a');assert.equal(ui.screen,'presets');press('b');assert.equal(ui.screen,'inst');
+
+// ACOUSTIC opens with its knobs, whatever was looked at before
+setInstType(app,1,'acoustic');assert.equal(page().encs.length,6);
+event('instView');assert.notEqual(page().encs.length,6);
+project.instruments[9]=migrateInst(defaultOf('acoustic'));ui.instId=9;assert.equal(page().encs.length,6);ui.instId=1;
+ui.presets={cat:'acoustic',tab:'own',row:3,top:0,back:'inst'};press('a');assert.equal(page().encs.length,6);
+
+// songs from before: a choir keeps its page and its sound; TYPE leads on from SINGER's place
+project.instruments[1]=migrateInst(defaultOf('choir'));Object.assign(ui.inst,{row:0,tcol:0,col:0,view:'params'});assert.ok(isRecorded(obj()));
+assert.match(lines()[2],/VOCAL/);assert.equal(obj().p.direct,255);assert.ok(lines()[8].includes('MIXED'));
+for(const n of [0,128,255]){vocalTap(app,'mix'+n);assert.equal(obj().p.balance,n);}
+for(let i=0;i<5;i++){vocalTap(app,'v'+i);assert.equal(obj().p.vowel,i);}
+event('instView');assert.equal(page().encs.length,6);event('instView');
+{const {out}=render(obj(),{note:52});assert.ok(out.every(v=>Number.isFinite(v)&&Math.abs(v)<1)&&out.some(v=>Math.abs(v)>.01));}
+ui.inst.row=0;event('edit','left');assert.equal(obj().type,'acoustic');
+assert.ok(isRecorded(VOCAL_PRESETS[0]())&&!isRecorded(defaultOf('acoustic'))&&!isRecorded(singerPresets[6]()));
+
+// VOCODER is a SINGER that speaks the same text; it stays one when the song is saved and read again
+project.instruments[1]={type:'vocoder',name:'ROBO',text:' One,\n two. ',tone:1,note:60,tic:3,p:{vol:150,pan:40,cutoff:90,reso:20,route:1,tune:26,d:255}};
+const copy=migrateProject(readProjectFile(makeProjectFile(project,[])).project).instruments[1];
+assert.deepEqual([copy.type,copy.name,copy.text,copy.tic,copy.p.mode,copy.p.voice,copy.p.vol,copy.p.pan,copy.p.route,copy.p.tune,'tone' in copy],['singer','ROBO','One, two.',3,0,4,150,40,1,16,false]);
+assert.deepEqual(migrateInst(structuredClone(copy)),copy);assert.ok(!macrosOf(copy));
+assert.equal(migrateInst({type:'vocoder',name:'X'}).text,'I owe you.');
+
+// the choir of SINGER
+project.instruments[1]=migrateInst(singerPresets[6]());Object.assign(ui.inst,{row:4,area:1,top:0});assert.match(lines().join(' '),/VOICE +CHOIR/);
+
+// SPEECH beside IMPORT on the sample list
+let action='';const lib={ui:{samples:{row:0}},engine:{samples:{list:()=>[]}},requestImport(){action='import'},requestSpeech(){action='speech'}};
+samples.input(lib,{type:'move',dir:'right'});samples.input(lib,{type:'a'});assert.equal(action,'speech');samples.input(lib,{type:'move',dir:'left'});samples.input(lib,{type:'a'});assert.equal(action,'import');
+const x=migrateInst(defaultOf('choir'));setMacro(x,0,42);assert.equal(x.p.balance,42);assert.ok(macroText(x,0)!=='---'&&Object.keys(ENGINES).length===3);
+console.log('Six types, three engines, shelves, knobs first, old choir, VOCODER to SINGER and SPEECH passed');

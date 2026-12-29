@@ -61,7 +61,8 @@ export class PmVoice {
     this.filter.connect(this.panner).connect(this.vol).connect(level).connect(this.modVca);
     this.modVca.connect(this.sends[p.route ?? 0] ?? this.sends[0]);
     this.node = null;
-    if (this.e.pm) {
+    const recorded = p.model === VOCAL_MODEL, here = () => this.e.pm && (!recorded || this.e.vocals !== false);
+    if (here()) {
       try {
         this.node = new AudioWorkletNode(ctx, 'gb-pm', {
           numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [p.model === VOCAL_MODEL ? 2 : 1],
@@ -71,8 +72,8 @@ export class PmVoice {
       } catch { this.node = null; }
     } else {
       // the module is still loading (the first tap) or failed: build again once it is there
-      this.e.loadWorklet?.(true).then(() => {
-        if (!this.alive || this.revision !== revision || this.node || !this.e.pm) return;
+      (recorded && this.e.loadVocal ? this.e.loadVocal() : this.e.loadWorklet?.(true))?.then(() => {
+        if (!this.alive || this.revision !== revision || this.node || !here()) return;
         const events = this.pending;
         this.build();
         if (!this.node || !events.length) return;

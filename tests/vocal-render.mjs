@@ -5,6 +5,7 @@ let Processor;
 globalThis.AudioWorkletProcessor = class { constructor() { this.port = {}; } };
 globalThis.registerProcessor = (_, Class) => { Processor = Class; };
 await import('../js/audio/pm/processor.js');
+await import('../js/audio/pm/vocal-module.js');
 
 export function render(inst, { sr = 48000, note = inst.note, duration = 2, velocity = .82,
   gate = 1.53, stereo = false, seed = 22222, change = null, repeat = 0 } = {}) {

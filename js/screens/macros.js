@@ -11,6 +11,7 @@ import { MORPHS, morphOf, editMorph, morphable, between } from '../state/morph.j
 import { presetsFor, plan } from '../state/macropresets.js';
 import { instOn, ofTrack } from '../state/steps.js';
 import { MOVE, STEP, wrap } from './common.js';
+import { phraseNow, phraseLine, stepsSvg } from '../ui/where.js';
 
 const pct = (v) => Math.round(v / 2.55) + '%';
 const W = 28 * CW;
@@ -64,7 +65,7 @@ export const macros = {
   help: {
     about: 'ONE SLIDER THAT MOVES SEVERAL KNOBS TOGETHER, FOR A BREAKDOWN OR A BUILD-UP WITH ONE FINGER.',
     keys: [['UP/DOWN', 'MACRO 1 TO 4'], ['A+ARROWS / FINGER', 'MOVE THE SLIDER'], ['A', 'CHOOSE ITS KNOBS'], ['REC, PLAY, MOVE', 'RECORD THE MOVE (CURVE)'],
-      ['A+B', 'CLEAR'], ['B+LEFT/RIGHT', 'TRACK'], ['SHIFT+LEFT', 'INSTRUMENT']],
+      ['A+B', 'CLEAR'], ['BAR ON TOP', 'STEP NOW, PHRASE ▸ NEXT ONE'], ['B+LEFT/RIGHT', 'TRACK'], ['SHIFT+LEFT', 'INSTRUMENT']],
   },
   render(app) {
     const { project: p, ui } = app;
@@ -72,6 +73,9 @@ export const macros = {
     const g = new Grid();
     title(g, 'MACROS');
     who(g, app, { inst: ui.instId });
+    const now = phraseNow(app);
+    phraseLine(g, now);
+    g.gfx(0, 2, 28, 1, stepsSvg(now, 224));
     for (let k = 0; k < MORPHS; k++) {
       const x = morphOf(p, ui.track, k), y = 3 + 3 * k, on = x.t.length > 0, cur = c.k === k;
       const v = slider(app, g, k, y + 1, 2, () => { c.k = k; });

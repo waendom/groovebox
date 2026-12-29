@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import * as presets from '../js/state/presets.js';
-import {choirPresets,speechPresets} from '../js/state/spoken.js';
+import {choirPresets,singerPresets} from '../js/state/spoken.js';
 import {drumGain,sourceGain,atSourceLevel} from '../js/state/levels.js';
 import {migrateInst,migrateProject} from '../js/state/migrate.js';
 import {createDemo} from '../js/state/demo.js';
@@ -10,7 +10,7 @@ const clone = o => JSON.parse(JSON.stringify(o));
 const check = x => assert.ok(Number.isFinite(x) && x >= .12 && x <= 4);
 const banks = [...presets.SYNTH_PRESETS,...presets.FM_PRESETS,...presets.CLASSIC_PRESETS,
   ...presets.ACOUSTIC_PRESETS,...presets.VOCAL_PRESETS,...presets.SAMPLER_PRESETS,
-  ...choirPresets,...speechPresets,...MACRY_MODELS.map((_,model)=>()=>{
+  ...choirPresets,...singerPresets,...MACRY_MODELS.map((_,model)=>()=>{
     const x=presets.MACRY_PRESETS[0]();
     x.p.model=model;
     return x;

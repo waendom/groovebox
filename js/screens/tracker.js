@@ -480,10 +480,6 @@ export const phrase = {
       let txt = n === null && ghost ? `${who} PLAYS ${noteName(ghost.n)} HERE. TAKE WRITES IT` : n === null ? `${pages > 1 ? stepName(ph, c.row) + ' ' : ''}EMPTY. EDIT INSERTS ${noteName(limitKey(inst, ui.last.note))}` : n === NOTE_OFF ? 'NOTE OFF' : noteName(n);
       if (n !== null && n !== NOTE_OFF && inst?.type === 'kit') txt += `  PAD ${n - 59} ${inst.pads[n - 60]?.name ?? '-'}`;
       if (n !== null && n !== NOTE_OFF && inst?.type === 'sampler' && sliceCountOf(inst)) txt += n - 60 >= 0 && n - 60 < sliceCountOf(inst) ? `  SLICE ${n - 59}` : '  NO SLICE HERE';
-      if (inst?.type === 'vocoder' && n != null && n >= 0) {
-        const rate = 2 ** ((n - 60 + inst.p.tune - 24) / 12);
-        txt += '  ' + rate.toFixed(2) + 'X  ' + inst.text.slice(0, 22);
-      }
       if (n !== null && n !== NOTE_OFF && inst?.type === 'singer') { const w = sungAt(app, app.ui.phraseId, c.row, instAt(app, ph, c.row)); if (w) txt += '  ' + w; }
       if ((inst?.type === 'acoustic' || inst?.type === 'choir') && inst.p.range) {
         if (limitKey(inst, n) !== n) txt += ' PLAYS ' + noteName(limitKey(inst, n));

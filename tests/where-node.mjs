@@ -1,0 +1,21 @@
+// Page K: which step and phrase a track is at and which phrase comes next (js/ui/where.js).
+import assert from 'node:assert/strict';
+import { phraseNow, soon, stepsSvg } from '../js/ui/where.js';
+import { emptyProject } from '../js/state/demo.js';
+import { emptyStep } from '../js/state/phrases.js';
+const steps = (n) => Array.from({ length: n }, emptyStep), chain = (...ids) => Array.from({ length: 16 }, (_, i) => ({ p: ids[i] ?? null, t: 0 })), p = emptyProject();
+Object.assign(p.phrases, { 1: steps(16), 2: steps(16), 3: steps(64), 4: steps(16) }); p.chains[1] = chain(1, 2); p.chains[2] = chain(3); p.chains[3] = chain(4);
+p.song[0][0] = 1; p.song[1][0] = 2; p.song[2][0] = 3; p.song[0][1] = 3;
+const has = (r) => (p.song[r] ?? []).some((c) => c !== null), player = { live: [], rowLength: (r) => (r === 1 ? 4 : r === 0 ? 2 : 1), rowHasChains: has, blockStart: (r) => { while (r > 0 && has(r - 1)) r--; return r; } };
+const at = (tr, ev) => phraseNow({ project: p, player, ui: { track: tr, play: ev } }), ev = (row, crow, ph, st, ch, mode = 'song') => ({ mode, row, crow, phrases: [ph, ph], steps: [st, st], chains: [ch, ch] });
+assert.equal(at(0, null), null); assert.equal(at(0, ev(0, 0, null, 0, 1)), null);
+assert.deepEqual(at(0, ev(0, 0, 1, 5, 1)), { p: 1, step: 5, page: 0, pages: 1, next: 2, loop: false });
+assert.equal(at(0, ev(0, 1, 2, 5, 1)).next, 3, 'the last phrase of a row: the first of the next row');
+assert.equal(at(1, ev(0, 0, 4, 5, 3)).next, 4, 'a shorter chain begins again under a longer one');
+assert.deepEqual(at(0, ev(1, 1, 3, 20, 2)), { p: 3, step: 4, page: 1, pages: 4, next: 3, loop: false }, 'a long phrase has pages');
+assert.equal(at(0, ev(1, 3, 3, 60, 2)).next, 4); assert.equal(at(0, ev(2, 0, 4, 0, 3)).next, 1, 'the block begins again');
+assert.equal(at(0, ev(0, 0, 1, 0, 1, 'chain')).next, 2); const loop = at(0, ev(0, 0, 1, 15, 1, 'phrase')); assert.ok(loop.loop && loop.next === 1);
+assert.deepEqual([[11, 0, 1], [12, 0, 1], [15, 0, 4], [12, 3, 4]].map(([step, page, pages]) => soon({ step, page, pages })), [false, true, false, true]);
+const svg = (w) => stepsSvg(w, 224), count = (s, c) => (s.match(new RegExp(`class="${c}"`, 'g')) ?? []).length; assert.equal((svg(null).match(/<rect/g)).length, 16); assert.equal(count(svg({ step: 5, page: 0, pages: 1 }), 'px'), 1); assert.equal(count(svg({ step: 13, page: 0, pages: 1 }), 'px-a'), 1);
+assert.ok([...svg({ step: 3, page: 0, pages: 1 }).matchAll(/x="(\d+)"[^>]*width="(\d+)"/g)].every(([, x, w]) => +x + +w <= 224));
+console.log('step, page, loop, next phrase in chain, row and block, bar passed');

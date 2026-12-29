@@ -426,7 +426,7 @@ def run(browser, url):
       const vocal=await import('./js/state/spoken.js');
       const song=demo.emptyProject();
       const instruments=[song.instruments[2],presets.fmPreset('INIT'),presets.macryPreset('INIT'),
-        presets.SAMPLER_PRESETS[4](),presets.ACOUSTIC_PRESETS[0](),vocal.choirPresets[0](),vocal.speechPresets[0]()];
+        presets.SAMPLER_PRESETS[4](),presets.ACOUSTIC_PRESETS[0](),vocal.choirPresets[0](),vocal.singerPresets[6]()];
       song.bpm=180;
       song.song[0][0]=0;
       song.chains[0]=demo.chain(...instruments.map((_,i)=>i));

@@ -40,8 +40,6 @@ for (const make of ACOUSTIC_PRESETS) {
 }
 project.instruments[1] = defaultOf('choir');
 assert.match(check(inst,'inst'),/MIXED/);
-project.instruments[1] = defaultOf('vocoder');
-assert.match(check(inst,'inst'),/KEYBOARD/);
 ui.menu = helpState('inst');
 menuTap(app,'tabman');
 const read = (titles) => titles.map((title) => {
@@ -58,6 +56,6 @@ const read = (titles) => titles.map((title) => {
 }).join('');
 for (const [titles, terms] of [
   [['COMMANDS'], ['STR','DMP','BRH','PUP','PDN']],
-  [['INSTRUMENT (I)','ACOUSTIC','VOICES'], ['STR03','DMP','BRH','CHOIR','VOCODER','NINE TYPES','KALIMBA','GONG','UPRIGHT','HANDPAN','HARP','SAX','HARMONICA','CELESTA','SITAR','DUDUK']],
+  [['INSTRUMENT (I)','SYNTHS','ACOUSTIC','SINGER'], ['STR03','DMP','BRH','CHOIR F','VOCODER','SIX TYPES','THREE ENGINES','MODELS','KALIMBA','GONG','UPRIGHT','HANDPAN','HARP','SAX','HARMONICA','CELESTA','SITAR','DUDUK']],
 ]) { const all = read(titles); for (const term of terms) assert.ok(all.includes(term),term); }
 console.log('INST, PHRASE, inherited guitar, other track instruments, MORE and MANUAL passed');

@@ -172,8 +172,8 @@ export function filterOf(inst) {
   const m = inst.modules?.find((x) => x.type === 'filter');
   if (m) return (m.p.mode ?? 0) === 0 ? m.p.cutoff ?? null : null;
   if (inst.modules) return null;
-  if (['sampler', 'vocoder'].includes(inst.type) && inst.p.fmode !== 1) return null;
-  if (inst.p.fmode !== undefined && !['sampler', 'vocoder'].includes(inst.type)) return null;
+  if (inst.type === 'sampler' && inst.p.fmode !== 1) return null;
+  if (inst.p.fmode !== undefined && inst.type !== 'sampler') return null;
   return inst.p.cutoff ?? null;
 }
 export const opened = (cut, J) => Math.max(8, Math.min(255, Math.round(cut + (J.e > 0 ? (255 - cut) * .55 : cut * .38) * J.e)));

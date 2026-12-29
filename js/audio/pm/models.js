@@ -11,7 +11,6 @@
 //   release(s, k)             the key is let go (a damper, a bow lifted, breath stopped)
 //   render(s, buf, from, to)  writes (not adds) samples from..to-1 into buf
 //   busy(s)                   still exciting (a strike in progress): the slot may not be put to sleep
-import { vocal } from './vocal.js';
 import { acousticModels } from './instruments.js';
 import { setMode, modal, clearModal, decayPerSample } from './dsp.js';
 
@@ -76,5 +75,5 @@ export const test = {
   busy(s) { return s.pos < s.plen; },
 };
 
-/** The models by processor name, independent of stored model numbers. */
-export const MODELS = { test, ...acousticModels, vocal };
+/** The models by processor name, independent of stored model numbers. `vocal` (older songs) joins with vocal-module.js: its recordings are 10 MB. */
+export const MODELS = { test, ...acousticModels };

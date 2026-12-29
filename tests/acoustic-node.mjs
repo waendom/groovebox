@@ -130,7 +130,8 @@ for (let row=0; row<60; row++) {
   }
   x.p.tune = 24;
   app.ui.inst.row = 0;
-  editor.input(app, {type:'a'});
+  assert.equal(editor.render(app).encs.length, 6); // it opens with its knobs; EDIT on the first line shows the list, and back
+  editor.input(app, {type:'a'}); assert.equal(editor.render(app).encs.length, 0); editor.input(app, {type:'a'});
   assert.equal(editor.render(app).encs.length, 6);
   assert.equal(macrosOf(x).length, 6);
   const env = envelopesOf(app,x)[0];

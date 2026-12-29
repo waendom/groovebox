@@ -12,9 +12,13 @@ import { lastWords, prepareSinger, preparedWords } from '../vox/prepare.js';
 import { habitsOf } from '../vox/express.js';
 import { speak } from '../vox/speech.js';
 import { flowOf } from '../vox/flow.js';
+import { castOf } from '../vox/singers.js';
 
-const TRIG_WRAP = 1 << 20, EVENTS = ['trig', 'kind', 'syl', 'beat', 'vel', 'room'], PAUSE = 3; // s of silence after which the keyboard begins again
+const TRIG_WRAP = 1 << 20, EVENTS = ['trig', 'kind', 'syl', 'beat', 'vel', 'room', 'many'], PAUSE = 3, CHORD = 0.07; // s of silence after which the keyboard begins again
 const noise = (seed) => { let x = Math.imul(seed ^ 0x9e3779b9, 0x85ebca6b); x ^= x >>> 13; x = Math.imul(x, 0xc2b2ae35); return ((x ^ (x >>> 16)) >>> 0) / 2147483648 - 1; };
+
+/** Which syllable a choir is at when keys are played: one count for all notes of a chord. */
+const choirs = new WeakMap();
 
 export class SingerVoice {
   constructor(engine, inst, sends, { track = 0, slot = 0 } = {}) {
@@ -26,7 +30,7 @@ export class SingerVoice {
 
   build() {
     this.dispose();
-    this.alive = true; this.pending = [];
+    this.alive = true; this.pending = []; this.cast = castOf(this.inst.p.voice);
     const { ctx } = this, revision = this.revision, g = (v = 1) => { const x = ctx.createGain(); x.gain.value = v; this.all.push(x); return x; }, src = (x) => { this.all.push(x); this.sources.push(x); x.start(); return x; };
     this.bendSrc = src(ctx.createConstantSource()); this.bendSrc.offset.value = this.bendC ?? 0;
     this.tune = src(ctx.createConstantSource()); this.tune.offset.value = 0;
@@ -38,7 +42,7 @@ export class SingerVoice {
     this.modVca.connect(this.sends[this.inst.p.route ?? 0] ?? this.sends[0]);
     this.node = null; const w = this.words;
     if (this.e.voxes && w) {
-      try { this.node = new AudioWorkletNode(ctx, 'gb-vox', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [1], processorOptions: { lines: w.pieces, seed: 1 + this.track * 97 + this.chordSlot * 13, singer: this.inst.p.voice } }); this.has = w; this.node.onprocessorerror = () => { if (this.alive) this.build(); }; } catch { this.node = null; }
+      try { this.node = new AudioWorkletNode(ctx, 'gb-vox', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [this.cast ? 2 : 1], processorOptions: { lines: w.cast ?? w.pieces, cast: this.cast, seed: 1 + this.track * 97 + this.chordSlot * 13, singer: this.inst.p.voice } }); this.has = w; this.node.onprocessorerror = () => { if (this.alive) this.build(); }; } catch { this.node = null; }
     } else {
       // the module, the voice or the words are still on their way: built again once they are there, with the notes that came meanwhile
       Promise.all([this.e.loadVox(), prepareSinger(this.inst, this.e.p?.say)]).then(() => {
@@ -58,12 +62,13 @@ export class SingerVoice {
   prm(k) { return this.node?.parameters.get(k); }
   send({ t, kind, syl, beat, vel, room }) {
     this.count = (this.count % TRIG_WRAP) + 1;
-    for (const [k, v] of [['kind', kind], ['syl', syl], ['beat', beat], ['vel', vel], ['room', room], ['trig', this.count]]) this.prm(k).setValueAtTime(v, t);
+    for (const [k, v] of [['kind', kind], ['syl', syl], ['beat', beat], ['vel', vel], ['room', room], ['many', this.many ?? 9], ['trig', this.count]]) this.prm(k).setValueAtTime(v, t);
   }
 
   /** Knobs into the sound; new words, a new singer or another mode need new pieces. */
   update() {
     const p = this.inst.p;
+    if (this.node && this.cast !== castOf(p.voice)) { this.build(); return; } // from one singer to a choir or back: other singers, not another knob
     this.panner.pan.value = (p.pan - 128) / 128;
     this.vol.gain.value = conv.level(p.vol) * sourceGain(this.inst);
     this.filter.frequency.value = Math.min(lowpassHz(p.cutoff ?? 255), this.ctx.sampleRate / 2 - 100); this.filter.Q.value = lowpassQ(p.reso ?? 0);
@@ -74,7 +79,7 @@ export class SingerVoice {
   }
   /** New words, once they are ready, while the voice goes on. */
   refresh() {
-    const take = (w) => { if (!w || w === this.has || !this.node) return; this.has = w; this.perform.words(w.pieces); this.node.port.postMessage({ lines: w.pieces }); };
+    const take = (w) => { if (!w || w === this.has || !this.node) return; this.has = w; this.perform.words(w.pieces); this.node.port.postMessage({ lines: w.cast ?? w.pieces }); };
     const w = preparedWords(this.inst, this.e.p?.say); if (w) take(w);
     else prepareSinger(this.inst, this.e.p?.say).then((x) => { if (this.alive && x === preparedWords(this.inst, this.e.p?.say)) take(x); }).catch((e) => this.e.onSpeechError?.(e));
   }
@@ -93,7 +98,10 @@ export class SingerVoice {
     const at = Math.max(now, t + h.lag + loose * noise(++this.said));
     const loud = Math.max(0.05, 0.75 + (vel - 0.75) * (1 + h.range));
     this.stopLine(at);
-    this.long = undefined;
+    this.long = undefined; this.many = this.cast && !(opts.alone ?? !this.chordSlot) ? 2 : 9;
+    if (this.cast && opts.syl === undefined && !opts.tied && opts.line === undefined) { // the notes of a chord sing the same syllable
+      const c = choirs.get(this.inst) ?? { turn: 0, line: 0, t: -9 }; choirs.set(this.inst, c); if (t - c.t > PAUSE || t < c.t - PAUSE) c.turn = c.line = 0; if (Math.abs(t - c.t) > CHORD) { this.turn = c.turn++; this.lineTurn = c.line++; c.t = t; } else { this.turn = c.turn - 1; this.lineTurn = c.line - 1; }
+    }
     if (p.mode === 2 || (p.mode === 1 && p.flow === 0)) {
       const tied = !!opts.tied && opts.syl === undefined, syl = tied ? this.perform.syl : (opts.syl ?? this.turn) % count; if (!tied) this.turn = syl + 1;
       const s = w.syl[Math.max(0, syl)], begin = this.perform.on(at, Math.max(0, syl), loud, now, tied || !!opts.tied);
