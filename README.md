@@ -183,11 +183,12 @@ table still play it. TABLE on the first row of INST opens it there.
 INST opens with what matters most, and the line under PRESET leads on: KNOBS, then PARAMS (MODULES on a modular sound) with every
 value, and ENVELOPE. The arrows go through that line, or tap it.
 
-- KNOBS are the front of an instrument: a modular sound has wave switches, a filter and an LFO beside each other as on an analog
-  synth, FM has the wiring of its four operators with a ratio knob and a level fader each, MODELS eight lamps and three large
-  knobs. CLASSIC and ACOUSTIC sounds have six knobs of their own.
-- Under every page of knobs stands the envelope, on faders, with its curve. ENVELOPE gives it the whole page, also for the
-  filter, the pitch, each drum pad and the envelopes of page M (an OPT tap goes there and back).
+- KNOBS are the front of an instrument: six controls in the same places for every sound. A modular sound has its wave, what
+  makes it wide, and the filter; FM its wiring, RATIO, FEEDBACK and BRIGHT (all tones that bend others, each by its share);
+  MODELS the model and the three knobs that mean something else in each. A picture instead of a knob is a choice: a tap takes the next.
+- Below them stands the envelope, nothing but a line whose corners one drags. ENVELOPE shows it larger with its values, also those
+  for the filter, the pitch, each drum pad and page M (an OPT tap goes there and back). The line is a plan: every stretch is as
+  long as its value is high, not as long as it lasts.
 - PLAY listens on every page of a sound, for as long as you hold it. EDIT only changes things. While a song plays, PLAY stops it;
   EDIT+PLAY listens even then.
 

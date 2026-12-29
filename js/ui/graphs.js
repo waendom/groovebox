@@ -72,13 +72,6 @@ export function waveGraph(wave, w, h, cycles = 2) {
   return plot(w, h, fn, { fill: false });
 }
 
-/** Any level over time: fn(ms) in 0..1, drawn from 0 to totalMs; mark: a time to show as a dotted line. */
-export function levelGraph(fn, totalMs, w, h, { mark = null } = {}) {
-  let out = '';
-  if (mark !== null) { const x = snap((mark / totalMs) * w); for (let y = 0; y < h - 4; y += 6) out += `<rect class="px-a" x="${x}" y="${y}" width="2" height="4"/>`; }
-  return out + plot(w, h, (t) => fn(t * totalMs));
-}
-
 /** Drum preview: amplitude envelope (filled) and pitch drop (accent line). */
 export function drumGraph(pad, w, h) {
   const p = pad.p;

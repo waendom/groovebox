@@ -1231,7 +1231,7 @@ def app_more_checks(browser, base):
         wx.get('label') and wx.get('done') and wx['name'].endswith('-mix-loop-' + str(page.evaluate("() => Math.round(groovebox.project.bpm)")) + 'bpm.wav') and wx['bits'] == 24 and wx['sec'] > 1 and wx['peakDb'] <= -0.99, str(wx))
 
     # ENVELOPES are a view of INST: an OPT tap or the line KNOBS PARAMS ENVELOPE, which the arrows reach; drums per pad
-    # (AMP attack edits the pad); ←→ on the first line takes the next one; OPT goes back; the strip under the knobs has them too
+    # (AMP attack edits the pad); ←→ on the first line takes the next one; OPT goes back; the line under the knobs has the main one too
     ev = page.evaluate("""async () => { const a = groovebox, p = a.project, u = a.ui, I = (type, dir) => a.screenInput({ type, dir });
       const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))), text = () => document.querySelector('#screen').innerText;
       const first = (t) => Number(Object.keys(p.instruments).find((k) => p.instruments[k].type === t)), now = () => document.querySelector('[data-instview].i')?.dataset.instview;
@@ -1244,9 +1244,9 @@ def app_more_checks(browser, base):
       const syn = Number(Object.keys(p.instruments).find((k) => p.instruments[k].type === 'synth' && !p.instruments[k].macros)); u.instId = syn; u.inst.row = 0; a.dirty(); await frame();
       const way = [0]; for (let n = 0; n < 9; n++) { I('move', 'down'); way.push(u.inst.row); if (!u.inst.row) break; }
       const m = p.instruments[syn].modules.find((x) => x.type === 'env').p, keep = { ...m };
-      u.inst.row = 5; u.env.k = 0; u.env.col = 0; I('edit', 'up'); await frame(); const strip = JSON.stringify(m) !== JSON.stringify(keep) && /ENV/.test(text()); Object.assign(m, keep);
+      u.inst.row = 5; u.env.k = 0; u.env.col = 0; I('edit', 'up'); await frame(); const strip = JSON.stringify(m) !== JSON.stringify(keep) && /ATTACK/.test(text()); Object.assign(m, keep);
       a.go('song'); return { opened, pad, graph: /AMP/.test(txt) && txt.includes('ATTACK') && txt.includes('HOLD') && /DECAY|RING/.test(txt), edited, cycled, back, way, strip }; }""")
-    add(res, 'App', 'ENVELOPES: Ansicht auf INST per OPT und mit den Pfeilen, Drums pro Pad (A/H/D), Werte bearbeitbar, auch im Streifen unter den Knobs',
+    add(res, 'App', 'ENVELOPES: Ansicht auf INST per OPT und mit den Pfeilen, Drums pro Pad (A/H/D), Werte bearbeitbar, auch an der Linie unter den Knobs',
         ev['opened'] and ev['pad'] == 2 and ev['graph'] and ev['edited'] and ev['cycled'] and ev['back'] and ev['strip'] and ev['way'] == [0, 1, 2, 2.5, 3, 4, 5, 0], str(ev))
 
     # sampler: ●REC records the microphone (a fake one here) into a new sample of this sampler

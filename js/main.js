@@ -1985,7 +1985,7 @@ function turn(e) {
   const d = drag;
   const enc = d.enc;
   const delta = (d.y - e.clientY) + (e.clientX - d.x) * 0.6;
-  const v = enc.max >= 16 ? d.start + ((enc.travel ? d.y - e.clientY : delta) * enc.max) / d.travel : d.start + delta / 22;
+  const v = enc.max >= 16 ? d.start + (delta * enc.max) / 170 : d.start + delta / 22;
   // a slider (absolute) stands under the finger; edge: the part at each end that already counts as all the way
   const edge = enc.edge ?? 0, at = enc.absolute ? ((e.clientX - d.rect.left) / d.rect.width - edge) / (1 - 2 * edge) * enc.max : v;
   recordTurned(() => enc.set(clamp(Math.round(at), 0, enc.max)));
@@ -2020,7 +2020,7 @@ screenEl.addEventListener('pointerdown', (e) => {
     enc.focus?.();
     dragging = true;
     touch = enc.touch && enc.touch.c !== null && enc.touch.c !== undefined ? { ...enc.touch, screen: ui.screen, until: Infinity } : null;
-    drag = { id: e.pointerId, enc, x: e.clientX, y: e.clientY, start: enc.get(), travel: enc.travel ? z.getBoundingClientRect().height * enc.travel : 170 }; // (a fader stays under the finger)
+    drag = { id: e.pointerId, enc, x: e.clientX, y: e.clientY, start: enc.get() };
     if (enc.absolute) { drag.rect = z.getBoundingClientRect(); turn(e); }
   } else if (d.vkey !== undefined) {
     if (isSinger(project.instruments[ui.instId])) singerTap(app, d.vkey); else vocalTap(app, d.vkey);

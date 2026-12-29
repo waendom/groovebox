@@ -131,14 +131,13 @@ for (let row=0; row<60; row++) {
   }
   x.p.tune = 24;
   app.ui.inst.row = 0;
-  const encs = () => editor.render(app).encs.length, strip = envelopesOf(app,x)[0].defs.length, dials = encs();
-  assert.ok(dials >= 6 && dials <= 6 + strip, x.name); // it opens with its knobs, below them the faders of its envelope (without what a knob turns); EDIT on the first line shows the list, and back
+  const encs = () => editor.render(app).encs.length, strip = envelopesOf(app,x)[0].line(x.p).filter(c=>c.k).length, dials = encs();
+  assert.equal(dials, 6 + strip, x.name); // it opens with its knobs, below them the line of its envelope; EDIT on the first line shows the list, and back
   editor.input(app, {type:'a'}); assert.equal(encs(), 0); editor.input(app, {type:'a'});
   assert.equal(encs(), dials);
   assert.equal(macrosOf(x).length, 6);
   const env = envelopesOf(app,x)[0];
-  const curve = env.shape(x.p);
-  assert.ok(curve.total>0 && Number.isFinite(curve.level(curve.total/2)));
+  for (const v of [x.p, {...x.p,attack:0,decay:0,damp:0}, {...x.p,attack:255,decay:255,damp:255}]) env.line(v).forEach((c,i,l) => assert.ok(c.x>=(l[i-1]?.x??0) && c.x<=1.001 && c.y>=0 && c.y<=1, x.name)); // its line, at any setting
   for (let k=0; k<6; k++) {
     const v = macroValue(x,k);
     assert.ok(setMacro(x,k,255-v).params);

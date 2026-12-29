@@ -5,7 +5,7 @@ import { isRecorded, isVocalPage, voicePresets, singerPresets } from '../state/s
 import { renderChoir, pageInput } from './vocal-pages.js';
 import { castOf } from '../vox/singers.js';
 import { defaultSinger, renderSinger, singerInput, singerRows, singerTap } from './singer.js';
-import { frontOf, renderFront, frontInput, frontTap, nearest, sayControl } from './front.js';
+import { renderFront, frontInput, frontTap, sayControl, PLACE } from './front.js';
 import { renderEnvelopes, envelopeInput, envelopeRows, renderStrip, stripInput, nextEnvelope } from './envelope.js';
 import { ARTICULATORS } from '../audio/pm/articulators.js';
 import { auditionKey, rangeLabel, limitKey, pluckedStrings, expressiveReed } from '../state/acoustic.js';
@@ -661,21 +661,17 @@ function knobDef(app, obj, k, active, focus) {
     get: () => macroValue(heardKnob(app, obj, k), k), fmt: () => macroText(heardKnob(app, obj, k), k), set: (v) => turnKnob(app, obj, k, v), focus,
   };
 }
-/** The values that have a knob on this page: the envelope below it does not show them twice. */
-const onKnobs = (obj) => (macrosOf(obj) ?? []).filter((m) => m.path?.startsWith('p.')).map((m) => m.path.slice(2));
 function renderKnobs(app, g, obj) {
   const c = app.ui.inst, defs = macrosOf(obj);
   c.row = clamp(c.row, 0, 5);
   rightPanel(g, app, 'inst');
+  c.kcol = clamp(c.kcol ?? 0, 0, 2);
   if (!defs) renderFront(app, g, obj, curveOn);
-  else {
-    c.kcol = clamp(c.kcol ?? 0, 0, 2);
-    defs.forEach((m, k) => {
-      const r = 3 + Math.floor(k / 3), col = k % 3;
-      encoder(g, col * 9 + col, 5 + Math.floor(k / 3) * 4, 9, knobDef(app, obj, k, c.row === r && c.kcol === col, () => { c.row = r; c.kcol = col; }));
-    });
-  }
-  renderStrip(app, g, obj, onKnobs(obj));
+  else defs.forEach((m, k) => {
+    const r = 3 + Math.floor(k / 3), col = k % 3;
+    encoder(g, ...PLACE(k), knobDef(app, obj, k, c.row === r && c.kcol === col, () => { c.row = r; c.kcol = col; }));
+  });
+  renderStrip(app, g, obj);
   if (c.row < 3) { if (c.row !== VIEW_ROW) headerInfo(app, g, obj); return g; }
   if (!defs || c.row === 5) return g;
   const k = (c.row - 3) * 3 + c.kcol, m = defs[k], ok = macroUsable(obj, k), v = macroText(heardKnob(app, obj, k), k);
@@ -689,13 +685,9 @@ function knobInput(app, ev, obj) {
   c.row = clamp(c.row, 0, 5);
   c.kcol = clamp(c.kcol ?? 0, 0, 2);
   const front = !macrosOf(obj), k = (c.row - 3) * 3 + c.kcol;
-  if (ev.type === 'move' && (ev.dir === 'up' || ev.dir === 'down')) {
-    const from = c.row; c.row = wrap(c.row + (ev.dir === 'up' ? -1 : 1), 6);
-    if (front && from >= 3 && from <= 4 && c.row >= 3 && c.row <= 4) { const { rows } = frontOf(app, obj, curveOn), a = rows[from - 3]; c.fcol = nearest(a[Math.min(c.fcol ?? 0, a.length - 1)], rows[c.row - 3]); }
-    return true;
-  }
-  if (c.row === 5) return stripInput(app, ev, obj, onKnobs(obj), () => toggleEnvelopes(app, obj, true)) || silent(app, ev);
-  if (front && c.row >= 3) return frontInput(app, ev, obj, curveOn) || silent(app, ev);
+  if (ev.type === 'move' && (ev.dir === 'up' || ev.dir === 'down')) { c.row = wrap(c.row + (ev.dir === 'up' ? -1 : 1), 6); return true; }
+  if (c.row === 5) return stripInput(app, ev, obj) || silent(app, ev);
+  if (front && c.row >= 3 && ev.type !== 'move') return frontInput(app, ev, obj, curveOn) || silent(app, ev);
   switch (ev.type) {
     case 'move':
       if (c.row === 1) c.char = clamp(c.char + (ev.dir === 'left' ? -1 : 1), 0, 7);

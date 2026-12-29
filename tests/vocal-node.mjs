@@ -86,7 +86,7 @@ for (const [row, make] of VOCAL_PRESETS.entries()) {
   app.ui.inst.row = 0;
   editor.input(app,{type:'a'});
   const panel = editor.render(app).encs;
-  assert.equal(panel.length,8); // six knobs, and the two faders of its envelope
+  assert.equal(panel.length,8); // six knobs, and the two corners of its envelope
   assert.equal(panel[0].fmt(),VOWELS[vowel]);
   panel[0].set(255);
   assert.equal(loaded.p.vowel,4);

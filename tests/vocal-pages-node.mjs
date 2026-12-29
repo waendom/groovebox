@@ -45,14 +45,14 @@ press('a');assert.equal(ui.screen,'inst');assert.equal(obj().type,'fm');assert.e
 ui.presets={cat:'synth',shelf:SYNTH_SHELVES.length,row:0,top:0,side:0,back:'inst'};ui.screen='presets';assert.match(list().join(' '),/NONE YET/);press('move',{dir:'right'});press('play');press('a');assert.equal(ui.screen,'presets');press('b');assert.equal(ui.screen,'inst');
 
 // ACOUSTIC opens with its knobs, whatever was looked at before
-setInstType(app,1,'acoustic');assert.equal(page().encs.length,6);
-event('instView');assert.notEqual(page().encs.length,6);
-project.instruments[9]=migrateInst(defaultOf('acoustic'));ui.instId=9;assert.equal(page().encs.length,6);ui.instId=1;
+setInstType(app,1,'acoustic');assert.equal(page().encs.length,8); // (six knobs, and the two corners of the envelope)
+event('instView');assert.notEqual(page().encs.length,8);
+project.instruments[9]=migrateInst(defaultOf('acoustic'));ui.instId=9;assert.equal(page().encs.length,8);ui.instId=1;
 // its presets stand on shelves, too: every one of the sixty once, and the list opens where the sound of now stands, or its instrument
 {const names=ACOUSTIC_PRESETS.map(f=>f().name),on=ACOUSTIC_SHELVES.flatMap(([,n])=>n);assert.equal(on.length,60);assert.deepEqual([...on].sort(),[...names].sort());}
 obj().name='NYL MUTE';load();assert.match(list()[3+ui.presets.row],/NYL MUTE +NYLON/);assert.equal(ACOUSTIC_SHELVES[ui.presets.shelf][0],'GUITAR');
 press('move',{dir:'left'});press('move',{dir:'down'});press('move',{dir:'right'});press('move',{dir:'down'});assert.match(list().join(' '),/KEYS [A-G]/);press('play');assert.equal(app.heard[0].name,'HARP AIR');
-press('a');assert.equal(obj().name,'HARP AIR');assert.equal(obj().type,'acoustic');assert.equal(page().encs.length,6);
+press('a');assert.equal(obj().name,'HARP AIR');assert.equal(obj().type,'acoustic');assert.equal(page().encs.length,8);
 obj().name='MINE';load();assert.match(list()[3+ui.presets.row],/HARP/);press('b');
 
 // songs from before: a choir keeps its page and its sound; TYPE leads on from SINGER's place

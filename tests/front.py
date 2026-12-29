@@ -7,7 +7,7 @@ SETUP = """async () => {
   const [P, M, S, I, G, F, E, K] = await Promise.all(['state/presets', 'state/migrate', 'state/spoken', 'screens/instrument', 'ui/grid', 'screens/front', 'screens/envelope', 'state/macros'].map((x) => import(`/js/${x}.js`)));
   window.a = groovebox; window.u = a.ui; window.F = F; window.E = E; window.K = K; window.macrosOf = K.macrosOf; a.player.stop();
   window.all = () => [...['SYNTH', 'FM', 'MACRY', 'ACOUSTIC', 'SAMPLER', 'GRAIN'].flatMap((k) => (P[`${k}_PRESETS`] ?? []).map((f) => f())), ...S.singerPresets.map((f) => f()), { type: 'kit', name: 'KIT', pads: P.kitPreset('STUDIO').pads.slice(0, 16) }];
-  window.load = (x) => { for (const k of ['label', 'note', 'group']) delete x[k]; a.project.instruments[0x30] = M.migrateInst(x); u.instId = 0x30; Object.assign(u.inst, { view: null, viewId: 0x30, row: 3, col: 0, fcol: 0, kcol: 0, area: 0, top: 0 }); u.env = { k: 0, col: 0 }; a.engine.instrumentReplaced(0x30); a.go('inst'); return a.project.instruments[0x30]; };
+  window.load = (x) => { for (const k of ['label', 'note', 'group']) delete x[k]; a.project.instruments[0x30] = M.migrateInst(x); u.instId = 0x30; Object.assign(u.inst, { view: null, viewId: 0x30, row: 3, col: 0, kcol: 0, area: 0, top: 0 }); u.env = { k: 0, col: 0 }; a.engine.instrumentReplaced(0x30); a.go('inst'); return a.project.instruments[0x30]; };
   window.named = (n) => all().find((x) => x.name === n);
   window.key = (type, dir) => a.screenInput({ type, dir });
   // what a page writes: a letter over another letter, or right of the page (29 columns), is a fault
@@ -45,53 +45,58 @@ def front_checks(browser, base, add=None):
       return { n, bad }; }""")
     check('Alle Klänge aller Typen in allen Ansichten: nichts übereinander, nichts über den Rand, die Pfeile kommen überall hin und wieder heraus', not r['bad'] and len(r['n']) >= 6, f"{r['n']} {len(r['bad'])} {r['bad'][:4]}")
 
-    # 2. the three engines beside CLASSIC have a front: every control turns its own value with the arrows, and DEL takes it back
-    r = js("""() => { const bad = [], kinds = new Set(); let n = 0;
-      for (const x of all().filter((x) => ['synth', 'fm', 'macry'].includes(x.type) && !macrosOf(x))) { const o = load(x); const [, g] = faultsOf(); if (!g) continue;
-        for (const row of [3, 4]) for (let k = 0; ; k++) { const list = F.frontOf(a, o, () => () => null).rows[row - 3]; if (k >= list.length) break; const c = list[k]; kinds.add(c.kind); n++;
-          Object.assign(u.inst, { row, fcol: k }); const was = c.raw(), dir = was >= c.max ? 'left' : 'right'; key('edit', dir); const now = F.frontOf(a, o, () => () => null).rows[row - 3][k]; if (now.raw() === was) bad.push(`${o.name} ${c.label} stays ${was}`);
-          now.set(was); if (F.frontOf(a, o, () => () => null).rows[row - 3][k].raw() !== was) bad.push(`${o.name} ${c.label} not back`); } }
-      return { n, kinds: [...kinds].sort(), bad }; }""")
-    check('MODULAR, FM und MODELS: jeder Knob, Fader, Schalter dreht mit den Pfeilen genau seinen Wert', not r['bad'] and r['n'] > 200 and set(r['kinds']) >= {'big', 'fader', 'knob', 'lamps', 'slide', 'wiring'}, f"{r['n']} {r['kinds']} {r['bad'][:4]}")
+    # 2. the three engines beside CLASSIC have a front of six controls: each turns its own value with the arrows and goes back; so does each corner of the envelope
+    r = js("""() => { const bad = [], pics = new Set(), few = []; let n = 0, corners = 0; const no = () => () => null;
+      for (const x of all().filter((x) => ['synth', 'fm', 'macry'].includes(x.type) && !macrosOf(x))) { const o = load(x), list = F.frontOf(a, o, no); if (list.length !== 6 || new Set(list.map((c) => c.id)).size !== 6) few.push(`${o.name} ${list.map((c) => c.label)}`);
+        for (let k = 0; k < list.length; k++) { const c = list[k]; if (c.pic) pics.add(c.label); n++;
+          Object.assign(u.inst, { row: 3 + Math.floor(k / 3), kcol: k % 3 }); const was = c.raw(), dir = was >= c.max ? 'left' : 'right'; key('edit', dir); const now = F.frontOf(a, o, no)[k]; if (now.raw() === was) bad.push(`${o.name} ${c.label} stays ${was}`);
+          now.set(was); if (F.frontOf(a, o, no)[k].raw() !== was) bad.push(`${o.name} ${c.label} not back`); }
+        u.inst.row = 5; const e = E.envelopesOf(a, o).find((q) => q.name.startsWith('AMP')); if (!e) continue; e.line(e.values).filter((p) => p.k).forEach((p, k) => { corners++; u.env.col = k; const was = e.values[p.k]; key('edit', was > 100 ? 'left' : 'right'); if (e.values[p.k] === was) bad.push(`${o.name} ${p.k} stays`); e.values[p.k] = was; }); }
+      return { n, corners, pics: [...pics].sort(), few, bad }; }""")
+    check('MODULAR, FM und MODELS: sechs Bedienelemente, jedes dreht mit den Pfeilen genau seinen Wert, ebenso jede Ecke der Hüllkurve', not r['bad'] and not r['few'] and r['n'] >= 140 and r['corners'] > 60 and set(r['pics']) >= {'ALGO', 'MODEL', 'WAVE', 'WAVE 1'}, r)
+    # FM: BRIGHT moves all tones that bend, each by its share, and remembers the shares down to nothing
+    r = js("""() => { const o = load(all().find((x) => x.type === 'fm' && x.name === 'E.PIANO')), at = () => F.frontOf(a, o, () => () => null).find((c) => c.id === 'bright'), l = () => [1, 2, 3, 4].map((k) => o.p[`l${k}`]), was = l(); at().set(0); const none = l(); at().set(Math.max(was[1], was[3])); return [was, none, l()]; }""")
+    check('FM: BRIGHT bewegt alle Töne, die andere färben, im gleichen Verhältnis, und wieder zurück', r[0] == r[2] and r[1] == [r[0][0], 0, r[0][2], 0] and r[0][1] > 0, r)
 
     # what the info line says about a control fits behind its name and its longest value
     r = js("""() => { const cut = new Set(); let n = 0; for (const x of all()) { const o = load(x), list = macrosOf(o) ? macrosOf(o).map((d, k) => [d.label, ['+100', K.macroText(o, k)].sort((p, q) => q.length - p.length)[0], d.about])
-        : ['synth', 'fm', 'macry'].includes(o.type) ? F.frontOf(a, o, () => () => null).rows.flat().map((c) => [c.label, [0, c.max >> 1, c.max].map((v) => String(c.fmt(v))).sort((p, q) => q.length - p.length)[0], c.about]) : [];
+        : ['synth', 'fm', 'macry'].includes(o.type) ? F.frontOf(a, o, () => () => null).map((c) => [c.label, [0, c.max >> 1, c.max].map((v) => String(c.fmt(v))).sort((p, q) => q.length - p.length)[0], c.about]) : [];
         for (const [l, v, t] of list) { n++; if (F.sayControl(l, v, t)[2][0] !== t) cut.add(`${l} ${v} ${t}`); } } return [n, [...cut]]; }""")
     check('Infozeile der Regler: jeder Text passt ganz hinein', r[0] > 400 and not r[1], r)
 
-    # 3. fingers: a lamp, a switch, the wiring, a fader (it goes with the finger), the picture of the curve, the line of views
+    # 3. fingers: the pictures choose, a corner of the envelope goes along, the line of views
     out = {}
     js("() => load(named('SWARM') ?? all().find((x) => x.type === 'macry'))")
     frame()
-    page.locator('[aria-label="Model CHORD"]').tap()
-    frame()
-    out['lamp'] = js("() => /CHORD/.test(document.querySelector('#screen').innerText) && a.project.instruments[0x30].p.model") == 5
-    js("() => load(named('REESE'))")
-    frame()
-    page.locator('[aria-label="WAVE 1 SQR"]').tap()
-    out['switch'] = js("() => { const o = a.project.instruments[0x30], w = o.modules.find((m) => m.type === 'osc').p.wave; return F.frontOf(a, o, () => () => null).rows.flat().find((c) => c.label === 'WAVE 1').names[w] === 'SQR'; }")
-    page.locator('[aria-label="Envelope, large"]').tap()
-    out['curve'] = js("() => u.inst.view") == 'env'
-    frame()
-    page.locator('[aria-label="KNOBS"]').tap()
-    out['line'] = js("() => u.inst.view") == 'knobs'
+    model = js("() => a.project.instruments[0x30].p.model")
+    page.locator('[data-front="model"]').tap()
+    out['lamps'] = js("() => a.project.instruments[0x30].p.model") == (model + 1) % 8
     js("() => load(all().find((x) => x.type === 'fm' && !macrosOf(x)))")
     frame()
     algo = js("() => a.project.instruments[0x30].p.algo")
-    page.locator('[data-front="algo:next"]').tap()
-    out['wiring'] = js("() => a.project.instruments[0x30].p.algo") != algo
+    page.locator('[data-front="algo"]').tap()
+    out['wiring'] = js("() => a.project.instruments[0x30].p.algo") == (algo + 1) % 7
+    js("() => load(named('REESE'))")
     frame()
-    js("() => { a.project.instruments[0x30].p.l2 = 100; }")
+    wave = js("() => a.project.instruments[0x30].modules.find((m) => m.type === 'osc').p.wave")
+    page.locator('[data-front$=".wave"]').tap()
+    out['wave'] = js("() => a.project.instruments[0x30].modules.find((m) => m.type === 'osc').p.wave") == (wave + 1) % 4
     frame()
-    f = page.locator('[aria-label^="LEVEL 2"]').first.bounding_box()
-    x, y = f['x'] + f['width'] / 2, f['y'] + f['height'] * .7
+    js("() => { window.env = E.envelopesOf(a, a.project.instruments[0x30]).find((e) => e.name.startsWith('AMP')).values; env.d = 60; }")
+    frame()
+    f = page.locator('[aria-label^="DECAY"]').first.bounding_box()
+    x, y = f['x'] + f['width'] / 2, f['y'] + f['height'] / 2
     page.mouse.move(x, y)
     page.mouse.down()
-    page.mouse.move(x, y - f['height'] * .4, steps=6)
+    page.mouse.move(x + 60, y, steps=6)
     page.mouse.up()
-    out['fader'] = 170 < js("() => a.project.instruments[0x30].p.l2") < 250
-    check('Mit dem Finger: Modell-Lampe, Wellenschalter, Kurve öffnet ENVELOPE, KNOBS, Verdrahtung, Fader folgt dem Finger', all(out.values()), out)
+    out['corner'] = js("() => [env.d > 100, u.inst.row, u.env.col]") == [True, 5, 1]
+    page.locator('[aria-label="ENVELOPE"]').tap()
+    out['envelope'] = js("() => u.inst.view") == 'env'
+    frame()
+    page.locator('[aria-label="KNOBS"]').tap()
+    out['knobs'] = js("() => u.inst.view") == 'knobs'
+    check('Mit dem Finger: Modell, Verdrahtung und Welle wählen, eine Ecke der Hüllkurve ziehen, ENVELOPE und KNOBS', all(out.values()), out)
 
     # 4. PLAY sounds for as long as it is held, for every kind of sound; EDIT alone is silent; no phrase starts
     js("""async () => { a.engine.unlock(); await a.engine.loadVox(); const e = a.engine, t = e.ctx.createAnalyser(), buf = new Float32Array(2048); t.fftSize = 2048; e.masterG.connect(t);
