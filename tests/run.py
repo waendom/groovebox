@@ -282,7 +282,7 @@ def app_checks(browser, base):
       a.dirty(); await new Promise((r) => setTimeout(r, 100)); const drawn = document.querySelector('#screen').innerText.includes('INST');
       a.go('inst'); a.ui.inst.row = 0; SCREENS_INPUT({ type: 'edit', dir: 'left' }); const restored = a.project.instruments[1].type;
       a.go('song'); a.dirty(); return { blocked, back, frames, drawn, now: kit.type, restored }; }""".replace('SCREENS_INPUT', 'a.screenInput'))
-    nsteps.append(('Kit → Sampler: PADS gesperrt, App läuft weiter', fr['now'] == 'sampler' and fr['blocked'] and fr['back'] == 'inst' and fr['drawn'] and fr['restored'] == 'kit'))
+    nsteps.append(('Kit → SYNTH: PADS gesperrt, App läuft weiter', fr['now'] == 'synth' and fr['blocked'] and fr['back'] == 'inst' and fr['drawn'] and fr['restored'] == 'kit'))
     failed = [n for n, ok in nsteps if not ok]
     add(res, 'App', f'Navigationskarte und Menü ({len(nsteps)} Schritte)', not failed, ('fehlgeschlagen: ' + ', '.join(failed)) if failed else 'alle Wege wie im Plan')
 
@@ -418,7 +418,7 @@ def app_checks(browser, base):
     # note and loads with the engine it is made for, with its modulators, without the list's group and note
     cl = page.evaluate("""async () => { const a = groovebox, e = a.engine, id = a.ui.instId, keep = JSON.stringify(a.project.instruments[id]), draw = () => new Promise((r) => { a.dirty(); requestAnimationFrame(() => requestAnimationFrame(r)); });
       const calls = [], aud = e.audition; e.audition = (o, k, n) => calls.push([k, n]); const tap = async (k) => { document.querySelector(`[data-ptab="${k}"]`).dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 9 })); await draw(); }, text = () => document.getElementById('screen').innerText;
-      a.ui.presets = { cat: 'synth', shelf: 0, row: 0, side: 0, top: 0, back: 'inst' }; a.go('presets'); await draw(); const kinds = ['BASS', 'KEYS', 'STRINGS', 'YOURS', 'REESE', 'FM BASS', 'MODELS'].every((w) => text().includes(w));
+      a.ui.presets = { cat: 'synth', shelf: 1, row: 0, side: 0, top: 0, back: 'inst' }; a.go('presets'); await draw(); const kinds = ['LEAD', 'BASS', 'KEYS', 'STRINGS', 'YOURS', 'REESE', 'FM BASS', 'MODELS'].every((w) => text().includes(w));
       await tap('k6'); const shelf = text().includes('VIOLIN') && !text().includes('REESE'); await tap('r1'); a.screenInput({ type: 'play' }); a.screenInput({ type: 'a' });
       const v = a.project.instruments[id], violin = { type: v.type, name: v.name, lfo: v.mods?.[1]?.type === 'lfo' && v.mods[1].dest === 'pitch', extra: 'group' in v || 'note' in v, back: a.ui.screen };
       a.ui.presets = { cat: 'synth', shelf: 3, row: 2, side: 1, top: 0, back: 'inst' }; a.go('presets'); a.screenInput({ type: 'a' });
@@ -473,14 +473,15 @@ def app_checks(browser, base):
       const piano = await level(() => a.pianoDown(69)); a.pianoUp(69);
       const preview = await level(() => e.preview(id, 69));
       u.inst.row = 2; u.inst.col = 0; a.screenInput({ type: 'a' }); await draw();
-      const list = u.screen === 'presets' && !!u.presets && document.getElementById('screen').innerText.includes('NYLON');
+      const list = u.screen === 'presets' && !!u.presets && ['UPRIGHT', 'GUITAR', 'WINDS', 'YOURS'].every((w) => document.getElementById('screen').innerText.includes(w));
+      document.querySelector('[data-ptab="k3"]').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 9 })); await draw(); document.querySelector('[data-ptab="r0"]').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 9 })); await draw();
       a.screenInput({ type: 'a' }); await draw();
       const loaded = a.project.instruments[id].type === 'acoustic' && a.project.instruments[id].p.model === 1;
       const text = () => document.getElementById('screen').innerText, top = async () => { u.inst.row = 0; u.inst.tcol = 0; a.screenInput({ type: 'a' }); await draw(); };
       const knobPage = text().includes('PICK') && !text().includes('PLUCK POS'); await top(); // it opens with its knobs; EDIT on the first line shows every value
       const newParams = text().includes('PLUCK POS'); await top();
       u.inst.row = 2; u.inst.col = 0; a.screenInput({ type: 'a' });
-      u.presets.row = 4; a.screenInput({ type: 'a' }); await draw();
+      Object.assign(u.presets, { shelf: 5, row: 0, side: 1 }); a.screenInput({ type: 'a' }); await draw();
       const violin = a.project.instruments[id].p.model === 5 && u.kbdBase === 72; await top();
       u.inst.row = 4; a.screenInput({type:'edit',dir:'left'});
       const free = a.project.instruments[id].p.range === 0;
