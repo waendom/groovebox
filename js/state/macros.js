@@ -81,7 +81,7 @@ function acousticPanel(model) {
   const tips = {
     hard: 'SOFT TO HARD ATTACK', position: 'WHERE IT IS PLAYED',
     pressure: model === 8 ? 'DEPTH OF THE TREMOLO' : 'HOW HARD IT IS PLAYED',
-    body: 'RESONANCE AND COLOUR', damp: 'HOW LONG A RELEASED NOTE RINGS',
+    body: 'RESONANCE AND COLOUR', damp: 'THE RING AFTER YOU LET GO',
     attack: model === 8 ? 'SPEED OF THE MOTOR' : 'HOW THE NOTE SWELLS IN',
     air: model === 5 || model === 9 ? 'PITCH MOVEMENT ON LONG NOTES' : 'BREATH NOISE',
     decay: 'HOW LONG A HELD NOTE RINGS', cutoff: 'LOWER: DARKER', vol: 'VOLUME',

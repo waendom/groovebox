@@ -5,7 +5,7 @@ Part of tests/check.py (front).
 """
 SETUP = """async () => {
   const [P, M, S, I, G, F, E, K] = await Promise.all(['state/presets', 'state/migrate', 'state/spoken', 'screens/instrument', 'ui/grid', 'screens/front', 'screens/envelope', 'state/macros'].map((x) => import(`/js/${x}.js`)));
-  window.a = groovebox; window.u = a.ui; window.F = F; window.E = E; window.macrosOf = K.macrosOf; a.player.stop();
+  window.a = groovebox; window.u = a.ui; window.F = F; window.E = E; window.K = K; window.macrosOf = K.macrosOf; a.player.stop();
   window.all = () => [...['SYNTH', 'FM', 'MACRY', 'ACOUSTIC', 'SAMPLER', 'GRAIN'].flatMap((k) => (P[`${k}_PRESETS`] ?? []).map((f) => f())), ...S.singerPresets.map((f) => f()), { type: 'kit', name: 'KIT', pads: P.kitPreset('STUDIO').pads.slice(0, 16) }];
   window.load = (x) => { for (const k of ['label', 'note', 'group']) delete x[k]; a.project.instruments[0x30] = M.migrateInst(x); u.instId = 0x30; Object.assign(u.inst, { view: null, viewId: 0x30, row: 3, col: 0, fcol: 0, kcol: 0, area: 0, top: 0 }); u.env = { k: 0, col: 0 }; a.engine.instrumentReplaced(0x30); a.go('inst'); return a.project.instruments[0x30]; };
   window.named = (n) => all().find((x) => x.name === n);
@@ -53,6 +53,12 @@ def front_checks(browser, base, add=None):
           now.set(was); if (F.frontOf(a, o, () => () => null).rows[row - 3][k].raw() !== was) bad.push(`${o.name} ${c.label} not back`); } }
       return { n, kinds: [...kinds].sort(), bad }; }""")
     check('MODULAR, FM und MODELS: jeder Knob, Fader, Schalter dreht mit den Pfeilen genau seinen Wert', not r['bad'] and r['n'] > 200 and set(r['kinds']) >= {'big', 'fader', 'knob', 'lamps', 'slide', 'wiring'}, f"{r['n']} {r['kinds']} {r['bad'][:4]}")
+
+    # what the info line says about a control fits behind its name and its longest value
+    r = js("""() => { const cut = new Set(); let n = 0; for (const x of all()) { const o = load(x), list = macrosOf(o) ? macrosOf(o).map((d, k) => [d.label, ['+100', K.macroText(o, k)].sort((p, q) => q.length - p.length)[0], d.about])
+        : ['synth', 'fm', 'macry'].includes(o.type) ? F.frontOf(a, o, () => () => null).rows.flat().map((c) => [c.label, [0, c.max >> 1, c.max].map((v) => String(c.fmt(v))).sort((p, q) => q.length - p.length)[0], c.about]) : [];
+        for (const [l, v, t] of list) { n++; if (F.sayControl(l, v, t)[2][0] !== t) cut.add(`${l} ${v} ${t}`); } } return [n, [...cut]]; }""")
+    check('Infozeile der Regler: jeder Text passt ganz hinein', r[0] > 400 and not r[1], r)
 
     # 3. fingers: a lamp, a switch, the wiring, a fader (it goes with the finger), the picture of the curve, the line of views
     out = {}

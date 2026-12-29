@@ -35,14 +35,14 @@ function modular(app, obj, curveOn) {
   const bends = f && obj.cables.find((c) => c && c.to === `${f.id}.CUT` && obj.modules.find((m) => `${m.id}.OUT` === c.from)?.type === 'env');
   const wave = (m, label) => on(m, 'wave', label, 'THE SOUND BEFORE THE FILTER', { kind: 'slide', icons: 'wave' });
   const second = [
-    on(f, 'cutoff', 'CUTOFF', 'LOWER: DARKER. HIGHER: BRIGHTER'), on(f, 'reso', 'RESO', 'WHISTLES AT THE CUTOFF'),
-    bends && cable(app, obj, bends, { label: 'ENV', about: 'HOW FAR THE ENVELOPE OPENS THE FILTER' }),
-    on(lfo, 'depth', 'LFO', 'HOW FAR THE SLOW WAVE SWINGS THE SOUND'), on(lfo, 'rate', 'LFO HZ', 'HOW FAST IT SWINGS'), on(f, 'drive', 'DRIVE', 'PUSHES THE FILTER INTO DISTORTION'),
+    on(f, 'cutoff', 'CUTOFF', 'FROM DARK TO BRIGHT'), on(f, 'reso', 'RESO', 'WHISTLES AT THE CUTOFF'),
+    bends && cable(app, obj, bends, { label: 'ENV', about: 'THE ENVELOPE OPENS THE FILTER' }),
+    on(lfo, 'depth', 'LFO', 'THE SLOW WAVE SWINGS THE SOUND'), on(lfo, 'rate', 'LFO HZ', 'HOW FAST IT SWINGS'), on(f, 'drive', 'DRIVE', 'DISTORTS THE FILTER'),
     on(chor, 'mix', 'CHORUS', 'WIDER, LIKE SEVERAL PLAYERS'), on(note, 'glide', 'GLIDE', 'SLIDES FROM NOTE TO NOTE'), on(out, 'vol', 'VOLUME', 'HOW LOUD'), on(out, 'pan', 'PAN', 'LEFT OR RIGHT'),
   ].filter(Boolean);
   const first = [
-    wave(o1, o2 ? 'WAVE 1' : 'WAVE'), wave(o2, 'WAVE 2'), o1?.p.uni > 0 && on(o1, 'spread', 'SPREAD', 'HOW FAR ITS VOICES ARE APART'), on(o2, 'fine', 'DETUNE', 'OSC 2 A LITTLE OFF: THE BEATING, FAT SOUND'),
-    !o2 && on(o1, 'uni', 'UNISON', 'HOW MANY VOICES AT ONCE', { kind: 'slide' }), !o2 && on(o1, 'oct', 'OCTAVE', 'OCTAVES UP OR DOWN'), on(o2, 'level', 'OSC 2', 'HOW LOUD THE SECOND OSCILLATOR IS'), on(noise, 'level', 'NOISE', 'HISS IN THE SOUND'),
+    wave(o1, o2 ? 'WAVE 1' : 'WAVE'), wave(o2, 'WAVE 2'), o1?.p.uni > 0 && on(o1, 'spread', 'SPREAD', 'HOW FAR ITS VOICES ARE APART'), on(o2, 'fine', 'DETUNE', 'OSC 2 OFF PITCH: FAT, BEATING'),
+    !o2 && on(o1, 'uni', 'UNISON', 'HOW MANY VOICES AT ONCE', { kind: 'slide' }), !o2 && on(o1, 'oct', 'OCTAVE', 'OCTAVES UP OR DOWN'), on(o2, 'level', 'OSC 2', 'LOUDNESS OF OSCILLATOR 2'), on(noise, 'level', 'NOISE', 'HISS IN THE SOUND'),
   ].filter(Boolean);
   // four in a row; what is missing in the first is filled from the rest of the second
   const b = second.slice(0, 4), rest = second.slice(4), a = [...first, ...rest].slice(0, 4), place = (l, y) => l.map((x, i) => ({ ...x, x: i * 7, y, w: 7 }));
@@ -65,7 +65,7 @@ function models(app, obj, curveOn) {
   const p = (k, more) => over(app, obj, curveOn, k, more), say = MACRY_ABOUT[obj.p.model];
   return {
     rows: [
-      [p('model', { kind: 'lamps', label: 'MODEL', x: 0, y: 5, w: 29, about: 'EACH GIVES THE KNOBS A NEW JOB' })],
+      [p('model', { kind: 'lamps', label: 'MODEL', x: 0, y: 5, w: 29, about: 'GIVES THE KNOBS NEW JOBS' })],
       ['harm', 'timbre', 'morph'].map((k, i) => p(k, { kind: 'big', x: i * 10, y: 7, w: 9, about: `HERE: ${say[i]}` })),
     ],
   };
@@ -74,8 +74,14 @@ function models(app, obj, curveOn) {
 /** The controls of a SYNTH as they stand on its front: { rows: [[control, ...], [control, ...]] }. */
 export const frontOf = (app, obj, curveOn) => (obj.type === 'fm' ? fm : obj.type === 'macry' ? models : modular)(app, obj, curveOn);
 
-/** The line that says what a control does: its name, its value, and as much of the words as there is room for whole. */
-export function sayControl(label, value, about) { let room = 41 - label.length - value.length, text = ''; for (const w of about.split(' ')) { if ((text + ' ' + w).length > room) break; text += (text ? ' ' : '') + w; } return [[label, 'd'], [` ${value} `, 'h'], [text, 'd']]; }
+/** The line that says what a control does: its name, its value, and as much of the words as there is room for: whole sentences, or up to a comma. */
+export function sayControl(label, value, about) {
+  const room = 41 - label.length - value.length, parts = about.split(/(?<=[.:,]) /);
+  while (parts.length > 1 && parts.join(' ').length > room) parts.pop();
+  let text = parts.join(' '); if (text !== about) text = text.replace(/[:,]$/, '');
+  while (text.length > room) text = text.slice(0, text.lastIndexOf(' ')); // (tests/front.py: this must not happen)
+  return [[label, 'd'], [` ${value} `, 'h'], [text, 'd']];
+}
 const LAMPS = [['VA', 0], ['FOLD', 5], ['FM', 12], ['FORMANT', 17], ['HARMON', 0], ['CHORD', 8], ['SWARM', 15], ['NOISE', 22]]; // name and place, four to a line
 function draw(g, c, on, focus) {
   const enc = { label: c.label, max: c.max, get: c.raw, fmt: c.fmt, set: c.set, focus }, v = c.get();
