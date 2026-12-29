@@ -63,8 +63,8 @@
 #screen[data-mods~="b"] .s-c, #screen[data-tap="b"] .s-c { background: none; color: var(--hi); text-shadow: var(--txt-shadow); outline: var(--d1) dashed var(--fg); outline-offset: calc(-1 * var(--d1)); }
 /* the mini-map's letters (the SHIFT arrows sit beside the one of this page) */
 .s-m { position: relative; }
-/* half a line lower (8 of 17 px): the map, for the same room above and below it */
-.s-v { top: calc(8 * var(--d1)); }
+/* half a line lower (9 of 17 px): the map, for the same room above and below it */
+.s-v { top: var(--half); }
 
 /* text half a cell further left, to centre it over an odd or even number of cells */
 .s-o { position: relative; left: calc(var(--cw) / -2); }

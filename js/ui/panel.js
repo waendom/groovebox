@@ -87,11 +87,11 @@ export const rightPanel = (g, app, screenId) => g.screen(() => {
 
   const views = mapViews(app), here = home(screenId);
   if (!views[here] && VIEWS[here]) views[here] = VIEWS[here];
-  // Levels, map and roll stand under each other, centred, with the same room between them: 16 px from letter to letter
-  // (the levels end 183 px down). The map's letters stand half a line lower (s-v) for that; a tall map has 8 px.
-  // MAP_Y: the line of SONG, CHAIN, PHRASE, INST, MACROS on the small map
-  const tall = tallMap(app, views), MAP_Y = tall ? 13 : 12, half = tall ? '' : ' v', room = tall ? 8 : 16, foot = 17; // foot: how far down a letter reaches in its line, with the shadow it throws
-  const mapEnd = (MAP_Y + Math.max(0, ...Object.values(views).map((v) => v.r))) * LH + foot + (tall ? 0 : 8), rollY = Math.min(mapEnd + room, 19 * LH - ROLL_H);
+  // Levels, map and roll stand under each other, centred, with the same room between them: 15.5 px from letter to letter, as
+  // measured in a picture (a letter ends 15.5 px down its line, with its shadow, and begins 5 px down). For that the map's
+  // letters stand half a line lower (style v); a map of five rows has no room for it: 6.5 px. MAP_Y: the line of S C P I K
+  const tall = tallMap(app, views), MAP_Y = tall ? 13 : 12, low = tall ? 0 : 9, half = tall ? '' : ' v';
+  const last = MAP_Y + Math.max(0, ...Object.values(views).map((v) => v.r)), rollY = Math.min(last * LH + low + (tall ? 22 : 31), 19 * LH - ROLL_H);
   // live recording state, over the levels
   const ry = 2;
   if (ui.rec) {

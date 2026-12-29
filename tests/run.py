@@ -160,7 +160,7 @@ def app_checks(browser, base):
     nsteps = []
     page.evaluate("() => { groovebox.ui.instId = 2; groovebox.go('inst'); groovebox.dirty(); }")
     chord('[data-key=select]', '[data-key=down]'); nsteps.append(('INST mit Synth: SEL+↓ geht nicht zu PADS', st()['screen'] != 'pads'))
-    nsteps.append(('ohne Kit kein L und D auf der Mini-Karte', all(c not in page.inner_text('#screen').split('\n')[15][38:41] for c in 'L') and 'D' not in page.inner_text('#screen').split('\n')[16][38:41]))
+    nsteps.append(('ohne Kit kein L und D auf der Mini-Karte', all(c not in page.inner_text('#screen').split('\n')[13][38:41] for c in 'L') and 'D' not in page.inner_text('#screen').split('\n')[14][38:41]))
     page.evaluate("() => { groovebox.ui.instId = 1; groovebox.go('inst'); groovebox.dirty(); }")
     chord('[data-key=select]', '[data-key=down]'); nsteps.append(('INST mit Kit + SEL+↓ → PADS', st()['screen'] == 'pads'))
     chord('[data-key=select]', '[data-key=down]'); nsteps.append(('PADS + SEL+↓ → DRUM SYNTH', st()['screen'] == 'voice'))
@@ -175,6 +175,7 @@ def app_checks(browser, base):
     chord('[data-key=select]', '[data-key=down]'); back_c = st()['screen'] == 'chain'
     nsteps.append(('G über C, nur auf CHAIN; SEL+↑/↓ zwischen CHAIN und GROOVE', no_g and g_top and to_g and back_c))
     # the mini-map stands centred under TRACK LEVEL, the notes of the phrase centred under the map, with the same room above the map and below it
+    was = page.evaluate("() => { const u = groovebox.ui, w = [!!u.rec, !!u.rehearse]; u.rec = u.rehearse = false; groovebox.dirty(); return w; }"); time.sleep(0.1)  # (REC and REHEARSAL stand in the line TRACK LEVEL)
     cen = page.evaluate("""() => { const s = document.querySelector('#screen'), lines = s.querySelectorAll('.ln');
       const box = (el) => el.getBoundingClientRect(); const span = [...lines[2].querySelectorAll('span')].find((x) => x.textContent.includes('TRACK LEVEL'));
       const letters = [...s.querySelectorAll('.s-m')]; if (!span || !letters.length) return null;
@@ -182,8 +183,10 @@ def app_checks(browser, base):
       const h = rg.getBoundingClientRect(), l = Math.min(...letters.map((x) => box(x).left)), r = Math.max(...letters.map((x) => box(x).right));
       const roll = box(s.querySelector('.gfx.roll')), u = box(lines[0]).height / 17, above = Math.min(...letters.map((x) => box(x).top)) - box(lines[10]).bottom, below = roll.top - Math.max(...letters.map((x) => box(x).bottom));
       return { help: (h.left + h.right) / 2, map: (l + r) / 2, cell: box(lines[0]).width / 44, roll: (roll.left + roll.right) / 2, wide: roll.width / (r - l), above: above / u, below: below / u }; }""")
-    nsteps.append(('Mini-Karte und Pianorolle mittig unter TRACK LEVEL, gleich breit, oben und unten gleich viel Platz (Buchstaben beginnen 4 px unter der Zeile und enden 4 px darüber)', bool(cen) and 'HELP' not in page.inner_text('#screen') and abs(cen['help'] - cen['map']) < cen['cell'] * 0.25
-                   and abs(cen['help'] - cen['roll']) < cen['cell'] * 0.25 and 0.9 < cen['wide'] < 1.1 and abs(cen['below'] - cen['above'] - 8) < 1.5, cen))
+    # (above and below are measured from line to line; the letters begin lower in it than they end: 5 px)
+    nsteps.append((f'Mini-Karte und Pianorolle mittig unter TRACK LEVEL, gleich breit, oben und unten gleich viel Platz {cen}', bool(cen) and 'HELP' not in page.inner_text('#screen') and abs(cen['help'] - cen['map']) < cen['cell'] * 0.25
+                   and abs(cen['help'] - cen['roll']) < cen['cell'] * 0.25 and 0.9 < cen['wide'] < 1.1 and abs(cen['below'] - cen['above'] - 5) < 2, cen))
+    page.evaluate("([r, h]) => { Object.assign(groovebox.ui, { rec: r, rehearse: h }); groovebox.dirty(); }", was)
     # left and right always go on, to the nearest view that way
     for frm, key, to in [('mixer', 'right', 'chain'), ('fx', 'right', 'chain'), ('pads', 'left', 'phrase'), ('mods', 'left', 'phrase'), ('project', 'right', 'chain')]:
         page.evaluate(f"() => {{ groovebox.go('song'); groovebox.go('{frm}'); groovebox.dirty(); }}")
@@ -977,7 +980,7 @@ def app_more_checks(browser, base):
       await new Promise((r) => setTimeout(r, 300)); a.player.start({ mode: 'song', row: 0 }); await new Promise((r) => setTimeout(r, 1800)); a.player.stop();
       const id = await a.skipBack(); const e = S.info(id); const secs = e && e.ch ? e.ch[0].length / e.sr : null;
       a.ui.instId = 2; a.go('inst'); a.dirty(); const seen = new Set();
-      for (let k = 0; k < 6; k++) { await new Promise((r) => setTimeout(r, 160)); seen.add(document.querySelector('#screen').innerText.split('\\n')[15].slice(38, 40).trim()); }
+      for (let k = 0; k < 6; k++) { await new Promise((r) => setTimeout(r, 160)); seen.add(document.querySelector('#screen').innerText.split('\\n')[13].slice(38, 40).trim()); }
       const blinks = seen.has('S') && seen.has('');
       return { id, secs, users0, blinks, isNew: a.ui.skipNew }; }""")
     page.evaluate("() => { const a = groovebox; a.ui.instId = 2; a.go('inst'); a.dirty(); }")

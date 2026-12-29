@@ -174,6 +174,7 @@ function snapCells(scale0, fit = false) {
   const root = document.documentElement.style;
   root.setProperty('--cw', `${cw / scale}px`);
   root.setProperty('--lh', `${lh / scale}px`);
+  root.setProperty('--half', `${Math.round((lh * 9) / 17) / scale}px`);
   // 1, 2 and 3 px as whole device pixels, and the top of the SHIFT arrows (10 px high at 1, centred on the
   // capitals in rows 4..13): the highlights' edges then fall on whole pixels, the same in every row
   const dev = (px) => Math.max(1, Math.round(px * scale));
