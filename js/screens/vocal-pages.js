@@ -1,7 +1,6 @@
 // The page of the old choir (type 'choir' in songs from before 12/2026): the mix of women and men, and the vowel.
 import { VOWELS } from '../state/schema.js';
 import { clamp } from '../state/notes.js';
-import { auditionKey } from '../state/acoustic.js';
 import { info, hints } from '../ui/panel.js';
 import { STEP, wrap } from './common.js';
 
@@ -67,7 +66,7 @@ export function renderChoir(g, app, o) {
   vowels(g, o.p.vowel, c.row === 4);
   if(c.row>=3){
     info(g,app,[[c.row===3?'VOICE '+Math.round(100*(255-n)/255)+'% WOMEN, '+Math.round(100*n/255)+'% MEN':'VOWEL '+VOWELS[o.p.vowel]+'  CAN CHANGE WHILE IT SOUNDS','h']]);
-    hints(g,[['A+←→',c.row===3?'MIX':'VOWEL'],['A','HEAR'],['A+B','RESET']]);
+    hints(g,[['A+←→',c.row===3?'MIX':'VOWEL'],['PLAY','LISTEN'],['A+B','RESET']]);
   }
 }
 
@@ -89,6 +88,6 @@ export function pageInput(app,ev,o) {
     else vowel(app,o,ev.type==='del'?0:wrap(o.p.vowel+Math.sign(STEP[ev.dir]),5));
     return true;
   }
-  if(ev.type==='a'){app.engine.preview(app.ui.instId,auditionKey(o));return true;}
+  if(ev.type==='a')return true;
   return false;
 }

@@ -911,22 +911,29 @@ export class Engine {
    * The words of a singer to listen to, whatever mode it is in: spoken, or on notes, a syllable each. text: other words.
    * The voice is one of its own, so what plays goes on.
    */
-  async hearSinger(obj, { notes = null, text = obj.text, note = homeOf(obj.p.voice) } = {}) {
+  /** Its text once from beginning to end, never again from the start: sung (a syllable a note, up and down around `note`), in the rhythm
+   *  of the song, or spoken, as its MODE says. hold: only for as long as the key is down (letGo). */
+  async hearSinger(obj, { text = obj.text, note = homeOf(obj.p.voice), mode = obj.p.mode, hold = false } = {}) {
     this.unlock(); this.wakeFx();
-    const inst = { ...obj, text: notes ? text : text.replace(/\n/g, ', '), p: { ...obj.p, mode: notes ? 2 : 0 } }, turn = this.hearTurn = (this.hearTurn ?? 0) + 1;
+    const sung = mode === 2, inst = { ...obj, text: sung ? text : text.replace(/\n/g, ', '), p: { ...obj.p, mode, flow: obj.p.flow || 1 } }, turn = this.hearTurn = (this.hearTurn ?? 0) + 1, key = {};
+    if (hold) this.hold((t) => { key.up = t; }); // (let go before the words are ready: a syllable or two)
     try { await Promise.all([this.loadVox(), prepareSinger(inst, this.p.say)]); } catch (e) { this.onSpeechError?.(e); return; }
     if (turn !== this.hearTurn) return;
     this.auditionVoice?.dispose();
-    const v = this.auditionVoice = new SingerVoice(this, inst, this.tracks[PREVIEW_TRACK]), t = this.ctx.currentTime + 0.15, n = Math.min(notes?.length ?? 0, v.words.syl.length);
-    if (notes) { for (let i = 0; i < n; i++) v.noteOn(notes[i], 0.8, t + i * 0.42, { syl: i }); v.noteOff(t + n * 0.42 + 0.5); } else v.noteOn(note, 0.8, t, { line: 0 });
-    const long = notes ? n * 0.42 + 0.8 : v.lineEnd - t; setTimeout(() => { if (this.auditionVoice === v) { v.dispose(); this.auditionVoice = null; } }, 1000 * (long + 0.8));
+    const v = this.auditionVoice = new SingerVoice(this, inst, this.tracks[PREVIEW_TRACK]), t = this.ctx.currentTime + 0.15, n = sung ? v.words.syl.length : 0, end = (at) => setTimeout(() => { if (this.auditionVoice === v) { v.dispose(); this.auditionVoice = null; } }, 1000 * Math.max(0, at - this.ctx.currentTime));
+    if (sung) { for (let i = 0; i < n; i++) v.noteOn(note + [0, 4, 7, 5, 4, 2][i % 6], 0.8, t + i * 0.42, { syl: i }); v.noteOff(t + n * 0.42 + 0.5); v.lineEnd = t + n * 0.42 + 0.5; } else v.noteOn(note, 0.8, t, { line: 0 });
+    const last = v.lineEnd, stop = (at) => { if (at < last) { v.noteOff(at); end(at + 1.2); } }; end(last + 1);
+    if (key.up !== undefined) stop(t + 0.6); else if (hold) this.hold(stop);
   }
+  /** What sounds for as long as a key is held: off(t) ends it. A short tap still lets one hear it. */
+  hold(off) { this.letGo(); this.held = { off, from: this.ctx.currentTime }; }
+  letGo() { const h = this.held; this.held = null; if (h) { try { h.off(Math.max(this.ctx.currentTime + 0.005, h.from + 0.35)); } catch { /* the sound was started anew meanwhile */ } } }
   /** Another pronunciation in the song: every singer reads its text again. */
   sayChanged() { for (const v of this.voices.values()) if (v instanceof SingerVoice) v.refresh(); }
 
   /** Listen to a preset without loading it: a synth patch, a sampler, a kit or one drum voice. */
-  audition(obj, kind, note = kind === 'sampler' || kind === 'grain' ? 60 : 45) {
-    if (kind === 'singer') { this.hearSinger(obj, { notes: obj.p.mode === 2 ? [0, 4, 7, 5, 4, 2, 0].map((n) => homeOf(obj.p.voice) + n) : null }); return; }
+  audition(obj, kind, note = kind === 'sampler' || kind === 'grain' ? 60 : 45, hold = false) {
+    if (kind === 'singer') { this.hearSinger(obj, { hold }); return; }
     this.unlock();
     this.wakeFx();
     const t = this.ctx.currentTime + 0.02;
@@ -943,14 +950,15 @@ export class Engine {
     this.auditionVoice?.dispose();
     const v = new (VOICE_OF[kind] ?? SynthVoice)(this, obj, out);
     this.auditionVoice = v;
+    const end = () => setTimeout(() => { if (this.auditionVoice === v) { v.dispose(); this.auditionVoice = null; } }, 4000); let down = hold;
+    if (hold) this.hold((at) => { down = false; v.noteOff(at); end(); }); else end();
     const play = () => {
       const t1 = this.ctx.currentTime + 0.02;
-      v.noteOn(note, 0.9, t1, { glide: 0 });
+      v.noteOn(note, 0.9, t1, { glide: 0 }); if (down) return;
       const sung = (kind === 'acoustic' || kind === 'choir') && obj.p.model === VOCAL_MODEL;
       v.noteOff(t1 + (kind === 'sampler' || kind === 'grain' || sung ? 1.6 : 0.7));
     };
     if ((kind === 'sampler' || (kind === 'grain' && !obj.p.src)) && !this.samples.ready(obj.sample)) this.samples.ensure(obj.sample).then(play); else play();
-    setTimeout(() => { if (this.auditionVoice === v) { v.dispose(); this.auditionVoice = null; } }, 4000);
   }
 
   /** Play a whole sample from the library once. */
@@ -989,7 +997,7 @@ export class Engine {
 
   /** Short audition from the UI (inserting notes, tapping pads, editing a voice). */
   /** slot: a voice of its own per note, to hear a chord. */
-  preview(instId, note, vel = 0.9, track = PREVIEW_TRACK, slot = 0) {
+  preview(instId, note, vel = 0.9, track = PREVIEW_TRACK, slot = 0, hold = false) {
     this.unlock();
     const inst = this.p.instruments[instId];
     if (!inst) return;
@@ -1001,7 +1009,7 @@ export class Engine {
     }
     const v = this.voice(track, instId, slot);
     v.noteOn(note, vel, t, { glide: 0 });
-    v.noteOff(t + (inst.type === 'singer' ? v.long ?? 1.2 : (inst.type === 'acoustic' || inst.type === 'choir') && inst.p.model === VOCAL_MODEL ? 1.2 : 0.32));
+    if (hold) this.hold((at) => v.noteOff(at)); else v.noteOff(t + (inst.type === 'singer' ? v.long ?? 1.2 : (inst.type === 'acoustic' || inst.type === 'choir') && inst.p.model === VOCAL_MODEL ? 1.2 : 0.32));
     this.hit(track, t, vel);
   }
 

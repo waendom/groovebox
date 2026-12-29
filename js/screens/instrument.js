@@ -5,6 +5,8 @@ import { isRecorded, isVocalPage, voicePresets, singerPresets } from '../state/s
 import { renderChoir, pageInput } from './vocal-pages.js';
 import { castOf } from '../vox/singers.js';
 import { defaultSinger, renderSinger, singerInput, singerRows, singerTap } from './singer.js';
+import { frontOf, renderFront, frontInput, frontTap, nearest, sayControl } from './front.js';
+import { renderEnvelopes, envelopeInput, envelopeRows, renderStrip, stripInput, nextEnvelope } from './envelope.js';
 import { ARTICULATORS } from '../audio/pm/articulators.js';
 import { auditionKey, rangeLabel, limitKey, pluckedStrings, expressiveReed } from '../state/acoustic.js';
 // Instrument views, reached from PHRASE with SELECT+RIGHT (like the M8). The first row is the
@@ -66,7 +68,7 @@ function paramsOf(obj) {
   return obj.p.voice >= 2 ? own : own.map(d => d.k === 'voice' ? { ...d, max: 1 } : d);
 }
 // lines of the lists under TYPE, NAME and PRESET (the page starts at line 2: g.oy = 1)
-const VISIBLE = 13;
+const VISIBLE = 12;
 const SMP_VISIBLE = 9;
 
 export const currentInst = (app) => app.project.instruments[app.ui.instId];
@@ -83,6 +85,37 @@ export function cycleInst(app, d) {
     app.focusAcoustic?.(next);
     Object.assign(app.ui.inst, {view:'params', col:0, row:0, tcol:0});
   }
+}
+
+/* ---------- the views of an instrument ----------
+   The line under PRESET says which part of it is shown: KNOBS (what one turns most: a front for the SYNTHS, six knobs for an ACOUSTIC),
+   all its values (PARAMS, a synth's MODULES, a kit's PADS), and its ENVELOPE. Every instrument opens with the first. SINGER has areas
+   of its own there (singer.js). The line is the cursor's row 2.5, so the rows below it keep their numbers. */
+const VIEW_ROW = 2.5, DEEP = { synth: 'MODULES', kit: 'PADS', choir: 'VOICE' };
+const isFront = (obj) => !!ENGINES[obj.type] && !macrosOf(obj); // (a CLASSIC preset has six knobs of its own)
+const viewsOf = (obj) => {
+  if (obj.type === 'singer') return [];
+  const deep = ['params', DEEP[obj.type] ?? 'PARAMS'], env = ['env', 'ENVELOPE'], knobs = ['knobs', 'KNOBS'];
+  return isVocalPage(obj.type) ? [deep, knobs, env] : macrosOf(obj) || isFront(obj) ? [knobs, deep, env] : [deep, env];
+};
+export const viewNow = (app, obj) => { const c = app.ui.inst, all = viewsOf(obj); if (!all.length) return c.area === 4 ? 'env' : 'params'; const v = (c.viewId ?? app.ui.instId) === app.ui.instId ? c.view : null; return all.some(([k]) => k === v) ? v : all[0][0]; };
+function setView(app, view) { const c = app.ui.inst; if (c.view !== 'env') c.before = c.view; Object.assign(c, { view, viewId: app.ui.instId, top: 0, col: 0 }); }
+/** The envelopes, large, and back to what was there. */
+export function toggleEnvelopes(app, obj, on = viewNow(app, obj) !== 'env') {
+  const c = app.ui.inst;
+  if (obj.type === 'singer') { if (on) { c.beforeArea = c.area ?? 0; Object.assign(c, { area: 4, row: 4, top: 0 }); } else Object.assign(c, { area: c.beforeArea ?? 0, row: 3, top: 0 }); return; }
+  setView(app, on ? 'env' : viewsOf(obj).some(([k]) => k === c.before) ? c.before : null); c.row = on ? 3 : VIEW_ROW;
+}
+function drawViews(app, g, obj) {
+  const c = app.ui.inst, now = viewNow(app, obj), on = c.row === VIEW_ROW; let x = 0;
+  for (const [k, name] of viewsOf(obj)) { g.put(x, 4, ` ${name} `, k === now ? (on ? 'i c' : 'i') : on ? 'h' : '').zone(x, 4, name.length + 2, 1, name, `data-instview="${k}"`); x += name.length + 3; }
+}
+const VIEW_ABOUT = { knobs: 'WHAT YOU TURN MOST', params: 'ALL ITS VALUES', env: 'HOW IT STARTS, HOLDS AND FADES' };
+/** The key an instrument is heard at with PLAY: where it is at home. */
+export function hearKey(obj) {
+  if (obj.type === 'acoustic' || obj.type === 'singer' || isVocalPage(obj.type)) return auditionKey(obj);
+  if (plays(obj)) return 60;
+  const set = obj.macros?.set; return (set && CLASSIC_PRESETS.map((f) => f()).find((x) => x.name === set)?.note) ?? FACTORY[obj.type]?.map((f) => f()).find((x) => x.name === obj.name)?.note ?? 48;
 }
 
 /* ---------- type switching keeps what you had, so cycling through types loses nothing ---------- */
@@ -113,10 +146,7 @@ export function setInstType(app, id, type) {
   // the table and TABLE TIC belong to the instrument slot: they come along to the new type
   const now = p.instruments[id];
   if (old) { now.tic = old.tic ?? 1; if (old.table) now.table = old.table; else delete now.table; }
-  if (isVocalPage(type) || isVocalPage(old?.type)) {
-    app.ui.inst.view='params'; app.ui.inst.col=0;
-  }
-  if (type === 'acoustic') app.ui.inst.view = null; // its knobs first
+  Object.assign(app.ui.inst, { view: null, before: null, col: 0, top: 0, area: 0 }); // each begins with its first view
   if (type === 'acoustic' || type === 'singer' || isVocalPage(type)) app.focusAcoustic?.(now);
   app.engine.instrumentReplaced(id);
   if (plays(p.instruments[id])) app.engine.samples.ensure(p.instruments[id].sample);
@@ -240,17 +270,17 @@ function sampleState(app, id) {
 export const inst = {
   help: {
     about: 'THE SOUND OF THIS TRACK. LOAD A PRESET, OR CHANGE THE TYPE ON THE TOP LINE AND TURN ITS KNOBS.',
-    keys: [['A ON LOAD/SAVE', 'PRESETS'], ['A+LEFT/RIGHT ON TYPE', 'CHANGE THE TYPE'], ['A+ARROWS', 'CHANGE A VALUE'], ['SHIFT+UP', 'MODS (LFOS, ENVELOPES)'],
-      ['A ON TYPE', 'MAIN KNOBS / PARAMETERS'], ['OPT', 'ENVELOPES AS CURVES'], ['A ON SAMPLE', 'SAMPLE LIST, IMPORT'], ['A ON MODULE', 'OPEN ITS KNOBS (SYNTH)'], ['A ON PATCH', 'THE CABLES (SYNTH)'],
+    keys: [['PLAY', 'LISTEN, AS LONG AS YOU HOLD IT'], ['A+ARROWS', 'CHANGE A VALUE'], ['KNOBS, PARAMS ...', 'LEFT/RIGHT: OTHER VIEW'], ['OPT', 'ENVELOPE, AND BACK'], ['A+LEFT/RIGHT ON TYPE', 'CHANGE THE TYPE'], ['A ON LOAD/SAVE', 'PRESETS'], ['SHIFT+UP', 'MODS (LFOS, ENVELOPES)'],
+      ['A ON SAMPLE', 'SAMPLE LIST, IMPORT'], ['A ON MODULE', 'OPEN ITS KNOBS (SYNTH)'], ['A ON PATCH', 'THE CABLES (SYNTH)'],
       ['B+LEFT/RIGHT', 'PREV/NEXT INSTRUMENT'], ['SHIFT+B / SHIFT+A', 'COPY / PASTE'], ['SHIFT+LEFT', 'PHRASE']],
   },
   helpFor(app) {
     const obj = currentInst(app);
     if (obj?.type === 'kit') return {
       about: 'A DRUM KIT: 16 PADS, EACH A REAL DRUM, A DRUM MACHINE OR A SAMPLE.',
-      keys: [['A ON LOAD/SAVE', 'WHOLE KITS'], ['A+PLAY', 'PLAY THE PAD'], ['A ON PAD', 'OPEN ITS SOUND (PAGE D)'], ['SHIFT+DOWN', 'PLAY THE KIT ON PADS (L)'],
+      keys: [['A ON LOAD/SAVE', 'WHOLE KITS'], ['PLAY', 'LISTEN TO THE PAD'], ['A ON PAD', 'OPEN ITS SOUND (PAGE D)'], ['SHIFT+DOWN', 'PLAY THE KIT ON PADS (L)'],
         ['RIGHT ON PAD', 'MODEL, LEVEL, ROUTE, CHOKE'], ['RT', 'FX: TRACK EFFECTS, DR: DRY'], ['CH', 'SAME NUMBER: CUT EACH OTHER'], ['FILTER', 'ONE FILTER FOR THE KIT'],
-        ['ENV▸, OR OPT', 'HOLD, DRIVE, BEND, WANDER'], ['ACOUST', 'NEW DRUMS FOR OLD PADS'],
+        ['ENVELOPE, OR OPT', 'HOLD, DRIVE, BEND, WANDER'], ['ACOUST', 'NEW DRUMS FOR OLD PADS'],
         ['A+LEFT/RIGHT ON TYPE', 'CHANGE THE TYPE'], ['B+LEFT/RIGHT', 'PREV/NEXT INSTRUMENT'], ['SHIFT+UP', 'MODS (LFOS, ENVELOPES)'], ['SHIFT+B / SHIFT+A', 'COPY / PASTE']],
     };
     if (obj?.type === 'singer') return {
@@ -275,7 +305,7 @@ export const inst = {
         ['DEL02', 'START THE CHORD LATER'], ['PIT / FIN', 'SEMITONES / CENTS'], ['VELOCITY', 'HARDER = BRIGHTER']];
     } else {
       about = 'A REAL INSTRUMENT, CALCULATED WHILE YOU PLAY. LOAD A PRESET OR CHOOSE A MODEL. LOUD NOTES SOUND HARDER.';
-      keys = [['PLAY IN LOAD', 'LISTEN TO A PRESET'], ['RANGE', 'ONLY REAL NOTES, OR ALL'], ['A ON PARAM', 'PLAY A NOTE'], ['A+B ON KNOB', 'ERASE ITS CURVE / RESET']];
+      keys = [['PLAY IN LOAD', 'LISTEN TO A PRESET'], ['RANGE', 'ONLY REAL NOTES, OR ALL'], ['A+B ON KNOB', 'ERASE ITS CURVE / RESET']];
       if (obj.p.model === VOCAL_MODEL) keys[0] = ['VOICE / CAST', 'TYPE OF VOICE / SINGER'];
       if (obj.p.model === 12) keys[0] = ['THUMB / BOX', 'ATTACK / RESONANCE'];
       if (obj.p.model === 13) keys[0] = ['STRIKE / BLOOM', 'WHERE YOU HIT / SWELL'];
@@ -284,7 +314,7 @@ export const inst = {
     }
     if (obj.type === 'acoustic') keys.push(['REC + PLAY', 'RECORDS KNOBS YOU TURN'], ['~ / A+B', 'HAS A CURVE / ERASE IT']);
     return { about, keys: [...keys, ['A ON TYPE', 'KNOBS / PARAMETERS'], ['A+LEFT/RIGHT ON TYPE', 'CHANGE TYPE'],
-      ['OPT', 'ENVELOPES'], ['SHIFT+UP', 'MODS'], ['A ON TIC', 'INSTRUMENT TABLE'], ['B+LEFT/RIGHT', 'PREV/NEXT INSTRUMENT'],
+      ['PLAY', 'LISTEN, WHILE YOU HOLD IT'], ['OPT', 'ENVELOPE'], ['SHIFT+UP', 'MODS'], ['A ON TIC', 'INSTRUMENT TABLE'], ['B+LEFT/RIGHT', 'PREV/NEXT INSTRUMENT'],
       ['A ON LOAD/SAVE', 'PRESETS'], ['SHIFT+B / SHIFT+A', 'COPY/PASTE INST']] };
   },
   render(app) {
@@ -310,23 +340,20 @@ export const inst = {
     title(g, 'INST', `${hex(ui.instId)} ${obj.name}`);
     who(g, app, { inst: false });
     g.oy = 1;
-    // the envelope page: OPT, or a tap here
-    g.put(25, 2, 'ENV▸', 'a').zone(24, 2, 5, 1, 'Envelopes', 'data-go="env"');
-    // a CLASSIC instrument: its own knobs or the engine's parameters (A on TYPE, or a tap here)
-    const knobs = knobView(app, obj);
-    if (!knobs && isVocalPage(obj.type)) c.col = clamp(c.col ?? 0, 0, 1);
-    if (macrosOf(obj)) g.put(18, 2, knobs ? 'PARAMS' : 'KNOBS', 'a').zone(17, 2, 7, 1, knobs ? 'Show the parameters' : 'Show the knobs', 'data-instview="1"');
+    const view = viewNow(app, obj), deep = view === 'params';
+    if (isVocalPage(obj.type)) c.col = clamp(c.col ?? 0, 0, 1);
     typeRow(g, 1, obj, c.row === 0, clamp(c.tcol ?? 0, 0, hasTable(obj) ? 1 : 0));
     nameRow(g, 2, obj.name, c.char, c.row === 1);
-    presetRow(g, 3, c.row === 2, c.col, 'PRESET', obj.type === 'synth' ? ' PATCH▸' : electricPads(obj) ? ' ACOUST' : false);
-    if (electricPads(obj)) g.zone(22, 3, 7, 1, 'Electric pads become acoustic drums', 'data-toreal="1"');
-    if (obj.type === 'acoustic' && obj.p.model) g.put(0, 4, 'KEYS ' + rangeLabel(obj), 'd');
-    if (obj.type === 'acoustic' && obj.p.model === VOCAL_MODEL) {
-      g.put(15, 4, VOICES[obj.p.voice] + ' ' + VOWELS[obj.p.vowel], 'a');
-    }
-    if (knobs) return renderKnobs(app, g, obj);
+    presetRow(g, 3, c.row === 2, c.col, 'PRESET', obj.type === 'synth' && deep ? ' PATCH▸' : deep && electricPads(obj) ? ' ACOUST' : false);
+    if (deep && electricPads(obj)) g.zone(22, 3, 7, 1, 'Electric pads become acoustic drums', 'data-toreal="1"');
+    // the notes it really has, right of its name (an old solo voice: who sings, and what)
+    const says = obj.type === 'acoustic' && obj.p.model === VOCAL_MODEL ? `${VOICES[obj.p.voice]} ${VOWELS[obj.p.vowel]}` : (obj.type === 'acoustic' && obj.p.model) || isVocalPage(obj.type) ? rangeLabel(obj) : '';
+    g.put(29 - says.length, 2, says, 'd');
+    drawViews(app, g, obj);
+    if (c.row === VIEW_ROW) { info(g, app, [[VIEW_ABOUT[view], 'd']]); hints(g, [['←→', 'VIEW'], ['↓', 'INTO IT'], ['PLAY', 'LISTEN']]); }
+    if (view === 'env' && obj.type !== 'singer') { rightPanel(g, app, 'inst'); renderEnvelopes(app, g, obj); if (c.row < 3 && c.row !== VIEW_ROW) headerInfo(app, g, obj); return g; }
+    if (view === 'knobs') return renderKnobs(app, g, obj);
     if (isVocalPage(obj.type)) {
-      g.put(0,4,'KEYS ' + rangeLabel(obj),'d');
       renderChoir(g,app,obj);
       rightPanel(g,app,'inst');
       if(c.row<3)headerInfo(app,g,obj);
@@ -338,16 +365,16 @@ export const inst = {
     const isKit = obj.type === 'kit';
     const items = isKit ? obj.pads : obj.modules;
     // a kit has one more row before its pads: FILTER (cut and resonance over all pads)
-    const first = isKit ? 4 : 3, top = isKit ? 6 : 5, VIS = isKit ? VISIBLE - 1 : VISIBLE;
+    const first = isKit ? 4 : 3, top = isKit ? 7 : 6, VIS = isKit ? VISIBLE - 1 : VISIBLE;
     const sel = c.row - first;
     if (sel >= 0) { if (sel < c.top) c.top = sel; if (sel >= c.top + VIS) c.top = sel - VIS + 1; } else c.top = 0;
     if (isKit) {
       const f = obj.p ?? { cutoff: 255, reso: 0 };
       const on = c.row === 3;
-      g.put(0, 4, 'FILTER', on ? 'h b' : 'd');
-      KIT_FILTER.forEach((d, k) => g.put(9 + k * 11, 4, `${d.label} ${d.fmt(f[d.k] ?? d.def)}`, on && Math.min(c.col, 1) === k ? 'i c' : (f[d.k] ?? d.def) !== d.def ? 'a' : ''));
-      [[3, 'VOICE'], [9, 'MODEL'], [15, 'LEVEL'], [24, 'RT'], [27, 'CH']].forEach(([x, name], i) => g.put(x, 5, name, sel >= 0 && c.col === i ? 'h b' : 'd'));
-    } else g.put(3, 4, 'MODULE', 'd').put(12, 4, 'SETTING', 'd');
+      g.put(0, 5, 'FILTER', on ? 'h b' : 'd');
+      KIT_FILTER.forEach((d, k) => g.put(9 + k * 11, 5, `${d.label} ${d.fmt(f[d.k] ?? d.def)}`, on && Math.min(c.col, 1) === k ? 'i c' : (f[d.k] ?? d.def) !== d.def ? 'a' : ''));
+      [[3, 'VOICE'], [9, 'MODEL'], [15, 'LEVEL'], [24, 'RT'], [27, 'CH']].forEach(([x, name], i) => g.put(x, 6, name, sel >= 0 && c.col === i ? 'h b' : 'd'));
+    } else g.put(3, 5, 'MODULE', 'd').put(12, 5, 'SETTING', 'd');
     for (let i = 0; i < VIS; i++) {
       const idx = c.top + i;
       const y = top + i;
@@ -374,17 +401,17 @@ export const inst = {
     if (c.row < 3) headerInfo(app, g, obj);
     else if (isKit && c.row === 3) {
       info(g, app, [['ONE FILTER FOR THE WHOLE KIT', 'd']]);
-      hints(g, [['A+←→', '±1'], ['A+↑↓', '±16'], ['A', 'PLAY PAD']]);
+      hints(g, [['A+←→', '±1'], ['A+↑↓', '±16'], ['PLAY', 'LISTEN']]);
     } else if (isKit) {
       const pad = obj.pads[sel];
       if (c.col === 3) info(g, app, [['FX: THROUGH THE TRACK EFFECTS. DR: DRY', 'd']]);
       else info(g, app, [[`PAD ${sel + 1} ${pad.name}`, 'h'], [`  ${drumTitle(pad.model)}  NOTE ${['C-', 'C#', 'D-', 'D#', 'E-', 'F-', 'F#', 'G-', 'G#', 'A-', 'A#', 'B-'][sel % 12]}${4 + Math.floor(sel / 12)}`, 'd']]);
-      hints(g, c.col === 0 ? [['A', 'SYNTH'], ['A+PLAY', 'PLAY'], ['→', 'COLUMNS']] : [['A+←→', 'CHANGE'], ['A', 'PLAY'], ['←', 'NAME']]);
+      hints(g, c.col === 0 ? [['A', 'OPEN'], ['PLAY', 'LISTEN'], ['→', 'COLUMNS']] : [['A+←→', 'CHANGE'], ['PLAY', 'LISTEN'], ['←', 'NAME']]);
     } else {
       const m = obj.modules[sel];
       const ins = obj.cables.filter((x) => x && x.to.startsWith(`${m.id}.`)).map((x) => `${x.to.split('.')[1]}←${portLabel(obj, x.from).split(' ')[0]}`);
       info(g, app, [[m.name, 'h'], ['  ' + (ins.join(' ') || 'NO INPUTS').slice(0, 32), ins.length ? '' : 'd']]);
-      hints(g, [['A', 'OPEN'], ...(m.type === 'note' || m.type === 'output' ? [] : [['A+B', m.off ? 'ON' : 'BYPASS']]), ['SHIFT+↑', 'MODS']]);
+      hints(g, [['A', 'OPEN'], ...(m.type === 'note' || m.type === 'output' ? [] : [['A+B', m.off ? 'ON' : 'BYPASS']]), ['PLAY', 'LISTEN']]);
     }
     return g;
   },
@@ -401,6 +428,10 @@ export const inst = {
     app.msg(`${n} PADS REPLACED WITH NEW DRUMS`);
   },
   tap(app, k) { singerTap(app, k); },
+  /** A finger on a switch, a lamp or the wiring of a front. */
+  tapFront(app, at) { const obj = currentInst(app); if (obj && viewNow(app, obj) === 'knobs' && isFront(obj)) frontTap(app, obj, curveOn, at); },
+  /** The pad PLAY lets one hear: the one under the cursor. */
+  padAt(app) { const c = app.ui.inst, obj = currentInst(app); return viewNow(app, obj) === 'params' && c.row >= 4 ? c.row - 4 : app.ui.pad ?? 0; },
   input(app, ev) {
     const { ui, project: p, engine } = app;
     const c = ui.inst;
@@ -417,10 +448,14 @@ export const inst = {
       if (ev.type === 'a') { setInstType(app, ui.instId, 'synth'); app.msg('SYNTH CREATED. EDIT+←→ CHANGES THE TYPE'); return true; }
       return false;
     }
-    if (ev.type === 'instView') { if (macrosOf(obj)) toggleView(app, obj); return true; }
+    if (ev.type === 'instView') { // a finger on the line of views, or on the picture of the envelope
+      if (!viewsOf(obj).length) toggleEnvelopes(app, obj, true); else if (viewsOf(obj).some(([k]) => k === ev.what)) { setView(app, ev.what); c.row = VIEW_ROW; } else toggleView(app, obj);
+      return true;
+    }
+    if (ev.type === 'nextEnvelope') { nextEnvelope(app, obj); return true; }
     c.row = clamp(c.row, 0, rowCount(obj, app) - 1);
     // an OPT tap (not part of a combination) opens the envelopes of this instrument
-    if (ev.type === 'b') { if (obj.type === 'kit' && c.row >= 4) { ui.pad = c.row - 4; ui.pads.i = ui.pad; } app.goView('env'); return true; }
+    if (ev.type === 'b') { if (obj.type === 'kit' && c.row >= 4) { ui.pad = c.row - 4; ui.pads.i = ui.pad; } toggleEnvelopes(app, obj); return true; }
     switch (ev.type) {
       case 'selToggle': ui.clipInst = clone(obj); app.msg(`INSTRUMENT ${hex(ui.instId)} COPIED`); return true;
       case 'paste':
@@ -430,6 +465,21 @@ export const inst = {
         app.msg('INSTRUMENT PASTED');
         return true;
       default:
+    }
+    // the line of views stands between PRESET and what it shows
+    const view = viewNow(app, obj);
+    if (viewsOf(obj).length) {
+      const up = ev.type === 'move' && ev.dir === 'up', down = ev.type === 'move' && ev.dir === 'down';
+      if ((c.row === 2 && down) || (c.row === 3 && up)) { c.row = VIEW_ROW; return true; }
+      if (c.row === VIEW_ROW) {
+        if (up || down) c.row = up ? 2 : 3;
+        else if ((ev.type === 'move' || ev.type === 'edit') && (ev.dir === 'left' || ev.dir === 'right')) { const l = viewsOf(obj).map(([k]) => k), to = l[clamp(l.indexOf(view) + (ev.dir === 'left' ? -1 : 1), 0, l.length - 1)]; if (to !== view) setView(app, to); }
+        return ev.type === 'move' || ev.type === 'edit' || ev.type === 'a' || ev.type === 'del';
+      }
+      if (view === 'env' && c.row >= 3) {
+        if (ev.type === 'move' && (ev.dir === 'up' || ev.dir === 'down')) { c.row = wrap(c.row + (ev.dir === 'up' ? -1 : 1), rowCount(obj, app)); return true; }
+        return envelopeInput(app, ev, obj) || silent(app, ev);
+      }
     }
     if (c.row === 0) {
       if (ev.type === 'move' && (ev.dir === 'up' || ev.dir === 'down')) { c.row = ev.dir === 'down' ? 1 : rowCount(obj, app) - 1; return true; }
@@ -449,10 +499,11 @@ export const inst = {
         c.tcol = 0; ui.msg = null; // (EDIT alone had switched knobs and parameters: that message is over)
         return true;
       }
-      if (ev.type === 'a' && macrosOf(obj)) { toggleView(app, obj); return true; }
+      if (ev.type === 'a' && viewsOf(obj).some(([k]) => k === 'knobs')) { toggleView(app, obj); return true; }
       return ev.type === 'move' || ev.type === 'edit' || ev.type === 'a';
     }
-    if (knobView(app, obj)) return knobInput(app, ev, obj);
+    if (view === 'knobs') return knobInput(app, ev, obj);
+    if (view === 'env') return headInput(app, ev, obj);
     if (isVocalPage(obj.type)) {
       if (c.row < 3) return paramInstInput(app, ev, obj, [null,null]);
       return pageInput(app,ev,obj);
@@ -475,7 +526,7 @@ export const inst = {
         engine.paramChanged(ui.instId);
         return true;
       }
-      if (ev.type === 'a') { app.hitPad(ui.instId, ui.pad ?? 0); return true; }
+      if (ev.type === 'a' || ev.type === 'aUp') return silent(app, ev);
       if (ev.type === 'del') { const d = KIT_FILTER[c.col ? 1 : 0]; f[d.k] = d.def; engine.paramChanged(ui.instId); return true; }
     }
     switch (ev.type) {
@@ -494,7 +545,7 @@ export const inst = {
           return true;
         }
         if (c.row >= first && isKit) {
-          if (c.col === 0) { ui.pad = sel; ui.voiceKit = ui.instId; app.goView('voice'); } else app.hitPad(ui.instId, sel);
+          if (c.col === 0) { ui.pad = sel; ui.voiceKit = ui.instId; app.goView('voice'); }
           return true;
         }
         if (c.row >= 3) { ui.moduleId = obj.modules[sel].id; ui.module.row = 0; app.go('module'); return true; }
@@ -511,6 +562,7 @@ export const inst = {
           if (c.col >= 1 && c.col <= 3) app.hitPad(ui.instId, sel);
         }
         return true;
+      case 'aUp': return isKit && c.row >= first && c.col ? silent(app, ev) : false;
       case 'del':
         if (c.row >= 3 && !isKit) {
           const m = obj.modules[sel];
@@ -525,7 +577,12 @@ export const inst = {
   },
 };
 
-function rowCount(obj, app = null) {
+/** EDIT changes, PLAY sounds: a tap on EDIT where there is nothing to open says so. */
+function silent(app, ev) { if (ev.type === 'aUp' && ev.tap) app.msg('PLAY: LISTEN. HOLD EDIT + ARROWS: CHANGE'); return ev.type === 'a' || ev.type === 'aUp'; }
+function rowCount(obj, app) {
+  const view = viewNow(app, obj);
+  if (view === 'env' && obj.type !== 'singer') return 3 + envelopeRows(app, obj);
+  if (view === 'knobs') return 6;
   if (obj.type === 'singer') return singerRows(app, obj);
   if (isVocalPage(obj.type)) return 5;
   if (plays(obj)) return 4 + smpParams(obj).length;
@@ -541,7 +598,7 @@ function headerInfo(app, g, obj) {
     info(g, app, [['TABLE TIC ', 'd'], [hex(tic), 'h'], [tic === 0 ? ': EACH NOTE PLAYS THE NEXT ROW' : `: A NEW ROW EVERY ${tic}/6 STEP`, 'd']]);
     hints(g, [['A+←→', '±1'], ['A+↑↓', '±16'], ['A', 'TABLE']]);
   } else if (c.row === 0 && macrosOf(obj)) {
-    const knobs = knobView(app, obj);
+    const knobs = viewNow(app, obj) === 'knobs';
     info(g, app, [[`${obj.macros?.set ?? obj.name} `, 'h'], [knobs ? 'EDIT SHOWS ALL PARAMETERS' : 'EDIT SHOWS THE MAIN KNOBS', 'd']]);
     hints(g, [['A+←→', 'TYPE'], ['A', knobs ? 'PARAMS' : 'KNOBS'], ['B+←→', 'INST']]);
   } else if (c.row === 0) {
@@ -558,23 +615,10 @@ function headerInfo(app, g, obj) {
 
 /* ---------- KNOBS of a CLASSIC instrument (macros.js): type, name, preset, then six knobs ----------
    Rows: 0 TYPE, 1 NAME, 2 PRESET, 3 and 4 the two rows of knobs (ui.inst.kcol picks one of three). */
-// An ACOUSTIC always opens with its knobs: its parameters stay in view only for the instrument they were asked for
-const knobView = (app, obj) => { const c = app.ui.inst; return !!macrosOf(obj) && (isVocalPage(obj.type) ? c.view === 'vocalKnobs' : c.view !== 'params' || (obj.type === 'acoustic' && c.viewId !== app.ui.instId)); };
 function toggleView(app, obj) {
-  const c = app.ui.inst;
-  c.view = knobView(app, obj) ? 'params' : isVocalPage(obj.type) ? 'vocalKnobs' : obj.type === 'acoustic' ? 'acKnobs' : 'knobs';
-  c.viewId = app.ui.instId;
-  c.row = Math.min(c.row, 2);
-  app.msg(c.view !== 'params' ? `${obj.macros?.set ?? obj.name} KNOBS` : `${typeName(obj)} PARAMETERS`);
-}
-function wrapWords(text, w) {
-  const out = [];
-  let line = '';
-  for (const word of text.split(' ')) {
-    if (line && (line + ' ' + word).length > w) { out.push(line); line = word; } else line = line ? `${line} ${word}` : word;
-  }
-  if (line) out.push(line);
-  return out;
+  const c = app.ui.inst, to = viewNow(app, obj) === 'knobs' ? 'params' : 'knobs', row = Math.min(c.row, 2);
+  setView(app, to); c.row = row;
+  app.msg(to === 'knobs' ? `${obj.macros?.set ?? obj.name} KNOBS` : `${typeName(obj)} ${DEEP[obj.type] ?? 'PARAMETERS'}`);
 }
 function knobMotion(app, obj, k) {
   if (obj.type !== 'acoustic') return {};
@@ -617,41 +661,51 @@ function knobDef(app, obj, k, active, focus) {
     get: () => macroValue(heardKnob(app, obj, k), k), fmt: () => macroText(heardKnob(app, obj, k), k), set: (v) => turnKnob(app, obj, k, v), focus,
   };
 }
+/** The values that have a knob on this page: the envelope below it does not show them twice. */
+const onKnobs = (obj) => (macrosOf(obj) ?? []).filter((m) => m.path?.startsWith('p.')).map((m) => m.path.slice(2));
 function renderKnobs(app, g, obj) {
-  const c = app.ui.inst;
-  c.row = clamp(c.row, 0, 4);
-  c.kcol = clamp(c.kcol ?? 0, 0, 2);
-  const defs = macrosOf(obj);
-  defs.forEach((m, k) => {
-    const r = 3 + Math.floor(k / 3), col = k % 3;
-    encoder(g, col * 9, 5 + Math.floor(k / 3) * 5, 9, knobDef(app, obj, k, c.row === r && c.kcol === col, () => { c.row = r; c.kcol = col; }));
-  });
+  const c = app.ui.inst, defs = macrosOf(obj);
+  c.row = clamp(c.row, 0, 5);
   rightPanel(g, app, 'inst');
-  if (c.row < 3) { headerInfo(app, g, obj); return g; }
-  const k = (c.row - 3) * 3 + c.kcol, m = defs[k];
-  let y = 15;
-  for (const line of wrapWords(`${m.label}: ${m.about}`, 29).slice(0, 3)) g.put(0, y++, line, y === 16 ? 'h' : 'd');
-  info(g, app, [[macroUsable(obj, k) ? macroInfo(heardKnob(app, obj, k), k).slice(0, 42) : 'ITS MODULATORS WERE CHANGED ON PAGE M', macroUsable(obj, k) ? 'a' : 'r']]);
-  hints(g, [['A+←→', 'TURN'], ['A+↑↓', '×16'], knobMotion(app, obj, k).lane ? ['A+B','ERASE ~'] : ['A','PLAY']]);
+  if (!defs) renderFront(app, g, obj, curveOn);
+  else {
+    c.kcol = clamp(c.kcol ?? 0, 0, 2);
+    defs.forEach((m, k) => {
+      const r = 3 + Math.floor(k / 3), col = k % 3;
+      encoder(g, col * 9 + col, 5 + Math.floor(k / 3) * 4, 9, knobDef(app, obj, k, c.row === r && c.kcol === col, () => { c.row = r; c.kcol = col; }));
+    });
+  }
+  renderStrip(app, g, obj, onKnobs(obj));
+  if (c.row < 3) { if (c.row !== VIEW_ROW) headerInfo(app, g, obj); return g; }
+  if (!defs || c.row === 5) return g;
+  const k = (c.row - 3) * 3 + c.kcol, m = defs[k], ok = macroUsable(obj, k), v = macroText(heardKnob(app, obj, k), k);
+  info(g, app, ok ? sayControl(m.label, v, m.about) : [['ITS MODULATORS WERE CHANGED ON PAGE M', 'r']]);
+  hints(g, [['A+←→', 'TURN'], ['A+↑↓', '×16'], knobMotion(app, obj, k).lane ? ['A+B','ERASE ~'] : ['PLAY','LISTEN']]);
   return g;
 }
 function knobInput(app, ev, obj) {
   const { ui, engine } = app;
   const c = ui.inst;
-  c.row = clamp(c.row, 0, 4);
+  c.row = clamp(c.row, 0, 5);
   c.kcol = clamp(c.kcol ?? 0, 0, 2);
-  const k = (c.row - 3) * 3 + c.kcol;
+  const front = !macrosOf(obj), k = (c.row - 3) * 3 + c.kcol;
+  if (ev.type === 'move' && (ev.dir === 'up' || ev.dir === 'down')) {
+    const from = c.row; c.row = wrap(c.row + (ev.dir === 'up' ? -1 : 1), 6);
+    if (front && from >= 3 && from <= 4 && c.row >= 3 && c.row <= 4) { const { rows } = frontOf(app, obj, curveOn), a = rows[from - 3]; c.fcol = nearest(a[Math.min(c.fcol ?? 0, a.length - 1)], rows[c.row - 3]); }
+    return true;
+  }
+  if (c.row === 5) return stripInput(app, ev, obj, onKnobs(obj), () => toggleEnvelopes(app, obj, true)) || silent(app, ev);
+  if (front && c.row >= 3) return frontInput(app, ev, obj, curveOn) || silent(app, ev);
   switch (ev.type) {
     case 'move':
-      if (ev.dir === 'up' || ev.dir === 'down') { c.row = wrap(c.row + (ev.dir === 'up' ? -1 : 1), 5); return true; }
       if (c.row === 1) c.char = clamp(c.char + (ev.dir === 'left' ? -1 : 1), 0, 7);
       else if (c.row === 2) c.col = c.col ? 0 : 1;
       else c.kcol = clamp(c.kcol + (ev.dir === 'left' ? -1 : 1), 0, 2);
       return true;
     case 'a':
       if (c.row === 2) { if (c.col === 0) openPresets(app, obj.type); else savePreset(app, obj.type, obj); return true; }
-      if (c.row >= 3) engine.preview(ui.instId, classicNote(obj));
       return true;
+    case 'aUp': return c.row >= 3 && silent(app, ev);
     case 'edit':
       if (c.row === 1) { editName(obj, ui, ev.dir); return true; }
       if (c.row >= 3) {
@@ -685,12 +739,6 @@ function knobInput(app, ev, obj) {
     default: return false;
   }
 }
-/** The note a CLASSIC instrument is heard at in the preset list (its range), else C-3. */
-function classicNote(obj) {
-  if (obj.type === 'acoustic' || isVocalPage(obj.type)) return auditionKey(obj);
-  return CLASSIC_PRESETS.map((f) => f()).find((x) => x.name === obj.macros?.set)?.note ?? 48;
-}
-
 /* ---------- MACRYSYN and FM SYNTH: type, name, preset, then their parameters ---------- */
 const PVISIBLE = 12;
 function renderParamInst(app, g, obj, defs) {
@@ -723,7 +771,7 @@ function renderParamInst(app, g, obj, defs) {
           : pd.k === 'pedal' ? 'DOWN: NOTES RING AFTER YOU LET GO'
           : pd.k === 'route' ? 'FX: THROUGH THE TRACK EFFECTS. DR: DRY' : '';
     info(g, app, about ? [[about, 'd']] : [[pd.label, 'd'], [' ', ''], [String(pd.fmt(curveOn(app, obj)(pd.k)?.value ?? obj.p[pd.k])), 'h']]);
-    hints(g, [...PARAM_HINTS, ['B+←→', 'INST'], ['A', 'PLAY']]);
+    hints(g, [...PARAM_HINTS, ['PLAY', 'LISTEN'], ['B+←→', 'INST']]);
   }
   return g;
 }
@@ -746,8 +794,8 @@ function paramInstInput(app, ev, obj, defs) {
       return true;
     case 'a':
       if (c.row === 2) { if (c.col === 0) openPresets(app, obj.type); else savePreset(app, obj.type, obj); return true; }
-      if (c.row >= 3) engine.preview(ui.instId, auditionKey(obj));
       return true;
+    case 'aUp': return c.row >= 3 && silent(app, ev);
     case 'edit': {
       if (c.row === 1) { editName(obj, ui, ev.dir); return true; }
       if (c.row < 3) return true;
@@ -777,24 +825,24 @@ function renderSampler(app, g, obj) {
   const e = lib.info(obj.sample);
   // SAMPLE row: the sample (column 0) and ●REC (column 1), which records the microphone into a new sample
   const recCol = c.row === 3 && c.col === 1, rec = app.ui.micRec;
-  g.put(0, 4, ear ? 'HEARS' : 'SAMPLE', c.row === 3 ? 'h b' : 'd').put(9, 4, (ear ? `T${obj.p.src} ${app.project.tracks[obj.p.src - 1]?.name ?? '--'}` : sampleLabel(app, obj.sample)).slice(0, 13), c.row === 3 && !recCol ? 'i c' : 'h');
-  if (!ear) g.put(23, 4, rec ? '■STOP' : '●REC', recCol ? 'i c' : rec ? 'r' : 'a').zone(22, 4, 7, 1, rec ? 'Stop recording' : 'Record the microphone', 'data-micrec="1"');
+  g.put(0, 5, ear ? 'HEARS' : 'SAMPLE', c.row === 3 ? 'h b' : 'd').put(9, 5, (ear ? `T${obj.p.src} ${app.project.tracks[obj.p.src - 1]?.name ?? '--'}` : sampleLabel(app, obj.sample)).slice(0, 13), c.row === 3 && !recCol ? 'i c' : 'h');
+  if (!ear) g.put(23, 5, rec ? '■STOP' : '●REC', recCol ? 'i c' : rec ? 'r' : 'a').zone(22, 5, 7, 1, rec ? 'Stop recording' : 'Record the microphone', 'data-micrec="1"');
   const slices = SLICE_COUNTS[obj.p.slice];
   if (rec) {
     // recording: time and a level bar instead of the waveform
     const lv = rec.level(), n = Math.round(Math.min(1, lv) * 28);
-    g.put(0, 5, `● REC ${rec.seconds().toFixed(1)}S OF ${rec.max}S`, 'r');
-    g.put(0, 6, '■'.repeat(n), lv > 0.89 ? 'r' : 'a').put(n, 6, '·'.repeat(28 - n), 'd');
-    g.put(0, 7, 'EDIT ON ■STOP ENDS IT', 'd');
-  } else if (grain) g.gfx(0, 5, 28, 3, grainGraph(ear ? null : e?.peaks, obj.p, { size: grainSize(obj.p.size) / 1000, long: ear ? grainGrab(obj.p.grab) : lib.seconds(obj.sample) ?? 2 }, 28 * 8, 3 * 17));
-  else if (e?.peaks) g.gfx(0, 5, 28, 3, sampleGraph(e.peaks, obj.p, slices, 28 * 8, 3 * 17, obj.p.slice === SLICE_FREE ? cutsOf(obj, lib) : null));
-  else g.put(0, 6, e?.failed ? 'SAMPLE NOT FOUND HERE' : '· · ·', 'd');
+    g.put(0, 6, `● REC ${rec.seconds().toFixed(1)}S OF ${rec.max}S`, 'r');
+    g.put(0, 7, '■'.repeat(n), lv > 0.89 ? 'r' : 'a').put(n, 7, '·'.repeat(28 - n), 'd');
+    g.put(0, 8, 'EDIT ON ■STOP ENDS IT', 'd');
+  } else if (grain) g.gfx(0, 6, 28, 3, grainGraph(ear ? null : e?.peaks, obj.p, { size: grainSize(obj.p.size) / 1000, long: ear ? grainGrab(obj.p.grab) : lib.seconds(obj.sample) ?? 2 }, 28 * 8, 3 * 17));
+  else if (e?.peaks) g.gfx(0, 6, 28, 3, sampleGraph(e.peaks, obj.p, slices, 28 * 8, 3 * 17, obj.p.slice === SLICE_FREE ? cutsOf(obj, lib) : null));
+  else g.put(0, 7, e?.failed ? 'SAMPLE NOT FOUND HERE' : '· · ·', 'd');
   const sel = c.row - 4;
   if (sel >= 0) { if (sel < c.top) c.top = sel; if (sel >= c.top + SMP_VISIBLE) c.top = sel - SMP_VISIBLE + 1; } else c.top = 0;
   const defs = all.slice(c.top, c.top + SMP_VISIBLE);
-  paramRows(g, 8, defs, obj.p, sel - c.top, curveOn(app, obj));
-  if (c.top + SMP_VISIBLE < all.length) g.put(22, 16, '▼', 'd');
-  if (c.top > 0) g.put(22, 8, '▲', 'd');
+  paramRows(g, 9, defs, obj.p, sel - c.top, curveOn(app, obj));
+  if (c.top + SMP_VISIBLE < all.length) g.put(28, 17, '▼', 'd');
+  if (c.top > 0) g.put(28, 9, '▲', 'd');
   rightPanel(g, app, 'inst');
   if (c.row < 3) headerInfo(app, g, obj);
   else if (c.row === 3 && recCol) {
@@ -813,7 +861,7 @@ function renderSampler(app, g, obj) {
     const extra = pd.k === 'slice' ? (obj.p.slice === SLICE_FREE ? '  EDIT OPENS THE SLICES' : slices ? `  SLICES FROM C-4 UP` : '  PLAYED ACROSS THE KEYS') : pd.k === 'route' ? '  FX: TRACK EFFECTS. DR: DRY' : '';
     info(g, app, [[pd.label, 'd'], [' ', ''], [String(pd.fmt(obj.p[pd.k])), 'h'], [extra, 'd']]);
     }
-    hints(g, [...PARAM_HINTS, ['B+←→', 'INST'], ['A+PLAY', 'PLAY']]);
+    hints(g, [...PARAM_HINTS, ['B+←→', 'INST'], ['PLAY', 'LISTEN']]);
   }
   return g;
 }
@@ -837,12 +885,12 @@ function samplerInput(app, ev, obj) {
       return true;
     case 'a':
       if (c.row === 2) { if (c.col === 0) openPresets(app, obj.type); else savePreset(app, obj.type, obj); return true; }
-      if (c.row === 3 && ear) { engine.preview(ui.instId, 60); return true; }
+      if (c.row === 3 && ear) return true;
       if (c.row === 3 && c.col === 1) { app.toggleMicRec(); return true; }
       if (c.row === 3) { openSamples(app); return true; }
       if (c.row >= 4 && defs[c.row - 4].k === 'slice' && obj.p.slice === SLICE_FREE) { cutsOf(obj, engine.samples); app.goView('cuts'); return true; }
-      if (c.row >= 4) engine.preview(ui.instId, 60);
       return true;
+    case 'aUp': return (c.row >= 4 || (c.row === 3 && ear)) && silent(app, ev);
     case 'edit': {
       if (c.row === 1) { editName(obj, ui, ev.dir); return true; }
       if (c.row === 3 && ear) { obj.p.src = clamp(obj.p.src + (ev.dir === 'left' || ev.dir === 'down' ? -1 : 1), 1, app.project.tracks.length); engine.paramChanged(ui.instId); return true; }
@@ -1063,7 +1111,7 @@ export const module = {
   help: {
     about: 'ALL KNOBS OF ONE MODULE. BELOW THEM THE CABLES THAT LEAD TO IT.',
     keys: [['A+LEFT/RIGHT', 'CHANGE'], ['A+UP/DOWN', 'IN BIG STEPS'],
-      ['B+LEFT/RIGHT', 'PREV/NEXT MODULE'], ['A+PLAY', 'PLAY A NOTE'], ['B', 'BACK TO INSTRUMENT']],
+      ['B+LEFT/RIGHT', 'PREV/NEXT MODULE'], ['PLAY', 'LISTEN'], ['B', 'BACK TO INSTRUMENT']],
   },
   render(app) {
     const obj = currentInst(app);
@@ -1099,7 +1147,7 @@ export const module = {
     const shown = (pd.fmtCtx && pd.fmtCtx(value, m.p)) || pd.fmt(value);
     info(g, app, [[pd.label, 'd'], [' ', ''], [String(shown), 'h'],
       m.type === 'filter' && pd.k === 'cutoff' ? ['  THE COMMAND CUT SETS IT TOO', 'd'] : m.type === 'output' && pd.k === 'route' ? ['  FX: TRACK EFFECTS. DRY: WITHOUT', 'd'] : ['', '']]);
-    hints(g, [...PARAM_HINTS, ['B+←→', 'MODULE']]);
+    hints(g, [...PARAM_HINTS, ['PLAY', 'LISTEN']]);
     return g;
   },
   input(app, ev) {
@@ -1216,7 +1264,7 @@ export const voice = {
   help: {
     about: 'THE SOUND OF ONE PAD. THE PICTURE SHOWS WHAT THE KNOB UNDER THE CURSOR CHANGES.',
     keys: [['ARROWS', 'CHOOSE A KNOB'], ['A+LEFT/RIGHT', 'TURN (FINE)'], ['A+UP/DOWN', 'TURN (COARSE)'], ['DRAG SQUARES', 'TURN IT IN THE PICTURE'], ['TAP PICTURE', 'PLAY THE PAD'], ['DRAG KNOB', 'TURN WITH A FINGER'],
-      ['B+LEFT/RIGHT', 'PREV/NEXT PAD'], ['A ON LOAD', 'READY-MADE DRUMS'], ['HOLD, PAN ...', 'ENV▸ ON PAGE I'], ['SHIFT+UP', 'LIVE PADS']],
+      ['B+LEFT/RIGHT', 'PREV/NEXT PAD'], ['A ON LOAD', 'READY-MADE DRUMS'], ['HOLD, PAN ...', 'ENVELOPE ON PAGE I'], ['SHIFT+UP', 'LIVE PADS']],
   },
   /** A simulated drum has knobs that want a word: which drum it is, and what hits it where. */
   helpFor(app) {
@@ -1224,7 +1272,7 @@ export const voice = {
     if (!isRealDrum(pad?.model)) return voice.help;
     const own = drumParam(pad.model, 'noise'), spot = drumParam(pad.model, 'spot');
     return { about, keys: [...keys.slice(0, 4), ['DRUM', 'WHICH DRUM'], [spot.label, spot.about], ['HARD', drumParam(pad.model, 'tone').about], [own.label, own.about],
-      [own.label === 'WIRES' ? 'HARD 50 WIRES 60' : ['OPEN', 'HANDS'].includes(own.label) ? 'HARD 50%' : `HARD, ${own.label} 50%`, 'LIKE THE REAL DRUM'], ['ROOM', 'HOW MUCH ROOM YOU HEAR'], ...keys.slice(4, 8), ['HOLD, BEND ...', 'ENV▸ ON PAGE I'], keys[9]] };
+      [own.label === 'WIRES' ? 'HARD 50 WIRES 60' : ['OPEN', 'HANDS'].includes(own.label) ? 'HARD 50%' : `HARD, ${own.label} 50%`, 'LIKE THE REAL DRUM'], ['ROOM', 'HOW MUCH ROOM YOU HEAR'], ...keys.slice(4, 8), ['HOLD, BEND ...', 'ENVELOPE ON PAGE I'], keys[9]] };
   },
   enter(app, from) {
     if (from === 'pads' || from !== 'inst') { app.ui.voiceKit = voiceKitId(app); if (from === 'pads') app.ui.pad = app.ui.pads.i; }
@@ -1266,7 +1314,7 @@ export const voice = {
       const about = (`  ${idle ?? pd.about ?? DRUM_ABOUT[key]}`).slice(0, 43 - pd.label.length - 1 - String(def.fmt(def.get())).length);
       info(g, app, [[`${pd.label} `, ''], [String(def.fmt(def.get())), 'h'], [about, idle ? 'a' : 'd']]);
     }
-    hints(g, c.row === 0 ? [c.col > 3 ? ['A', c.col === 4 ? 'OPEN LIST' : 'SAVE'] : ['A+←→', 'CHANGE'], ['B+←→', 'PAD'], ['SHIFT+↑', 'PADS']] : [['A+←→', 'TURN'], ['A+↑↓', knobAt(c, pad) === 'make' ? 'x5' : 'x16'], ['B+←→', 'PAD'], ['A', 'PLAY']]);
+    hints(g, c.row === 0 ? [c.col > 3 ? ['A', c.col === 4 ? 'OPEN LIST' : 'SAVE'] : ['A+←→', 'CHANGE'], ['B+←→', 'PAD'], ['SHIFT+↑', 'PADS']] : [['A+←→', 'TURN'], ['A+↑↓', knobAt(c, pad) === 'make' ? 'x5' : 'x16'], ['B+←→', 'PAD'], ['PLAY', 'LISTEN']]);
     return g;
   },
   /** A finger on the picture at (x, y), 0 to 1: the square it takes (null: there is none). */
@@ -1315,8 +1363,8 @@ export const voice = {
       case 'opt': if (ev.dir === 'left' || ev.dir === 'right') { ui.pad = wrap(ui.pad + (ev.dir === 'left' ? -1 : 1), 16); ui.pads.i = ui.pad; } return true;
       case 'a':
         if (c.row === 0 && c.col > 3) { if (c.col === 4) openPresets(app, 'voice'); else savePreset(app, 'voice', pad); return true; }
-        app.hitPad(kitId, ui.pad);
         return true;
+      case 'aUp': return !(c.row === 0 && c.col > 3) && silent(app, ev);
       case 'edit': {
         const s = Math.sign(STEP[ev.dir]);
         if (c.row === 0) {
@@ -1450,7 +1498,7 @@ export const presets = {
       case 'opt': if (ev.dir === 'up' || ev.dir === 'down') s.row = clamp(s.row + (ev.dir === 'up' ? -16 : 16), 0, list.length - 1); return true;
       case 'play': case 'preview': {
         const x = it.make();
-        engine.audition(x, kind, kind === 'acoustic' || kind === 'singer' || isVocalPage(kind) ? auditionKey(x) : it.note ?? undefined);
+        engine.audition(x, kind, kind === 'acoustic' || kind === 'singer' || isVocalPage(kind) ? auditionKey(x) : it.note ?? undefined, app.playHeld?.());
         return true;
       }
       case 'pianoNote': {
@@ -1469,10 +1517,10 @@ export const presets = {
         } else {
           p.instruments[ui.instId] = classic || kind === 'acoustic' || kind === 'singer' || isVocalPage(kind) ? migrateInst(it.make()) : pinLevel(it.make());
           for (const k of ['label', 'tag', 'group', 'note']) delete p.instruments[ui.instId][k];
-          if (kind === 'acoustic') ui.inst.view = null; // its knobs first
+          Object.assign(ui.inst, { view: null, before: null, top: 0 }); // it opens with its first view: the knobs, where it has some
           if (kind === 'acoustic' || kind === 'singer' || isVocalPage(kind)) app.focusAcoustic?.(p.instruments[ui.instId]);
           if (kind !== s.cat && s.cat === 'singer') Object.assign(ui.inst, { view: kind === 'acoustic' ? null : 'params', row: 3, col: 0, kcol: 0 }); // (a recorded voice opens where it is shaped)
-          if (classic) { initMacros(p.instruments[ui.instId], it.name); ui.inst.view = 'knobs'; }
+          if (classic) { initMacros(p.instruments[ui.instId], it.name); }
           engine.instrumentReplaced(ui.instId);
           if (s.cat === 'sampler' || s.cat === 'grain') engine.samples.ensure(p.instruments[ui.instId].sample);
           if (kind === 'singer') Object.assign(ui.inst, { area: 0, row: 3, top: 0, col: 0 });

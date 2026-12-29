@@ -20,7 +20,7 @@ const secs = (x) => `${x.toFixed(3)}S`;
 export const cuts = {
   help: {
     about: 'THE SAMPLE CUT INTO SLICES. EACH KEY FROM C-4 UP PLAYS ONE OF THEM.',
-    keys: [['LEFT/RIGHT', 'OTHER SLICE'], ['A', 'PLAY THE SLICE'], ['A+LEFT/RIGHT', 'MOVE ITS START'], ['A+UP/DOWN', 'IN BIG STEPS'],
+    keys: [['LEFT/RIGHT', 'OTHER SLICE'], ['PLAY', 'LISTEN TO IT'], ['A+LEFT/RIGHT', 'MOVE ITS START'], ['A+UP/DOWN', 'IN BIG STEPS'],
       ['A A', 'CUT THE SLICE IN TWO'], ['A+B', 'DELETE THE SLICE'], ['A ON FIND HITS', 'NEW SLICES, ONE PER HIT'], ['B', 'BACK']],
   },
   render(app) {
@@ -49,7 +49,7 @@ export const cuts = {
     g.put(0, 14, 'LENGTH', 'd').put(9, 14, secs((z - a) * dur), 'h');
     g.zone(0, 4, 28, 6, 'Next slice', 'data-cutnext="1"');
     rightPanel(g, app, 'cuts');
-    info(g, app, [[c.row === 0 ? 'CUTS AT UP TO 16 HITS, REPLACES YOUR SLICES' : 'EDIT PLAYS, EDIT+OPT DELETES, OPT: BACK', 'd']]);
+    info(g, app, [[c.row === 0 ? 'CUTS AT UP TO 16 HITS, REPLACES YOUR SLICES' : 'PLAY LISTENS, EDIT+OPT DELETES', 'd']]);
     hints(g, c.row === 0 ? [['A', 'FIND HITS'], ['↓', 'SLICES']] : [['←→', 'SLICE'], ['A+←→', 'MOVE'], ['A A', 'ADD']]);
     return g;
   },
@@ -67,12 +67,13 @@ export const cuts = {
         if (ev.dir === 'up' || ev.dir === 'down') { c.row = c.row ? 0 : 1; return true; }
         if (c.row === 1) { c.sel = wrap(c.sel + (ev.dir === 'left' ? -1 : 1), list.length); play(); }
         return true;
+      case 'play': case 'preview': play(); return true;
       case 'a':
         if (c.row === 0) {
           const e = lib.info(obj.sample);
           obj.cuts = detectHits(e.ch, e.sr, MAX); obj.cutsFor = obj.sample; c.sel = 0;
           app.msg(`${obj.cuts.length} SLICE${obj.cuts.length > 1 ? 'S' : ''} AT THE HITS`);
-        } else play();
+        }
         return true;
       case 'aDouble':
         if (c.row !== 1) return true;

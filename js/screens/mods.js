@@ -1,5 +1,4 @@
 import { ARTICULATORS } from '../audio/pm/articulators.js';
-import { auditionKey } from '../state/acoustic.js';
 import { acousticParams } from '../state/schema.js';
 // MODS (above INSTRUMENT, like the M8's instrument modulation view): four modulators for the
 // instrument, laid out 2 x 2. Each has a type, a destination, an amount and its own settings.
@@ -100,7 +99,7 @@ export const mods = {
       const d = MOD_TYPES[m.type].params[c.row - 3];
       info(g, app, [[`${MOD_TYPES[m.type].name} `, 'd'], [`${d.label} `, ''], [String(d.fmt(m.p[d.k])), 'h']]);
     }
-    hints(g, [['A+←→', 'SET'], ['A+↑↓', 'x16'], ['B+←→', 'INST'], ['A+B', 'OFF']]);
+    hints(g, [['A+←→', 'SET'], ['A+↑↓', 'x16'], ['B+←→', 'INST'], ['PLAY', 'LISTEN']]);
     return g;
   },
   input(app, ev) {
@@ -150,10 +149,7 @@ export const mods = {
         list[c.slot] = { ...modSlot(), ...clone(ui.clipMod) };
         app.msg(`PASTED INTO MODULATOR ${c.slot + 1}`);
         return changed(true);
-      case 'a':
-        if (currentInst(app)?.type === 'kit') app.hitPad(ui.instId, ui.pad);
-        else engine.preview(ui.instId, auditionKey(currentInst(app), ['sampler', 'grain'].includes(currentInst(app)?.type) ? 60 : 48));
-        return true;
+      case 'a': return true; // (PLAY lets one hear it, main.js)
       default: return false;
     }
   },

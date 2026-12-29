@@ -72,7 +72,6 @@ const VIEW = {
   smpedit: { a: [['←→', 'FINE'], ['↑↓', 'COARSE']] },
   cuts: { a: [['←→', 'MOVE'], ['↑↓', 'MOVE MORE'], ['B', 'DELETE']], b: [['A', 'DELETE']] },
   groove: { a: [['ARROWS', 'CHANGE'], ['B', 'RESET']], b: [['A', 'RESET']] },
-  env: { a: [['ARROWS', 'CHANGE']] },
   pads: { a: [['B', 'ROLL']], b: [['A', 'ROLL'], ['TAP', 'ROLL'], ['←→', 'TRACK']] },
 };
 // what works on every page (main.js playKey, the REC key)

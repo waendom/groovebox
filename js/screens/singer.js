@@ -1,9 +1,8 @@
 // SINGER on the page INST: under TYPE, NAME and PRESET one line with four areas, and below it only what belongs to the
-// chosen one. TEXT what it says, VOICE who says it, EXPR how it is felt, PERF how text and notes come together (speak,
+// chosen one (ENV is the view ENVELOPE of the other types). TEXT what it says, VOICE who says it, EXPR how it is felt, PERF how text and notes come together (speak,
 // rhythm, sing). And the page SOUNDS (`vsounds`): every word of the text as sounds, to correct one by hand.
 import { SINGER_PARAMS, TEXT_MAX } from '../state/schema.js';
 import { clamp, hex } from '../state/notes.js';
-import { auditionKey } from '../state/acoustic.js';
 import { info, hints } from '../ui/panel.js';
 import { bar } from '../ui/grid.js';
 import { editingText, openText } from '../ui/textfield.js';
@@ -17,9 +16,10 @@ import { flowOf } from '../vox/flow.js';
 import { ipaOf, phonesFrom } from '../vox/phones.js';
 import { tonePicture, flowPicture } from '../ui/graphs.js';
 import { castOf } from '../vox/singers.js';
+import { renderEnvelopes, envelopeInput, envelopeRows } from './envelope.js';
 
-const AREAS = ['TEXT', 'VOICE', 'EXPR', 'PERF'], TOP = 4;                      // the first row below the areas
-const BOX = { x: 1, y: 7, w: 27, h: 6 }, INNER = { x: BOX.x + 2, y: BOX.y + 1, w: BOX.w - 4, h: BOX.h - 2 };
+const AREAS = ['TEXT', 'VOICE', 'EXPR', 'PERF', 'ENV'], ENV = 4, TOP = 4; // TOP: the first row below the areas
+const BOX = { x: 1, y: 6, w: 27, h: 8 }, INNER = { x: BOX.x + 2, y: BOX.y + 1, w: BOX.w - 4, h: BOX.h - 2 };
 const DEF = Object.fromEntries(SINGER_PARAMS.map((d) => [d.k, d])), pick = (keys) => keys.map((k) => DEF[k]);
 const VOICE = pick(['voice', 'breath', 'tension', 'bright', 'power', 'rough', 'size', 'register', 'tune', 'vol', 'pan', 'cutoff', 'reso', 'route']);
 const EXPR = pick(['mood', 'much', 'second', 'mix', 'scoop', 'fall', 'port', 'vib', 'vibrate', 'vibdelay', 'drift']);
@@ -34,9 +34,9 @@ const ABOUT = {
 const MODE_ABOUT = ['A NOTE SAYS A LINE THE WAY PEOPLE SPEAK', 'A NOTE SAYS A LINE IN THE RHYTHM OF THE SONG', 'EVERY NOTE SINGS THE NEXT SYLLABLE'];
 const FLOW_ABOUT = ['EVERY NOTE YOU WRITE SAYS ONE SYLLABLE', 'STRESSED SYLLABLES ON THE BEAT', 'STRESSED SYLLABLES BETWEEN THE BEATS', 'THREE PLACES TO A BEAT', 'FAST RUNS OF 16THS', 'THREE, THREE, TWO', 'A LITTLE BEHIND THE BEAT'];
 
-const area = (c) => clamp(c.area ?? 0, 0, 3);
+const area = (c) => clamp(c.area ?? 0, 0, ENV);
 const defsOf = (obj, a) => (a === 1 ? VOICE : a === 2 ? EXPR : a === 3 ? PERF[obj.p.mode] : null);
-export const singerRows = (app, obj) => TOP + (area(app.ui.inst) ? defsOf(obj, area(app.ui.inst)).length : 3);
+export const singerRows = (app, obj) => TOP + (area(app.ui.inst) === ENV ? envelopeRows(app, obj) : area(app.ui.inst) ? defsOf(obj, area(app.ui.inst)).length : 2);
 export function defaultSinger() { return { type: 'singer', name: 'SOUL F', text: 'I feel alive.', p: Object.fromEntries(SINGER_PARAMS.map((d) => [d.k, d.def])) }; }
 const say = (app) => app.project.say;
 /** Words of the instrument now, asked for again when the text, the voice or a pronunciation changed. */
@@ -52,11 +52,11 @@ function wrapped(text, w) {
 }
 
 export function renderSinger(app, g, obj, headerInfo, curveOn) {
-  const c = app.ui.inst, a = area(c), tabs = c.row === 3; let x = 1;
-  AREAS.forEach((name, i) => { g.put(x, 5, ` ${name} `, i === a ? (tabs ? 'i c' : 'i') : 'h').zone(x, 5, name.length + 2, 1, name, `data-vkey="area${i}"`); x += name.length + 3; });
-  if (a === 0) renderText(app, g, obj, c); else renderList(app, g, obj, c, a, curveOn);
+  const c = app.ui.inst, a = area(c), tabs = c.row === 3; let x = 0;
+  AREAS.forEach((name, i) => { const text = i === ENV ? ` ${name}` : ` ${name} `; g.put(x, 4, text, i === a ? (tabs ? 'i c' : 'i') : tabs ? 'h' : '').zone(x, 4, text.length, 1, name, `data-vkey="area${i}"`); x += text.length; });
+  if (a === ENV) renderEnvelopes(app, g, obj, { base: TOP }); else if (a === 0) renderText(app, g, obj, c); else renderList(app, g, obj, c, a, curveOn);
   if (c.row < 3) headerInfo(app, g, obj);
-  else if (tabs) { info(g, app, [[['WHAT IT SAYS', 'WHO SAYS IT', 'HOW IT FEELS', 'HOW TEXT AND NOTES COME TOGETHER'][a], 'd']]); hints(g, [['←→', 'AREA'], ['↓', 'ITS KNOBS'], ['A', 'HEAR']]); }
+  else if (tabs) { info(g, app, [[['WHAT IT SAYS', 'WHO SAYS IT', 'HOW IT FEELS', 'HOW TEXT AND NOTES COME TOGETHER', 'HOW IT STARTS, HOLDS AND FADES'][a], 'd']]); hints(g, [['←→', 'AREA'], ['↓', 'ITS KNOBS'], ['PLAY', 'LISTEN']]); }
   return g;
 }
 
@@ -65,13 +65,11 @@ function renderText(app, g, o, c) {
   if (!editingText(app)) { const l = wrapped(o.text, INNER.w); l.slice(0, INNER.h).forEach((line, i) => g.put(INNER.x, INNER.y + i, i === INNER.h - 1 && l.length > INNER.h ? line.slice(0, INNER.w - 3) + '...' : line, 'h')); }
   g.zone(BOX.x, BOX.y, BOX.w, BOX.h, 'Edit English text', 'data-vkey="text"');
   const n = w?.syl.length ?? 0, lines = w?.lines.length ?? 0;
-  g.put(1, 14, 'SOUNDS', row === 1 ? 'h b' : 'd').put(10, 14, busy ? 'READING...' : lines > 1 ? `${n} SYL. ${lines} LINES` : `${n} SYLLABLE${n === 1 ? '' : 'S'}`, row === 1 ? 'i c' : 'h').put(28, 14, '▸', 'a').zone(1, 14, 28, 1, 'Show the sounds', 'data-vkey="sounds"');
-  g.put(1, 16, 'HEAR', row === 2 ? 'h b' : 'd').put(10, 16, ' SPEAK ', row === 2 && !c.col ? 'i c' : 'h').put(18, 16, ' SING ', row === 2 && c.col ? 'i c' : 'h').zone(10, 16, 7, 1, 'Speak', 'data-vkey="speak"').zone(18, 16, 6, 1, 'Sing', 'data-vkey="sing"');
+  g.put(1, 15, 'SOUNDS', row === 1 ? 'h b' : 'd').put(10, 15, busy ? 'READING...' : lines > 1 ? `${n} SYL. ${lines} LINES` : `${n} SYLLABLE${n === 1 ? '' : 'S'}`, row === 1 ? 'i c' : 'h').put(28, 15, '▸', 'a').zone(1, 15, 28, 1, 'Show the sounds', 'data-vkey="sounds"');
   if (row < 0) return;
   const odd = w?.unsure?.[0];
-  if (row === 0) { info(g, app, [[editingText(app) ? 'ENTER: A NEW LINE. TAP OUTSIDE: DONE' : 'ENGLISH. A NEW LINE IS A NEW VERSE LINE', 'd']]); hints(g, [['A', 'WRITE'], ['A+B', 'NEW TEXT']]); }
-  else if (row === 1) { info(g, app, [odd ? [`GUESSED: ${odd.toUpperCase().slice(0, 14)}. EDIT TO CHECK`, 'a'] : ['EVERY WORD AS SOUNDS, TO CORRECT ONE', 'd']]); hints(g, [['A', 'OPEN']]); }
-  else { info(g, app, [[c.col ? 'SCALE UP, A SYLLABLE A NOTE' : 'THE TEXT AS PEOPLE SPEAK IT', 'd']]); hints(g, [['A', 'HEAR'], ['←→', 'CHOOSE']]); }
+  if (row === 0) { info(g, app, [[editingText(app) ? 'ENTER: A NEW LINE. TAP OUTSIDE: DONE' : 'ENGLISH. A NEW LINE IS A NEW VERSE LINE', 'd']]); hints(g, [['A', 'WRITE'], ['A+B', 'NEW TEXT'], ['PLAY', 'LISTEN']]); }
+  else if (row === 1) { info(g, app, [odd ? [`GUESSED: ${odd.toUpperCase().slice(0, 14)}. EDIT TO CHECK`, 'a'] : ['EVERY WORD AS SOUNDS, TO CORRECT ONE', 'd']]); hints(g, [['A', 'OPEN'], ['PLAY', 'LISTEN']]); }
 }
 
 /** The six or so knobs of an area, a picture above them where one says more than numbers. */
@@ -92,7 +90,7 @@ function renderList(app, g, o, c, a, curveOn) {
   if (notes) noteReport(app, g, o, y0 + defs.length + 1);
   if (sel < 0) return;
   const d = defs[sel], about = d.k === 'voice' && castOf(o.p.voice) ? 'FOUR AT ONCE. THEY SING CHORDS TOO' : d.k === 'mode' ? MODE_ABOUT[o.p.mode] : d.k === 'flow' ? FLOW_ABOUT[o.p.flow] : c.tight && a === 3 && d.k === 'density' ? `${c.tight} SYLLABLE${c.tight > 1 ? 'S' : ''} TOO FAST TO UNDERSTAND` : ABOUT[d.k] ?? '';
-  info(g, app, [[about || d.label, 'd']]); hints(g, [...PARAM_HINTS, ['A', 'HEAR']]);
+  info(g, app, [[about || d.label, 'd']]); hints(g, [...PARAM_HINTS, ['PLAY', 'LISTEN']]);
 }
 /** How the notes of the phrase and the syllables of the text go together: said here instead of swallowing words. */
 function noteReport(app, g, o, y) {
@@ -112,10 +110,6 @@ function setKnob(app, o, d, v) {
   if (d.k === 'route') app.engine.patchChanged(app.ui.instId); else app.engine.paramChanged(app.ui.instId);
   if (['voice', 'mode', 'artic', 'mood', 'much', 'second', 'mix'].includes(d.k)) wordsNow(app, o);
 }
-/** The text once through: spoken, or on a scale around the note the voice is at home on. */
-function hear(app, o, sung) {
-  app.engine.hearSinger?.(o, { notes: sung ? [0, 2, 4, 5, 7, 5, 4, 2, 0].map((n) => auditionKey(o) + n) : null });
-}
 function write(app, o) {
   const { ui } = app, id = ui.instId, here = () => ui.screen === 'inst' && !ui.menu?.open && ui.instId === id && app.project.instruments[id] === o && area(ui.inst) === 0;
   if (!here()) return; ui.inst.row = TOP;
@@ -131,31 +125,27 @@ export function singerTap(app, k) {
   if (k === 'text') { write(app, o); return; }
   if (k.startsWith('area')) { Object.assign(c, { area: +k.slice(4), row: 3, top: 0, col: 0 }); return; }
   if (k === 'sounds') { app.goView('vsounds'); return; }
-  if (k === 'speak' || k === 'sing') { c.row = TOP + 2; c.col = +(k === 'sing'); hear(app, o, k === 'sing'); return; }
   const i = +k.slice(3), d = defsOf(o, area(c))[i]; if (c.row === TOP + i) { app.snapshot({ type: 'edit' }); setKnob(app, o, d, wrap(o.p[d.k] + 1, d.max + 1)); } else c.row = TOP + i; // a second tap goes on to the next choice
 }
 
 export function singerInput(app, ev, o) {
   const { ui } = app, c = ui.inst, a = area(c), rows = singerRows(app, o);
-  if (ev.type === 'move' && (ev.dir === 'up' || ev.dir === 'down')) { c.row = wrap(c.row + (ev.dir === 'up' ? -1 : 1), rows); if (c.row === TOP + 2 && !a) c.col = 0; return true; }
+  if (ev.type === 'move' && (ev.dir === 'up' || ev.dir === 'down')) { c.row = wrap(c.row + (ev.dir === 'up' ? -1 : 1), rows); return true; }
   if (c.row === 3) {
-    if (ev.type === 'move' || ev.type === 'edit') { if (ev.dir === 'left' || ev.dir === 'right') Object.assign(c, { area: wrap(a + (ev.dir === 'left' ? -1 : 1), 4), top: 0 }); return true; }
-    if (ev.type === 'a') { app.engine.preview(ui.instId, auditionKey(o)); return true; }
-    return false;
+    if (ev.type === 'move' || ev.type === 'edit') { if (ev.dir === 'left' || ev.dir === 'right') Object.assign(c, { area: wrap(a + (ev.dir === 'left' ? -1 : 1), AREAS.length), top: 0 }); return true; }
+    return ev.type === 'a';
   }
   const row = c.row - TOP;
+  if (a === ENV) return envelopeInput(app, ev, o, TOP);
   if (a === 0) {
     if (row === 0) { if (ev.type === 'aUp' && ev.tap) { write(app, o); return true; } if (ev.type === 'del') { o.text = 'I feel alive.'; app.engine.paramChanged(ui.instId); return true; } return ev.type === 'a' || ev.type === 'edit'; }
-    if (row === 1) { if (ev.type === 'a') { app.goView('vsounds'); return true; } return ev.type === 'edit'; }
-    if (ev.type === 'move') { c.col = ev.dir === 'right' ? 1 : 0; return true; }
-    if (ev.type === 'a') { hear(app, o, !!c.col); return true; }
-    return ev.type === 'edit';
+    if (ev.type === 'a') { app.goView('vsounds'); return true; }
+    return ev.type === 'edit' || ev.type === 'move';
   }
   const d = defsOf(o, a)[row];
   if (ev.type === 'edit') { const v = { [d.k]: o.p[d.k] }; if (d.enumLabels) setKnob(app, o, d, wrap(v[d.k] + Math.sign(STEP[ev.dir]) * (ev.dir === 'up' || ev.dir === 'down' ? -1 : 1), d.max + 1)); else if (editParam(d, v, ev.dir)) setKnob(app, o, d, v[d.k]); return true; }
   if (ev.type === 'del') { setKnob(app, o, d, d.def); return true; }
-  if (ev.type === 'a') { app.engine.preview(ui.instId, auditionKey(o)); return true; }
-  return ev.type === 'move';
+  return ev.type === 'move' || ev.type === 'a';
 }
 
 /* ---------- SOUNDS: every word once, how it is said and who says so ---------- */
@@ -173,7 +163,7 @@ const short = (t, n) => (t.length > n ? `${t.slice(0, n - 1).trimEnd()}+` : t);
 export const vsounds = listPage({
   id: 'vsounds', path: 'INST/SOUNDS', parent: 'inst', empty: 'WRITE A TEXT FIRST',
   help: { about: 'EVERY WORD OF THE TEXT AS SOUNDS. A WORD THAT COMES OUT WRONG: WRITE HOW IT SOUNDS. THE SONG REMEMBERS IT.',
-    keys: [['A', 'WRITE HOW IT SOUNDS'], ['A+PLAY', 'HEAR THE WORD'], ['A+B', 'BACK TO THE USUAL'], ['ZOR-A-VEL-IAN', 'CAPITALS: STRESSED'], ['Z AO1 R', 'OR REAL SOUNDS, 1: STRESSED'], ['B', 'BACK TO THE INSTRUMENT']] },
+    keys: [['A', 'WRITE HOW IT SOUNDS'], ['PLAY', 'LISTEN TO THE WORD'], ['A+B', 'BACK TO THE USUAL'], ['ZOR-A-VEL-IAN', 'CAPITALS: STRESSED'], ['Z AO1 R', 'OR REAL SOUNDS, 1: STRESSED'], ['B', 'BACK TO THE INSTRUMENT']] },
   lines: (app) => uniqueWords(app).map((x) => ({ left: x.w.toUpperCase().slice(0, 13).padEnd(14) + short(x.phones.join(' ').replace(/0/g, ''), 13), cls: x.how === 'guess' ? 'a' : x.how === 'own' ? 'h' : '', about: `${ipaOf(x.phones).slice(0, 22)}  ${FROM[x.how]}` })),
   act(app, i) {
     const x = uniqueWords(app)[i], id = app.ui.instId; if (!x) return; const c = app.ui.band.vsounds, y = 2 + i - (c.top ?? 0);
@@ -183,8 +173,8 @@ export const vsounds = listPage({
     } });
   },
   del(app, i) { const x = uniqueWords(app)[i]; if (x) { setSay(app, x.w, null); app.msg('BACK TO THE USUAL'); } },
-  play(app) { const c = app.ui.band?.vsounds, x = uniqueWords(app)[c?.row ?? 0]; if (x) app.engine.hearSinger?.(app.project.instruments[app.ui.instId], { text: x.w }); },
-  hint: [['A', 'WRITE'], ['A+▶', 'HEAR'], ['A+B', 'USUAL']],
+  play(app) { const c = app.ui.band?.vsounds, x = uniqueWords(app)[c?.row ?? 0]; if (x) app.engine.hearSinger?.(app.project.instruments[app.ui.instId], { text: x.w, mode: 0 }); },
+  hint: [['A', 'WRITE'], ['PLAY', 'LISTEN'], ['A+B', 'USUAL']],
 });
 function setSay(app, w, phones) {
   app.snapshot(); const p = app.project; if (phones) p.say = { ...p.say, [w]: phones }; else if (p.say) { const { [w]: _, ...rest } = p.say; if (Object.keys(rest).length) p.say = rest; else delete p.say; }

@@ -52,7 +52,7 @@ import { MASTER_CH, INPUT_CH, chOf, trackOf } from './state/fxdefs.js';
 import { MAX_TRACKS, bankFrom, setTracks, swapTracks } from './state/tracks.js';
 import { startRoll, stopRoll, padKitId } from './screens/drums.js';
 import { toggleFxSlot, openFxList, pickFx, bottomAction } from './screens/fx.js';
-import { previewInstrument, useSample, currentInst, clearTypeCache, plays } from './screens/instrument.js';
+import { previewInstrument, useSample, currentInst, clearTypeCache, plays, hearKey, voiceKitId } from './screens/instrument.js';
 import { instAt } from './screens/tracker.js';
 import { toggleLock } from './screens/turing.js';
 import { TOOL_ROW } from './screens/tools.js';
@@ -1485,6 +1485,17 @@ function perfOut() {
   app.msg(out ? `T${col + 1} STOPS AFTER THIS CHAIN` : player.live[col]?.stop ? `T${col + 1} IS NOT PLAYING` : `T${col + 1} KEEPS PLAYING`);
 }
 
+/* PLAY plays what the page shows: song, chain, phrase, and on the pages of a sound the sound, for as long as the key is held.
+   A song that runs is stopped by it, as everywhere; EDIT+PLAY lets one hear the sound even then. */
+const SOUND_PAGES = ['inst', 'module', 'cables', 'mods', 'voice'];
+app.playHeld = () => input.held.has('start');
+function hearSound() {
+  const id = ui.screen === 'voice' ? voiceKitId(app) ?? ui.instId : ui.instId, inst = project.instruments[id], hold = app.playHeld();
+  if (!inst) { app.msg('NO INSTRUMENT HERE YET'); return; }
+  if (inst.type === 'kit') app.hitPad(id, ui.screen === 'inst' ? SCREENS.inst.padAt(app) : ui.pad ?? 0);
+  else if (inst.type === 'singer') engine.hearSinger(inst, { hold });
+  else engine.preview(id, hearKey(inst), 0.9, undefined, 0, hold);
+}
 function playKey(type) {
   engine.unlock();
   const v = home(ui.screen);
@@ -1493,8 +1504,9 @@ function playKey(type) {
     case 'play':
       if (v === 'song' && ui.perf) { perfPlay(); return; }
       if (player.playing) { player.stop(); ui.mon.fill(null); app.msg('STOPPED'); return; }
+      if (SOUND_PAGES.includes(ui.screen)) { hearSound(); return; }
       if (v === 'chain' && ui.chainId !== null && ui.chainId !== undefined) startPlayback({ mode: 'chain', track: ui.track, chainId: ui.chainId }, `LOOPING CHAIN ${hex(ui.chainId)}`);
-      else if (['phrase', 'step', 'curves', 'inst', 'mods', 'macros'].includes(v)) startPlayback({ mode: 'phrase', track: ui.track, phraseId: ui.phraseId }, `LOOPING PHRASE ${hex(ui.phraseId)}`);
+      else if (['phrase', 'step', 'curves', 'macros'].includes(v)) startPlayback({ mode: 'phrase', track: ui.track, phraseId: ui.phraseId }, `LOOPING PHRASE ${hex(ui.phraseId)}`);
       else startPlayback({ mode: 'song', row: ui.song.row }, `PLAYING SONG FROM ROW ${hex(ui.song.row)}`);
       return;
     case 'playSong':
@@ -1518,9 +1530,7 @@ function playKey(type) {
     case 'clearMS': project.tracks.forEach((x) => { x.mute = false; x.solo = false; }); engine.updateTracks(); app.msg('MUTES AND SOLOS CLEARED'); return;
     case 'preview': {
       if (SCREENS[ui.screen].hear) { SCREENS[ui.screen].hear(app); return; }
-      const inst = project.instruments[ui.instId];
-      if (inst?.type === 'kit') app.hitPad(ui.instId, ui.pad);
-      else if (inst) engine.preview(ui.instId, auditionKey(inst, plays(inst) ? 60 : (ui.last.note < 60 ? ui.last.note : 45)));
+      hearSound();
       return;
     }
     default:
@@ -1530,6 +1540,7 @@ function playKey(type) {
 /* ---------- buttons ---------- */
 const PLAY_KEYS = ['play', 'playSong', 'cue', 'solo', 'mute', 'clearMS', 'preview'];
 function onInput(ev) {
+  if (ev.type === 'playUp') { engine.letGo(); return; }
   // the tour lets only the inputs of its current task through (and none between tasks)
   if (inputGate && !inputGate(ev)) { needsDraw = true; return; }
   if (ui.menu.open) { menuInput(app, ev); needsDraw = true; return; }
@@ -1974,7 +1985,7 @@ function turn(e) {
   const d = drag;
   const enc = d.enc;
   const delta = (d.y - e.clientY) + (e.clientX - d.x) * 0.6;
-  const v = enc.max >= 16 ? d.start + (delta * enc.max) / 170 : d.start + delta / 22;
+  const v = enc.max >= 16 ? d.start + ((enc.travel ? d.y - e.clientY : delta) * enc.max) / d.travel : d.start + delta / 22;
   // a slider (absolute) stands under the finger; edge: the part at each end that already counts as all the way
   const edge = enc.edge ?? 0, at = enc.absolute ? ((e.clientX - d.rect.left) / d.rect.width - edge) / (1 - 2 * edge) * enc.max : v;
   recordTurned(() => enc.set(clamp(Math.round(at), 0, enc.max)));
@@ -2009,7 +2020,7 @@ screenEl.addEventListener('pointerdown', (e) => {
     enc.focus?.();
     dragging = true;
     touch = enc.touch && enc.touch.c !== null && enc.touch.c !== undefined ? { ...enc.touch, screen: ui.screen, until: Infinity } : null;
-    drag = { id: e.pointerId, enc, x: e.clientX, y: e.clientY, start: enc.get() };
+    drag = { id: e.pointerId, enc, x: e.clientX, y: e.clientY, start: enc.get(), travel: enc.travel ? z.getBoundingClientRect().height * enc.travel : 170 }; // (a fader stays under the finger)
     if (enc.absolute) { drag.rect = z.getBoundingClientRect(); turn(e); }
   } else if (d.vkey !== undefined) {
     if (isSinger(project.instruments[ui.instId])) singerTap(app, d.vkey); else vocalTap(app, d.vkey);
@@ -2066,7 +2077,8 @@ screenEl.addEventListener('pointerdown', (e) => {
   } else if (d.go === 'perform') { ui.menu.open = false; app.goView('song'); if (!ui.perf) app.togglePerf(); }
   else if (d.go === 'song' && ui.perf && home(ui.screen) === 'song' && !ui.menu.open) app.togglePerf();
   else if (d.go) { ui.menu.open = false; if (d.go === 'undo') app.undo(); else app.goView(d.go); }
-  else if (d.envnext !== undefined) { ui.env.row = 0; SCREENS.env.input(app, { type: 'move', dir: 'right' }); }
+  else if (d.envnext !== undefined) { SCREENS.inst.input(app, { type: 'nextEnvelope' }); }
+  else if (d.front !== undefined) { SCREENS.inst.tapFront(app, d.front); }
   else if (d.cutnext !== undefined) { ui.cuts.row = 1; SCREENS.cuts.input(app, { type: 'move', dir: 'right' }); }
   // COMMANDS list: a tap opens a group or chooses a command, a second tap on a command uses it
   else if (d.cmd !== undefined) { if (!d.cmd.startsWith('g:') && ui.fxhelp.cur === d.cmd) app.snapshot(); SCREENS.fxhelp.input(app, { type: 'tapCmd', key: d.cmd }); }
@@ -2075,7 +2087,7 @@ screenEl.addEventListener('pointerdown', (e) => {
   else if (d.exrow !== undefined) { SCREENS.export.input(app, { type: 'tapRow', key: d.exrow }); }
   else if (d.toreal !== undefined) { app.snapshot(); SCREENS.inst.acoustic(app); }
   else if (d.lanes !== undefined) { SCREENS.lanes.tapLane(app, d.lanes); }
-  else if (d.instview !== undefined) { SCREENS.inst.input(app, { type: 'instView' }); }
+  else if (d.instview !== undefined) { SCREENS.inst.input(app, { type: 'instView', what: d.instview }); }
   else if (d.exch !== undefined) { SCREENS.export.input(app, { type: 'tapCh', t: +d.exch }); }
   else if (d.groovetrack !== undefined) { SCREENS.groove.input(app, { type: 'tapTrack', track: +d.groovetrack }); }
   else if (d.smprow !== undefined) { app.snapshot(); SCREENS.smpedit.input(app, { type: 'tapRow', row: +d.smprow }); }

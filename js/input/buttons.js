@@ -129,6 +129,7 @@ export function createInput(deckEl, emit, onGesture, onMods = () => {}) {
     setKeyDown(deckEl, key, false);
     if (DIRS.includes(key) && repeat?.key === key) stopRepeat();
     if (key === 'a') emit({ type: 'aUp', tap: !used.a }); // tap: A was not part of a combo
+    if (key === 'start') emit({ type: 'playUp' }); // (a sound one listens to ends with it)
     if (key === 'b' && !used.b) emit({ type: 'b' });
     if (key === 'select' && !cloneTimer) selByShift = false;
     if (MODS.has(key)) onMods(held, used[key] ? null : key);
