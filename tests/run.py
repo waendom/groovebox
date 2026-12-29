@@ -599,12 +599,14 @@ def app_checks(browser, base):
     lr = page.evaluate("""async () => { const a = groovebox, p = a.project, wait = (ms) => new Promise((r) => setTimeout(r, ms));
       const keep = JSON.stringify(p.rec); a.engine.unlock(); a.player.stop(); a.ui.instId = 2; a.ui.track = 3; a.go('phrase');
       delete p.rec.strength; p.rec.quant = 1; p.rec.countIn = 0; a.ui.rec = true; a.player.start({ mode: 'phrase', track: 3, phraseId: a.ui.phraseId }, 0);
-      const sd = a.engine.stepDur() * 1000; for (let i = 0; i < 400 && !(a.player.playing && a.player.stepIndex > 4); i++) await wait(10); a.pianoDown(62); await wait(sd * 0.3); a.pianoUp(62); await wait(sd * 0.3);
+      const sd = a.engine.stepDur() * 1000; const till = async (ok) => { for (let i = 0; i < 2000 && !ok(); i++) await wait(10); };
+      // (what is played before the start is heard is not recorded: wait for the sound, not for the player, which is ahead of it)
+      await till(() => a.player.playing && a.engine.heard > (a.player.countInEnd ?? Infinity) + 3 * sd / 1000); a.pianoDown(62); await wait(sd * 0.3); a.pianoUp(62); await till(() => p.phrases[a.ui.phraseId].some((st) => st.n === 62 && st.len));
       a.player.stop(); a.ui.rec = false; Object.assign(p.rec, JSON.parse(keep));
       const codes = p.phrases[a.ui.phraseId].flatMap((st) => st.fx.filter(Boolean).map((f) => f.c));
       const note = p.phrases[a.ui.phraseId].find(st => st.n===62 && st.len && Number.isInteger(st.micro));
-      return { micro: note?.micro, len: note?.len, single: codes.filter((c) => c.length !== 3) }; }""")
-    add(res, 'App', 'Live-Aufnahme speichert Timing und Länge separat', not lr['single'] and abs(lr.get('micro',100))<=48 and lr.get('len',0)>0, str(lr))
+      return { micro: note?.micro ?? null, len: note?.len ?? 0, single: codes.filter((c) => c.length !== 3), cells: p.phrases[a.ui.phraseId].map((st, i) => (st.n === null ? 0 : [i, st.n, st.len, st.micro, st.i])).filter(Boolean), said: a.ui.msg?.text }; }""")
+    add(res, 'App', 'Live-Aufnahme speichert Timing und Länge separat', not lr['single'] and lr['micro'] is not None and abs(lr['micro']) <= 48 and lr['len'] > 0, str(lr))
 
     quiet_console(res, 'Seiten', errors)
     ctx.close()
@@ -1243,8 +1245,8 @@ def app_more_checks(browser, base):
       u.inst.row = 3; I('move', 'right'); const cycled = u.env.k !== k0; I('b'); const back = u.inst.view !== 'env' && u.screen === 'inst';
       const syn = Number(Object.keys(p.instruments).find((k) => p.instruments[k].type === 'synth' && !p.instruments[k].macros)); u.instId = syn; u.inst.row = 0; a.dirty(); await frame();
       const way = [0]; for (let n = 0; n < 9; n++) { I('move', 'down'); way.push(u.inst.row); if (!u.inst.row) break; }
-      const m = p.instruments[syn].modules.find((x) => x.type === 'env').p, keep = { ...m };
-      u.inst.row = 5; u.env.k = 0; u.env.col = 0; I('edit', 'up'); await frame(); const strip = JSON.stringify(m) !== JSON.stringify(keep) && /ATTACK/.test(text()); Object.assign(m, keep);
+      const envs = () => p.instruments[syn].modules.filter((x) => x.type === 'env'), keep = envs().map((x) => ({ ...x.p }));
+      u.inst.row = 5; u.env.k = 0; u.env.col = 0; u.msg = null; I('edit', 'up'); await frame(); const strip = envs().filter((x, i) => x.p.a !== keep[i].a).length === 1 && /ATTACK/.test(text()); envs().forEach((x, i) => Object.assign(x.p, keep[i]));
       a.go('song'); return { opened, pad, graph: /AMP/.test(txt) && txt.includes('ATTACK') && txt.includes('HOLD') && /DECAY|RING/.test(txt), edited, cycled, back, way, strip }; }""")
     add(res, 'App', 'ENVELOPES: Ansicht auf INST per OPT und mit den Pfeilen, Drums pro Pad (A/H/D), Werte bearbeitbar, auch an der Linie unter den Knobs',
         ev['opened'] and ev['pad'] == 2 and ev['graph'] and ev['edited'] and ev['cycled'] and ev['back'] and ev['strip'] and ev['way'] == [0, 1, 2, 2.5, 3, 4, 5, 0], str(ev))
