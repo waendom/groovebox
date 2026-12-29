@@ -430,7 +430,7 @@ def app_checks(browser, base):
 
     # KNOBS: a CLASSIC preset loads with its own six knobs on the INST page; EDIT+→ turns one (the parameters move,
     # the info line says which), DEL puts it back, A on TYPE and a tap on PARAMS/KNOBS switch to the engine's
-    # parameter list and back; an instrument without knobs keeps its page
+    # parameter list and back; the instrument from before has its own page again
     kn = page.evaluate("""async () => { const a = groovebox, u = a.ui;
       const id = u.instId, keep = JSON.stringify(a.project.instruments[id]);
       const draw = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
@@ -443,10 +443,10 @@ def app_checks(browser, base):
       a.screenInput({ type: 'del' }); const reset = inst.p.fb === fb0 && inst.p.l2 === 95;
       u.inst.row = 0; u.inst.tcol = 0; a.screenInput({ type: 'a' }); a.dirty(); await draw();
       const params = document.getElementById('screen').innerText.includes('ALGO');
-      document.querySelector('[data-instview="1"]').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 9 })); a.dirty(); await draw();
+      document.querySelector('[data-instview="knobs"]').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 9 })); a.dirty(); await draw();
       const back = document.getElementById('screen').innerText.includes('PRESSURE');
       a.project.instruments[id] = JSON.parse(keep); a.engine.instrumentReplaced(id); a.dirty(); await draw();
-      const plain = !document.getElementById('screen').innerText.includes('PRESSURE') && !document.querySelector('[data-instview="1"]');
+      const plain = !document.getElementById('screen').innerText.includes('PRESSURE');
       u.inst.row = 3; a.go('song');
       return { shows, turned, said, reset, params, back, plain }; }""")
     add(res, 'App', 'Regler: CLASSIC-Preset lädt mit 6 eigenen Reglern, EDIT+→ dreht, DEL zurück, A auf TYPE / Tipp wechselt zu den Parametern', all(kn.values()), str(kn))
@@ -1230,28 +1230,24 @@ def app_more_checks(browser, base):
     add(res, 'App', 'Export WAV über die PROJECT-Seite: Fenster, ganzer Mix nahtlos (Datei, 24 Bit, Spitzen unter -1 dBFS)',
         wx.get('label') and wx.get('done') and wx['name'].endswith('-mix-loop-' + str(page.evaluate("() => Math.round(groovebox.project.bpm)")) + 'bpm.wav') and wx['bits'] == 24 and wx['sec'] > 1 and wx['peakDb'] <= -0.99, str(wx))
 
-    # ENVELOPES: OPT on INST opens them; drums per pad (AMP attack edits the pad), ←→ cycles, OPT goes back; ENV zone opens too
-    ev = page.evaluate("""async () => { const a = groovebox, p = a.project, u = a.ui;
-      const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-      const kit = Number(Object.keys(p.instruments).find((k) => p.instruments[k].type === 'kit'));
-      u.instId = kit; a.go('inst'); u.inst.row = 6; a.screenInput({ type: 'b' }); await frame();
-      u.env.row = 0;
-      const opened = u.screen === 'env', pad = u.pad, txt = document.querySelector('#screen').innerText;
-      u.env.k = 0; u.env.row = 2; const a0 = p.instruments[kit].pads[pad].p.attack; a.screenInput({ type: 'edit', dir: 'right' });
-      const edited = p.instruments[kit].pads[pad].p.attack === a0 + 1; p.instruments[kit].pads[pad].p.attack = a0;
-      u.env.row = 0; a.screenInput({ type: 'move', dir: 'right' }); const cycled = u.env.k === 1;
-      a.screenInput({ type: 'b' }); const back = u.screen === 'inst';
-      const syn = Number(Object.keys(p.instruments).find((k) => p.instruments[k].type === 'synth')); u.instId = syn; u.inst.row = 0; a.dirty(); await frame();
-      const z = document.querySelector('.zone[data-go="env"]'); const r = z?.getBoundingClientRect();
-      return { opened, pad, graph: txt.includes('AMP') && txt.includes('ATTACK') && txt.includes('HOLD') && /DECAY|RING/.test(txt), edited, cycled, back,
-        zone: r ? [r.left + r.width / 2, r.top + r.height / 2] : null }; }""")
-    if ev.get('zone'):
-        page.mouse.click(*ev['zone']); time.sleep(0.2)
-        ev['zoneOpens'] = page.evaluate("() => groovebox.ui.screen") == 'env'
-        ev['synthEnv'] = 'ENV 1' in page.evaluate("() => document.querySelector('#screen').innerText")
-        page.evaluate("() => groovebox.go('song')")
-    add(res, 'App', 'ENVELOPES: OPT auf INST öffnet, Drums pro Pad (A/H/D), Werte bearbeitbar, ENV-Feld öffnet auch',
-        ev['opened'] and ev['pad'] == 2 and ev['graph'] and ev['edited'] and ev['cycled'] and ev['back'] and ev.get('zoneOpens') and ev.get('synthEnv'), str(ev))
+    # ENVELOPES are a view of INST: an OPT tap or the line KNOBS PARAMS ENVELOPE, which the arrows reach; drums per pad
+    # (AMP attack edits the pad); ←→ on the first line takes the next one; OPT goes back; the strip under the knobs has them too
+    ev = page.evaluate("""async () => { const a = groovebox, p = a.project, u = a.ui, I = (type, dir) => a.screenInput({ type, dir });
+      const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))), text = () => document.querySelector('#screen').innerText;
+      const first = (t) => Number(Object.keys(p.instruments).find((k) => p.instruments[k].type === t)), now = () => document.querySelector('[data-instview].i')?.dataset.instview;
+      const kit = first('kit'); u.instId = kit; a.go('inst'); u.inst.view = null; u.inst.row = 6; I('b'); await frame();
+      const pad = u.pad, opened = u.screen === 'inst' && u.inst.view === 'env', txt = text(), v = p.instruments[kit].pads[pad].p, a0 = v.attack;
+      while (u.inst.row > 3) I('move', 'up'); const k0 = u.env.k; 
+      const seen = []; for (let n = 0; n < 8; n++) { seen.push(u.inst.row); I('move', 'down'); if (u.inst.row === 3) break; }
+      u.inst.row = 5; let edited = false; for (let r = 4; r < 9 && !edited; r++) { u.inst.row = r; I('edit', 'right'); edited = v.attack === a0 + 1; } v.attack = a0;
+      u.inst.row = 3; I('move', 'right'); const cycled = u.env.k !== k0; I('b'); const back = u.inst.view !== 'env' && u.screen === 'inst';
+      const syn = Number(Object.keys(p.instruments).find((k) => p.instruments[k].type === 'synth' && !p.instruments[k].macros)); u.instId = syn; u.inst.row = 0; a.dirty(); await frame();
+      const way = [0]; for (let n = 0; n < 9; n++) { I('move', 'down'); way.push(u.inst.row); if (!u.inst.row) break; }
+      const m = p.instruments[syn].modules.find((x) => x.type === 'env').p, keep = { ...m };
+      u.inst.row = 5; u.env.k = 0; u.env.col = 0; I('edit', 'up'); await frame(); const strip = JSON.stringify(m) !== JSON.stringify(keep) && /ENV/.test(text()); Object.assign(m, keep);
+      a.go('song'); return { opened, pad, graph: /AMP/.test(txt) && txt.includes('ATTACK') && txt.includes('HOLD') && /DECAY|RING/.test(txt), edited, cycled, back, way, strip }; }""")
+    add(res, 'App', 'ENVELOPES: Ansicht auf INST per OPT und mit den Pfeilen, Drums pro Pad (A/H/D), Werte bearbeitbar, auch im Streifen unter den Knobs',
+        ev['opened'] and ev['pad'] == 2 and ev['graph'] and ev['edited'] and ev['cycled'] and ev['back'] and ev['strip'] and ev['way'] == [0, 1, 2, 2.5, 3, 4, 5, 0], str(ev))
 
     # sampler: ●REC records the microphone (a fake one here) into a new sample of this sampler
     ctx.grant_permissions(['microphone'])

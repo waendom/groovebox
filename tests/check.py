@@ -53,6 +53,7 @@ def parts():
         'grain': (('module', 'grain', 'grain_checks'), 20, [SOUND, 'js/screens/instrument.js', 'tests/grain.py'], 1),
         'mixer': (('module', 'mixer', 'mixer_checks'), 25, [SOUND, 'js/screens/groups.js', 'js/screens/fx.js', 'js/main.js', 'tests/mixer.py'], 1),
         'singer': (('module', 'singer', 'singer_checks'), 40, APP + ['tests/singer.py'], .9),
+        'front': (('module', 'front', 'front_checks'), 40, APP + ['tests/front.py'], .9),
         'long': (('module', 'long', 'long_checks'), 25, APP + ['tests/long.py'], .8),
         'history': (('module', 'history', 'history_checks'), 60, APP + ['tests/history.py'], .8),
         'project': (('module', 'project', 'project_checks'), 25, APP + ['tests/project.py'], .8),

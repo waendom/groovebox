@@ -60,7 +60,7 @@ project.instruments[1]=migrateInst(defaultOf('choir'));Object.assign(ui.inst,{ro
 assert.match(lines()[2],/VOCAL/);assert.equal(obj().p.direct,255);assert.ok(lines()[8].includes('MIXED'));
 for(const n of [0,128,255]){vocalTap(app,'mix'+n);assert.equal(obj().p.balance,n);}
 for(let i=0;i<5;i++){vocalTap(app,'v'+i);assert.equal(obj().p.vowel,i);}
-event('instView');assert.equal(page().encs.length,6);event('instView');
+event('instView');assert.equal(page().encs.length,8);event('instView');
 {const {out}=render(obj(),{note:52});assert.ok(out.every(v=>Number.isFinite(v)&&Math.abs(v)<1)&&out.some(v=>Math.abs(v)>.01));}
 ui.inst.row=0;event('edit','left');assert.equal(obj().type,'acoustic');
 assert.ok(isRecorded(VOCAL_PRESETS[0]())&&!isRecorded(defaultOf('acoustic'))&&!isRecorded(singerPresets[6]()));

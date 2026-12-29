@@ -99,7 +99,7 @@ export const mods = {
       const d = MOD_TYPES[m.type].params[c.row - 3];
       info(g, app, [[`${MOD_TYPES[m.type].name} `, 'd'], [`${d.label} `, ''], [String(d.fmt(m.p[d.k])), 'h']]);
     }
-    hints(g, [['A+←→', 'SET'], ['A+↑↓', 'x16'], ['B+←→', 'INST'], ['PLAY', 'LISTEN']]);
+    hints(g, [['A+←→', 'SET'], ['A+↑↓', 'x16'], ['PLAY', 'LISTEN']]);
     return g;
   },
   input(app, ev) {

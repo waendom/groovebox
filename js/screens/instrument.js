@@ -270,7 +270,7 @@ function sampleState(app, id) {
 export const inst = {
   help: {
     about: 'THE SOUND OF THIS TRACK. LOAD A PRESET, OR CHANGE THE TYPE ON THE TOP LINE AND TURN ITS KNOBS.',
-    keys: [['PLAY', 'LISTEN, AS LONG AS YOU HOLD IT'], ['A+ARROWS', 'CHANGE A VALUE'], ['KNOBS, PARAMS ...', 'LEFT/RIGHT: OTHER VIEW'], ['OPT', 'ENVELOPE, AND BACK'], ['A+LEFT/RIGHT ON TYPE', 'CHANGE THE TYPE'], ['A ON LOAD/SAVE', 'PRESETS'], ['SHIFT+UP', 'MODS (LFOS, ENVELOPES)'],
+    keys: [['PLAY', 'LISTEN WHILE YOU HOLD IT'], ['A+ARROWS', 'CHANGE A VALUE'], ['KNOBS, PARAMS ...', 'LEFT/RIGHT: OTHER VIEW'], ['OPT', 'ENVELOPE, AND BACK'], ['A+LEFT/RIGHT ON TYPE', 'CHANGE THE TYPE'], ['A ON LOAD/SAVE', 'PRESETS'], ['SHIFT+UP', 'MODS (LFOS, ENVELOPES)'],
       ['A ON SAMPLE', 'SAMPLE LIST, IMPORT'], ['A ON MODULE', 'OPEN ITS KNOBS (SYNTH)'], ['A ON PATCH', 'THE CABLES (SYNTH)'],
       ['B+LEFT/RIGHT', 'PREV/NEXT INSTRUMENT'], ['SHIFT+B / SHIFT+A', 'COPY / PASTE'], ['SHIFT+LEFT', 'PHRASE']],
   },
@@ -314,7 +314,7 @@ export const inst = {
     }
     if (obj.type === 'acoustic') keys.push(['REC + PLAY', 'RECORDS KNOBS YOU TURN'], ['~ / A+B', 'HAS A CURVE / ERASE IT']);
     return { about, keys: [...keys, ['A ON TYPE', 'KNOBS / PARAMETERS'], ['A+LEFT/RIGHT ON TYPE', 'CHANGE TYPE'],
-      ['PLAY', 'LISTEN, WHILE YOU HOLD IT'], ['OPT', 'ENVELOPE'], ['SHIFT+UP', 'MODS'], ['A ON TIC', 'INSTRUMENT TABLE'], ['B+LEFT/RIGHT', 'PREV/NEXT INSTRUMENT'],
+      ['PLAY', 'LISTEN WHILE YOU HOLD IT'], ['OPT', 'ENVELOPE'], ['SHIFT+UP', 'MODS'], ['A ON TIC', 'INSTRUMENT TABLE'], ['B+LEFT/RIGHT', 'PREV/NEXT INSTRUMENT'],
       ['A ON LOAD/SAVE', 'PRESETS'], ['SHIFT+B / SHIFT+A', 'COPY/PASTE INST']] };
   },
   render(app) {
@@ -503,7 +503,7 @@ export const inst = {
       return ev.type === 'move' || ev.type === 'edit' || ev.type === 'a';
     }
     if (view === 'knobs') return knobInput(app, ev, obj);
-    if (view === 'env') return headInput(app, ev, obj);
+    if (view === 'env' && obj.type !== 'singer') return headInput(app, ev, obj);
     if (isVocalPage(obj.type)) {
       if (c.row < 3) return paramInstInput(app, ev, obj, [null,null]);
       return pageInput(app,ev,obj);
@@ -771,7 +771,7 @@ function renderParamInst(app, g, obj, defs) {
           : pd.k === 'pedal' ? 'DOWN: NOTES RING AFTER YOU LET GO'
           : pd.k === 'route' ? 'FX: THROUGH THE TRACK EFFECTS. DR: DRY' : '';
     info(g, app, about ? [[about, 'd']] : [[pd.label, 'd'], [' ', ''], [String(pd.fmt(curveOn(app, obj)(pd.k)?.value ?? obj.p[pd.k])), 'h']]);
-    hints(g, [...PARAM_HINTS, ['PLAY', 'LISTEN'], ['B+←→', 'INST']]);
+    hints(g, [...PARAM_HINTS, ['PLAY', 'LISTEN']]);
   }
   return g;
 }
@@ -841,8 +841,8 @@ function renderSampler(app, g, obj) {
   if (sel >= 0) { if (sel < c.top) c.top = sel; if (sel >= c.top + SMP_VISIBLE) c.top = sel - SMP_VISIBLE + 1; } else c.top = 0;
   const defs = all.slice(c.top, c.top + SMP_VISIBLE);
   paramRows(g, 9, defs, obj.p, sel - c.top, curveOn(app, obj));
-  if (c.top + SMP_VISIBLE < all.length) g.put(28, 17, '▼', 'd');
-  if (c.top > 0) g.put(28, 9, '▲', 'd');
+  if (c.top + SMP_VISIBLE < all.length) g.put(22, 17, '▼', 'd');
+  if (c.top > 0) g.put(22, 9, '▲', 'd');
   rightPanel(g, app, 'inst');
   if (c.row < 3) headerInfo(app, g, obj);
   else if (c.row === 3 && recCol) {
@@ -861,7 +861,7 @@ function renderSampler(app, g, obj) {
     const extra = pd.k === 'slice' ? (obj.p.slice === SLICE_FREE ? '  EDIT OPENS THE SLICES' : slices ? `  SLICES FROM C-4 UP` : '  PLAYED ACROSS THE KEYS') : pd.k === 'route' ? '  FX: TRACK EFFECTS. DR: DRY' : '';
     info(g, app, [[pd.label, 'd'], [' ', ''], [String(pd.fmt(obj.p[pd.k])), 'h'], [extra, 'd']]);
     }
-    hints(g, [...PARAM_HINTS, ['B+←→', 'INST'], ['PLAY', 'LISTEN']]);
+    hints(g, [...PARAM_HINTS, ['PLAY', 'LISTEN']]);
   }
   return g;
 }
@@ -1147,7 +1147,7 @@ export const module = {
     const shown = (pd.fmtCtx && pd.fmtCtx(value, m.p)) || pd.fmt(value);
     info(g, app, [[pd.label, 'd'], [' ', ''], [String(shown), 'h'],
       m.type === 'filter' && pd.k === 'cutoff' ? ['  THE COMMAND CUT SETS IT TOO', 'd'] : m.type === 'output' && pd.k === 'route' ? ['  FX: TRACK EFFECTS. DRY: WITHOUT', 'd'] : ['', '']]);
-    hints(g, [...PARAM_HINTS, ['PLAY', 'LISTEN']]);
+    hints(g, [['A+ARROWS', 'CHANGE'], ['PLAY', 'LISTEN']]);
     return g;
   },
   input(app, ev) {
@@ -1314,7 +1314,7 @@ export const voice = {
       const about = (`  ${idle ?? pd.about ?? DRUM_ABOUT[key]}`).slice(0, 43 - pd.label.length - 1 - String(def.fmt(def.get())).length);
       info(g, app, [[`${pd.label} `, ''], [String(def.fmt(def.get())), 'h'], [about, idle ? 'a' : 'd']]);
     }
-    hints(g, c.row === 0 ? [c.col > 3 ? ['A', c.col === 4 ? 'OPEN LIST' : 'SAVE'] : ['A+←→', 'CHANGE'], ['B+←→', 'PAD'], ['SHIFT+↑', 'PADS']] : [['A+←→', 'TURN'], ['A+↑↓', knobAt(c, pad) === 'make' ? 'x5' : 'x16'], ['B+←→', 'PAD'], ['PLAY', 'LISTEN']]);
+    hints(g, c.row === 0 ? [c.col > 3 ? ['A', c.col === 4 ? 'OPEN LIST' : 'SAVE'] : ['A+←→', 'CHANGE'], ['B+←→', 'PAD'], ['SHIFT+↑', 'PADS']] : [['A+←→', 'TURN'], ['A+↑↓', knobAt(c, pad) === 'make' ? 'x5' : 'x16'], ['PLAY', 'LISTEN']]);
     return g;
   },
   /** A finger on the picture at (x, y), 0 to 1: the square it takes (null: there is none). */
