@@ -56,6 +56,17 @@ export function setSteps(ph, n, spare = []) {
   while (ph.length < to) ph.push(rest.shift() ?? emptyStep());
   return rest;
 }
+const blank = (st) => st.n === null && st.v === null && st.i === null && !st.fx.some(Boolean) && !st.notes?.length && !st.locks?.length;
+/** Nothing written on this page of a phrase that has several (only then can it be taken out). */
+export const emptyPage = (ph, page) => pagesOf(ph) > 1 && ph.slice(page * PAGE, page * PAGE + PAGE).every(blank);
+/** Takes one page out of a phrase, the ones after it move up; old recorded knob moves go with it. False when it is the only one. */
+export function removePage(p, id, page) {
+  const ph = p.phrases[id], from = page * PAGE;
+  if (!ph || pagesOf(ph) < 2 || from >= ph.length) return false;
+  ph.splice(from, PAGE);
+  for (const lane of Object.values(p.motion?.[id] ?? {})) if (Array.isArray(lane)) lane.splice(from, PAGE);
+  return true;
+}
 /** Twice as long, the second half like the first. False when that is too long. */
 export function doublePhrase(ph) {
   if (ph.length * 2 > MAX_STEPS) return false;

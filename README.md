@@ -91,7 +91,8 @@ STORAGE AT RISK when the browser may clear this site's data, SAVE FAILED. A fail
 
 ## Long phrases and sixteen tracks
 
-A phrase has 16 steps unless you change it: tap OPTION in PHRASE, LENGTH, 1 to 128 steps. EDIT doubles it with its notes. Long
+A phrase has 16 steps unless you change it: tap OPTION in PHRASE, LENGTH, 1 to 128 steps. EDIT twice doubles it with its
+notes; PAGE deletes the page you are on, and is only there when the phrase has several. Long
 ones are shown in pages of 16 (OPTION + up/down, or a tap on 2/4 in the first line) and take a bar per page in a chain.
 A length that is no whole bar, 12 or 20 steps, runs on over the bars against the other tracks for as long as the track plays
 it, and begins again with the song's loop.
@@ -414,7 +415,7 @@ stay editable. Old mixes may sound different at the same fader positions.
 
 ### Duplicate a reference
 
-Open PHRASE from a chain. Tap OPTION, choose DUPLICATE and press EDIT.
+Open PHRASE from a chain. Press SHIFT+OPTION, then EDIT (or tap OPTION and choose DUPLICATE), and EDIT once more.
 The copy opens in the first empty chain row below the source. It has
 its own notes, FX and curves. The instrument numbers stay linked.
 

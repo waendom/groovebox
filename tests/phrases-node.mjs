@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Player } from '../js/sequencer/player.js';
 import { migrateProject } from '../js/state/migrate.js';
 import { emptyProject, chain, ph } from '../js/state/demo.js';
-import { chainBars, chainAt, rowBars, setSteps, doublePhrase, stepName, emptyStep } from '../js/state/phrases.js';
+import { chainBars, chainAt, rowBars, setSteps, doublePhrase, emptyPage, removePage, stepName, emptyStep } from '../js/state/phrases.js';
 import { NOTE_OFF } from '../js/state/notes.js';
 import { curveValues } from '../js/sequencer/locks.js';
 import { instOn, ringSteps } from '../js/state/steps.js';
@@ -86,6 +86,12 @@ const four = [ph({ 0: 'C-3 70 01', 6: 'E-3 50 01', 12: 'G-3 -- --' }), ph({ 3: '
   same(setSteps(y, 32, spare), []); same(y, x); setSteps(y, 40); same(y[39], emptyStep());
   assert.ok(doublePhrase(x)); assert.equal(x.length, 64); same(x[2], x[34]); assert.ok(doublePhrase(x)); assert.ok(!doublePhrase(x)); assert.equal(setSteps(x, 500) && x.length, 128);
   ok('Instruments, gates and curves go round the whole phrase; LENGTH and DOUBLE');
+  // a page goes out of the middle, what was after it moves up, with old recorded knob moves
+  const q = { phrases: { 3: Array.from({ length: 40 }, (_, i) => ({ ...emptyStep(), n: i < 16 || i > 31 ? i : null })) }, motion: { 3: { cutoff: Array.from({ length: 40 }, (_, i) => i) } } }, z = q.phrases[3];
+  assert.deepEqual([0, 1, 2].map((k) => emptyPage(z, k)), [false, true, false]); assert.ok(removePage(q, 3, 1)); assert.equal(z.length, 24); assert.equal(z[16].n, 32); assert.equal(q.motion[3].cutoff[16], 32);
+  assert.ok(removePage(q, 3, 1)); assert.equal(z.length, 16); assert.ok(!removePage(q, 3, 0)); assert.equal(z.length, 16); assert.ok(!emptyPage([...Array(16)].map(emptyStep), 0), 'the only page stays');
+  z.push(...Array.from({ length: 16 }, emptyStep)); z[20].locks = [{ key: 'cutoff', value: 9, mode: 'HOLD' }]; assert.ok(!emptyPage(z, 1), 'a curve is something, too');
+  ok('PAGE: one page is taken out, never the last one');
 }
 {
   // TAKE: bars of a long phrase go into one copy of it; one of 12 becomes what was heard

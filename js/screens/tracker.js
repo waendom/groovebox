@@ -7,12 +7,13 @@ import { rightPanel, info, hints, title, who } from '../ui/panel.js';
 import { hex, clamp, noteName, NOTE_MIN, NOTE_MAX, NOTE_OFF } from '../state/notes.js';
 import { COMMANDS, COMMAND_ORDER, GROUPS } from '../sequencer/commands.js';
 import { tableOf } from './table.js';
-import { chainLength, chainBars, pagesOf, pageOf, stepName, lengthName } from '../state/phrases.js';
+import { chainLength, chainBars, pagesOf, pageOf, stepName, lengthName, emptyPage } from '../state/phrases.js';
 import { emptyChain } from '../state/demo.js';
 import {
   wrap, STEP, MOVE, newChain, newPhrase, newInstrumentId, cloneChain, clonePhrase, cloneInstrument,
   gridEdit, markOf, selLines, pasteHint, withPlacing,
 } from './common.js';
+import { TOOL_ROW } from './tools.js';
 import { synthPreset } from '../state/presets.js';
 import { typeName } from './instrument.js';
 import { sliceCountOf } from '../state/schema.js';
@@ -477,7 +478,7 @@ export const phrase = {
       const inst = p.instruments[instAt(app, ph, c.row)];
       const n = st.n;
       const ghost = added?.[c.row], who = p.band?.players?.[instAt(app, ph, c.row)]?.role ?? 'TURING';
-      let txt = n === null && ghost ? `${who} PLAYS ${noteName(ghost.n)} HERE. TAKE WRITES IT` : n === null ? `${pages > 1 ? stepName(ph, c.row) + ' ' : ''}EMPTY. EDIT INSERTS ${noteName(limitKey(inst, ui.last.note))}` : n === NOTE_OFF ? 'NOTE OFF' : noteName(n);
+      let txt = n === null && ghost ? `${who} PLAYS ${noteName(ghost.n)} HERE. TAKE WRITES IT` : emptyPage(ph, c.row >> 4) ? `PAGE ${(c.row >> 4) + 1} IS EMPTY. OPT, THEN EDIT DELETES IT` : n === null ? `${pages > 1 ? stepName(ph, c.row) + ' ' : ''}EMPTY. EDIT INSERTS ${noteName(limitKey(inst, ui.last.note))}` : n === NOTE_OFF ? 'NOTE OFF' : noteName(n);
       if (n !== null && n !== NOTE_OFF && inst?.type === 'kit') txt += `  PAD ${n - 59} ${inst.pads[n - 60]?.name ?? '-'}`;
       if (n !== null && n !== NOTE_OFF && inst?.type === 'sampler' && sliceCountOf(inst)) txt += n - 60 >= 0 && n - 60 < sliceCountOf(inst) ? `  SLICE ${n - 59}` : '  NO SLICE HERE';
       if (n !== null && n !== NOTE_OFF && inst?.type === 'singer') { const w = sungAt(app, app.ui.phraseId, c.row, instAt(app, ph, c.row)); if (w) txt += '  ' + w; }
@@ -591,9 +592,12 @@ export const phrase = {
         else { if (st.fx[d.f]) ui.last.fx = { ...st.fx[d.f] }; st.fx[d.f] = null; }
         return true;
       case 'clone':
+        // SHIFT+OPT, then EDIT duplicates in SONG and CHAIN; here the tools open on DUPLICATE, which says where the copy goes
+        app.goView('phtools'); app.ui.tools.row = TOOL_ROW.DUPLICATE; ui.msg = null; // (nothing is being selected any more)
+        return true;
       case 'b':
-        // an OPT tap (not part of a combination) opens the tools for the whole phrase
-        app.goView('phtools');
+        // an OPT tap (not part of a combination) opens the tools for the whole phrase; from an empty page on PAGE, which deletes it
+        app.goView('phtools'); if (emptyPage(ph, c.row >> 4)) app.ui.tools.row = TOOL_ROW.PAGE;
         return true;
       case 'deepClone':
         if (d.k === 'i' && st.i !== null && p.instruments[st.i]) {

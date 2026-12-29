@@ -86,7 +86,9 @@ def long_checks(browser, base, add=None):
     page.wait_for_timeout(120)
     tools = js('() => [u.screen, u.tools.row]')
     key('KeyX')
-    key('KeyX')
+    asked = js('() => p.phrases[u.phraseId].length')
+    for _ in range(3):
+        key('KeyX')
     long = js("() => { const ph = p.phrases[u.phraseId]; return [ph.length, [16, 32, 48].every((k) => JSON.stringify(ph.slice(k, k + 16)) === JSON.stringify(ph.slice(0, 16)))]; }")
     key('ArrowDown', 'KeyX')
     three = js('() => p.phrases[u.phraseId].length')
@@ -104,9 +106,19 @@ def long_checks(browser, base, add=None):
     turned = js('() => u.phrase.row')
     page.locator('#screen [aria-label="Next page"]').tap()
     touched = js('() => u.phrase.row')
-    check('LENGTH: OPT öffnet, EDIT verdoppelt mit Noten, Abgeschnittenes kommt zurück; Seiten mit Pfeilen, OPT+Pfeil und Tippen',
-          tools == ['phtools', 0] and long == [64, True] and three == 48 and odd == 45 and 'RUNS ON' in odd_text and back == [48, True] and walked == 17 and '2/3' in text and turned == 33 and touched == 1 and not errors,
+    check('LENGTH: OPT öffnet, EDIT fragt und verdoppelt mit Noten, Abgeschnittenes kommt zurück; Seiten mit Pfeilen, OPT+Pfeil und Tippen',
+          tools == ['phtools', 0] and asked == 16 and long == [64, True] and three == 48 and odd == 45 and 'RUNS ON' in odd_text and back == [48, True] and walked == 17 and '2/3' in text and turned == 33 and touched == 1 and not errors,
           f'{tools} {long} {three} {odd} {back} {walked} {turned} {touched} {errors[:1]}')
+
+    # the way out of a second page that nobody wanted: OPT, EDIT on an empty one; one with notes asks; the only page has no such line
+    r = js("""() => { const keep = JSON.stringify(p), I = (type, more) => a.screenInput({ type, ...more }), tap = () => { I('a'); I('aUp', { tap: true }); }, ph = () => p.phrases[u.phraseId], txt = () => SCR.phtools.render(a).rows.map((r) => r.map((c) => c[0]).join('')).join('\\n');
+      const SCR = window.SCR, first = JSON.stringify(ph().slice(0, 16)), E = () => ({ n: null, v: null, i: null, fx: [null, null, null] }); ph().splice(16, 128, ...Array.from({ length: 16 }, E)); u.tools.row = 0; u.phrase.row = 20; u.phrase.col = 0; u.msg = null; a.go('phrase');
+      const says = SCR.phrase.render(a).rows.map((r) => r.map((c) => c[0]).join('')).some((l) => l.includes('PAGE 2 IS EMPTY')); I('b'); const line = txt().includes('2 OF 2, EMPTY'); tap();
+      const gone = [u.screen, ph().length, JSON.stringify(ph()) === first, u.phrase.row === 4]; I('b'); const alone = !/PAGE +\\d OF/.test(txt()), at = u.tools.row; u.screen = 'phrase';
+      ph().push(...Array.from({ length: 16 }, E)); ph()[18].n = 50; u.phrase.row = 0; I('b'); const top = u.tools.row; I('move', { dir: 'down' }); const second = u.tools.row; I('edit', { dir: 'right' }); tap(); const asks = ph().length; tap(); const did = [ph().length, u.screen];
+      I('clone'); const dup = [u.screen, u.tools.row, ph().length]; u.tools.row = 0; Object.assign(p, JSON.parse(keep)); a.go('phrase'); return { says, line, gone, alone, at, top, second, asks, did, dup }; }""") if js("async () => { window.SCR = (await import('/js/screens/index.js')).SCREENS; return true; }") else None
+    check('PAGE: OPT und EDIT löschen eine leere Seite, eine mit Noten fragt; die Duplizier-Geste steht auf DUPLICATE und verlängert nichts',
+          r['says'] and r['line'] and r['gone'] == ['phrase', 16, True, True] and r['alone'] and r['at'] == 0 and r['top'] == 0 and r['second'] == 8 and r['asks'] == 32 and r['did'] == [16, 'phrase'] and r['dup'] == ['phtools', 7, 16] and not errors, f'{r} {errors[:1]}')
 
     # NOTE and CURVES show the page the cursor is on; a finger draws there
     js("() => { u.phrase.row = 20; const ph = p.phrases[u.phraseId]; Object.assign(ph[20], { n: 60, v: 90, i: ph.find((x) => x.i !== null).i }); a.goView('step'); }")
