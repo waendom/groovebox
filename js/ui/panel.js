@@ -1,16 +1,18 @@
 // Shared screen furniture, the same on every page:
 //   line 0   the page and what it shows           line 1   the track, and one fact about the page (who)
 //   cols 1-29, lines 2-18   the page's own area: it starts where SONG's rows start, one cell from the frame
-//   cols 32-42   transport, track levels, map: one cell from the frame as well
+//   cols 32-42   transport, track levels, map, the notes of the phrase (roll.js): one cell from the frame as well
 //   line 19  info        line 20   key hints
-import { VIEWS, home, mapViews } from '../screens/map.js';
+import { VIEWS, home, mapViews, tallMap } from '../screens/map.js';
+import { rollSvg, ROLL_W, ROLL_H } from './roll.js';
+import { CW, LH } from './grid.js';
 import { hex, noteName } from '../state/notes.js';
 import { conv } from '../state/schema.js';
 import { watch, turned } from '../state/morph.js';
 import { heldPairs } from './modhints.js';
 import { bankFrom, bankTracks } from '../state/tracks.js';
 
-const X = 32, W = 11, MAP_Y = 14; // MAP_Y: the line of SONG, CHAIN, PHRASE, INST, MACROS on the small map
+const X = 32, W = 11;
 export const PAGE_X = 1, PAGE_W = 29;
 
 /**
@@ -83,9 +85,15 @@ export const rightPanel = (g, app, screenId) => g.screen(() => {
     meter(g, X + 4 + far, y, lvl, W - 4 - far);
   });
 
-  const views = mapViews(app);
-  // live recording state (while a macro learns, its lines are taken: over the levels then)
-  const ry = ui.learn ? 2 : 11;
+  const views = mapViews(app), here = home(screenId);
+  if (!views[here] && VIEWS[here]) views[here] = VIEWS[here];
+  // Levels, map and roll stand under each other, centred, with the same room between them: 16 px from letter to letter
+  // (the levels end 183 px down). The map's letters stand half a line lower (s-v) for that; a tall map has 8 px.
+  // MAP_Y: the line of SONG, CHAIN, PHRASE, INST, MACROS on the small map
+  const tall = tallMap(app, views), MAP_Y = tall ? 13 : 12, half = tall ? '' : ' v', room = tall ? 8 : 16, foot = 17; // foot: how far down a letter reaches in its line, with the shadow it throws
+  const mapEnd = (MAP_Y + Math.max(0, ...Object.values(views).map((v) => v.r))) * LH + foot + (tall ? 0 : 8), rollY = Math.min(mapEnd + room, 19 * LH - ROLL_H);
+  // live recording state, over the levels
+  const ry = 2;
   if (ui.rec) {
     const counting = player.playing && player.countInEnd && engine.now < player.countInEnd;
     g.put(X, ry, ' '.repeat(W)).put(X, ry, counting ? 'COUNT-IN' : 'REC', 'i r').put(X + (counting ? 9 : 4), ry, `T${ui.track + 1}`, 'r');
@@ -94,12 +102,10 @@ export const rightPanel = (g, app, screenId) => g.screen(() => {
   // LEARN of a macro (macros.js) runs over the pages until one goes back to K
   if (ui.learn) {
     const n = turned(p, ui.learn.tr, watch(p, ui.learn.tr, [ui.instId], ui.learn.was)).length;
-    g.put(X, 11, ` LEARN ${ui.learn.k + 1} `, ui.blink ? 'i a' : 'a b');
-    // (short beside the U of CURVES, the one letter that stands as high as this line)
-    if (views.curves?.r === -2) g.put(X, 12, String(n), 'h').put(X + 3, 12, n ? '▸K' : '', 'a b');
-    else g.put(X, 12, `${n} KNOB${n === 1 ? '' : 'S'}`, 'h').put(X + 8, 12, n ? '▸ K' : '', 'a b');
-    g.zone(X, 11, W, 2, 'Learning done', 'data-go="macros"');
-  }
+    const y = Math.round(rollY / LH); // in place of the roll
+    g.put(X, y, ` LEARN ${ui.learn.k + 1} `, ui.blink ? 'i a' : 'a b').put(X, y + 1, `${n} KNOB${n === 1 ? '' : 'S'}`, 'h').put(X + 8, y + 1, n ? '▸ K' : '', 'a b');
+    g.zone(X, y, W, 2, 'Learning done', 'data-go="macros"');
+  } else g.gfx(X + (W - (ROLL_W - 2) / CW) / 2, rollY / LH, ROLL_W / CW, ROLL_H / LH, rollSvg(app), 'roll');
 
   // above the levels: CLIP while the mix goes over 0 dBFS, or NOT SAVED when the autosave failed
   const alarm = ui.clipUntil > performance.now() ? 'CLIP >0 DB' : ui.saveError ? 'NOT SAVED!' : '';
@@ -108,23 +114,21 @@ export const rightPanel = (g, app, screenId) => g.screen(() => {
   // mini-map: single letters like the M8 (rows -2..3, columns 0..5), two cells apart and centred under TRACK
   // LEVEL; the view you are in is inverse
   const mx = (c) => X + 2 * c - 1;
-  const here = home(screenId);
   const perfHere = ui.perf && here === 'song';
-  if (!views[here] && VIEWS[here]) views[here] = VIEWS[here];
   for (const [id, v] of Object.entries(views)) {
     const cls = id === here && !perfHere ? 'i' : v.r === views[here]?.r ? '' : 'd';
     // while a macro learns, the way back to it blinks
-    if (id === 'macros' && ui.learn) { if (ui.blink) g.put(mx(v.c), MAP_Y + v.r, 'K', 'a m'); }
+    if (id === 'macros' && ui.learn) { if (ui.blink) g.put(mx(v.c), MAP_Y + v.r, 'K', `a m${half}`); }
     // a new skip back recording: its S blinks until you go there
-    else if (id === 'skip' && ui.skipNew && id !== here) { if (ui.blink) g.put(mx(v.c), MAP_Y + v.r, 'S', 'a m'); }
-    else g.put(mx(v.c), MAP_Y + v.r, v.code, cls ? `${cls} m` : 'm');
+    else if (id === 'skip' && ui.skipNew && id !== here) { if (ui.blink) g.put(mx(v.c), MAP_Y + v.r, 'S', `a m${half}`); }
+    else g.put(mx(v.c), MAP_Y + v.r, v.code, `${cls ? `${cls} ` : ''}m${half}`);
     // the map can be tapped to go there, like the menu's list of views (S also ends PERFORM)
-    if (id !== here || perfHere) g.zone(mx(v.c) - 0.5, MAP_Y + v.r, 2, 1, `Go to ${v.name}`, `data-go="${id}"`);
+    if (id !== here || perfHere) g.zone(mx(v.c) - 0.5, MAP_Y + v.r + (tall ? 0 : 0.5), 2, 1, `Go to ${v.name}`, `data-go="${id}"`);
   }
   // performance mode: a blinking F left of S, only while it is on
   if (ui.perf) {
-    if (ui.blink) g.put(mx(0), MAP_Y, 'F', perfHere ? 'i m' : 'a m');
-    if (!perfHere) g.zone(mx(0) - 0.5, MAP_Y, 2, 1, 'Go to PERFORM', 'data-go="perform"');
+    if (ui.blink) g.put(mx(0), MAP_Y, 'F', `${perfHere ? 'i' : 'a'} m${half}`);
+    if (!perfHere) g.zone(mx(0) - 0.5, MAP_Y + (tall ? 0 : 0.5), 2, 1, 'Go to PERFORM', 'data-go="perform"');
   }
 });
 

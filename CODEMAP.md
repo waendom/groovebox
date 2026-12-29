@@ -377,8 +377,10 @@ Migration `migrate.js` (`VERSION` 7: pads of the simulated drums from songs of v
 - Where am I: `title()` sets the page in bold behind its path, `tabs()` the open tab (bold, no line under it), the cursor's row and column labels are
   `'h b'` (class `s-b`, letters struck twice). The dark field is the cursor's alone (and this page on the map). A page inside another
   has ◂ and its path before its name (`title`, a tap goes back) and OPT BACK at the end of the hint line (`hints`, so the
-  pages' own lists leave it out). `▸` stands on what opens a page. The map stays plain: no bold, nothing above it (line `MAP_Y` in panel.js; CLIP and NOT SAVED take the line
-  TRACK LEVEL). In PHRASE the steps 0, 4, 8, C have bold numbers and darker empty cells (style `q`).
+  pages' own lists leave it out). `▸` stands on what opens a page. The map stays plain: no bold, nothing above it (REC, CLIP and NOT SAVED take the line
+  TRACK LEVEL). Levels, map and the notes of the phrase (`js/ui/roll.js`, `tests/roll-node.mjs`) stand centred under each other with the same
+  room between them: `MAP_Y`, `rollY` in panel.js; the map's letters half a line lower by the style `v`, except where it is five rows high (`tallMap`).
+  While a macro learns, LEARN stands in place of the roll. In PHRASE the steps 0, 4, 8, C have bold numbers and darker empty cells (style `q`).
   `ways` in tests/sequencer.py checks it on every page. Grey: `--dim` for text (3:1 at least), `--faint` for empty cells.
 - OPT alone never leaves a page that stands on the map. SHIFT + arrows do.
 - `step.edits` tells main.js which events need an undo snapshot: only an EDIT

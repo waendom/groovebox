@@ -168,8 +168,10 @@ See **? → MANUAL → GAMEPAD**.
 instrument the page works on, the effects that are on (A to D) and the level.
 A page draws in columns 1 to 29, from line 2 on, one cell from the frame. The
 right column (32 to 42) is the same everywhere: transport, TRACK LEVEL with
-the note and level of each track, and the map. The strip above the screen
-shows the wave of the track and its peak in dB.
+the note and level of each track, the map, and the notes of the phrase on a
+small piano roll (after the one of DOOM OS): a dot per step on the rows of the
+black keys, the step that plays as a dark column. On PHRASE it is the phrase
+you edit, elsewhere what the track plays. The strip above the screen shows the wave of the track and its peak in dB.
 
 The map shows what matters where you are: V and E below S while you are there; on P, T and B below it and N (on a
 note) or U above it. R stands left of T and J left of B once you are on them. If the phrase uses curves, a Turing

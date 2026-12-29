@@ -48,7 +48,7 @@ export const onNote = (app) => {
   return COLUMN.includes(home(ui.screen)) && ui.screen !== 'step' && ui.phrase?.col === 0 && (project.phrases?.[ui.phraseId]?.[ui.phrase.row]?.n ?? -1) >= 0;
 };
 /** PHRASE and the pages that belong to it. T and B show while you are on one of them, or while the phrase uses them. */
-const COLUMN = ['phrase', 'step', 'curves', 'turing', 'rhythm', 'band', 'jam'];
+export const COLUMN = ['phrase', 'step', 'curves', 'turing', 'rhythm', 'band', 'jam'];
 /** R stands beside T, J beside B: only while you are on one of the two. */
 const PAIRS = [['turing', 'rhythm'], ['band', 'jam']];
 /** MIXER and TRACK FX: only while you are on SONG, or on one of them. */
@@ -87,6 +87,9 @@ export function mapViews(app, at = null) {
   if (skip) out.skip = SKIP_VIEW;
   return out;
 }
+
+/** Two rows above PHRASE (N, and U over it), or room for them while N comes and goes with the cursor: so no letter moves with it. */
+export const tallMap = (app, views) => views.curves?.r === -2 || (COLUMN.includes(home(app.ui.screen)) && phraseUses(app).curves);
 
 /** Title of a view; a sub-view shows its path, like INST/MODULE. */
 const SUB_NAMES = { hist: 'HISTORY', hopt: 'OPTIONS', htracks: 'TRACKS', hev: 'EVENTS', takes: 'MOMENTS', perf: 'PERFORMANCE', groups: 'GROUPS', freeze: 'FREEZE', rsteps: 'STEPS', lanes: 'LANES', plr: 'PLAYER', plrknobs: 'DETAILS', plrkit: 'PADS', plrprof: 'PROFILE', blinks: 'CONNECTIONS', bchords: 'HARMONY', bform: 'FORM', bcond: 'CONDUCTOR', bstory: 'STORY', bcast: 'CAST', btake: 'TAKE', table: 'TABLE', smpedit: 'EDIT', vsounds: 'SOUNDS', cuts: 'SLICES', module: 'MODULE', cables: 'CABLES', presets: 'PRESETS', samples: 'SAMPLES', fxhelp: 'COMMANDS', projects: 'LOAD', prec: 'RECORDING', transfer: 'TRANSFER', system: 'SYSTEM', learn: 'LEARN', demos: 'DEMOS', export: 'EXPORT', fxlist: 'FX LIST', phtools: 'TOOLS', macro: 'SETUP', macropre: 'PRESETS' };
