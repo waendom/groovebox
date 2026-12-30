@@ -1263,6 +1263,7 @@ function useProject(fresh) {
   preview.stop();
   recorder.newSong(); // the tape belongs to the song that is gone
   player.band.forget();
+  engine.relief = 0; // a new song may have all its voices again
   engine.reload();
   preloadSamples();
   app.applySkin();
@@ -1354,7 +1355,7 @@ function pianoKeyFor(n) {
 }
 let bufferAt = 0;
 const sound = new SoundWatch();
-/** Nothing right comes out any more (j./audio/soundwatch.js): a new audio context, and the song goes on from the row it is in. */
+/** Nothing right comes out any more (js/audio/soundwatch.js): a new audio context, and the song goes on from the row it is in. */
 function healSound() {
   if (!sound.mayHeal(performance.now())) { app.msg('NO SOUND? PROJECT: AUDIO, RESTART ENGINE'); return; }
   const on = player.playing && { ...player.mode, row: player.pos.row, live: player.live.map((x) => x && { ...x }) };
@@ -1364,13 +1365,22 @@ function healSound() {
   if (on) player.start(on);
   app.msg('THE SOUND HAD STOPPED. STARTED AGAIN');
 }
+/** The device cannot keep up: a singer's chords, by far the dearest there is, get fewer notes for as long as this song is open. */
+function lighten() {
+  if (!engine.lighten()) return false;
+  app.msg(`DEVICE TOO SLOW: SINGER CHORDS GET ${engine.mouths} NOTE${engine.mouths > 1 ? 'S' : ''}`);
+  return true;
+}
 /** Twice a second while a song plays: does it drop out on this device? Then its next PLAY gets a longer buffer. */
 function watchBuffer(now) {
   if (now - bufferAt < 500) return;
   bufferAt = now;
-  if (sound.look(now, engine.now, engine.ctx, player.playing && !document.hidden)) healSound();
+  const drops = engine.dropouts(), plays = player.playing && !document.hidden, state = sound.look(now, engine.now, engine.ctx, plays, drops);
+  // (a browser that counts no dropouts: if starting again has not helped, it is the work after all)
+  if (state === 'gone' && !(drops === null && sound.healed.length && lighten())) healSound();
+  else if ((sound.strained(now, drops, engine.ctx, plays) || state === 'busy') && !lighten() && state === 'busy') app.msg('TOO MUCH FOR THIS DEVICE: FREEZE A TRACK');
   if (!player.playing) { buffer.seen = null; if (!taken.playing && !preview.playing) engine.rest(now); return; }
-  if (buffer.watch(now, engine.dropouts(), project.name, engine.buffer, engine.ctx)) app.msg('SOUND DROPPED OUT. STEADIER ON NEXT PLAY');
+  if (buffer.watch(now, drops, project.name, engine.buffer, engine.ctx)) app.msg('SOUND DROPPED OUT. STEADIER ON NEXT PLAY');
 }
 let frameId;
 function frame(now) {

@@ -70,7 +70,7 @@ flowchart TD
 | Pitch: steps of more than a semitone within 5 ms, share of all | 0.13 % | | 0.00 % |
 | How far the pitch wanders inside a note, median (semitones) | 1.2 to 1.4 | | 1.3 |
 | SOUL F, whole lines, D4 to A#4: 1.4 to 2.6 and 2.6 to 4.5 kHz against 0.2 to 0.7 kHz (dB) | -9 / -10 | -6 / -14 | -11 / -11 |
-| One more track with a singer, of real time, Chrome on the test machine | | 2.8 % | 3.8 % |
+| One more track with a singer, of real time, Chrome on the test machine | | 2.8 % | 3.8 % (the voice's own arithmetic 2.2 %, and 1.1 % since the weights stay at 8 bits, 30.12.2026) |
 | Preparing 32 syllables, first time (ms) | | 968 | 787 |
 | Download of the voice when it is first used, compressed (MB) | | 0.4 | 1.5, and 0.6 more for speaking |
 

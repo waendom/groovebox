@@ -614,18 +614,22 @@ export class Player {
     }
   }
 
+  /** A singer's voices on a track: as many as the chord of this step has notes, four at least; fewer if the device is too slow for that. */
+  mouthsFor(tr) { return this.e.relief ? this.e.mouths : Math.max(this.e.mouths ?? 4, this.chordSize?.[tr] ?? 1); }
+
   /**
    * One note with its own gate. glide: seconds to slide from the track's last gated note (it keeps that
    * note's slot), 0 for a slot of its own. Returns { slot, voice, end } or null; voice.gatedNote is
    * the note its voice plays now, so tables and arpeggios can tell when a slot went to another note.
    */
   timedNote(tr, id, note, velocity, len, time, sd, offset, fx, glide = 0, word = null) {
-    const notes = this.poly[tr], last = this.lastGate[tr];
+    const notes = this.poly[tr], last = this.lastGate[tr], top = 4 + (word ? this.mouthsFor(tr) : 16);
     let slot = 4;
+    if (word && this.e.relief) for (let i = notes.length; i--;) if (notes[i].slot >= top) notes.splice(i, 1); // their voices are gone (engine `lighten`)
     // a singer has one mouth: the next note goes on in the same voice
     if (word?.alone && last?.voice.gatedNote === last && last.voice.instId === id && notes.includes(last)) { notes.splice(notes.indexOf(last), 1); this.reserved[tr][last.slot] = time; }
     // a release already on the clock after this note would cut it: no slide from there
-    if (glide > 0 && last?.voice.gatedNote === last && last?.voice.instId === id && this.reserved[tr][last.slot] <= time + 1e-8) {
+    if (glide > 0 && last?.voice.gatedNote === last && last?.voice.instId === id && last.slot < top && this.reserved[tr][last.slot] <= time + 1e-8) {
       slot = last.slot;
       const i = notes.indexOf(last);
       if (i >= 0) notes.splice(i, 1);
@@ -633,11 +637,15 @@ export class Player {
       glide = 0;
       while (this.reserved[tr][slot] > time + 1e-8 || notes.some(x => x.slot === slot)) slot++;
     }
-    if (slot >= 20) {
+    // (a voice for every note that overlaps is too much for a singer: a chord takes the place of the one before)
+    if (slot >= top) {
       const oldest = notes.shift();
-      if (!oldest) return null;
-      oldest.voice.noteOff(time);
-      slot = oldest.slot;
+      if (oldest) { oldest.voice.noteOff(time); slot = oldest.slot; }
+      else if (!word) return null;
+      else { // all of them end within this step: the one that ends first begins anew
+        slot = 4; for (let k = 5; k < top; k++) if (this.reserved[tr][k] < this.reserved[tr][slot]) slot = k;
+        this.reserved[tr][slot] = time;
+      }
     }
     const voice = this.e.voice(tr, id, slot);
     this.passVoices[tr].add(voice);
@@ -769,6 +777,7 @@ export class Player {
     }
 
     if (st.notes?.length || st.len) {
+      (this.chordSize ??= [])[tr] = (st.notes?.length ?? 0) + (st.len ? (chord === null ? 1 : 4) : 0);
       Object.assign(this.bend[tr], { pit: 0, fin: 0, tbl: 0 });
       // A note alone can slide on from the last one: always with GLD, with the instrument's own GLIDE
       // only from a single note that ends about here (a held chord under a melody keeps ringing).
@@ -800,7 +809,7 @@ export class Player {
     // CHD: a chord. The track's own voice plays the lowest note, up to 3 more voices the others;
     // the chord of the step before lets go (its release rings on). Without CHD only one voice plays.
     const notes = chord !== null ? this.chordNotes(n, chord) : [n];
-    const extra = notes.slice(1).map((_, k) => this.e.voice(tr, instId, k + 1));
+    const extra = notes.slice(1, word && this.e.relief ? this.e.mouths : undefined).map((_, k) => this.e.voice(tr, instId, k + 1));
     const strings = inst.type === 'acoustic' && pluckedStrings(inst.p.model);
     const sweep = strings && extra.length && (strum & 127);
     const legato = strings && !sweep && glide > 0;

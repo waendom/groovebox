@@ -5,11 +5,20 @@
 // makes the controls of the voice from them). The words come once, when the node is made, or as a message when somebody edits
 // them while it plays. In a choir everybody gets the same orders, each a little later than the one before.
 /* global AudioWorkletProcessor, registerProcessor, sampleRate, currentTime */
-import { CONTROL_KEYS, END, Voice } from './core.js';
+import { CONTROL_KEYS, END, Voice, ready } from './core.js';
 import { REACH, controlsInto } from './express.js';
 
 const TOLD = ['trig', 'kind', 'syl', 'beat', 'vel', 'room', 'many', 'note', 'bend', 'accent'], N = TOLD.length, LONG = 64; // blocks remembered for those who are late
 const [TRIG, KIND, SYL, BEAT, VEL, ROOM, MANY, NOTE, BEND, ACCENT] = TOLD.map((_, i) => i), SIZE = CONTROL_KEYS.indexOf('size'), BREATH = CONTROL_KEYS.indexOf('breath');
+
+ready(sampleRate);
+// The words, by number: 3 MB for a short line, so they come once for all nodes that sing them (audio/singer.js `told`), with the
+// first of them. The newest are kept; who finds a number that is not here asks for it
+const WORDS = new Map(), KEPT = 12;
+function wordsOf({ id, lines } = {}) {
+  if (lines) { WORDS.delete(id); WORDS.set(id, lines); while (WORDS.size > KEPT) WORDS.delete(WORDS.keys().next().value); }
+  return WORDS.get(id) ?? null;
+}
 
 class VoxProcessor extends AudioWorkletProcessor {
   static get parameterDescriptors() {
@@ -19,13 +28,13 @@ class VoxProcessor extends AudioWorkletProcessor {
   }
   constructor({ processorOptions: o = {} } = {}) {
     super();
-    const cast = this.cast = o.cast ?? null, lines = (l, i) => (cast ? l?.[i] : l) ?? [];
-    this.voices = (cast ?? [null]).map((who, i) => { const v = new Voice(sampleRate, { seed: (o.seed ?? 1) + i * 7919, singer: who?.voice ?? o.singer ?? 0 }); v.words(lines(o.lines, i)); return v; });
+    const cast = this.cast = o.cast ?? null, mine = (l, i) => (cast ? l?.[i] : l) ?? [], words = wordsOf(o.words); if (o.words && !words) this.port.postMessage({ need: o.words.id });
+    this.voices = (cast ?? [null]).map((who, i) => { const v = new Voice(sampleRate, { seed: (o.seed ?? 1) + i * 7919, singer: who?.voice ?? o.singer ?? 0 }); v.words(mine(words, i)); return v; });
     this.parts = (cast ?? [null]).map((who, i) => { const a = ((who?.pan ?? 0) + 1) * Math.PI / 4, g = 1 / Math.sqrt(cast?.length ?? 1);
       return { who, trig: 0, late: Math.min(LONG - 1, Math.round((who?.late ?? 0) * sampleRate / 128)), up: (who?.up ?? 0) + (who?.cents ?? 0) / 100, size: who?.size ?? 0, l: Math.SQRT2 * Math.cos(a) * g, r: Math.SQRT2 * Math.sin(a) * g, g: 1 }; });
     this.told = new Float64Array(LONG * N); this.w = 0; this.one = cast ? new Float32Array(128) : null; this.ended = false;
     this.knob = new Float64Array(CONTROL_KEYS.length); this.now = new Float64Array(CONTROL_KEYS.length);
-    this.port.onmessage = ({ data }) => { if (data === 'end') { this.ended = true; for (const v of this.voices) v.free(); } else if (data.lines) this.voices.forEach((v, i) => v.words(lines(data.lines, i))); };
+    this.port.onmessage = ({ data }) => { if (data === 'end') { this.ended = true; for (const v of this.voices) v.free(); } else if (data.words) { const w = wordsOf(data.words); if (w) this.voices.forEach((v, i) => v.words(mine(w, i))); else this.port.postMessage({ need: data.words.id }); } };
   }
   process(_, outputs, p) {
     if (this.ended) return false;

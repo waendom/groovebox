@@ -6,7 +6,7 @@
 // written note, and long tones move the way the singer's own long tones did (holds-data.js).
 // Everything is allocated once: this runs in the audio thread and, the same to the last bit, in tests and exports.
 import { AGAIN, CONTROLS, END, JOIN, START, TIED } from './controls.js';
-import { kernel, bytesOf, weights } from './kernel.js';
+import { kernel, bytesOf, packed, weights } from './kernel.js';
 import { TONE } from './tone-data.js';
 import { TUNE } from './tune-data.js';
 import { HOLDS } from './holds-data.js';
@@ -29,14 +29,18 @@ let shared = null;
 function model(sr) {
   if (shared?.sr === sr) return shared;
   const k = kernel(), nf = sr > 60000 ? 2048 : 1024, cs = (n) => k.floats(Float32Array.from({ length: n + 4 }, (_, i) => (i & 1 ? Math.sin : Math.cos)(2 * Math.PI * (i >> 1) / n)));
-  const m = { sr, k, nf, hop: Math.round(sr * FRAME) }, w = weights(TONE.net), n = TONE.W, no = 8 * K + 1; m.last = [TONE.out, TONE.said].map((x) => { const o = weights(x); return [k.floats(o.subarray(0, n * no)), k.floats(o.subarray(n * no))]; }); m.W = n;
+  const m = { sr, k, nf, hop: Math.round(sr * FRAME) }, n = TONE.W; m.last = [TONE.out, TONE.said].map((x) => k.floats(packed(x))); m.W = n;
   const s = new Float32Array(bytesOf(TONE.norm).buffer); [m.em, m.es, m.nm, m.ns] = [0, 1, 2, 3].map((i) => s.slice(i * K, i * K + K)); m.shapes = s.slice(4 * K, 12 * K); // K × 8
   const minimum = k.floats(new Float32Array(bytesOf(TONE.phase).buffer)), win = k.floats(Float32Array.from({ length: nf }, (_, i) => Math.sqrt(0.5 - 0.5 * Math.cos(2 * Math.PI * i / nf))));
   const place = k.floats(Float32Array.from({ length: 1026 }, (_, i) => Math.min(K - 1.001, MEL(i * 18000 / 1024) / STEP))); m.bins = k.floats(Float32Array.from({ length: nf / 2 + 1 }, (_, i) => Math.min(K - 1.001, MEL(Math.min(18000, i * sr / nf)) / STEP)));
-  k.ex.setup(k.floats(w), minimum, cs(LT), cs(nf), win, nf, m.hop, sr, place, 1024 / 18000); m.wave = k.floats(Float32Array.from({ length: LT + LT / 4 + 2 }, (_, i) => Math.sin(2 * Math.PI * i / LT)));
-  const t = weights(TUNE.net), { PE, PS, kinds, singers } = TUNE; m.e1 = t.slice(0, kinds * PE); m.e2 = t.slice(kinds * PE, 2 * kinds * PE); m.sp = t.slice(2 * kinds * PE, 2 * kinds * PE + singers.length * PS); m.tune = k.floats(t.subarray(2 * kinds * PE + singers.length * PS)); m.ntune = 2 + 2 * PE + PS + 11;
+  k.ex.setup(k.floats(packed(TONE.net)), minimum, cs(LT), cs(nf), win, nf, m.hop, sr, place, 1024 / 18000); m.wave = k.floats(Float32Array.from({ length: LT + LT / 4 + 2 }, (_, i) => Math.sin(2 * Math.PI * i / LT)));
+  // (the first three parts of the pitch net are what stands for a sound or a singer: looked up here, not multiplied)
+  const t = weights(TUNE.net), { PE, PS, kinds, singers } = TUNE; m.e1 = t.slice(0, kinds * PE); m.e2 = t.slice(kinds * PE, 2 * kinds * PE); m.sp = t.slice(2 * kinds * PE, 2 * kinds * PE + singers.length * PS); m.tune = k.floats(packed(TUNE.net, { skip: 3 })); m.ntune = 2 + 2 * PE + PS + 11;
   m.holds = Object.fromEntries(Object.entries(HOLDS.takes).map(([who, list]) => [who, list.map((x) => new Int8Array(bytesOf(x).buffer))])); m.pool = []; return (shared = m);
 }
+
+/** Unpacks the networks before the first note asks for them: that takes longer than a block of sound. */
+export const ready = (sr) => { model(sr); };
 
 export class Voice {
   constructor(sr, { seed = 1, singer = 0 } = {}) {
@@ -86,7 +90,7 @@ export class Voice {
     const g = Math.min(n - 1, f + 1), d = this.warp[g] - this.warp[f], u = g === f || x < 0 || !(d > 0) ? 0 : Math.min(1, (x - this.warp[f]) / d), a = f * W, b = g * W, { H } = p, h = this.Hin; for (let j = 0; j < W; j++) h[j] = H[a + j] + (H[b + j] - H[a + j]) * u;
     if (f === n - 1 && p.stay && this.kind !== END) { const k = (x - this.warp[f]) / FRAME, len = p.stay.length / W, y = k % (2 * len - 2), z = y > len - 1 ? 2 * len - 2 - y : y, i = Math.min(len - 2, z | 0), v = z - i, w = Math.min(1, k / 16), q = i * W, r = p.stay; for (let j = 0; j < W; j++) h[j] += w * (r[q + j] + (r[q + W + j] - r[q + j]) * v); }
     this.kindNow = p.kind[f]; this.kindNext = p.next[f]; this.kindAge = p.since[f] + (f === n - 1 ? Math.max(0, (x - this.warp[f]) / FRAME) : 0);
-    const lf = CLAMP(Math.log2(this.f0 / 220), -1.6, 2), q = this.Q; q[0] = 1; q[1] = lf; q[2] = lf * lf - 0.5; q[3] = this.eff; const { ex } = this.m.k; const [last, lastB] = this.m.last[p.said ? 1 : 0]; ex.mouthout(this.p.h, last, lastB, this.p.q, this.p.mo, W, 8 * K + 1);
+    const lf = CLAMP(Math.log2(this.f0 / 220), -1.6, 2), q = this.Q; q[0] = 1; q[1] = lf; q[2] = lf * lf - 0.5; q[3] = this.eff; const { ex } = this.m.k; ex.mouthout(this.p.h, this.m.last[p.said ? 1 : 0], this.p.q, this.p.mo, W, 8 * K + 1);
     const o = this.now, mo = this.Mo; for (let j = 0; j <= 2 * K; j++) o[j] = mo[j]; o[2 * K] = CLAMP((o[2 * K] + 1) / 2, 0, 1);
     // a tone that is held: what the singer's own long tones did, from the same moment on in loudness, colour, breath and pitch
     // (another VOICE may be chosen in the middle of a note, and not every singer has as many long tones)

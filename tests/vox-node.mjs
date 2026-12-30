@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { PLAIN, SIMD } from '../js/vox/wasm.js';
-import { bytesOf, kernel, weights } from '../js/vox/kernel.js';
+import { bytesOf, kernel, packed, weights } from '../js/vox/kernel.js';
 import { CONTROL_KEYS, POINTS, Voice } from '../js/vox/core.js';
 import { TONE } from '../js/vox/tone-data.js';
 import { controlsOf } from '../js/vox/express.js';
@@ -20,8 +20,11 @@ function tone(x, t, near) { const f = 440 * 2 ** ((near - 69) / 12), lo = Math.f
 const voiceOf = (singer, o = {}, own = {}, seed = 3) => { const v = new Voice(sr, { seed, singer }); Object.assign(v.c, controlsOf(singer, o), own); return v; };
 const wav = (name, x) => { if (!dir) return; mkdirSync(dir, { recursive: true }); let m = 0; for (const v of x) m = Math.max(m, Math.abs(v)); const b = Buffer.alloc(44 + 2 * x.length); b.write('RIFF'); b.writeUInt32LE(36 + 2 * x.length, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(sr, 24); b.writeUInt32LE(2 * sr, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(2 * x.length, 40); x.forEach((v, i) => b.writeInt16LE(Math.round(Math.max(-1, Math.min(1, v / m * 0.8)) * 32767), 44 + 2 * i)); writeFileSync(`${dir}/${name}.wav`, b); };
 
-// the compiled part says the same with and without SIMD, and what it was taught fits the numbers that were written down
-{ const go = (code) => { const ex = new WebAssembly.Instance(new WebAssembly.Module(bytesOf(code))).exports, f = (p, n) => new Float32Array(ex.memory.buffer, p, n), put = (a) => { const p = ex.alloc(4 * a.length); f(p, a.length).set(a); return p; }, wave = (n, k) => Float32Array.from({ length: n }, (_, i) => Math.sin(i * k) * 0.4); const h = put(wave(16, 1.3)), w = put(wave(16 * 641, 0.37)), b = put(wave(641, 0.11)), q = put(Float32Array.of(1, 0.3, -0.4, 0.2)), o = ex.alloc(4 * 164); ex.mouthout(h, w, b, q, o, 16, 641); return f(o, 161).slice(); }, a = go(SIMD), b = go(PLAIN); assert.ok(a.every((v, i) => Number.isFinite(v) && Math.abs(v - b[i]) < 1e-4) && a.some((v) => Math.abs(v) > 0.1), 'SIMD and plain agree'); assert.equal(kernel(), kernel()); assert.equal(weights(TONE.out).length, (TONE.W + 1) * (8 * POINTS + 1)); }
+// the compiled part: with and without SIMD, and with either way of laying its weights, it says what the plain numbers say
+{ const no = 641, h = Float32Array.from({ length: TONE.W }, (_, i) => Math.sin(i * 1.3) * 0.4), q = Float32Array.of(1, 0.3, -0.4, 0.2), w = weights(TONE.out); assert.equal(w.length, (TONE.W + 1) * (8 * POINTS + 1)); assert.equal(no, 8 * POINTS + 1);
+  const sum = Float64Array.from({ length: no }, (_, j) => { let a = w[TONE.W * no + j]; for (let i = 0; i < TONE.W; i++) a += h[i] * w[i * no + j]; return a; }), want = Array.from({ length: 161 }, (_, j) => (j === 160 ? sum[640] : sum[j] + q[1] * sum[160 + j] + q[2] * sum[320 + j] + q[3] * sum[480 + j]));
+  const go = (code, pairs) => { const ex = new WebAssembly.Instance(new WebAssembly.Module(bytesOf(code))).exports, f = (p, n) => new Float32Array(ex.memory.buffer, p, n), put = (a) => { const p = ex.alloc(4 * a.length); f(p, a.length).set(a); return p; }; ex.layout(pairs); const p = [put(h), put(packed(TONE.out, { pairs })), put(q)], o = ex.alloc(4 * 164); ex.mouthout(...p, o, TONE.W, no); return f(o, 161).slice(); };
+  const all = [[SIMD, 0], [SIMD, 1], [PLAIN, 0], [PLAIN, 1]].map((x) => go(...x)); assert.ok(want.some((v) => Math.abs(v) > 0.1)); for (const a of all) assert.ok(a.every((v, j) => Math.abs(v - want[j]) < 2e-3 && Math.abs(v - all[0][j]) < 1e-5), 'SIMD, plain and both layouts agree'); assert.equal(kernel(), kernel()); assert.ok([0, 1].includes(kernel().pairs)); }
 
 // opening the app fetches none of the voice: that comes with the first SINGER in a song
 { const seen = new Set(), walk = (u) => { if (seen.has(u.href)) return; seen.add(u.href); for (const m of readFileSync(u, 'utf8').matchAll(/^\s*(?:import|export)\b[^;'"]*?from\s*['"](\.[^'"]+)['"]|^\s*import\s*['"](\.[^'"]+)['"]/gm)) walk(new URL(m[1] ?? m[2], u)); }; walk(new URL('../js/main.js', import.meta.url)); const vox = [...seen].filter((u) => u.includes('/js/vox/')); assert.ok(seen.size > 80 && vox.length > 3); assert.deepEqual(vox.filter((u) => /-data\.js|wasm\.js|core\.js/.test(u)), [], 'the page fetches the voice at the start'); }

@@ -17,6 +17,14 @@ import { castOf } from '../vox/singers.js';
 const TRIG_WRAP = 1 << 20, EVENTS = ['trig', 'kind', 'syl', 'beat', 'vel', 'room', 'many'], PAUSE = 3, CHORD = 0.07; // s of silence after which the keyboard begins again
 const noise = (seed) => { let x = Math.imul(seed ^ 0x9e3779b9, 0x85ebca6b); x ^= x >>> 13; x = Math.imul(x, 0xc2b2ae35); return ((x ^ (x >>> 16)) >>> 0) / 2147483648 - 1; };
 
+// The words of a node, by number: whole only the first time in this audio context, 3 MB for a short line; the nodes share them
+// (vox/processor.js). `all`: once more, because it was asked for. A render cannot wait for that: with more texts than are kept there, whole each time.
+const numbers = new WeakMap(), sent = new WeakMap(); let lastNumber = 0;
+function told(ctx, w, all = false) {
+  const lines = w.cast ?? w.pieces; let id = numbers.get(lines); if (!id) numbers.set(lines, id = ++lastNumber);
+  let there = sent.get(ctx); if (!there) sent.set(ctx, there = new Set()); if (there.has(id) && !all && !('length' in ctx && there.size > 12)) return { id }; there.add(id); return { id, lines };
+}
+
 /** Which syllable a choir is at when keys are played: one count for all notes of a chord. */
 const choirs = new WeakMap();
 
@@ -42,7 +50,7 @@ export class SingerVoice {
     this.modVca.connect(this.sends[this.inst.p.route ?? 0] ?? this.sends[0]);
     this.node = null; const w = this.words;
     if (this.e.voxes && w) {
-      try { this.node = new AudioWorkletNode(ctx, 'gb-vox', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [this.cast ? 2 : 1], processorOptions: { lines: w.cast ?? w.pieces, cast: this.cast, seed: 1 + this.track * 97 + this.chordSlot * 13, singer: this.inst.p.voice } }); this.has = w; this.node.onprocessorerror = () => { if (this.alive) this.build(); }; } catch { this.node = null; }
+      try { this.node = new AudioWorkletNode(ctx, 'gb-vox', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [this.cast ? 2 : 1], processorOptions: { words: told(ctx, w), cast: this.cast, seed: 1 + this.track * 97 + this.chordSlot * 13, singer: this.inst.p.voice } }); this.has = w; this.node.port.onmessage = ({ data }) => { if (data?.need && this.alive && this.node && this.has) this.node.port.postMessage({ words: told(ctx, this.has, true) }); }; this.node.onprocessorerror = () => { if (this.alive) this.build(); }; } catch { this.node = null; }
     } else {
       // the module, the voice or the words are still on their way: built again once they are there, with the notes that came meanwhile
       Promise.all([this.e.loadVox(), prepareSinger(this.inst, this.e.p?.say)]).then(() => {
@@ -79,7 +87,7 @@ export class SingerVoice {
   }
   /** New words, once they are ready, while the voice goes on. */
   refresh() {
-    const take = (w) => { if (!w || w === this.has || !this.node) return; this.has = w; this.perform.words(w.pieces); this.node.port.postMessage({ lines: w.cast ?? w.pieces }); };
+    const take = (w) => { if (!w || w === this.has || !this.node) return; this.has = w; this.perform.words(w.pieces); this.node.port.postMessage({ words: told(this.ctx, w) }); };
     const w = preparedWords(this.inst, this.e.p?.say); if (w) take(w);
     else prepareSinger(this.inst, this.e.p?.say).then((x) => { if (this.alive && x === preparedWords(this.inst, this.e.p?.say)) take(x); }).catch((e) => this.e.onSpeechError?.(e));
   }

@@ -89,10 +89,12 @@ def project_checks(browser, base, add=None):
       await wait(() => e.ctx && e.ctx !== bad, 'kaputte Werte bleiben'); out.numbers = await heard('stumm nach kaputten Werten') && a.player.playing && /STARTED AGAIN/.test(a.ui.msg?.text);
       const slow = e.ctx, at = slow.currentTime, real = Object.getOwnPropertyDescriptor(BaseAudioContext.prototype, 'currentTime').get; Object.defineProperty(slow, 'currentTime', { configurable: true, get() { return at + (real.call(slow) - at) / 2; } });
       await wait(() => e.ctx && e.ctx !== slow, 'halbe Uhr bleibt'); out.clock = await heard('stumm nach halber Uhr') && a.player.playing;
+      const late = e.ctx, from = late.currentTime; let n = 0; e.dropouts = () => (n += 10); Object.defineProperty(late, 'currentTime', { configurable: true, get() { return from + (real.call(late) - from) / 2; } });
+      await wait(() => /TOO MUCH FOR THIS DEVICE/.test(a.ui.msg?.text), 'zu viel Arbeit bleibt unbemerkt'); out.busy = e.ctx === late && a.player.playing; delete e.dropouts; delete late.currentTime;
       const last = e.ctx; last.dispatchEvent(new Event('error')); out.enough = e.ctx === last && /RESTART ENGINE/.test(a.ui.msg?.text);
       a.player.stop(); e.usedAt = performance.now() - 6 * 60000; await wait(() => !e.ctx, 'Gerät nicht zurückgegeben'); e.unlock(); out.rest = !!e.ctx; return out; }""")
-    check('Der Ton kommt wieder: PLAY im Einschlafen, kaputte Werte, eine Uhr mit halbem Tempo; höchstens zweimal in der Minute; nach fünf Minuten Ruhe gibt er das Gerät zurück',
-          healed == {'asleep': True, 'numbers': True, 'clock': True, 'enough': True, 'rest': True}, healed)
+    check('Der Ton kommt wieder: PLAY im Einschlafen, kaputte Werte, eine Uhr mit halbem Tempo; höchstens zweimal in der Minute, und nie, weil das Gerät nur zu viel zu tun hat; nach fünf Minuten Ruhe gibt er das Gerät zurück',
+          healed == {'asleep': True, 'numbers': True, 'clock': True, 'busy': True, 'enough': True, 'rest': True}, healed)
     js("async () => { a.project.name = 'SUMME'; a.go('prec'); a.pick('QUANTIZE'); }")
     for _ in range(10):
         key('ArrowDown', 'KeyX')

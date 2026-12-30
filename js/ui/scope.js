@@ -11,11 +11,15 @@ export class Scope {
 
   setColors(fg, dim) { this.colors = { fg, dim }; this.silent = false; }
 
+  /** (Asked for only when it has changed: in every frame that was a fifth of what the page had to do.) */
   fit() {
+    if (!this.sized) { this.watch ??= typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => { this.sized = null; }); this.watch?.observe(this.c); }
+    else return this.sized;
     const r = this.c.getBoundingClientRect();
     const w = Math.max(20, Math.round(r.width / 2));
     const h = Math.max(6, Math.round(r.height / 2));
     if (this.c.width !== w || this.c.height !== h) { this.c.width = w; this.c.height = h; this.silent = false; }
+    if (this.watch) this.sized = [w, h];
     return [w, h];
   }
 

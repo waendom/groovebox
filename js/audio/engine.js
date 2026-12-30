@@ -45,6 +45,7 @@ export const SKIP_SECONDS = 20;
 const REST_MS = 5 * 60000;
 
 // the voice class of each instrument type (anything else is the modular SYNTH)
+const MOUTHS = [4, 2, 1];
 const VOICE_OF = { sampler: SamplerVoice, kit: KitVoice, macry: MacryVoice, fm: FmVoice, acoustic: PmVoice, choir: PmVoice, grain: GrainVoice, singer: SingerVoice };
 // stop: effects fade with this time constant (-40 dB after about 1.2 s), then start clean
 const FX_FADE_TAU = 0.25, FX_FADE_MS = 1400;
@@ -742,6 +743,17 @@ export class Engine {
     if (!pad || !this.ctx || kit.type !== 'kit') return;
     this.voice(track, instId).hit(padIdx, Math.max(time, this.ctx.currentTime), vel, this.chokes[track], wandered(pad, locks, { seed: this.p.seed ?? 1, inst: instId, i: padIdx, at }));
     this.hit(track, time, vel * Math.min(1, conv.level(pad.p.level)));
+  }
+
+  /** How many notes a singer's chord has on this device: a voice of its own for each, and none costs more (`lighten`). */
+  get mouths() { return MOUTHS[this.relief ?? 0]; }
+  /** Fewer of them, if the song has such chords: true if that helps. Renders always have all of them. */
+  lighten() {
+    const extra = [...this.voices].filter(([, v]) => v instanceof SingerVoice && v.chordSlot);
+    if (this.mouths === 1 || extra.length < 2) return false;
+    this.relief = (this.relief ?? 0) + 1;
+    for (const [key, v] of extra) if (v.chordSlot >= (v.chordSlot < 4 ? 0 : 4) + this.mouths) { v.dispose(); this.voices.delete(key); }
+    return true;
   }
 
   /** k: 0 is the track's own voice; 1..3 the other notes of a chord (Q command, 4 voices). */
